@@ -144,17 +144,19 @@ class W_HashEach(W_CFunc):
         w_iseq = w_block.w_iseq
         pairwise = w_iseq.nparams > 1
         w_recv.iterating += 1
-        i = 0
-        while i < len(w_recv.keys_w):
-            each_driver.jit_merge_point(w_iseq=w_iseq)
-            w_key = w_recv.keys_w[i]
-            w_value = w_recv.values_w[i]
-            if pairwise:
-                interp.call_block(w_block, [w_key, w_value])
-            else:
-                interp.call_block(w_block, [W_Array([w_key, w_value])])
-            i += 1
-        w_recv.iterating -= 1
+        try:
+            i = 0
+            while i < len(w_recv.keys_w):
+                each_driver.jit_merge_point(w_iseq=w_iseq)
+                w_key = w_recv.keys_w[i]
+                w_value = w_recv.values_w[i]
+                if pairwise:
+                    interp.call_block(w_block, [w_key, w_value])
+                else:
+                    interp.call_block(w_block, [W_Array([w_key, w_value])])
+                i += 1
+        finally:
+            w_recv.iterating -= 1
         return w_recv
 
 

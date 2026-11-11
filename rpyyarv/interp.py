@@ -38,6 +38,16 @@ class BlockBreak(UnsupportedOperation):
         self.w_value = w_value
 
 
+class BlockReturn(UnsupportedOperation):
+    # return in a block, caught where its home frame was entered; once that
+    # frame has returned it is CRuby's LocalJumpError
+    def __init__(self, home, w_value):
+        UnsupportedOperation.__init__(self,
+                                      'unexpected return (LocalJumpError)')
+        self.home = home
+        self.w_value = w_value
+
+
 def _as_iseq(w_x):
     assert isinstance(w_x, W_ISeq)      # RPython downcast
     return w_x
@@ -123,7 +133,7 @@ def invoke(frame, iseq, w_ci, w_block, tail=False):
             callee.setlocal(callee_iseq.nparams, W_Array(rest_w))
         _drop(frame, recv_at)
         if not debug.is_enabled():
-            return execute(callee_iseq, callee)
+            return _run_method(callee_iseq, callee)
         traced_w = []
         i = 0
         while i < callee_iseq.nparams:
@@ -134,7 +144,7 @@ def invoke(frame, iseq, w_ci, w_block, tail=False):
             assert isinstance(w_rest, W_Array)
             traced_w.extend(w_rest.items())
         debug.trace_enter(w_ci.mid, traced_w)
-        w_ret = execute(callee_iseq, callee)
+        w_ret = _run_method(callee_iseq, callee)
         debug.trace_leave(w_ci.mid, w_ret)
         return w_ret
 
@@ -178,7 +188,16 @@ def call_method(w_method, w_recv, args_w, w_block):
     if callee_iseq.has_rest:
         assert n >= 0
         callee.setlocal(n, W_Array(args_w[n:]))
-    return execute(callee_iseq, callee)
+    return _run_method(callee_iseq, callee)
+
+
+def _run_method(iseq, frame):
+    try:
+        return execute(iseq, frame)
+    except BlockReturn as e:
+        if e.home is not frame:
+            raise
+        return e.w_value
 
 
 @unroll_safe
@@ -197,7 +216,7 @@ def call_block(w_block, args_w):
             "block '%s' would splat its Array argument, which RPyYARV does "
             "not support yet" % w_iseq.name)
     callee = Frame(w_iseq, w_block.w_self, w_block.outer, None,
-                   w_block.outer.cref)
+                   w_block.outer.cref, None, w_block.is_lambda)
     i = 0
     while i < len(args_w) and i < w_iseq.nparams:
         callee.setlocal(i, args_w[i])
@@ -210,6 +229,17 @@ def call_block(w_block, args_w):
         if e.home is not w_block.outer or e.w_iseq is not w_iseq:
             raise
         return e.w_value
+    except BlockReturn as e:
+        if e.home is not callee:
+            raise
+        return e.w_value
+
+
+@unroll_safe
+def _return_home(frame):
+    while not frame.is_lambda and frame.outer is not None:
+        frame = frame.outer
+    return frame
 
 
 @unroll_safe
@@ -956,6 +986,10 @@ def execute(iseq, frame):
                                            % w_cbase.repr())
             w_cbase.set_const(mid, w_value)
         elif opcode == insns.THROW:
+            state = code[pc]
+            pc += 1
+            if state == optable.TAG_RETURN:
+                raise BlockReturn(_return_home(frame), frame.pop())
             raise BlockBreak(frame.outer, iseq, frame.pop())
         elif opcode == insns.LEAVE:
             return frame.pop()
@@ -965,6 +999,12 @@ def execute(iseq, frame):
 
 def run(iseq):
     debug.dump_iseq(iseq)
-    w_ret = execute(iseq, Frame(iseq))
+    top = Frame(iseq)
+    try:
+        w_ret = execute(iseq, top)
+    except BlockReturn as e:
+        if e.home is not top:
+            raise
+        w_ret = e.w_value
     debug.summary()
     return w_ret

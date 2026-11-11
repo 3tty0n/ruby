@@ -250,7 +250,7 @@ class Loader(object):
                     % (name, raw.name))
         if op == insns.THROW:
             state = self.int_of(ops[0], op, raw, 'state')
-            if state != optable.TAG_BREAK:
+            if state != optable.TAG_RETURN and state != optable.TAG_BREAK:
                 raise UnsupportedOperation("throw %d in '%s' is not supported"
                                            % (state, raw.name))
         if op == insns.EXPANDARRAY:

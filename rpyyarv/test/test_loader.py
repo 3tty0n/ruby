@@ -752,6 +752,18 @@ CRUBY_CASES = [
                 'puts "%s|%s|%s|" % ["\u00e9", 12, nil]\n'
                 'printf("Primes up to %8d %8d\\n", 5120000, 3)\nprintf\n'
                 'puts printf("%d\\n", 7).inspect\n'),
+    ('block_return', 'def m\n  [1, 2].each { |x| return x * 10 }\n  :no\nend\nputs m\n'
+                     'def n\n  l = -> { return 5 }\n  [l.call, 6]\nend\nputs n.inspect\n'
+                     'def q\n  3.times { |i| 2.times { return [i, 99] } }\nend\n'
+                     'puts q.inspect\n'
+                     'def r\n  x = -> { [1].each { return 8 }\n 9 }\n  [x.call, 10]\nend\n'
+                     'puts r.inspect\n'
+                     'def s\n  yield\n  :s_end\nend\n'
+                     'def t\n  s { return :from_t }\n  :t_end\nend\nputs t\n'
+                     'h = {a: 1}\ndef u(h)\n  h.each { return 1 }\nend\nu(h)\n'
+                     'h[:b] = 2\nputs h.size\n'
+                     'def v(n)\n  return n if n == 0\n'
+                     '  [1].each { return v(n - 1) + 1 }\nend\nputs v(3)\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'
                     'def c(&b)\n  b.call(2)\nend\nputs c { |x| x * 10 }\n'

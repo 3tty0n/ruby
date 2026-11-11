@@ -1466,6 +1466,13 @@ def test_a_bignum_is_refused_where_unsupported(source, msg, compile_source):
     expect_unsupported(loader.load_dump(compile_source(source)), None, msg)
 
 
+def test_a_return_in_a_toplevel_block_ends_the_program(compile_source):
+    w_iseq = loader.load_dump(compile_source('[1].each { return }\n'
+                                             'puts :after\n'))
+    out, _ = capture(lambda: interp.run(w_iseq))
+    assert out == ''
+
+
 def test_print_without_arguments_is_refused(compile_source):
     expect_unsupported(loader.load_dump(compile_source('print\n')), None,
                        'print without arguments (it prints $_) is not '
@@ -1477,8 +1484,8 @@ def test_print_without_arguments_is_refused(compile_source):
      'break from proc-closure (LocalJumpError)'),
     ('pr = proc { break 1 }\n[1].each(&pr)\n',
      'break from proc-closure (LocalJumpError)'),
-    ('[1].each { |x| return 1 }\n',
-     "throw 1 in 'block in <main>' is not supported"),
+    ('def m\n  proc { return 1 }\nend\nm.call\n',
+     'unexpected return (LocalJumpError)'),
     ('begin\n  1\nrescue\n  2\nend\n',
      "'<main>' has a catch table (rescue), which RPyYARV does not support")])
 def test_a_break_or_catch_is_refused_where_unsupported(source, msg,
