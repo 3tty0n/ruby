@@ -768,6 +768,10 @@ CRUBY_CASES = [
                      'def v(n)\n  return n if n == 0\n'
                      '  [1].each { return v(n - 1) + 1 }\nend\nputs v(3)\n'),
     ('ruby_engine', 'puts RUBY_ENGINE, RUBY_ENGINE == "ruby", RUBY_ENGINE != "rbx"\n'),
+    ('integer_of_string', 'puts Integer("100"), Integer(" 12 "), Integer("\\t7\\n")\n'
+                          'puts Integer("-0x1A"), Integer("0b101"), Integer("0o17")\n'
+                          'puts Integer("017"), Integer("+5")\n'
+                          'puts Integer("4611686018427387903")\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'
                     'def c(&b)\n  b.call(2)\nend\nputs c { |x| x * 10 }\n'

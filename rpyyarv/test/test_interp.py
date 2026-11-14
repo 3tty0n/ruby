@@ -1358,7 +1358,12 @@ def test_rest_parameters_are_refused_where_unsupported(source, msg,
     ('printf(1, "x")\n', 'printf to Integer is not supported yet'),
     ('Integer(3.7)\n', 'Integer() of Float is not supported yet'),
     ('Integer("1", 2)\n',
-     'Integer() with a base or options is not supported yet')])
+     'Integer() with a base or options is not supported yet'),
+    ('Integer("")\n', 'invalid value for Integer(): ""'),
+    ('Integer("12a")\n', 'invalid value for Integer(): "12a"'),
+    ('Integer("08")\n', 'invalid value for Integer(): "08"'),
+    ('Integer("1__0")\n', 'invalid value for Integer(): "1__0"'),
+    ('Integer("_1")\n', 'invalid value for Integer(): "_1"')])
 def test_a_format_or_integer_call_is_refused(source, msg, compile_source):
     expect_unsupported(loader.load_dump(compile_source(source)), None, msg)
 

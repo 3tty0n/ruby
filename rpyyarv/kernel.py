@@ -13,7 +13,7 @@ from rpyyarv.objects.instance import W_Object
 from rpyyarv.objects.symbol import W_Symbol, newsymbol
 from rpyyarv.objects.transparent import (W_Integer, newbool, newint, w_false,
                                          w_nil, w_true)
-from rpyyarv.rlib import now_ns
+from rpyyarv.rlib import now_ns, str_to_fixnum
 
 
 def write(s):
@@ -256,6 +256,16 @@ class W_KernelInteger(W_CFunc):
             raise UnsupportedOperation(
                 'Integer() with a base or options is not supported yet')
         w_arg = args_w[0]
+        if isinstance(w_arg, W_String):
+            status, value = str_to_fixnum(w_arg.str_w())
+            if status == 0:
+                raise UnsupportedOperation('invalid value for Integer(): %s'
+                                           % w_arg.repr())
+            if status == 2:
+                raise UnsupportedOperation(
+                    'Integer() of %s needs a Bignum, which is not supported '
+                    'yet' % w_arg.repr())
+            return newint(value)
         if not isinstance(w_arg, W_Integer):
             raise UnsupportedOperation('Integer() of %s is not supported yet'
                                        % w_arg.getclass().name)

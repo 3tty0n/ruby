@@ -64,6 +64,10 @@ const char *rpyyarv_sym_cstr(uintptr_t sym);
    which rounds near-ties to even unlike C's printf. snprintf's return. */
 int rpyyarv_format_fixed(char *buf, size_t size, int prec, double x);
 
+/* Integer(str) for a NUL-terminated ptr: 1 and *out for a Fixnum,
+   0 for an invalid String, 2 for a Bignum. */
+int rpyyarv_str_to_fixnum(const char *ptr, long len, long *out);
+
 #ifdef __cplusplus
 }
 #endif

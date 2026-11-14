@@ -90,6 +90,8 @@ rb_format_fixed = _ext('rpyyarv_format_fixed',
 rb_gc_disable = _ext('rb_gc_disable', [], VALUE)
 rb_gc_enable = _ext('rb_gc_enable', [], VALUE)
 rb_get_argv = _ext('rb_get_argv', [], VALUE)
+rb_str_to_fixnum = _ext('rpyyarv_str_to_fixnum',
+                        [rffi.CCHARP, rffi.LONG, rffi.LONGP], rffi.INT)
 
 
 class RubyError(Exception):
@@ -195,6 +197,15 @@ def format_fixed(x, precision):
         return rffi.charpsize2str(buf, n)
     finally:
         lltype.free(buf, flavor='raw')
+
+
+def str_to_fixnum(s):
+    with lltype.scoped_alloc(rffi.LONGP.TO, 1) as out:
+        out[0] = rffi.cast(rffi.LONG, 0)
+        with rffi.scoped_str2charp(s) as c_s:
+            status = rb_str_to_fixnum(c_s, rffi.cast(rffi.LONG, len(s)), out)
+        return (rffi.cast(lltype.Signed, status),
+                rffi.cast(lltype.Signed, out[0]))
 
 
 def boot(argv):

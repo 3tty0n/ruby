@@ -8,6 +8,11 @@
 struct rb_iseq_struct;
 VALUE rb_iseqw_new(const struct rb_iseq_struct *iseq);
 
+/* Declared in the internal header internal/bignum.h. */
+VALUE rb_int_parse_cstr(const char *str, ssize_t len, char **endp,
+                        size_t *ndigits, int base, int flags);
+#define RB_INT_PARSE_DEFAULT 0x07
+
 void *
 rpyyarv_boot(int argc, char **argv, int *status_out)
 {
@@ -175,4 +180,14 @@ int
 rpyyarv_format_fixed(char *buf, size_t size, int prec, double x)
 {
     return ruby_snprintf(buf, size, "%.*f", prec, x);
+}
+
+int
+rpyyarv_str_to_fixnum(const char *ptr, long len, long *out)
+{
+    VALUE v = rb_int_parse_cstr(ptr, len, NULL, NULL, 0, RB_INT_PARSE_DEFAULT);
+    if (NIL_P(v)) return 0;
+    if (!FIXNUM_P(v)) return 2;
+    *out = FIX2LONG(v);
+    return 1;
 }

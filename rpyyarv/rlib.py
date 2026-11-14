@@ -22,6 +22,12 @@ try:
         from rpyyarv import boot
         return boot.format_fixed(x, precision)
 
+    def str_to_fixnum(s):
+        if not we_are_translated():
+            return _str_to_fixnum_ctypes(s)
+        from rpyyarv import boot
+        return boot.str_to_fixnum(s)
+
     def oswrite(fd, s):
         os.write(fd, s)
 
@@ -84,6 +90,9 @@ except ImportError:
 
     def float_fixed(x, precision):
         return _float_fixed_ctypes(x, precision)
+
+    def str_to_fixnum(s):
+        return _str_to_fixnum_ctypes(s)
 
     def ovfcheck(r):
         import sys
@@ -239,20 +248,36 @@ except ImportError:
 
 
 # Untranslated, the shim is reached through ctypes: rffi would recompile it
-def _float_fixed_ctypes(x, precision):
+def _shim():
     import ctypes
     here = os.path.dirname(os.path.abspath(__file__))
     for ext in ('dylib', 'so'):
         path = os.path.join(here, 'librpyyarv_boot.' + ext)
         if os.path.exists(path):
-            fn = ctypes.CDLL(path).rpyyarv_format_fixed
-            break
+            return ctypes.CDLL(path)
+
+
+def _float_fixed_ctypes(x, precision):
+    import ctypes
+    fn = _shim().rpyyarv_format_fixed
     fn.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_int,
                    ctypes.c_double]
     n = fn(None, 0, precision, x)
     buf = ctypes.create_string_buffer(n + 1)
     fn(buf, n + 1, precision, x)
     return str(buf.value.decode('ascii'))
+
+
+def _str_to_fixnum_ctypes(s):
+    import ctypes
+    fn = _shim().rpyyarv_str_to_fixnum
+    fn.argtypes = [ctypes.c_char_p, ctypes.c_long,
+                   ctypes.POINTER(ctypes.c_long)]
+    if not isinstance(s, bytes):
+        s = s.encode('latin-1')
+    out = ctypes.c_long(0)
+    status = fn(s, len(s), ctypes.byref(out))
+    return status, out.value
 
 
 def tagged_ints_enabled():
