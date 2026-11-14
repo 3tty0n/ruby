@@ -5,8 +5,11 @@ import pytest
 from rpyyarv import insns
 from rpyyarv import iseqdump
 from rpyyarv import loader
+from rpyyarv import rawiseq
+from rpyyarv import symbols
 from rpyyarv.error import LoadError, UnsupportedOperation
 from rpyyarv.iseq import W_CallInfo, W_ISeq, NO_BLOCK_ISEQ
+from rpyyarv.objects.klass import w_object_class
 from rpyyarv.objects.string import W_String
 from rpyyarv.objects.regexp import W_Regexp
 from rpyyarv.objects.transparent import w_nil
@@ -860,3 +863,17 @@ def test_loader_matches_cruby_file(name, compile_rb, ruby, out):
     """A .rb path is just another arbitrary ISeq to load and check."""
     path = os.path.join(HERE, 'ruby', name)
     _assert_matches_cruby(compile_rb(path), run_ruby_file(path, ruby), out)
+
+
+def test_argv_holds_frozen_strings(compile_source, out):
+    strs = [rawiseq.RawOperand(rawiseq.OP_STR, 0, 'a'),
+            rawiseq.RawOperand(rawiseq.OP_STR, 0, '12'),
+            rawiseq.RawOperand(rawiseq.OP_STR, 1, '\xff')]
+    w_object_class.set_const(symbols.intern('ARGV'), loader.load_argv(
+        rawiseq.RawOperand(rawiseq.OP_ARRAY, items=strs)))
+    with pytest.raises(UnsupportedOperation) as info:
+        run_dump(compile_source('puts ARGV.size, ARGV[1], ARGV[2].length\n'
+                                'ARGV << "x"\nputs ARGV.size\n'
+                                'ARGV[0] << "b"\n'))
+    assert info.value.msg == 'can\'t modify frozen String: "a"'
+    assert out.text == '3\n12\n1\n4\n'

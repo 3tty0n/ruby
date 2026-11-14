@@ -70,6 +70,11 @@ def load(iseqw):
     return program
 
 
+def argv():
+    """ARGV as an Array operand; ruby_options has taken out its own options."""
+    return _operand([], boot.rb_get_argv())
+
+
 def _path(iseqw):
     v = boot.call0(iseqw, 'absolute_path')
     if boot.is_string(v):

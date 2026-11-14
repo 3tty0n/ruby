@@ -89,6 +89,7 @@ rb_format_fixed = _ext('rpyyarv_format_fixed',
                        rffi.INT)
 rb_gc_disable = _ext('rb_gc_disable', [], VALUE)
 rb_gc_enable = _ext('rb_gc_enable', [], VALUE)
+rb_get_argv = _ext('rb_get_argv', [], VALUE)
 
 
 class RubyError(Exception):

@@ -15,6 +15,8 @@ from rpyyarv import bootiseq
 from rpyyarv import debug
 from rpyyarv import interp
 from rpyyarv import loader
+from rpyyarv import symbols
+from rpyyarv.objects.klass import w_object_class
 from rpyyarv.options import configure_options
 from rpyyarv.error import RPyYarvError
 from rpyyarv.rlib import StackOverflow, check_stack_overflow
@@ -36,6 +38,8 @@ def entry_point(argv):
 
     try:
         w_iseq = loader.load(bootiseq.load(iseqw))
+        w_object_class.set_const(symbols.intern('ARGV'),
+                                 loader.load_argv(bootiseq.argv()))
         interp.run(w_iseq)
     except RPyYarvError, e:
         print '[rpyyarv] %s' % e.msg

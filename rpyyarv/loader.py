@@ -305,9 +305,7 @@ class Loader(object):
         if kind == rawiseq.OP_FALSE:
             return w_false
         if kind == rawiseq.OP_STR:
-            return W_String(operand.strval,
-                            ENC_BINARY if operand.intval else ENC_UTF8,
-                            frozen=True)
+            return _string(operand)
         if kind == rawiseq.OP_SYM:
             return newsymbol(symbols.intern(operand.strval))
         if kind == rawiseq.OP_OTHER:
@@ -423,6 +421,18 @@ class Loader(object):
 
 def load(program):
     return Loader(program).load()
+
+
+def _string(operand):
+    return W_String(operand.strval, ENC_BINARY if operand.intval else ENC_UTF8,
+                    frozen=True)
+
+
+def load_argv(operand):
+    items_w = []
+    for item in operand.items:
+        items_w.append(_string(item))
+    return W_Array(items_w)
 
 
 def load_dump(text):
