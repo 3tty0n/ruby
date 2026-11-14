@@ -1261,6 +1261,7 @@ def test_an_array_new_or_dup_is_refused(source, msg, compile_source):
      'no implicit conversion of nil into String'),
     ('nil.to_s << "a"\n', 'can\'t modify frozen String: ""'),
     ('{"k" => 1}.keys[0] << "a"\n', 'can\'t modify frozen String: "k"'),
+    ('RUBY_ENGINE << "a"\n', 'can\'t modify frozen String: "ruby"'),
     ('"a" << 1\n', '<< with an Integer is not supported yet'),
     ('"\u00e9" << 200.chr\n',
      'incompatible character encodings: UTF-8 and BINARY (ASCII-8BIT)'),

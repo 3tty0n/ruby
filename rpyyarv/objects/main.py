@@ -108,5 +108,7 @@ for _w_class in (w_object_class, w_class_class, w_numeric_class,
                  w_true_class, w_false_class, w_module_class, w_math_module,
                  w_proc_class):
     w_object_class.set_const(symbols.intern(_w_class.name), _w_class)
+w_object_class.set_const(symbols.intern('RUBY_ENGINE'),
+                         stringlib.W_String('ruby', frozen=True))
 
 w_main = W_Main()
