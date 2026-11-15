@@ -772,6 +772,10 @@ CRUBY_CASES = [
                           'puts Integer("-0x1A"), Integer("0b101"), Integer("0o17")\n'
                           'puts Integer("017"), Integer("+5")\n'
                           'puts Integer("4611686018427387903")\n'),
+    ('string_downcase', '# frozen_string_literal: true\n'
+                        'puts "DeltaBlue".downcase, "CD".downcase, "a_XYZ 1".downcase\n'
+                        's = "AB".downcase\ns << "c"\nputs s\n'
+                        'puts ("A" + 200.chr).downcase.unpack("c*").inspect\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'
                     'def c(&b)\n  b.call(2)\nend\nputs c { |x| x * 10 }\n'

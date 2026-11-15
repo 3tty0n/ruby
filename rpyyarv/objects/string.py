@@ -214,6 +214,16 @@ class W_StrTimes(W_CFunc):
         return W_String(w_recv.str_w() * n, w_recv.encoding)
 
 
+class W_StrDowncase(W_CFunc):
+    def call(self, w_recv, args_w, w_block):
+        assert isinstance(w_recv, W_String)
+        s = w_recv.str_w()
+        if w_recv.encoding != ENC_BINARY and not is_ascii(s):
+            raise UnsupportedOperation(
+                'downcase of a non-ASCII String is not supported yet')
+        return W_String(s.lower(), w_recv.encoding)
+
+
 class _Spec(object):
     """One %-directive: flags, width, precision and conversion."""
     def __init__(self, text, conv, minus, plus, space, zero, width,
@@ -499,3 +509,5 @@ def install(w_class):
     w_class.add_method(times_id, W_StrTimes(times_id, 1))
     format_id = symbols.intern('%')
     w_class.add_method(format_id, W_StrFormat(format_id, 1))
+    downcase_id = symbols.intern('downcase')
+    w_class.add_method(downcase_id, W_StrDowncase(downcase_id, 0))
