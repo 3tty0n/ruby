@@ -784,6 +784,17 @@ CRUBY_CASES = [
                   'puts Object.const_get("Richards::Z"), Object.const_get("::Richards::Z")\n'
                   'puts Object.const_get("::String"), Richards.const_get("Math::PI")\n'
                   'puts Math.const_get("PI"), Math.const_get(:Integer)\n'),
+    ('clock_gettime', 'c = Process::CLOCK_MONOTONIC\n'
+                      't0 = Process.clock_gettime(c, :nanosecond)\n'
+                      't1 = Process.clock_gettime(c, :nanosecond)\n'
+                      'puts c, t0.class, t1 >= t0, Process.clock_gettime(c).class\n'
+                      '[:second, :millisecond, :microsecond, :float_second,\n'
+                      ' :float_millisecond, :float_microsecond].each { |u|\n'
+                      '  puts Process.clock_gettime(c, u).class }\n'
+                      'ms = Process.clock_gettime(c, :millisecond)\n'
+                      'ns = Process.clock_gettime(c, :nanosecond)\n'
+                      'puts ns / 1000000 >= ms, ns / 1000000 - ms < 1000\n'
+                      'puts Process.clock_gettime(c, nil) * 1e9 <= Process.clock_gettime(c, :nanosecond) + 1000\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'
                     'def c(&b)\n  b.call(2)\nend\nputs c { |x| x * 10 }\n'

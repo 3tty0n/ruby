@@ -1094,6 +1094,20 @@ def test_a_constant_lookup_is_refused(source, msg, compile_source):
 
 
 @pytest.mark.parametrize('source, msg', [
+    ('Process.clock_gettime\n',
+     'wrong number of arguments (given 0, expected 1..2)'),
+    ('Process.clock_gettime("a")\n',
+     'no implicit conversion of String into Integer'),
+    ('Process.clock_gettime(0)\n',
+     'clock_gettime of clock 0 is not supported yet'),
+    ('Process.clock_gettime(1, :foo)\n', 'unexpected unit: foo'),
+    ('Process.clock_gettime(1, "x")\n', 'unexpected unit: x')])
+def test_clock_gettime_is_refused_where_unsupported(source, msg,
+                                                    compile_source):
+    expect_unsupported(loader.load_dump(compile_source(source)), None, msg)
+
+
+@pytest.mark.parametrize('source, msg', [
     ('class Foo\n  def initialize\n  end\nend\nFoo.new.initialize\n',
      "private method 'initialize' called for #<Foo>"),
     ('class Foo\n  def initialize(a, b)\n  end\nend\nFoo.new(1)\n',
