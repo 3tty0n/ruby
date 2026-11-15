@@ -1626,3 +1626,17 @@ def test_require_relative_without_a_file_cannot_infer_basepath(
     header, rest = text.split('\n', 1)
     text = '\t'.join(header.split('\t')[:3] + ['']) + '\n' + rest
     expect_unsupported(loader.load_dump(text), None, 'cannot infer basepath')
+
+
+@pytest.mark.parametrize('source, msg', [
+    ('def m(a, b = 1)\nend\nm\n',
+     "wrong number of arguments to 'm' (given 0, expected 1..2)"),
+    ('def m(a, b = 1)\nend\nm(1, 2, 3)\n',
+     "wrong number of arguments to 'm' (given 3, expected 1..2)"),
+    ('def m(a = 1, *b)\nend\nm\n',
+     "method 'm' has parameters RPyYARV does not support"),
+    ('[1].each { |a, b = 1| }\n',
+     "block 'block in <main>' has parameters RPyYARV does not support")])
+def test_optional_parameters_are_refused_where_cruby_raises_or_unsupported(
+        source, msg, compile_source):
+    expect_unsupported(loader.load_dump(compile_source(source)), None, msg)

@@ -16,6 +16,7 @@
 #   locals    <count>
 #   stackmax  <count>
 #   params    <lead_num> <other param keys, comma separated>
+#   opt       <label>...      -- params[:opt], only when present
 #   argsize   <count>         -- misc[:arg_size]
 #   catch     <catch table size> <entry types, comma separated>
 #   insn      <name> <operand>...
@@ -132,6 +133,7 @@ class Dumper
     row('stackmax', misc[:stack_max])
     row('params', params.fetch(:lead_num, 0),
         (params.keys - [:lead_num]).join(','))
+    row('opt', *params[:opt]) if params.key?(:opt)
     row('argsize', misc[:arg_size])
     row('catch', catch_table.size, catch_table.map { |c| c[0] }.join(','))
 

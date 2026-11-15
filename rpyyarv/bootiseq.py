@@ -95,7 +95,8 @@ def _read_iseq(program, pending, ary):
         _extra_params(params),
         boot.ary_len(boot.ary_entry(ary, I_CATCH)),
         _catch_types(boot.ary_entry(ary, I_CATCH)),
-        _int_or(boot.hash_aref(misc, 'arg_size'), 0))
+        _int_or(boot.hash_aref(misc, 'arg_size'), 0),
+        _opt_labels(params))
     program.add_iseq(raw)
 
     body = boot.ary_entry(ary, I_BODY)
@@ -202,6 +203,19 @@ def _catch_types(catch_table):
                                                 0)))
         i += 1
     return ','.join(names)
+
+
+def _opt_labels(params):
+    labels = []
+    opt = boot.hash_aref(params, 'opt')
+    if boot.is_nil(opt):
+        return labels
+    n = boot.ary_len(opt)
+    i = 0
+    while i < n:
+        labels.append(boot.sym_of(boot.ary_entry(opt, i)))
+        i += 1
+    return labels
 
 
 def _extra_params(params):

@@ -106,7 +106,7 @@ def invoke(frame, iseq, w_ci, w_block, tail=False):
                 % symbols.name_of(w_ci.mid))
         _check_params(w_ci.mid, argc, callee_iseq)
         if (tail and callee_iseq is iseq and not iseq.has_rest
-                and w_block is None
+                and len(iseq.opt_pcs) == 0 and w_block is None
                 and frame.w_block is None and w_method.cref is frame.cref
                 and not debug.is_enabled()):
             # The separate argument stack makes f(b, a) safe to copy in place.
@@ -122,8 +122,9 @@ def invoke(frame, iseq, w_ci, w_block, tail=False):
             return None
         callee = Frame(callee_iseq, w_recv, None, w_block, w_method.cref,
                        w_method)
+        n = argc if len(callee_iseq.opt_pcs) > 0 else callee_iseq.nparams
         i = 0
-        while i < callee_iseq.nparams:
+        while i < n:
             callee.setlocal(i, frame.peek(recv_at + 1 + i))
             i += 1
         if callee_iseq.has_rest:
@@ -133,11 +134,12 @@ def invoke(frame, iseq, w_ci, w_block, tail=False):
                 i += 1
             callee.setlocal(callee_iseq.nparams, W_Array(rest_w))
         _drop(frame, recv_at)
+        pc = _start_pc(callee_iseq, argc)
         if not debug.is_enabled():
-            return _run_method(callee_iseq, callee)
+            return _run_method(callee_iseq, callee, pc)
         traced_w = []
         i = 0
-        while i < callee_iseq.nparams:
+        while i < n:
             traced_w.append(callee.getlocal(i))
             i += 1
         if callee_iseq.has_rest:
@@ -145,7 +147,7 @@ def invoke(frame, iseq, w_ci, w_block, tail=False):
             assert isinstance(w_rest, W_Array)
             traced_w.extend(w_rest.items())
         debug.trace_enter(w_ci.mid, traced_w)
-        w_ret = _run_method(callee_iseq, callee)
+        w_ret = _run_method(callee_iseq, callee, pc)
         debug.trace_leave(w_ci.mid, w_ret)
         return w_ret
 
@@ -184,19 +186,27 @@ def call_method(w_method, w_recv, args_w, w_block):
     callee = Frame(callee_iseq, w_recv, None, w_block, w_method.cref,
                    w_method)
     n = callee_iseq.nparams
+    m = len(args_w) if len(callee_iseq.opt_pcs) > 0 else n
     i = 0
-    while i < n:
+    while i < m:
         callee.setlocal(i, args_w[i])
         i += 1
     if callee_iseq.has_rest:
         assert n >= 0
         callee.setlocal(n, W_Array(args_w[n:]))
-    return _run_method(callee_iseq, callee)
+    return _run_method(callee_iseq, callee,
+                       _start_pc(callee_iseq, len(args_w)))
 
 
-def _run_method(iseq, frame):
+def _start_pc(iseq, argc):
+    if len(iseq.opt_pcs) == 0:
+        return 0
+    return iseq.opt_pcs[argc - iseq.nparams]
+
+
+def _run_method(iseq, frame, pc):
     try:
-        return execute(iseq, frame)
+        return execute(iseq, frame, pc)
     except BlockReturn as e:
         if e.home is not frame:
             raise
@@ -298,7 +308,13 @@ def invoke_super(frame, w_ci, w_block):
 
 
 def _check_params(mid, argc, iseq):
-    if not iseq.has_rest:
+    if len(iseq.opt_pcs) > 0:
+        most = iseq.nparams + len(iseq.opt_pcs) - 1
+        if argc < iseq.nparams or argc > most:
+            raise UnsupportedOperation(
+                "wrong number of arguments to '%s' (given %d, expected "
+                "%d..%d)" % (symbols.name_of(mid), argc, iseq.nparams, most))
+    elif not iseq.has_rest:
         _check_argc(mid, argc, iseq.nparams)
     elif argc < iseq.nparams:
         raise UnsupportedOperation(
@@ -512,8 +528,7 @@ jitdriver = JitDriver(greens=['pc', 'iseq'], reds=['frame'],
                       get_printable_location=get_printable_location)
 
 
-def execute(iseq, frame):
-    pc = 0
+def execute(iseq, frame, pc=0):
     while True:
         jitdriver.jit_merge_point(iseq=iseq, pc=pc, frame=frame)
         # rebound from the green iseq each iteration; hoisting it would leave a

@@ -149,6 +149,7 @@ def parse(text):
     raw = None
     lead_num = 0
     extra_params = ''
+    opt_labels = []
     nlocals = -1
     stack_max = -1
     catch_size = 0
@@ -186,6 +187,7 @@ def parse(text):
             stack_max = -1
             lead_num = 0
             extra_params = ''
+            opt_labels = []
             catch_size = 0
             catch_types = ''
             arg_size = 0
@@ -197,6 +199,8 @@ def parse(text):
         elif kind == 'params':
             lead_num = _int(_field(fields, 1, 'lead_num'), 'lead_num')
             extra_params = fields[2] if len(fields) > 2 else ''
+        elif kind == 'opt':
+            opt_labels = fields[1:]
         elif kind == 'argsize':
             arg_size = _int(_field(fields, 1, 'argument count'), 'argsize')
         elif kind == 'catch':
@@ -208,7 +212,7 @@ def parse(text):
                                   _field(pending, 2, 'type'),
                                   nlocals, stack_max, lead_num,
                                   extra_params, catch_size, catch_types,
-                                  arg_size)
+                                  arg_size, opt_labels)
             program.add_iseq(raw)
             pending = None
         elif kind == 'insn':

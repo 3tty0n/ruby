@@ -439,10 +439,13 @@ def check_loaded(program, l):
             params = [p for p in params if p != 'block_start']
         has_rest = raw.type == 'method' and params == ['rest_start']
         assert w_iseq.has_rest == has_rest
+        has_opt = raw.type == 'method' and params == ['opt']
+        assert len(w_iseq.opt_pcs) == (len(raw.opt_labels) if has_opt else 0)
         if raw.type == 'block' and raw.lead_num == 1:
             assert w_iseq.simple_params == (params == ['ambiguous_param0'])
         else:
-            assert w_iseq.simple_params == (params == [] or has_rest)
+            assert w_iseq.simple_params == (params == [] or has_rest
+                                            or has_opt)
         decoded = decode(w_iseq)
         assert len(decoded) == len(raw.insns)
         starts = []

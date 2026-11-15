@@ -165,6 +165,7 @@ class Loader(object):
         if raw.type == 'method':
             params = [p for p in params if p != 'block_start']
         has_rest = raw.type == 'method' and params == ['rest_start']
+        has_opt = raw.type == 'method' and params == ['opt']
         if nparams + int(has_rest) > raw.nlocals:
             raise LoadError("'%s' takes %d parameter(s) but has %d local(s)"
                             % (raw.name, nparams, raw.nlocals))
@@ -216,13 +217,14 @@ class Loader(object):
                                  tail_position(code, post_pc))
             code[slot] = pool.add(w_ci)
 
-        simple = len(params) == 0 or has_rest
+        opt_pcs = [labels[name] for name in raw.opt_labels] if has_opt else []
+        simple = len(params) == 0 or has_rest or has_opt
         if raw.type == 'block' and raw.lead_num == 1:
             # CRuby marks |a| ambiguous_param0; unmarked |a,| splats an Array
             simple = params == ['ambiguous_param0']
         w_iseq = W_ISeq(raw.name, code, [w for w in pool.consts], raw.nlocals,
                         raw.stack_max, nparams, simple, has_rest,
-                        self.program.path)
+                        self.program.path, opt_pcs)
         self.w_iseqs[index] = w_iseq
         self.loading.pop()
         return w_iseq

@@ -813,6 +813,17 @@ CRUBY_CASES = [
                     'x = -9223372036854775807 - 1\n'
                     'puts x.abs, (x - 1).abs, (-2 ** 64).abs, (2 ** 64).abs\n'
                     'puts -4611686018427387904.abs\n'),
+    ('optional_params', 'def m(a, b = a + 1, c = 3)\n  [a, b, c]\nend\n'
+                        'puts m(1).inspect, m(1, 5).inspect, m(1, 5, 7).inspect\n'
+                        'class S\n  def initialize(size = 0)\n    @size = size\n'
+                        '  end\n  def size\n    @size\n  end\nend\n'
+                        'puts S.new.size, S.new(4).size\n'
+                        'def n(x = 10)\n  x\nend\n'
+                        'puts n, n(2), send(:n), send(:n, 3)\n'
+                        'def k(a = 1, b = a * 2)\n  a + b\nend\n'
+                        'puts k, k(5), k(5, 1)\n'
+                        'def t(n, acc = 0)\n  return acc if n == 0\n'
+                        '  t(n - 1, acc + n)\nend\nputs t(10)\n'),
     ('special_variable_not_run', 'x = 1\nputs $1, $& if x == 2\nputs x\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'

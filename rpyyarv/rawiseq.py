@@ -64,7 +64,8 @@ class RawInsn(object):
 
 class RawISeq(object):
     def __init__(self, name, type_, nlocals, stack_max, lead_num,
-                 extra_params, catch_size, catch_types, arg_size):
+                 extra_params, catch_size, catch_types, arg_size,
+                 opt_labels):
         self.name = name
         self.type = type_
         self.nlocals = nlocals
@@ -76,6 +77,8 @@ class RawISeq(object):
         # The kinds of its catch table entries, comma separated
         self.catch_types = catch_types
         self.arg_size = arg_size
+        # params[:opt]: where to start for each count of optional arguments
+        self.opt_labels = opt_labels
         self.insns = []
         # label name -> index into insns; the loader turns it into a pc.
         self.labels = {}
