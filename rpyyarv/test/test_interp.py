@@ -1650,3 +1650,9 @@ def test_optional_parameters_are_refused_where_cruby_raises_or_unsupported(
      'equal? of two frozen Strings is not supported yet')])
 def test_equal_is_refused_where_unsupported(source, msg, compile_source):
     expect_unsupported(loader.load_dump(compile_source(source)), None, msg)
+
+
+def test_each_index_without_a_block_is_refused(compile_source):
+    expect_unsupported(loader.load_dump(compile_source('[1].each_index\n')),
+                       None, 'each_index without a block (an Enumerator) '
+                       'is not supported yet')

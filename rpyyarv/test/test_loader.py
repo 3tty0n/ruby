@@ -824,6 +824,10 @@ CRUBY_CASES = [
                         'puts k, k(5), k(5, 1)\n'
                         'def t(n, acc = 0)\n  return acc if n == 0\n'
                         '  t(n - 1, acc + n)\nend\nputs t(10)\n'),
+    ('each_index', 'a = [5, 6, 7]\nr = a.each_index { |i| puts i }\n'
+                   'puts r.equal?(a)\nb = [1, 2]\n'
+                   'b.each_index { |i| b << 3 if i == 0; puts i }\n'
+                   'puts [].each_index { |i| puts i }.inspect\n'),
     ('equal_p', 'o = Object.new\n'
                 'puts o.equal?(o), o.equal?(Object.new), 1.equal?(1)\n'
                 'puts nil.equal?(nil), :a.equal?(:a), 1.equal?(1.0)\n'
