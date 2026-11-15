@@ -43,6 +43,16 @@ class W_CFunc(W_Method):
         raise UnsupportedOperation("'%s' has no body"
                                    % symbols.name_of(self.mid))
 
+
+class W_FrameFunc(W_CFunc):
+    # Reads the caller's frame, which only a direct call through invoke has
+    def call(self, w_recv, args_w, w_block):
+        raise UnsupportedOperation('%s through send is not supported yet'
+                                   % symbols.name_of(self.mid))
+
+    def call_from(self, frame, iseq, args_w):
+        raise NotImplementedError
+
 class MethodTable(object):
     def __init__(self):
         self.methods = {}

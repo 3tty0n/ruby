@@ -1694,3 +1694,9 @@ def test_loop_without_a_block_is_refused(compile_source):
 def test_string_aref_range_is_refused_where_unsupported(source, msg,
                                                         compile_source):
     expect_unsupported(loader.load_dump(compile_source(source)), None, msg)
+
+
+def test_block_given_through_send_is_refused(compile_source):
+    expect_unsupported(
+        loader.load_dump(compile_source('send(:block_given?)\n')), None,
+        'block_given? through send is not supported yet')

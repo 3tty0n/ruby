@@ -8,8 +8,7 @@ from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Cref, Frame
 from rpyyarv.iseq import (W_Block, W_CallInfo, W_ConstPath, W_ISeq,
                           NO_BLOCK_ISEQ, tail_position)
-from rpyyarv.kernel import W_RequireRelative
-from rpyyarv.methods import W_CFunc, W_ISeqMethod
+from rpyyarv.methods import W_CFunc, W_FrameFunc, W_ISeqMethod
 from rpyyarv.objects import array as arraylib
 from rpyyarv.objects import hash as hashlib
 from rpyyarv.objects import proc as proclib
@@ -161,8 +160,8 @@ def invoke(frame, iseq, w_ci, w_block, tail=False):
         args_w.append(frame.peek(recv_at + 1 + i))
         i += 1
     _drop(frame, recv_at)
-    if isinstance(w_method, W_RequireRelative):
-        return w_method.require(iseq.path, args_w[0])
+    if isinstance(w_method, W_FrameFunc):
+        return w_method.call_from(frame, iseq, args_w)
     if not debug.is_enabled():
         return w_method.call(w_recv, args_w, w_block)
     debug.trace_enter(w_ci.mid, args_w)
@@ -257,7 +256,7 @@ def _return_home(frame):
 
 
 @unroll_safe
-def _method_frame(frame):
+def method_frame(frame):
     while frame.outer is not None:
         frame = frame.outer
     return frame
@@ -268,7 +267,7 @@ def yield_block(frame, w_ci):
     if not w_ci.simple:
         raise UnsupportedOperation(
             "yield passes arguments RPyYARV does not support")
-    w_block = _method_frame(frame).w_block
+    w_block = method_frame(frame).w_block
     if w_block is None:
         raise UnsupportedOperation('no block given (yield)')
     argc = w_ci.argc
@@ -285,12 +284,12 @@ def invoke_super(frame, w_ci, w_block):
     if not w_ci.simple:
         raise UnsupportedOperation(
             "super passes arguments RPyYARV does not support")
-    method_frame = _method_frame(frame)
-    w_method = method_frame.w_method
+    home = method_frame(frame)
+    w_method = home.w_method
     if w_method is None or w_method.w_owner is None:
         raise UnsupportedOperation('super called outside of method')
     if w_block is None:
-        w_block = method_frame.w_block
+        w_block = home.w_block
     args_w = [w_nil] * w_ci.argc
     i = w_ci.argc - 1
     while i >= 0:

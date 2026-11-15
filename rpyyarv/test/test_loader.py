@@ -862,6 +862,13 @@ CRUBY_CASES = [
                                  's = "h\\xC3\\xA9llo"\n'
                                  'puts s[1..2].size, s[1..2] == "\\xC3\\xA9"\n'
                                  'puts s[-3..], s[6..] == nil, s[0...-1].size\n'),
+    ('block_given', 'def m\n  block_given?\nend\nputs m, m { }, m(&nil)\n'
+                    'def n\n  [1].map { block_given? }\nend\n'
+                    'puts n.inspect, n { }.inspect, block_given?\n'
+                    'pr = proc { block_given? }\nputs pr.call\n'
+                    'def o(&b)\n  block_given?\nend\nputs o, o { }\n'
+                    'puts send(:m) { }\n'
+                    'def opt(a = 1)\n  block_given?\nend\nputs opt { }, opt(2)\n'),
     ('special_variable_not_run', 'x = 1\nputs $1, $& if x == 2\nputs x\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'

@@ -5,7 +5,7 @@ import os
 from rpyyarv import optable
 from rpyyarv import symbols
 from rpyyarv.error import UnsupportedOperation
-from rpyyarv.methods import W_CFunc
+from rpyyarv.methods import W_CFunc, W_FrameFunc
 from rpyyarv.objects import string as stringlib
 from rpyyarv.objects.file import dirname_of, path_string
 from rpyyarv.objects.float import W_Float
@@ -328,14 +328,18 @@ def load_file(path):
     raise UnsupportedOperation('require_relative is not supported yet')
 
 
-class W_RequireRelative(W_CFunc):
-    def call(self, w_recv, args_w, w_block):
-        raise UnsupportedOperation(
-            'require_relative through send is not supported yet')
+class W_BlockGiven(W_FrameFunc):
+    def call_from(self, frame, iseq, args_w):
+        from rpyyarv import interp
+        return newbool(interp.method_frame(frame).w_block is not None)
 
-    def require(self, base, w_feature):
+
+class W_RequireRelative(W_FrameFunc):
+    def call_from(self, frame, iseq, args_w):
         from rpyyarv import interp
         from rpyyarv.frame import Frame
+        base = iseq.path
+        w_feature = args_w[0]
         if base == '':
             raise UnsupportedOperation('cannot infer basepath')
         feature = path_string(w_feature)
@@ -375,6 +379,8 @@ def install(w_class):
     w_class.add_method(integer_id, W_KernelInteger(integer_id, -1, True))
     loop_id = symbols.intern('loop')
     w_class.add_method(loop_id, W_Loop(loop_id, 0, True))
+    given_id = symbols.intern('block_given?')
+    w_class.add_method(given_id, W_BlockGiven(given_id, 0, True))
     require_id = symbols.intern('require_relative')
     w_class.add_method(require_id, W_RequireRelative(require_id, 1, True))
     now_id = symbols.intern('bench_now_ns')
