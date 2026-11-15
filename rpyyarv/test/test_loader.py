@@ -847,6 +847,9 @@ CRUBY_CASES = [
     ('array_last', 'a = [1, 2, 3]\n'
                    'puts a.last, a.last(2).inspect, a.last(0).inspect\n'
                    'puts a.last(5).inspect, [].last.inspect, [].last(2).inspect\n'),
+    ('kernel_loop', 'i = 0\nr = loop do\n  i += 1\n  next if i == 1\n'
+                    '  break i * 10 if i == 3\nend\nputs r, i\n'
+                    'def f\n  loop { return 7 }\nend\nputs f\n'),
     ('special_variable_not_run', 'x = 1\nputs $1, $& if x == 2\nputs x\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'

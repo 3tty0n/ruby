@@ -1678,3 +1678,9 @@ def test_float_to_i_is_refused_where_cruby_raises(source, msg,
 def test_array_last_refuses_a_negative_count(compile_source):
     expect_unsupported(loader.load_dump(compile_source('[1].last(-1)\n')),
                        None, 'negative array size')
+
+
+def test_loop_without_a_block_is_refused(compile_source):
+    expect_unsupported(loader.load_dump(compile_source('loop\n')), None,
+                       'loop without a block (an Enumerator) is not '
+                       'supported yet')
