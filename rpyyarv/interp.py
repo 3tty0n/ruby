@@ -8,6 +8,7 @@ from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Cref, Frame
 from rpyyarv.iseq import (W_Block, W_CallInfo, W_ConstPath, W_ISeq,
                           NO_BLOCK_ISEQ, tail_position)
+from rpyyarv.kernel import W_RequireRelative
 from rpyyarv.methods import W_CFunc, W_ISeqMethod
 from rpyyarv.objects import array as arraylib
 from rpyyarv.objects import hash as hashlib
@@ -157,6 +158,8 @@ def invoke(frame, iseq, w_ci, w_block, tail=False):
         args_w.append(frame.peek(recv_at + 1 + i))
         i += 1
     _drop(frame, recv_at)
+    if isinstance(w_method, W_RequireRelative):
+        return w_method.require(iseq.path, args_w[0])
     if not debug.is_enabled():
         return w_method.call(w_recv, args_w, w_block)
     debug.trace_enter(w_ci.mid, args_w)

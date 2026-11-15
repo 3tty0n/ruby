@@ -7,7 +7,7 @@ from rpyyarv.objects.string import W_String
 from rpyyarv.objects.transparent import describe_conversion, w_false, w_true
 
 
-def _path(w_path):
+def path_string(w_path):
     if not isinstance(w_path, W_String):
         raise UnsupportedOperation('no implicit conversion of %s into String'
                                    % describe_conversion(w_path))
@@ -17,7 +17,7 @@ def _path(w_path):
     return s
 
 
-def _dirname(s):
+def dirname_of(s):
     n = len(s)
     root = 0
     while root < n and s[root] == '/':
@@ -43,7 +43,7 @@ def _dirname(s):
 class W_FileExist(W_CFunc):
     def call(self, w_recv, args_w, w_block):
         try:
-            os.stat(_path(args_w[0]))
+            os.stat(path_string(args_w[0]))
         except OSError:
             return w_false
         return w_true
@@ -52,9 +52,9 @@ class W_FileExist(W_CFunc):
 class W_FileDirname(W_CFunc):
     def call(self, w_recv, args_w, w_block):
         w_path = args_w[0]
-        s = _path(w_path)
+        s = path_string(w_path)
         assert isinstance(w_path, W_String)
-        return W_String(_dirname(s), w_path.encoding)
+        return W_String(dirname_of(s), w_path.encoding)
 
 
 class W_FileNew(W_CFunc):

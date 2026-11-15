@@ -7,13 +7,15 @@ from rpyyarv import symbols
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.methods import W_CFunc
 from rpyyarv.objects import string as stringlib
+from rpyyarv.objects.file import dirname_of, path_string
 from rpyyarv.objects.klass import BOP_EQ
 from rpyyarv.objects.string import W_String
 from rpyyarv.objects.instance import W_Object
 from rpyyarv.objects.symbol import W_Symbol, newsymbol
 from rpyyarv.objects.transparent import (W_Integer, newbool, newint, w_false,
                                          w_nil, w_true)
-from rpyyarv.rlib import now_ns, str_to_fixnum
+from rpyyarv.rlib import (assert_str0, now_ns, rabspath, rjoin,
+                          str_to_fixnum)
 
 
 def write(s):
@@ -272,6 +274,47 @@ class W_KernelInteger(W_CFunc):
         return w_arg
 
 
+loaded_features = {}
+
+
+def load_file(path):
+    raise UnsupportedOperation('require_relative is not supported yet')
+
+
+class W_RequireRelative(W_CFunc):
+    def call(self, w_recv, args_w, w_block):
+        raise UnsupportedOperation(
+            'require_relative through send is not supported yet')
+
+    def require(self, base, w_feature):
+        from rpyyarv import interp
+        from rpyyarv.frame import Frame
+        if base == '':
+            raise UnsupportedOperation('cannot infer basepath')
+        feature = path_string(w_feature)
+        assert_str0(feature)
+        path = rabspath(rjoin(dirname_of(base), feature))
+        if path.endswith('.so') or path.endswith('.o'):
+            raise UnsupportedOperation(
+                'require_relative of an extension library is not supported')
+        key = path if path.endswith('.rb') else path + '.rb'
+        if key in loaded_features:
+            return w_false
+        try:
+            os.stat(key)
+        except OSError:
+            raise UnsupportedOperation('cannot load such file -- %s' % path)
+        loaded_features[key] = True
+        w_iseq = load_file(key)
+        top = Frame(w_iseq)
+        try:
+            interp.execute(w_iseq, top)
+        except interp.BlockReturn as e:
+            if e.home is not top:
+                raise
+        return w_true
+
+
 def install(w_class):
     puts_id = symbols.intern('puts')
     w_class.add_method(puts_id, W_Puts(puts_id, -1, True))  # Kernel#puts is private
@@ -283,6 +326,8 @@ def install(w_class):
     w_class.add_method(to_s_id, W_ToS(to_s_id, 0))
     integer_id = symbols.intern('Integer')
     w_class.add_method(integer_id, W_KernelInteger(integer_id, -1, True))
+    require_id = symbols.intern('require_relative')
+    w_class.add_method(require_id, W_RequireRelative(require_id, 1, True))
     now_id = symbols.intern('bench_now_ns')
     w_class.add_method(now_id, W_BenchNowNs(now_id, 0))
     for name, cls, arity in [('==', W_Equal, 1), ('!=', W_NotEqual, 1),

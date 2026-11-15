@@ -21,6 +21,7 @@ import pytest
 from rpyyarv import debug
 from rpyyarv import interp
 from rpyyarv import kernel
+from rpyyarv import loader
 from rpyyarv.objects import klass
 from rpyyarv.objects.klass import VersionTag, W_Class, w_object_class
 
@@ -41,12 +42,15 @@ def _isolate():
                              w_single and w_single.methods.methods.copy()))
     baseline_consts = w_object_class.constants_w.copy()
     saved_kernel_write = kernel.write
+    saved_load_file = kernel.load_file
     saved_debug_write = debug.write
     debug.reset()
     yield
     debug.reset()
     debug.write = saved_debug_write
     kernel.write = saved_kernel_write
+    kernel.load_file = saved_load_file
+    kernel.loaded_features.clear()
     for w_class, methods, redefined, w_single, single_methods in baseline:
         w_class.methods.methods = methods
         w_class.redefined = redefined
@@ -97,6 +101,13 @@ def compile_rb(ruby):
 def compile_source(ruby):
     """Compiles arbitrary Ruby source to the same ISeq dump text."""
     return lambda source: support.compile_source(source, ruby)
+
+
+@pytest.fixture
+def load_rb(ruby):
+    """Lets require_relative load a .rb through CRuby's compiler."""
+    kernel.load_file = lambda path: loader.load_dump(
+        support.compile_rb(path, ruby))
 
 
 @pytest.fixture(scope='session')

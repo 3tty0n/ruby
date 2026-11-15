@@ -11,7 +11,8 @@ try:
     from rpython.rlib.rfloat import formatd
     from rpython.rlib.rarithmetic import ovfcheck
     from rpython.rlib.rbigint import rbigint
-    from rpython.rlib.rstring import StringBuilder
+    from rpython.rlib.rstring import StringBuilder, assert_str0
+    from rpython.rlib.rpath import rabspath, rjoin
 
     def float_repr(x):
         return formatd(x, 'r', 0)
@@ -93,6 +94,12 @@ except ImportError:
 
     def str_to_fixnum(s):
         return _str_to_fixnum_ctypes(s)
+
+    def assert_str0(s):
+        assert '\x00' not in s
+
+    rabspath = os.path.abspath
+    rjoin = os.path.join
 
     def ovfcheck(r):
         import sys

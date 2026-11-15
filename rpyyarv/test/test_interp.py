@@ -19,6 +19,7 @@ from rpyyarv.objects.string import W_String
 from rpyyarv.objects.array import W_Array
 from rpyyarv.objects.regexp import W_Regexp
 from rpyyarv.objects.transparent import W_Fixnum, w_nil, w_true, w_false
+from rpyyarv.test import support
 from rpyyarv.test.support import asm, capture, expect_unsupported, run_dump
 
 
@@ -1572,3 +1573,56 @@ def test_a_bit_operation_is_refused_where_cruby_raises_or_unsupported(
     ("x = $'\n", "$' is not supported yet")])
 def test_a_special_variable_is_refused_when_run(source, msg, compile_source):
     expect_unsupported(loader.load_dump(compile_source(source)), None, msg)
+
+
+def _write_files(tmpdir, files):
+    for name, source in files:
+        tmpdir.join(name).write(source, ensure=True)
+    return str(tmpdir.join(files[0][0]))
+
+
+def test_require_relative_loads_each_file_once_as_cruby_does(
+        tmpdir, ruby, compile_rb, load_rb, out):
+    main = _write_files(tmpdir, [
+        ('main.rb', 'puts require_relative("a")\n'
+                    'puts require_relative("a.rb")\n'
+                    'puts require_relative("./sub/../a")\n'
+                    'puts require_relative("sub/b")\n'
+                    'puts A, B\n'
+                    'puts require_relative("c")\n'
+                    'puts require_relative("d")\n'
+                    'puts require_relative("x.txt")\n'),
+        ('a.rb', 'A = 1\nputs "in a"\n'),
+        ('sub/b.rb', 'B = 2\nputs require_relative("../a")\n'
+                     'puts require_relative("b2")\n'),
+        ('sub/b2.rb', 'puts "in b2"\n'),
+        ('c.rb', 'puts "in c"\nputs require_relative("main2")\n'
+                 '[1].each { return }\nputs "not reached"\n'),
+        ('main2.rb', 'puts require_relative("c")\n'),
+        ('d.rb', 'puts "in d"\nreturn\nputs "not reached"\n'),
+        ('x.txt.rb', 'puts "in x.txt.rb"\n')])
+    run_dump(compile_rb(main))
+    assert out.text == support.run_ruby_file(main, ruby)
+
+
+@pytest.mark.parametrize('source, msg', [
+    ('require_relative("nothere")\n', 'cannot load such file -- %s/nothere'),
+    ('require_relative("x.so")\n',
+     'require_relative of an extension library is not supported'),
+    ('require_relative(1)\n', 'no implicit conversion of Integer into String'),
+    ('require_relative("a\\0")\n', 'path name contains null byte'),
+    ('send(:require_relative, "a")\n',
+     'require_relative through send is not supported yet')])
+def test_require_relative_is_refused_where_cruby_raises_or_unsupported(
+        source, msg, tmpdir, compile_rb, load_rb):
+    main = _write_files(tmpdir, [('main.rb', source), ('a.rb', '')])
+    expect_unsupported(loader.load_dump(compile_rb(main)), None,
+                       msg.replace('%s', str(tmpdir)))
+
+
+def test_require_relative_without_a_file_cannot_infer_basepath(
+        compile_source):
+    text = compile_source('require_relative("a")\n')
+    header, rest = text.split('\n', 1)
+    text = '\t'.join(header.split('\t')[:3] + ['']) + '\n' + rest
+    expect_unsupported(loader.load_dump(text), None, 'cannot infer basepath')
