@@ -68,6 +68,10 @@ int rpyyarv_format_fixed(char *buf, size_t size, int prec, double x);
    0 for an invalid String, 2 for a Bignum. */
 int rpyyarv_str_to_fixnum(const char *ptr, long len, long *out);
 
+/* RubyVM::InstructionSequence.compile_file(path), guarded by rb_protect.
+   *state is non-zero on raise. */
+uintptr_t rpyyarv_compile_file(const char *path, int *state);
+
 #ifdef __cplusplus
 }
 #endif

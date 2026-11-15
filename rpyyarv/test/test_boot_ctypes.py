@@ -41,6 +41,7 @@ SIGNATURES = {
     "rpyyarv_num2dbl": ([VALUE], ctypes.c_double),
     "rpyyarv_hash_aref": ([VALUE, ctypes.c_char_p], VALUE),
     "rpyyarv_sym_cstr": ([VALUE], ctypes.c_char_p),
+    "rpyyarv_compile_file": ([ctypes.c_char_p, INTP], VALUE),
 }
 
 
@@ -213,3 +214,22 @@ def test_front_end_helpers(booted):
     """The shim calls bootiseq.py makes, exercised without RPython."""
     lib, call0, ary, script = booted
     check_frontend_helpers(lib, call0, ary, script)
+
+
+def test_compile_file_gives_a_top_iseq_at_the_real_path(booted, tmpdir):
+    lib, call0, _, script = booted
+    state = ctypes.c_int(0)
+    iseqw = lib.rpyyarv_compile_file(script.encode(), ctypes.byref(state))
+    assert not state.value
+    ary = call0(iseqw, "to_a")
+    assert sym(lib, lib.rpyyarv_ary_entry(ary, to_a_layout.I_TYPE)) == "top"
+    path = lib.rpyyarv_cstr(call0(iseqw, "absolute_path")).decode()
+    assert path == os.path.realpath(script)
+
+    missing = str(tmpdir.join("missing.rb"))
+    lib.rpyyarv_compile_file(missing.encode(), ctypes.byref(state))
+    assert state.value
+    bad = tmpdir.join("bad.rb")
+    bad.write("def\n")
+    lib.rpyyarv_compile_file(str(bad).encode(), ctypes.byref(state))
+    assert state.value

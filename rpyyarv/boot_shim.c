@@ -191,3 +191,24 @@ rpyyarv_str_to_fixnum(const char *ptr, long len, long *out)
     *out = FIX2LONG(v);
     return 1;
 }
+
+static VALUE
+compile_file_body(VALUE path)
+{
+    VALUE klass = rb_path2class("RubyVM::InstructionSequence");
+    return rb_funcall(klass, rb_intern("compile_file"), 1, path);
+}
+
+uintptr_t
+rpyyarv_compile_file(const char *path, int *state)
+{
+    *state = 0;
+    VALUE v = rb_protect(compile_file_body, rb_str_new_cstr(path), state);
+    if (*state) {
+        rb_set_errinfo(Qnil);
+        return (uintptr_t)Qnil;
+    }
+    /* Pinned like the main script's wrapper, once per required file. */
+    rb_gc_register_mark_object(v);
+    return (uintptr_t)v;
+}

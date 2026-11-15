@@ -14,12 +14,20 @@ from rpyyarv import boot
 from rpyyarv import bootiseq
 from rpyyarv import debug
 from rpyyarv import interp
+from rpyyarv import kernel
 from rpyyarv import loader
 from rpyyarv import symbols
 from rpyyarv.objects.klass import w_object_class
 from rpyyarv.options import configure_options
 from rpyyarv.error import RPyYarvError
 from rpyyarv.rlib import StackOverflow, check_stack_overflow
+
+
+def load_file(path):
+    return loader.load(bootiseq.load(boot.compile_file(path)))
+
+
+kernel.load_file = load_file
 
 
 def entry_point(argv):

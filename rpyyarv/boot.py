@@ -92,6 +92,7 @@ rb_gc_enable = _ext('rb_gc_enable', [], VALUE)
 rb_get_argv = _ext('rb_get_argv', [], VALUE)
 rb_str_to_fixnum = _ext('rpyyarv_str_to_fixnum',
                         [rffi.CCHARP, rffi.LONG, rffi.LONGP], rffi.INT)
+rb_compile_file = _ext('rpyyarv_compile_file', [rffi.CCHARP, INTP], VALUE)
 
 
 class RubyError(Exception):
@@ -206,6 +207,16 @@ def str_to_fixnum(s):
             status = rb_str_to_fixnum(c_s, rffi.cast(rffi.LONG, len(s)), out)
         return (rffi.cast(lltype.Signed, status),
                 rffi.cast(lltype.Signed, out[0]))
+
+
+def compile_file(path):
+    with lltype.scoped_alloc(INTP.TO, 1) as state:
+        state[0] = rffi.cast(rffi.INT, 0)
+        with rffi.scoped_str2charp(path) as c_path:
+            v = rb_compile_file(c_path, state)
+        if rffi.cast(lltype.Signed, state[0]) != 0:
+            raise RubyError('compile_file')
+        return v
 
 
 def boot(argv):
