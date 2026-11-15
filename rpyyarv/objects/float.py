@@ -6,11 +6,12 @@ from rpyyarv.methods import W_CFunc
 from rpyyarv.objects.base import W_Root
 from rpyyarv.objects.klass import w_float_class
 from rpyyarv.objects.numeric import W_NumericOp, W_Self
-from rpyyarv.objects.transparent import newbool, newint, w_nil
-from rpyyarv.rlib import float_repr
+from rpyyarv.objects.transparent import newbig, newbool, newint, w_nil
+from rpyyarv.rlib import float_repr, rbigint
 
 DBL_DIG = 15
 INF = float('inf')
+TWO_63 = 9223372036854775808.0
 
 
 class W_Float(W_Root):
@@ -96,6 +97,20 @@ class W_Abs(W_CFunc):
         return W_Float(math.fabs(_floatval(w_recv)))
 
 
+class W_ToI(W_CFunc):
+    def call(self, w_recv, args_w, w_block):
+        x = _floatval(w_recv)
+        if math.isnan(x):
+            raise UnsupportedOperation('NaN (FloatDomainError)')
+        if math.isinf(x):
+            raise UnsupportedOperation('%s (FloatDomainError)'
+                                       % ('Infinity' if x > 0.0
+                                          else '-Infinity'))
+        if -TWO_63 <= x < TWO_63:
+            return newint(int(x))
+        return newbig(rbigint.fromfloat(x))
+
+
 class W_Neg(W_CFunc):
     def call(self, w_recv, args_w, w_block):
         return W_Float(-_floatval(w_recv))
@@ -157,7 +172,8 @@ def w_pow(w_x, w_y):
 
 
 def install(w_class):
-    for name, cls in [('to_f', W_Self), ('abs', W_Abs), ('magnitude', W_Abs),
+    for name, cls in [('to_f', W_Self), ('to_i', W_ToI), ('abs', W_Abs),
+                      ('magnitude', W_Abs),
                       ('-@', W_Neg), ('zero?', W_IsZero),
                       ('negative?', W_IsNegative), ('positive?', W_IsPositive),
                       ('finite?', W_IsFinite), ('infinite?', W_IsInfinite)]:

@@ -1664,3 +1664,12 @@ def test_each_index_without_a_block_is_refused(compile_source):
      'E.new is not supported yet')])
 def test_creating_an_exception_is_refused(source, msg, compile_source):
     expect_unsupported(loader.load_dump(compile_source(source)), None, msg)
+
+
+@pytest.mark.parametrize('source, msg', [
+    ('(0.0 / 0.0).to_i\n', 'NaN (FloatDomainError)'),
+    ('(1.0 / 0.0).to_i\n', 'Infinity (FloatDomainError)'),
+    ('(-1.0 / 0.0).to_i\n', '-Infinity (FloatDomainError)')])
+def test_float_to_i_is_refused_where_cruby_raises(source, msg,
+                                                  compile_source):
+    expect_unsupported(loader.load_dump(compile_source(source)), None, msg)

@@ -1,7 +1,7 @@
 import math
 
 from rpyyarv.error import UnsupportedOperation
-from rpyyarv.objects.float import W_Float, w_pow
+from rpyyarv.objects.float import TWO_63, W_Float, w_pow
 from rpyyarv.objects.klass import w_float_class, w_integer_class
 from rpyyarv.objects.string import W_String, concat2
 from rpyyarv.objects.transparent import (W_Bignum, W_Integer, bigint_of,
@@ -10,7 +10,6 @@ from rpyyarv.rlib import ovfcheck, rbigint
 
 INF = float('inf')
 NAN = float('nan')
-TWO_63 = 9223372036854775808.0
 UNORDERED = 2
 
 # Interface contract C2: wrapped in, wrapped out. A Float operand makes both

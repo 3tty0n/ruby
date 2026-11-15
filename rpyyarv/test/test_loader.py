@@ -840,6 +840,10 @@ CRUBY_CASES = [
                        '    @m = m\n  end\nend\n'
                        'puts E, StandardError, Exception\n'
                        'class E\n  def f\n    1\n  end\nend\n'),
+    ('float_to_i', 'puts 1.9.to_i, -1.9.to_i, 0.0.to_i, -0.0.to_i\n'
+                   'puts 1e20.to_i, -1e20.to_i, 4.611686018427388e18.to_i\n'
+                   'puts 9.223372036854776e18.to_i, -9.223372036854776e18.to_i\n'
+                   'puts 1e300.to_i.to_s.size, 2.5.to_i + 1\n'),
     ('special_variable_not_run', 'x = 1\nputs $1, $& if x == 2\nputs x\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'
