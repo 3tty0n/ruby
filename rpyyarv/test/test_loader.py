@@ -836,6 +836,10 @@ CRUBY_CASES = [
                 'puts (-4611686018427387904).equal?(-4611686018427387904)\n'
                 's = "a"\nputs s.equal?(s), "a".equal?("a")\n'
                 'y = 2 ** 64\nputs y.equal?(y), y.equal?(2 ** 64)\n'),
+    ('standard_error', 'class E < StandardError\n  def initialize(m)\n'
+                       '    @m = m\n  end\nend\n'
+                       'puts E, StandardError, Exception\n'
+                       'class E\n  def f\n    1\n  end\nend\n'),
     ('special_variable_not_run', 'x = 1\nputs $1, $& if x == 2\nputs x\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'

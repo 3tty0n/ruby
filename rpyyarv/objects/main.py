@@ -5,8 +5,8 @@ from rpyyarv import symbols
 from rpyyarv import kernel
 from rpyyarv.objects.base import W_Root
 from rpyyarv.objects.klass import (W_Class, w_array_class, w_class_class,
-                                   w_enumerator_class, w_false_class,
-                                   w_file_class, w_float_class,
+                                   w_enumerator_class, w_exception_class,
+                                   w_false_class, w_file_class, w_float_class,
                                    w_frozen_core_class,
                                    w_hash_class,
                                    w_integer_class, w_math_module,
@@ -14,10 +14,12 @@ from rpyyarv.objects.klass import (W_Class, w_array_class, w_class_class,
                                    w_numeric_class, w_object_class,
                                    w_proc_class, w_process_module,
                                    w_range_class, w_regexp_class,
+                                   w_standard_error_class,
                                    w_string_class, w_symbol_class,
                                    w_true_class)
 from rpyyarv.objects import array as arraylib
 from rpyyarv.objects import enumerator as enumeratorlib
+from rpyyarv.objects import exception as exceptionlib
 from rpyyarv.objects import file as filelib
 from rpyyarv.objects import float as floatlib
 from rpyyarv.objects import hash as hashlib
@@ -105,13 +107,15 @@ numericlib.install_operators(w_float_class)
 mathmodule.install(w_math_module)
 processmodule.install(w_process_module)
 filelib.install(w_file_class)
+exceptionlib.install(w_exception_class)
 
 for _w_class in (w_object_class, w_class_class, w_numeric_class,
                  w_integer_class, w_float_class, w_string_class,
                  w_symbol_class, w_array_class, w_hash_class, w_range_class,
                  w_enumerator_class, w_regexp_class, w_nil_class,
                  w_true_class, w_false_class, w_module_class, w_math_module,
-                 w_proc_class, w_process_module, w_file_class):
+                 w_proc_class, w_process_module, w_file_class,
+                 w_exception_class, w_standard_error_class):
     w_object_class.set_const(symbols.intern(_w_class.name), _w_class)
 w_object_class.set_const(symbols.intern('RUBY_ENGINE'),
                          stringlib.W_String('ruby', frozen=True))

@@ -1656,3 +1656,11 @@ def test_each_index_without_a_block_is_refused(compile_source):
     expect_unsupported(loader.load_dump(compile_source('[1].each_index\n')),
                        None, 'each_index without a block (an Enumerator) '
                        'is not supported yet')
+
+
+@pytest.mark.parametrize('source, msg', [
+    ('StandardError.new\n', 'StandardError.new is not supported yet'),
+    ('class E < StandardError\nend\nE.new(1)\n',
+     'E.new is not supported yet')])
+def test_creating_an_exception_is_refused(source, msg, compile_source):
+    expect_unsupported(loader.load_dump(compile_source(source)), None, msg)

@@ -22,7 +22,8 @@ from rpyyarv.objects.klass import (BOP_AREF, BOP_ASET, BOP_DIV, BOP_EMPTY_P,
                                    BOP_EQ, BOP_GE, BOP_GT, BOP_LE, BOP_LENGTH,
                                    BOP_LT, BOP_MINUS, BOP_MOD, BOP_MULT,
                                    BOP_NEQ, BOP_PLUS, BOP_SIZE, W_Class,
-                                   w_array_class, w_object_class,
+                                   w_array_class, w_exception_class,
+                                   w_object_class, w_standard_error_class,
                                    w_string_class)
 from rpyyarv.objects.transparent import W_Integer, newbool, newint, w_nil
 from rpyyarv.rlib import JitDriver, elidable, promote, unroll_safe
@@ -465,7 +466,9 @@ def _define_class(w_cbase, mid, w_super, flags):
         return w_class
     if w_super is None:
         w_super = w_object_class
-    if w_super.builtin and w_super is not w_object_class:
+    if (w_super.builtin and w_super is not w_object_class
+            and w_super is not w_exception_class
+            and w_super is not w_standard_error_class):
         raise UnsupportedOperation(
             'subclassing the built-in class %s is not supported yet'
             % w_super.name)
