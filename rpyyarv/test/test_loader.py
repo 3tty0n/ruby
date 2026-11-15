@@ -795,6 +795,14 @@ CRUBY_CASES = [
                       'ns = Process.clock_gettime(c, :nanosecond)\n'
                       'puts ns / 1000000 >= ms, ns / 1000000 - ms < 1000\n'
                       'puts Process.clock_gettime(c, nil) * 1e9 <= Process.clock_gettime(c, :nanosecond) + 1000\n'),
+    ('file', 'puts File.dirname("/a/b"), File.dirname("a/b/c"), File.dirname("a/b/")\n'
+             'puts File.dirname("/"), File.dirname("//a"), File.dirname("///a/b")\n'
+             'puts File.dirname("a"), File.dirname("a/"), File.dirname("a//b")\n'
+             'puts File.dirname(""), File.dirname("/a/b//"), File.dirname("./x")\n'
+             'puts File.dirname("\u00e9/f"), File.dirname("\u00e9/f").length\n'
+             'd = File.dirname("a/b")\nd << "c"\nputs d\n'
+             'puts File.exist?("/"), File.exist?("/nonexistent-rpyyarv")\n'
+             'puts File.exist?(""), File.exist?("#{File.dirname("/tmp/x")}/")\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'
                     'def c(&b)\n  b.call(2)\nend\nputs c { |x| x * 10 }\n'

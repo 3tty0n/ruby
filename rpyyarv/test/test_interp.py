@@ -1108,6 +1108,17 @@ def test_clock_gettime_is_refused_where_unsupported(source, msg,
 
 
 @pytest.mark.parametrize('source, msg', [
+    ('File.dirname(1)\n', 'no implicit conversion of Integer into String'),
+    ('File.exist?(nil)\n', 'no implicit conversion of nil into String'),
+    ('File.dirname("a\\0/b")\n', 'path name contains null byte'),
+    ('File.exist?("a\\0")\n', 'path name contains null byte'),
+    ('File.new("x")\n', 'File.new is not supported yet')])
+def test_a_file_call_is_refused_where_unsupported(source, msg,
+                                                  compile_source):
+    expect_unsupported(loader.load_dump(compile_source(source)), None, msg)
+
+
+@pytest.mark.parametrize('source, msg', [
     ('class Foo\n  def initialize\n  end\nend\nFoo.new.initialize\n',
      "private method 'initialize' called for #<Foo>"),
     ('class Foo\n  def initialize(a, b)\n  end\nend\nFoo.new(1)\n',
