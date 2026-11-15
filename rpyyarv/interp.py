@@ -374,7 +374,7 @@ def global_entry(mid):
     return w_var
 
 
-def _uninitialized_constant(w_scope, mid):
+def uninitialized_constant(w_scope, mid):
     name = symbols.name_of(mid)
     if w_scope is not w_object_class:
         name = w_scope.name + '::' + name
@@ -392,7 +392,7 @@ def _lexical_const(cref, mid):
     w_class = _const_base(cref)
     w_value = w_class.find_const_in_ancestors(mid, False)
     if w_value is None:
-        raise _uninitialized_constant(w_class, mid)
+        raise uninitialized_constant(w_class, mid)
     return w_value
 
 
@@ -412,7 +412,7 @@ def _const(cref, w_path):
         w_value = w_scope.find_const_in_ancestors(
             mid, w_scope is not w_object_class)
         if w_value is None:
-            raise _uninitialized_constant(w_scope, mid)
+            raise uninitialized_constant(w_scope, mid)
         w_scope = w_value
         i += 1
     return w_scope

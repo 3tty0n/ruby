@@ -1068,7 +1068,27 @@ def test_a_class_definition_is_refused(source, msg, compile_source):
     ('class Foo\n  puts X\nend\n', 'uninitialized constant Foo::X'),
     ('class Foo\nend\nputs Foo::Array\n',
      'uninitialized constant Foo::Array'),
-    ('X = 1\nY = X::Z\n', '1 is not a class/module')])
+    ('X = 1\nY = X::Z\n', '1 is not a class/module'),
+    ('Object.const_get("Nope")\n', 'uninitialized constant Nope'),
+    ('class Foo\nend\nFoo.const_get(:Nope)\n',
+     'uninitialized constant Foo::Nope'),
+    ('Object.const_get("a")\n', 'wrong constant name a'),
+    ('Object.const_get("Foo?")\n', 'wrong constant name Foo?'),
+    ('Object.const_get(1)\n', 'no implicit conversion of Integer into String'),
+    ('Math.const_get("Nope")\n', 'uninitialized constant Math::Nope'),
+    ('class Foo\nend\nObject.const_get("Foo::String")\n',
+     'uninitialized constant Foo::String'),
+    ('Object.const_get("Nope::Y")\n', 'uninitialized constant Nope'),
+    ('X = 5\nObject.const_get("X::Y")\n',
+     'X::Y does not refer to class/module'),
+    ('Object.const_get("Math::pi")\n', 'wrong constant name pi'),
+    ('Object.const_get("A:B")\n', 'wrong constant name A:B'),
+    ('Object.const_get("Math::")\n', 'wrong constant name Math::'),
+    ('Object.const_get("::")\n', 'wrong constant name ::'),
+    ('Object.const_get("Math:::PI")\n', 'wrong constant name Math:::PI'),
+    ('Object.const_get(:"Math::PI")\n', 'wrong constant name Math::PI'),
+    ('Object.const_get("\u00c9a")\n',
+     'const_get of \xc3\x89a is not supported yet')])
 def test_a_constant_lookup_is_refused(source, msg, compile_source):
     expect_unsupported(loader.load_dump(compile_source(source)), None, msg)
 

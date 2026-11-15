@@ -776,6 +776,14 @@ CRUBY_CASES = [
                         'puts "DeltaBlue".downcase, "CD".downcase, "a_XYZ 1".downcase\n'
                         's = "AB".downcase\ns << "c"\nputs s\n'
                         'puts ("A" + 200.chr).downcase.unpack("c*").inspect\n'),
+    ('const_get', 'class Richards\n  Z = 2\nend\nX = 5\n'
+                  'puts Object.const_get("Richards"), Object.const_get(:Richards)\n'
+                  'puts Object.const_get("Integer"), Object.const_get("X")\n'
+                  'puts Richards.const_get("Z"), Richards.const_get("String")\n'
+                  'puts Object.const_get("Richards").new.class\n'
+                  'puts Object.const_get("Richards::Z"), Object.const_get("::Richards::Z")\n'
+                  'puts Object.const_get("::String"), Richards.const_get("Math::PI")\n'
+                  'puts Math.const_get("PI"), Math.const_get(:Integer)\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'
                     'def c(&b)\n  b.call(2)\nend\nputs c { |x| x * 10 }\n'

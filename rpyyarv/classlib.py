@@ -11,9 +11,11 @@ from rpyyarv.objects.array import W_Array
 from rpyyarv.objects.instance import W_Object
 from rpyyarv.objects.klass import (W_Class, w_array_class,
                                    w_frozen_core_class, w_object_class)
+from rpyyarv.objects import string as stringlib
 from rpyyarv.objects.string import W_String
 from rpyyarv.objects.symbol import W_Symbol, newsymbol
-from rpyyarv.objects.transparent import w_false, w_nil, w_true
+from rpyyarv.objects.transparent import (describe_conversion, w_false,
+                                         w_nil, w_true)
 
 INITIALIZE = symbols.intern('initialize')
 
@@ -163,9 +165,83 @@ class W_ModuleCaseEqual(W_CFunc):
         return w_false
 
 
+def _is_const_name(name):
+    if not name or not 'A' <= name[0] <= 'Z':
+        return False
+    for c in name:
+        if not (c.isalnum() or c == '_'):
+            return False
+    return True
+
+
+def _wrong_constant_name(name):
+    return UnsupportedOperation('wrong constant name %s' % name)
+
+
+def _const_from(w_mod, mid, exclude):
+    from rpyyarv import interp
+    exclude = exclude and w_mod is not w_object_class
+    w_value = w_mod.find_const_in_ancestors(mid, exclude)
+    if w_value is None and not exclude and w_mod.is_module:
+        w_value = w_object_class.find_const(mid)
+    if w_value is None:
+        raise interp.uninitialized_constant(w_mod, mid)
+    return w_value
+
+
+class W_ConstGet(W_CFunc):
+    def call(self, w_recv, args_w, w_block):
+        assert isinstance(w_recv, W_Class)
+        w_name = args_w[0]
+        if isinstance(w_name, W_Symbol):
+            name = symbols.name_of(w_name.mid)
+        elif isinstance(w_name, W_String):
+            name = w_name.str_w()
+        else:
+            raise UnsupportedOperation(
+                'no implicit conversion of %s into String'
+                % describe_conversion(w_name))
+        if not stringlib.is_ascii(name):
+            raise UnsupportedOperation(
+                'const_get of %s is not supported yet' % name)
+        if isinstance(w_name, W_Symbol):
+            if not _is_const_name(name):
+                raise _wrong_constant_name(name)
+            return _const_from(w_recv, w_name.mid, False)
+        n = len(name)
+        if n == 0:
+            raise _wrong_constant_name(name)
+        w_mod = w_recv
+        i = 0
+        if n > 2 and name.startswith('::'):
+            w_mod = w_object_class
+            i = 2
+        while i < n:
+            j = name.find(':', i)
+            if j < 0:
+                j = n
+            if j == i:
+                raise _wrong_constant_name(name)
+            part = name[i:j]
+            if j < n:
+                if j + 2 >= n or name[j + 1] != ':':
+                    raise _wrong_constant_name(name)
+                j += 2
+            if not isinstance(w_mod, W_Class):
+                raise UnsupportedOperation(
+                    '%s does not refer to class/module' % name)
+            if not _is_const_name(part):
+                raise _wrong_constant_name(part)
+            w_mod = _const_from(w_mod, symbols.intern(part), i > 0)
+            i = j
+        return w_mod
+
+
 def install_module(w_class):
     mid = symbols.intern('===')
     w_class.add_method(mid, W_ModuleCaseEqual(mid, 1))
+    mid = symbols.intern('const_get')
+    w_class.add_method(mid, W_ConstGet(mid, 1))
 
 
 def install_object(w_class):
