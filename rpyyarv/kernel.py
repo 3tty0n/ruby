@@ -8,12 +8,13 @@ from rpyyarv.error import UnsupportedOperation
 from rpyyarv.methods import W_CFunc
 from rpyyarv.objects import string as stringlib
 from rpyyarv.objects.file import dirname_of, path_string
+from rpyyarv.objects.float import W_Float
 from rpyyarv.objects.klass import BOP_EQ
 from rpyyarv.objects.string import W_String
 from rpyyarv.objects.instance import W_Object
 from rpyyarv.objects.symbol import W_Symbol, newsymbol
-from rpyyarv.objects.transparent import (W_Integer, newbool, newint, w_false,
-                                         w_nil, w_true)
+from rpyyarv.objects.transparent import (W_Fixnum, W_Integer, newbool, newint,
+                                         w_false, w_nil, w_true)
 from rpyyarv.rlib import (assert_str0, now_ns, rabspath, rjoin,
                           str_to_fixnum)
 
@@ -108,9 +109,35 @@ class W_BenchNowNs(W_CFunc):
     def call(self, w_recv, args_w, w_block):
         return newint(now_ns())
 
+FIXNUM_MIN = -(1 << 62)
+FIXNUM_MAX = (1 << 62) - 1
+
+
 class W_Equal(W_CFunc):
     def call(self, w_recv, args_w, w_block):
-        return newbool(w_recv is args_w[0])
+        w_other = args_w[0]
+        if w_recv is w_other:
+            return w_true
+        if isinstance(w_recv, W_Fixnum) and isinstance(w_other, W_Fixnum):
+            value = w_recv.int_w()
+            if value == w_other.int_w():
+                if FIXNUM_MIN <= value <= FIXNUM_MAX:
+                    return w_true
+                raise UnsupportedOperation(
+                    '%s of %d, a Bignum in CRuby, is not supported yet'
+                    % (symbols.name_of(self.mid), value))
+        elif isinstance(w_recv, W_Float) and isinstance(w_other, W_Float):
+            if w_recv.floatval == w_other.floatval:
+                raise UnsupportedOperation(
+                    '%s of two Floats is not supported yet'
+                    % symbols.name_of(self.mid))
+        elif isinstance(w_recv, W_String) and isinstance(w_other, W_String):
+            if (w_recv.frozen and w_other.frozen
+                    and w_recv.str_w() == w_other.str_w()):
+                raise UnsupportedOperation(
+                    '%s of two frozen Strings is not supported yet'
+                    % symbols.name_of(self.mid))
+        return w_false
 
 
 class W_NotEqual(W_CFunc):
@@ -334,6 +361,7 @@ def install(w_class):
                              ('!', W_Not, 0), ('dup', W_Dup, 0),
                              ('clone', W_Dup, 0), ('send', W_Send, -1),
                              ('__send__', W_Send, -1),
+                             ('equal?', W_Equal, 1),
                              ('class', W_ObjectClass, 0)]:
         mid = symbols.intern(name)
         w_class.add_method(mid, cls(mid, arity))

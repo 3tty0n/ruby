@@ -1640,3 +1640,13 @@ def test_require_relative_without_a_file_cannot_infer_basepath(
 def test_optional_parameters_are_refused_where_cruby_raises_or_unsupported(
         source, msg, compile_source):
     expect_unsupported(loader.load_dump(compile_source(source)), None, msg)
+
+
+@pytest.mark.parametrize('source, msg', [
+    ('x = 4611686018427387903 + 1\nx.equal?(4611686018427387903 + 1)\n',
+     'equal? of 4611686018427387904, a Bignum in CRuby, is not supported yet'),
+    ('1.5.equal?(1.5)\n', 'equal? of two Floats is not supported yet'),
+    ('# frozen_string_literal: true\n"a".equal?("a")\n',
+     'equal? of two frozen Strings is not supported yet')])
+def test_equal_is_refused_where_unsupported(source, msg, compile_source):
+    expect_unsupported(loader.load_dump(compile_source(source)), None, msg)

@@ -824,6 +824,14 @@ CRUBY_CASES = [
                         'puts k, k(5), k(5, 1)\n'
                         'def t(n, acc = 0)\n  return acc if n == 0\n'
                         '  t(n - 1, acc + n)\nend\nputs t(10)\n'),
+    ('equal_p', 'o = Object.new\n'
+                'puts o.equal?(o), o.equal?(Object.new), 1.equal?(1)\n'
+                'puts nil.equal?(nil), :a.equal?(:a), 1.equal?(1.0)\n'
+                'x = 4611686018427387903\n'
+                'puts x.equal?(4611686018427387903)\n'
+                'puts (-4611686018427387904).equal?(-4611686018427387904)\n'
+                's = "a"\nputs s.equal?(s), "a".equal?("a")\n'
+                'y = 2 ** 64\nputs y.equal?(y), y.equal?(2 ** 64)\n'),
     ('special_variable_not_run', 'x = 1\nputs $1, $& if x == 2\nputs x\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'
