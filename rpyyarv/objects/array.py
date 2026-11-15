@@ -370,6 +370,20 @@ class W_First(W_CFunc):
         return W_Array(w_recv.items()[:_size_of(args_w[0])])
 
 
+class W_Last(W_CFunc):
+    def call(self, w_recv, args_w, w_block):
+        assert isinstance(w_recv, W_Array)
+        if len(args_w) > 1:
+            raise arity_error('last', len(args_w), '0..1')
+        if len(args_w) == 0:
+            return aref(w_recv, -1)
+        items_w = w_recv.items()
+        start = len(items_w) - _size_of(args_w[0])
+        if start < 0:
+            start = 0
+        return W_Array(items_w[start:])
+
+
 class W_Push(W_CFunc):
     @unroll_safe
     def call(self, w_recv, args_w, w_block):
@@ -575,6 +589,7 @@ def install(w_class):
     init_id = symbols.intern('initialize')
     w_class.add_method(init_id, W_ArrayInitialize(init_id, -1, True))
     for name, cls, arity in [('at', W_At, 1), ('first', W_First, -1),
+                             ('last', W_Last, -1),
                              ('push', W_Push, -1), ('pop', W_Pop, -1),
                              ('shift', W_Shift, -1),
                              ('insert', W_Insert, -1),

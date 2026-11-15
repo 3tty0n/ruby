@@ -1673,3 +1673,8 @@ def test_creating_an_exception_is_refused(source, msg, compile_source):
 def test_float_to_i_is_refused_where_cruby_raises(source, msg,
                                                   compile_source):
     expect_unsupported(loader.load_dump(compile_source(source)), None, msg)
+
+
+def test_array_last_refuses_a_negative_count(compile_source):
+    expect_unsupported(loader.load_dump(compile_source('[1].last(-1)\n')),
+                       None, 'negative array size')
