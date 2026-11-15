@@ -580,6 +580,15 @@ def execute(iseq, frame):
             mid = code[pc]
             pc += 1
             global_entry(mid).w_value = frame.pop()
+        elif opcode == insns.GETSPECIAL:
+            kind = code[pc]
+            if kind & 1:
+                name = '$' + chr(kind >> 1)
+            elif kind != 0:
+                name = '$%d' % (kind >> 1)
+            else:
+                name = 'a flip-flop'
+            raise UnsupportedOperation('%s is not supported yet' % name)
         elif opcode == insns.DUP:
             w_x = frame.pop()
             frame.push(w_x)

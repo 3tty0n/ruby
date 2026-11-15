@@ -809,6 +809,7 @@ CRUBY_CASES = [
              'd = File.dirname("a/b")\nd << "c"\nputs d\n'
              'puts File.exist?("/"), File.exist?("/nonexistent-rpyyarv")\n'
              'puts File.exist?(""), File.exist?("#{File.dirname("/tmp/x")}/")\n'),
+    ('special_variable_not_run', 'x = 1\nputs $1, $& if x == 2\nputs x\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'
                     'def c(&b)\n  b.call(2)\nend\nputs c { |x| x * 10 }\n'

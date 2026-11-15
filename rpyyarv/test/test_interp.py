@@ -1563,3 +1563,12 @@ def test_a_break_or_catch_is_refused_where_unsupported(source, msg,
 def test_a_bit_operation_is_refused_where_cruby_raises_or_unsupported(
         source, msg, compile_source):
     expect_unsupported(loader.load_dump(compile_source(source)), None, msg)
+
+
+@pytest.mark.parametrize('source, msg', [
+    ('x = $1\n', '$1 is not supported yet'),
+    ('x = $12\n', '$12 is not supported yet'),
+    ('x = $&\n', '$& is not supported yet'),
+    ("x = $'\n", "$' is not supported yet")])
+def test_a_special_variable_is_refused_when_run(source, msg, compile_source):
+    expect_unsupported(loader.load_dump(compile_source(source)), None, msg)

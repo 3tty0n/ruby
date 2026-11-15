@@ -36,6 +36,7 @@ EMIT = {
     'setinstancevariable': [0],
     'getglobal': [0],
     'setglobal': [0],
+    'getspecial': [1],      # key dropped: refused when run, as no $~ is kept
     'dup': [],
     'pop': [],
     'swap': [],
