@@ -850,6 +850,18 @@ CRUBY_CASES = [
     ('kernel_loop', 'i = 0\nr = loop do\n  i += 1\n  next if i == 1\n'
                     '  break i * 10 if i == 3\nend\nputs r, i\n'
                     'def f\n  loop { return 7 }\nend\nputs f\n'),
+    ('string_aref_range', 's = "h\u00e9llo"\n'
+                          'puts s[1..2], s[1...2], s[-3..], s[..1]\n'
+                          'puts s[5..].size, s[6..] == nil, s[2..-1]\n'
+                          'puts s[2..-9].size, s[3..1].size, s[0..100]\n'
+                          'puts s[-6..2] == nil, s[nil..nil], s.slice(1..1)\n'
+                          'puts "abc"[0...-1], "abc"[1...], "abc"[3..].size\n'
+                          'puts "abc"[1.5..2], "abc"[nil..1.9], "abc"[-1.5..]\n'
+                          'puts "abc"[0.0...2.0], "abc"[1.9...2.9]\n'),
+    ('string_aref_range_binary', '# encoding: ascii-8bit\n'
+                                 's = "h\\xC3\\xA9llo"\n'
+                                 'puts s[1..2].size, s[1..2] == "\\xC3\\xA9"\n'
+                                 'puts s[-3..], s[6..] == nil, s[0...-1].size\n'),
     ('special_variable_not_run', 'x = 1\nputs $1, $& if x == 2\nputs x\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'

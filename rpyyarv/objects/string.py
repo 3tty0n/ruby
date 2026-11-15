@@ -5,11 +5,12 @@ from rpyyarv import symbols
 from rpyyarv.methods import W_CFunc
 from rpyyarv.objects.array import W_Array, num2long
 from rpyyarv.objects.base import W_Root
-from rpyyarv.objects.float import W_Float
+from rpyyarv.objects.float import TWO_63, W_Float
 from rpyyarv.objects.klass import w_string_class
 from rpyyarv.objects.regexp import W_Regexp
-from rpyyarv.objects.transparent import (W_Integer, describe_conversion,
-                                         newbool, newint, w_nil)
+from rpyyarv.objects.transparent import (W_Fixnum, W_Integer,
+                                         describe_conversion, newbool, newint,
+                                         w_nil)
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.rlib import StringBuilder, float_fixed
 
@@ -108,14 +109,77 @@ def char_count(s):
     return n
 
 
+def _num2long(name, w_x):
+    if isinstance(w_x, W_Fixnum):
+        return w_x.int_w()
+    if isinstance(w_x, W_Float):
+        x = w_x.floatval
+        if -TWO_63 <= x < TWO_63:
+            return int(x)
+        raise UnsupportedOperation('%s with a Range of %s is not supported '
+                                   'yet' % (name, w_x.repr()))
+    if isinstance(w_x, W_Integer):
+        raise UnsupportedOperation(
+            "bignum too big to convert into 'long' (RangeError)")
+    raise UnsupportedOperation('%s with a Range of %s is not supported yet'
+                               % (name, w_x.getclass().name))
+
+
+def _range_beg_len(name, w_range, length):
+    """rb_range_component_beg_len with err 0: beg is -1 when out of range."""
+    w_begin = w_range.w_begin
+    w_end = w_range.w_end
+    excl = w_range.exclusive
+    beg = 0 if w_begin is w_nil else _num2long(name, w_begin)
+    end = -1 if w_end is w_nil else _num2long(name, w_end)
+    if w_end is w_nil:
+        excl = False
+    if beg < 0:
+        beg += length
+        if beg < 0:
+            return -1, 0
+    if end < 0:
+        end += length
+    if end > length:
+        end = length    # keeps end++ from overflowing; clamped below anyway
+    if not excl:
+        end += 1
+    if beg > length:
+        return -1, 0
+    if end > length:
+        end = length
+    return beg, max(end - beg, 0)
+
+
+def _char_offset(s, start, count):
+    i = start
+    while i < len(s) and count > 0:
+        i += _char_width(s, i)
+        count -= 1
+    return i
+
+
 class W_StrAref(W_CFunc):
     def call(self, w_recv, args_w, w_block):
+        from rpyyarv.objects.range import W_Range
         assert isinstance(w_recv, W_String)
         if len(args_w) != 1:
             raise UnsupportedOperation(
                 '%s with %d arguments is not supported yet'
                 % (symbols.name_of(self.mid), len(args_w)))
         w_index = args_w[0]
+        if isinstance(w_index, W_Range):
+            s = w_recv.str_w()
+            binary = w_recv.encoding == ENC_BINARY
+            beg, n = _range_beg_len(symbols.name_of(self.mid), w_index,
+                                    len(s) if binary else char_count(s))
+            if beg < 0:
+                return w_nil
+            if binary:
+                return W_String(s[beg:beg + n], ENC_BINARY)
+            start = _char_offset(s, 0, beg)
+            return W_String(s[start:_char_offset(s, start, n)],
+                            w_recv.encoding)
         if not isinstance(w_index, W_Integer):
             raise UnsupportedOperation('%s with %s is not supported yet'
                                        % (symbols.name_of(self.mid),

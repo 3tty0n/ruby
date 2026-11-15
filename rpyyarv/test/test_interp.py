@@ -1684,3 +1684,13 @@ def test_loop_without_a_block_is_refused(compile_source):
     expect_unsupported(loader.load_dump(compile_source('loop\n')), None,
                        'loop without a block (an Enumerator) is not '
                        'supported yet')
+
+
+@pytest.mark.parametrize('source, msg', [
+    ('"abc"[1e19..2]\n', '[] with a Range of 1.0e+19 is not supported yet'),
+    ('"abc"[1..(2 ** 64)]\n',
+     "bignum too big to convert into 'long' (RangeError)"),
+    ('"abc"["a".."b"]\n', '[] with a Range of String is not supported yet')])
+def test_string_aref_range_is_refused_where_unsupported(source, msg,
+                                                        compile_source):
+    expect_unsupported(loader.load_dump(compile_source(source)), None, msg)
