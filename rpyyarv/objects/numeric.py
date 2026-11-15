@@ -123,6 +123,15 @@ class W_Negate(W_CFunc):
             return newbig(bigint_of(w_recv).neg())
 
 
+class W_IntAbs(W_Negate):
+    def call(self, w_recv, args_w, w_block):
+        if isinstance(w_recv, W_Bignum):
+            return newbig(w_recv.big.abs())
+        if w_recv.int_w() >= 0:
+            return w_recv
+        return W_Negate.call(self, w_recv, args_w, w_block)
+
+
 class W_ToF(W_CFunc):
     def call(self, w_recv, args_w, w_block):
         from rpyyarv.objects.float import W_Float
@@ -240,7 +249,8 @@ def install_integer(w_class):
     for name, cls, arity in [('times', W_Times, 0), ('to_f', W_ToF, 0),
                              ('upto', W_Upto, 1), ('downto', W_Downto, 1),
                              ('zero?', W_IntZero, 0), ('step', W_Step, -1),
-                             ('-@', W_Negate, 0), ('chr', W_Chr, 0)]:
+                             ('-@', W_Negate, 0), ('chr', W_Chr, 0),
+                             ('abs', W_IntAbs, 0), ('magnitude', W_IntAbs, 0)]:
         mid = symbols.intern(name)
         w_class.add_method(mid, cls(mid, arity))
     for name, func in [('<<', helpers.w_lshift), ('>>', helpers.w_rshift),
