@@ -140,6 +140,13 @@ def _each_index_location(w_iseq):
     return 'each_index { %s }' % w_iseq.name
 
 
+EACH = symbols.intern('each')
+
+
+def _each_with_index_location(w_iseq):
+    return 'each_with_index { %s }' % w_iseq.name
+
+
 each_driver = JitDriver(name='each', greens=['w_iseq'], reds='auto',
                         get_printable_location=_each_location)
 map_driver = JitDriver(name='map', greens=['w_iseq'], reds='auto',
@@ -147,6 +154,9 @@ map_driver = JitDriver(name='map', greens=['w_iseq'], reds='auto',
 each_index_driver = JitDriver(name='each_index', greens=['w_iseq'],
                               reds='auto',
                               get_printable_location=_each_index_location)
+each_with_index_driver = JitDriver(
+    name='each_with_index', greens=['w_iseq'], reds='auto',
+    get_printable_location=_each_with_index_location)
 
 
 class W_Each(W_CFunc):
@@ -177,6 +187,25 @@ class W_EachIndex(W_CFunc):
         while i < w_recv.length():
             each_index_driver.jit_merge_point(w_iseq=w_iseq)
             interp.call_block(w_block, [newint(i)])
+            i += 1
+        return w_recv
+
+
+class W_EachWithIndex(W_CFunc):
+    def call(self, w_recv, args_w, w_block):
+        from rpyyarv import interp
+        assert isinstance(w_recv, W_Array)
+        if w_block is None:
+            raise UnsupportedOperation("each_with_index without a block (an "
+                                       "Enumerator) is not supported yet")
+        if not isinstance(w_recv.lookup_method(EACH), W_Each):
+            raise UnsupportedOperation('each_with_index over a redefined '
+                                       'each is not supported yet')
+        w_iseq = w_block.w_iseq
+        i = 0
+        while i < w_recv.length():
+            each_with_index_driver.jit_merge_point(w_iseq=w_iseq)
+            interp.call_block(w_block, [w_recv.getitem(i), newint(i)])
             i += 1
         return w_recv
 
@@ -581,6 +610,7 @@ def install(w_class):
         w_class.add_method(mid, W_Length(mid, 0))
     for name, cls, arity in [('each', W_Each, 0), ('map', W_Map, 0),
                              ('each_index', W_EachIndex, 0),
+                             ('each_with_index', W_EachWithIndex, 0),
                              ('join', W_Join, -1)]:
         mid = symbols.intern(name)
         w_class.add_method(mid, cls(mid, arity))

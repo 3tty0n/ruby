@@ -869,6 +869,10 @@ CRUBY_CASES = [
                     'def o(&b)\n  block_given?\nend\nputs o, o { }\n'
                     'puts send(:m) { }\n'
                     'def opt(a = 1)\n  block_given?\nend\nputs opt { }, opt(2)\n'),
+    ('each_with_index', 'a = [5, 6]\nr = a.each_with_index { |x, i| puts x, i }\n'
+                        'puts r.equal?(a)\na.each_with_index { |x| puts x }\n'
+                        'c = [1]\n'
+                        'c.each_with_index { |x, i| c << 2 if i == 0; puts x }\n'),
     ('special_variable_not_run', 'x = 1\nputs $1, $& if x == 2\nputs x\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'

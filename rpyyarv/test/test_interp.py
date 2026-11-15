@@ -1700,3 +1700,13 @@ def test_block_given_through_send_is_refused(compile_source):
     expect_unsupported(
         loader.load_dump(compile_source('send(:block_given?)\n')), None,
         'block_given? through send is not supported yet')
+
+
+@pytest.mark.parametrize('source, msg', [
+    ('[1].each_with_index\n',
+     'each_with_index without a block (an Enumerator) is not supported yet'),
+    ('class Array\n  def each\n  end\nend\n[1].each_with_index { }\n',
+     'each_with_index over a redefined each is not supported yet')])
+def test_each_with_index_is_refused_where_unsupported(source, msg,
+                                                      compile_source):
+    expect_unsupported(loader.load_dump(compile_source(source)), None, msg)
