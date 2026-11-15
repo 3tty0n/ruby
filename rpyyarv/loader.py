@@ -221,7 +221,8 @@ class Loader(object):
             # CRuby marks |a| ambiguous_param0; unmarked |a,| splats an Array
             simple = params == ['ambiguous_param0']
         w_iseq = W_ISeq(raw.name, code, [w for w in pool.consts], raw.nlocals,
-                        raw.stack_max, nparams, simple, has_rest)
+                        raw.stack_max, nparams, simple, has_rest,
+                        self.program.path)
         self.w_iseqs[index] = w_iseq
         self.loading.pop()
         return w_iseq

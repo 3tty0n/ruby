@@ -38,10 +38,11 @@ class W_ISeq(W_Root):
     # The loader hands over finished lists; nothing appends afterwards, so the
     # JIT may fold code[pc] and consts[idx] away when pc and iseq are green.
     _immutable_fields_ = ['name', 'code[*]', 'consts[*]', 'nlocals',
-                          'stack_max', 'nparams', 'simple_params', 'has_rest']
+                          'stack_max', 'nparams', 'simple_params', 'has_rest',
+                          'path']
 
     def __init__(self, name, code, consts, nlocals, stack_max,
-                 nparams=0, simple_params=True, has_rest=False):
+                 nparams=0, simple_params=True, has_rest=False, path=''):
         self.name = name
         self.code = code
         self.consts = consts
@@ -54,6 +55,7 @@ class W_ISeq(W_Root):
         # rather than guessing.
         self.simple_params = simple_params
         self.has_rest = has_rest
+        self.path = path
 
     def repr(self):
         return '<W_ISeq %s>' % self.name

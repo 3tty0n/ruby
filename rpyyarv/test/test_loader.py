@@ -84,6 +84,12 @@ def _fib_body():
     return defined_method(loader.load_dump(fixture('fib_rec.iseq')), 'fib')
 
 
+def test_every_iseq_keeps_its_file_path():
+    w_iseq = loader.load_dump(fixture('fib_rec.iseq'))
+    assert w_iseq.path == 'test/fib_rec.rb'
+    assert defined_method(w_iseq, 'fib').path == 'test/fib_rec.rb'
+
+
 def test_locals_end_to_end():
     # f(9, 4)
     assert run(loader.load_dump(fixture('locals.iseq'))).int_w() == 5
