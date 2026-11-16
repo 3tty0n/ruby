@@ -32,7 +32,7 @@ kernel.load_file = load_file
 
 def entry_point(argv):
     try:
-        argv = configure_options(argv, interp.jitdriver)
+        argv = configure_options(argv, None)
     except RPyYarvError, e:
         print '[rpyyarv] %s' % e.msg
         return 1
