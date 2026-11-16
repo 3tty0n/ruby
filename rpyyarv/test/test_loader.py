@@ -879,6 +879,11 @@ CRUBY_CASES = [
                          'puts s.length, s[9], s[10], s[8..9], s[-2..]\n'
                          's << "y"\n'
                          'puts s.length, s[11], s[9...11]\n'),
+    ('ivar_maps', 'class A\n  attr_accessor :x, :y, :z\nend\n'
+                  'a = A.new\na.x = 1\na.y = 2\nb = A.new\nb.y = 3\nb.x = 4\n'
+                  'puts a.x, a.y, a.z.inspect, b.x, b.y, b.z.inspect\n'
+                  'c = a.dup\nc.x = 5\nc.z = 6\nb.z = 7\na.y = 8\n'
+                  'puts a.x, a.y, a.z.inspect, c.x, c.y, c.z, b.z\n'),
     ('special_variable_not_run', 'x = 1\nputs $1, $& if x == 2\nputs x\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'

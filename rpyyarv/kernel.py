@@ -188,7 +188,8 @@ class W_Dup(W_CFunc):
                 w_copy.frozen = w_recv.frozen
         elif isinstance(w_recv, W_Object):
             w_copy = W_Object(w_recv.w_class)
-            w_copy.ivars_w = w_recv.ivars_w.copy()
+            w_copy.ivar_map = w_recv.ivar_map
+            w_copy.storage_w = w_recv.storage_w[:]
         else:
             raise UnsupportedOperation('%s of %s is not supported yet'
                                        % (symbols.name_of(self.mid),

@@ -10,7 +10,7 @@ from rpyyarv import symbols
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.methods import MethodTable, W_CFunc, W_Method
 from rpyyarv.objects.array import W_Array
-from rpyyarv.objects.instance import W_Object
+from rpyyarv.objects.instance import EMPTY_MAP, W_Object
 from rpyyarv.objects.main import W_Main
 from rpyyarv.objects.string import (CR_7BIT, CR_NOT_7BIT, CR_UNKNOWN,
                                      W_String)
@@ -162,3 +162,18 @@ def test_string_coderange_is_cached_until_append():
     assert w_s.coderange == CR_UNKNOWN
     assert not w_s.single_byte_optimizable()
     assert w_s.coderange == CR_NOT_7BIT
+
+
+def test_objects_that_set_ivars_in_the_same_order_share_a_map():
+    x, y = symbols.intern('@x'), symbols.intern('@y')
+    w_a, w_b, w_c = (W_Object(w_object_class) for _ in range(3))
+    assert w_a.ivar_map is EMPTY_MAP
+    for w_obj, mids in [(w_a, [x, y]), (w_b, [x, y]), (w_c, [y, x])]:
+        for i, mid in enumerate(mids):
+            w_obj.set_ivar(mid, W_Fixnum(i))
+    assert w_a.ivar_map is w_b.ivar_map
+    assert w_a.ivar_map is not w_c.ivar_map
+    w_a.set_ivar(x, W_Fixnum(9))
+    assert w_a.ivar_map is w_b.ivar_map
+    assert [w_a.get_ivar(x).int_w(), w_b.get_ivar(x).int_w(),
+            w_c.get_ivar(x).int_w()] == [9, 0, 1]
