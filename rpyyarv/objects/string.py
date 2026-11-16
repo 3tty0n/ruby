@@ -18,6 +18,10 @@ ENC_UTF8 = 0
 ENC_BINARY = 1
 ENC_NAMES = ['UTF-8', 'BINARY (ASCII-8BIT)']
 
+CR_UNKNOWN = 0
+CR_7BIT = 1
+CR_NOT_7BIT = 2
+
 class W_String(W_Root):
     # While builder holds what << appended, strval is stale: read str_w()
     def __init__(self, strval, encoding=ENC_UTF8, frozen=False):
@@ -25,6 +29,7 @@ class W_String(W_Root):
         self.encoding = encoding
         self.frozen = frozen
         self.builder = None
+        self.coderange = CR_UNKNOWN
 
     def getclass(self):
         return w_string_class
@@ -44,7 +49,18 @@ class W_String(W_Root):
     def copy(self):
         return W_String(self.str_w(), self.encoding)
 
+    def single_byte_optimizable(self):
+        if self.encoding == ENC_BINARY:
+            return True
+        if self.coderange == CR_UNKNOWN:
+            if is_ascii(self.str_w()):
+                self.coderange = CR_7BIT
+            else:
+                self.coderange = CR_NOT_7BIT
+        return self.coderange == CR_7BIT
+
     def append(self, s):
+        self.coderange = CR_UNKNOWN
         if self.builder is None:
             self.builder = StringBuilder()
             self.builder.append(self.strval)
@@ -170,13 +186,13 @@ class W_StrAref(W_CFunc):
         w_index = args_w[0]
         if isinstance(w_index, W_Range):
             s = w_recv.str_w()
-            binary = w_recv.encoding == ENC_BINARY
+            single_byte = w_recv.single_byte_optimizable()
             beg, n = _range_beg_len(symbols.name_of(self.mid), w_index,
-                                    len(s) if binary else char_count(s))
+                                    len(s) if single_byte else char_count(s))
             if beg < 0:
                 return w_nil
-            if binary:
-                return W_String(s[beg:beg + n], ENC_BINARY)
+            if single_byte:
+                return W_String(s[beg:beg + n], w_recv.encoding)
             start = _char_offset(s, 0, beg)
             return W_String(s[start:_char_offset(s, start, n)],
                             w_recv.encoding)
@@ -186,15 +202,15 @@ class W_StrAref(W_CFunc):
                                           w_index.getclass().name))
         s = w_recv.str_w()
         index = w_index.int_w()
-        binary = w_recv.encoding == ENC_BINARY
+        single_byte = w_recv.single_byte_optimizable()
         if index < 0:
-            index += len(s) if binary else char_count(s)
+            index += len(s) if single_byte else char_count(s)
             if index < 0:
                 return w_nil
-        if binary:
+        if single_byte:
             if index >= len(s):
                 return w_nil
-            return W_String(s[index], ENC_BINARY)
+            return W_String(s[index], w_recv.encoding)
         i = 0
         while i < len(s) and index > 0:
             i += _char_width(s, i)
@@ -411,7 +427,7 @@ class W_StrFormat(W_CFunc):
 class W_Length(W_CFunc):
     def call(self, w_recv, args_w, w_block):
         assert isinstance(w_recv, W_String)
-        if w_recv.encoding == ENC_BINARY:
+        if w_recv.single_byte_optimizable():
             return newint(len(w_recv.str_w()))
         return newint(char_count(w_recv.str_w()))
 

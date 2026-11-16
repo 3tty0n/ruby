@@ -12,7 +12,8 @@ from rpyyarv.methods import MethodTable, W_CFunc, W_Method
 from rpyyarv.objects.array import W_Array
 from rpyyarv.objects.instance import W_Object
 from rpyyarv.objects.main import W_Main
-from rpyyarv.objects.string import W_String
+from rpyyarv.objects.string import (CR_7BIT, CR_NOT_7BIT, CR_UNKNOWN,
+                                     W_String)
 from rpyyarv.objects.transparent import (W_Fixnum, newbool, w_false, w_nil, w_true)
 
 from rpyyarv.objects.klass import (W_Class, w_array_class, w_class_class,
@@ -150,3 +151,14 @@ def test_repr_is_for_error_messages():
     assert W_Object(W_Class('C')).repr() == '#<C>'
     assert W_Main().repr() == 'main'
     assert W_Regexp('foo').repr() == '/foo/'
+
+
+def test_string_coderange_is_cached_until_append():
+    w_s = W_String('abc')
+    assert w_s.coderange == CR_UNKNOWN
+    assert w_s.single_byte_optimizable()
+    assert w_s.coderange == CR_7BIT
+    w_s.append('\xc3\xa9')
+    assert w_s.coderange == CR_UNKNOWN
+    assert not w_s.single_byte_optimizable()
+    assert w_s.coderange == CR_NOT_7BIT

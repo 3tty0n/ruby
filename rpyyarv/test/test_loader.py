@@ -873,6 +873,12 @@ CRUBY_CASES = [
                         'puts r.equal?(a)\na.each_with_index { |x| puts x }\n'
                         'c = [1]\n'
                         'c.each_with_index { |x, i| c << 2 if i == 0; puts x }\n'),
+    ('string_coderange', 's = "abc" * 3\n'
+                         'puts s.length, s[2], s[-1], s[1..3], s[9] == nil\n'
+                         's << "\u00e9x"\n'
+                         'puts s.length, s[9], s[10], s[8..9], s[-2..]\n'
+                         's << "y"\n'
+                         'puts s.length, s[11], s[9...11]\n'),
     ('special_variable_not_run', 'x = 1\nputs $1, $& if x == 2\nputs x\n'),
     ('string_us_ascii_source', '# coding: us-ascii\nputs "\\xC3\\xA9".length, "a".length\n'),
     ('block_param', 'def m(&b)\n  b\nend\nputs m.inspect\nputs m { 1 }.call\n'
