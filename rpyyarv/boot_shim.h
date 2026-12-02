@@ -415,12 +415,6 @@ uintptr_t rpyyarv_str_setbyte(uintptr_t str, uintptr_t index, uintptr_t value);
 #define RPYYARV_REQ_FOREIGN  2  /* .so/.bundle, or nowhere on $LOAD_PATH */
 int rpyyarv_require_resolve(uintptr_t fname, uintptr_t *path_out, int *state);
 
-/* rb_provide, so a later CRuby require of the same feature is a no-op. */
-void rpyyarv_provide(uintptr_t path, int *state);
-
-/* RPyYARV pushes no CRuby frame: rb_current_realfilepath cannot name it. */
-uintptr_t rpyyarv_absolute_path(uintptr_t fname, uintptr_t base, int *state);
-
 #include "boot_gen.h"
 
 #ifdef __cplusplus

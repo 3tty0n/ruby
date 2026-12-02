@@ -3603,41 +3603,6 @@ rpyyarv_require_resolve(uintptr_t fname, uintptr_t *path_out, int *state)
     return a.kind;
 }
 
-static VALUE
-provide_body(VALUE argp)
-{
-    /* Not rb_provide: rb_fstring_cstr keeps bytes the GC frees under it. */
-    rb_ary_push(rb_gv_get("$LOADED_FEATURES"),
-                rb_str_new_frozen(rb_get_path((VALUE)argp)));
-    return Qnil;
-}
-
-void
-rpyyarv_provide(uintptr_t path, int *state)
-{
-    *state = 0;
-    rb_protect(provide_body, (VALUE)path, state);
-}
-
-static VALUE
-absolute_path_body(VALUE argp)
-{
-    struct obj_args *p = (struct obj_args *)argp;
-    return rb_file_absolute_path(p->a, p->b);
-}
-
-uintptr_t
-rpyyarv_absolute_path(uintptr_t fname, uintptr_t base, int *state)
-{
-    struct obj_args a;
-    a.a = (VALUE)fname;
-    a.b = (VALUE)base;
-    *state = 0;
-    VALUE r = rb_protect(absolute_path_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
 /* String#length: rb_str_strlen counts characters without allocating. */
 uintptr_t
 rpyyarv_str_length(uintptr_t v)

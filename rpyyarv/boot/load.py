@@ -3,20 +3,23 @@ from __future__ import absolute_import
 
 from rpython.rtyper.lltypesystem import lltype, rffi
 
-from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP,
-                                _enter_status, _leave_status, _failed)
+from rpyyarv.boot._core import _ext, _v, VALUE, VALUEP, INTP
+from rpyyarv.boot._shim import shim
 
 
 rb_require_resolve = _ext('rpyyarv_require_resolve', [VALUE, VALUEP, INTP],
                           rffi.INT, reenters=True)
 
 
-rb_provide_ = _ext('rpyyarv_provide', [VALUE, INTP], lltype.Void,
-                   reenters=True)
+# Not rb_provide: rb_fstring_cstr keeps bytes the GC frees under it.
+provide = shim('provide', 'VALUE path', 'void', '''
+    rb_ary_push(rb_gv_get("$LOADED_FEATURES"),
+                rb_str_new_frozen(rb_get_path(path)));''',
+               protect='$LOADED_FEATURES')
 
-
-rb_absolute_path = _ext('rpyyarv_absolute_path', [VALUE, VALUE, INTP], VALUE,
-                        reenters=True)
+absolute_path = shim('absolute_path', 'VALUE fname, VALUE base', 'VALUE',
+                     'rb_file_absolute_path(fname, base)',
+                     protect='File.absolute_path')
 
 
 rb_dir_of = _ext('rpyyarv_dir_of', [VALUE], VALUE, reenters=True)
@@ -46,21 +49,3 @@ def require_resolve(fname):
     if kind != REQ_RB:
         return kind, 0
     return kind, path
-
-
-def provide(path):
-    state = _enter_status()
-    rb_provide_(_v(path), state)
-    failed = _leave_status(state)
-    if failed:
-        _failed('$LOADED_FEATURES')
-
-
-def absolute_path(fname, base):
-    state = _enter_status()
-    v = rb_absolute_path(_v(fname), _v(base), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('File.absolute_path')
-    return ret
