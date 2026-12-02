@@ -10,9 +10,12 @@ from rpyyarv import loader
 from rpyyarv import symbols
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.iseq import W_ISeq
-from rpyyarv.objects.string import W_String
-from rpyyarv.objects.transparent import (W_Bignum, W_Fixnum, w_false, w_nil,
-                                         w_true)
+from rpyyarv.objects.array import W_Array
+from rpyyarv.objects.float import W_Float
+from rpyyarv.objects.string import ENC_BINARY, ENC_UTF8, W_String
+from rpyyarv.objects.symbol import W_Symbol, newsymbol
+from rpyyarv.objects.transparent import (W_Bignum, W_Fixnum, W_Integer,
+                                         w_false, w_nil, w_true)
 from rpyyarv.rlib import rbigint
 
 MAIN = 0x7f00
@@ -22,21 +25,74 @@ def fib(n):
     return n if n < 2 else fib(n - 1) + fib(n - 2)
 
 
-def decode(v):
-    if v & 1:
-        return v >> 1
-    return {delegation.QNIL: None, delegation.QTRUE: True,
-            delegation.QFALSE: False, MAIN: 'main'}[v]
+class Sym(str):
+    pass
+
+
+class Str(object):
+    def __init__(self, text, enc='UTF-8', frozen=True):
+        self.text, self.enc, self.frozen = text, enc, frozen
+
+    def __eq__(self, other):
+        return (isinstance(other, Str) and
+                (self.text, self.enc, self.frozen) ==
+                (other.text, other.enc, other.frozen))
+
+    def __repr__(self):
+        return 'Str(%r, %r, %r)' % (self.text, self.enc, self.frozen)
 
 
 class FakeCRuby(object):
-    """Runs a delegated call in Python and records what crossed."""
+    """Runs a delegated call in Python and records what crossed. A heap
+    VALUE lives in self.heap; one made for an argument is freed as soon as
+    its slot is reused, as CRuby's GC could."""
 
     def __init__(self):
         self.calls = []
-        self.methods = {'fib': fib}
+        self.methods = {'fib': fib, 'echo': lambda *args: args[0]}
         self.names = {}
         self.result = None
+        self.heap = {}
+        self.allocated = 0
+        self.slots = {}
+
+    def new(self, obj):
+        v = 0x10000 + 8 * self.allocated
+        self.allocated += 1
+        self.heap[v] = obj
+        return v
+
+    def pin(self, slot, v):
+        if slot in self.slots:
+            del self.heap[self.slots[slot]]
+        self.slots[slot] = v
+        return v
+
+    def encode(self, obj):
+        if obj is None:
+            return delegation.QNIL
+        if obj is True:
+            return delegation.QTRUE
+        if obj is False:
+            return delegation.QFALSE
+        if obj == 'main':
+            return MAIN
+        if isinstance(obj, int) and not isinstance(obj, bool) and \
+                delegation.FIXNUM_MIN <= obj <= delegation.FIXNUM_MAX:
+            return (obj << 1) | 1
+        if isinstance(obj, Sym):
+            return 2 * self.intern_id(obj) + 0x0c00
+        return self.new(obj)
+
+    def decode(self, v):
+        if v & 1:
+            return v >> 1
+        if v >= 0x0c00 and v < 0x10000 and v != MAIN:
+            return Sym(self.name_of((v - 0x0c00) // 2))
+        if v in self.heap:
+            return self.heap[v]
+        return {delegation.QNIL: None, delegation.QTRUE: True,
+                delegation.QFALSE: False, MAIN: 'main'}[v]
 
     def intern_id(self, name):
         return self.names.setdefault(name, 2 * len(self.names) + 0x100)
@@ -46,11 +102,59 @@ class FakeCRuby(object):
 
     def call(self, recv, ident, argc, a0, a1, a2):
         name = self.name_of(ident)
-        args = [decode(a) for a in (a0, a1, a2)[:argc]]
-        self.calls.append((name, decode(recv), args))
+        args = [self.decode(a) for a in (a0, a1, a2)[:argc]]
+        self.calls.append((name, self.decode(recv), args))
         if self.result is not None:
             return self.result
-        return (self.methods[name](*args) << 1) | 1
+        return self.encode(self.methods[name](*args))
+
+    def float_arg(self, slot, x):
+        return self.pin(slot, self.new(x))
+
+    def integer_arg(self, slot, decimal):
+        n = int(decimal)
+        if delegation.FIXNUM_MIN <= n <= delegation.FIXNUM_MAX:
+            return (n << 1) | 1
+        return self.pin(slot, self.new(n))
+
+    def string_arg(self, slot, text, binary):
+        return self.pin(slot, self.new(Str(text, 'BINARY' if binary
+                                           else 'UTF-8')))
+
+    def id2sym(self, ident):
+        return 2 * ident + 0x0c00
+
+    def value_kind(self, v):
+        obj = self.decode(v)
+        if isinstance(obj, float):
+            return delegation.KIND_FLOAT
+        if isinstance(obj, int):
+            return delegation.KIND_BIGNUM
+        if isinstance(obj, Sym):
+            return delegation.KIND_SYMBOL
+        if isinstance(obj, Str):
+            if not obj.frozen:
+                return delegation.KIND_STRING_MUTABLE
+            return {'UTF-8': delegation.KIND_STRING_UTF8,
+                    'US-ASCII': delegation.KIND_STRING_UTF8,
+                    'BINARY': delegation.KIND_STRING_BINARY}.get(
+                        obj.enc, delegation.KIND_STRING_OTHER)
+        return 0
+
+    def float_value(self, v):
+        return self.heap[v]
+
+    def integer_str(self, v):
+        return str(self.heap[v])
+
+    def string_value(self, v):
+        return self.heap[v].text
+
+    def symbol_name(self, v):
+        return str(self.decode(v))
+
+    def encoding_name(self, v):
+        return self.heap[v].enc
 
 
 class EveryISeq(object):
@@ -65,10 +169,15 @@ def cruby(monkeypatch):
     fake = FakeCRuby()
     monkeypatch.setattr(delegation.state, 'mids', {})
     monkeypatch.setattr(delegation.state, 'ids', {})
+    monkeypatch.setattr(delegation.state, 'syms', {})
     monkeypatch.setattr(delegation.state, 'main', MAIN)
     monkeypatch.setattr(delegation.state, 'cruby_iseqs', EveryISeq())
     monkeypatch.setattr(delegation, 'call_cruby', fake.call)
     monkeypatch.setattr(delegation, 'intern_id', fake.intern_id)
+    for name in ['float_arg', 'integer_arg', 'string_arg', 'id2sym',
+                 'value_kind', 'float_value', 'integer_str', 'string_value',
+                 'symbol_name', 'encoding_name']:
+        monkeypatch.setattr(delegation, name, getattr(fake, name))
     monkeypatch.setattr(delegation, 'error_message',
                         lambda: '#<ZeroDivisionError: divided by 0>')
     return fake
@@ -108,27 +217,94 @@ def test_without_delegate_nothing_crosses(cruby, ruby_program):
 
 @pytest.mark.parametrize('w_value, expected', [
     (w_nil, None), (w_true, True), (w_false, False), (W_Fixnum(0), 0),
-    (W_Fixnum(-1), -1), (W_Fixnum(delegation.FIXNUM_MAX),
-                         delegation.FIXNUM_MAX),
-    (W_Fixnum(delegation.FIXNUM_MIN), delegation.FIXNUM_MIN)])
-def test_values_cross_unchanged(cruby, w_value, expected):
+    (W_Fixnum(-1), -1),
+    (W_Fixnum(delegation.FIXNUM_MAX), delegation.FIXNUM_MAX),
+    (W_Fixnum(delegation.FIXNUM_MIN), delegation.FIXNUM_MIN),
+    (W_Fixnum(delegation.FIXNUM_MAX + 1), delegation.FIXNUM_MAX + 1),
+    (W_Fixnum(delegation.FIXNUM_MIN - 1), delegation.FIXNUM_MIN - 1),
+    (W_Bignum(rbigint.fromlong(2 ** 70)), 2 ** 70),
+    (W_Float(1.5), 1.5), (W_Float(-0.0), -0.0), (W_Float(1e300), 1e300),
+    (newsymbol(symbols.intern('a')), Sym('a')),
+    (W_String('x', frozen=True), Str('x')),
+    (W_String('\xff', ENC_BINARY, frozen=True), Str('\xff', 'BINARY'))])
+def test_immutable_values_cross_by_value(cruby, w_value, expected):
     mid = symbols.intern('fib')
-    v = delegation.to_value(mid, w_value)
-    assert decode(v) == expected
+    v = delegation.to_value(mid, w_value, 0)
+    assert cruby.decode(v) == expected
     w_back = delegation.from_value(mid, v)
     if expected is None or expected is True or expected is False:
         assert w_back is w_value
+    elif isinstance(w_value, W_Symbol):
+        assert w_back is w_value
+    elif isinstance(w_value, W_String):
+        assert (w_back.str_w(), w_back.encoding, w_back.frozen) == (
+            w_value.str_w(), w_value.encoding, True)
+    elif isinstance(w_value, W_Float):
+        assert repr(w_back.floatval) == repr(expected)
     else:
-        assert w_back.int_w() == expected
+        assert w_back.to_s_str() == str(expected)
+
+
+def test_a_us_ascii_result_reads_as_utf8(cruby):
+    w_back = delegation.from_value(symbols.intern('fib'),
+                                   cruby.new(Str('ab', 'US-ASCII')))
+    assert (w_back.str_w(), w_back.encoding, w_back.frozen) == (
+        'ab', ENC_UTF8, True)
+
+
+def test_a_bignum_result_inside_a_word_is_a_fixnum_again(cruby):
+    w_back = delegation.from_value(symbols.intern('fib'),
+                                   cruby.new(delegation.FIXNUM_MAX + 1))
+    assert isinstance(w_back, W_Integer) and not isinstance(w_back, W_Bignum)
+    assert w_back.int_w() == delegation.FIXNUM_MAX + 1
 
 
 @pytest.mark.parametrize('w_value', [
-    W_Fixnum(delegation.FIXNUM_MAX + 1), W_Fixnum(delegation.FIXNUM_MIN - 1),
-    W_Bignum(rbigint.fromlong(2 ** 70)), W_String('x')])
-def test_other_values_are_refused(cruby, w_value):
+    W_String('x'), W_Array([W_Fixnum(1)])])
+def test_mutable_values_are_refused(cruby, w_value):
     with pytest.raises(UnsupportedOperation) as info:
-        delegation.to_value(symbols.intern('fib'), w_value)
+        delegation.to_value(symbols.intern('fib'), w_value, 0)
     assert info.value.msg.startswith("a delegated call to 'fib' cannot pass")
+
+
+@pytest.mark.parametrize('obj, msg', [
+    (Str('x', frozen=False), 'returned an unfrozen String; only frozen '
+                             'Strings cross yet'),
+    (Str('x', 'Shift_JIS'), 'returned a String in Shift_JIS; only UTF-8, '
+                            'US-ASCII and binary Strings cross yet'),
+    ([1], 'returned a mutable object, which cannot cross yet')])
+def test_results_that_cannot_cross_are_refused(cruby, obj, msg):
+    with pytest.raises(UnsupportedOperation) as info:
+        delegation.from_value(symbols.intern('fib'), cruby.new(obj))
+    assert info.value.msg == "the delegated call to 'fib' " + msg
+
+
+def test_every_argument_is_alive_when_the_call_starts(cruby, ruby_program):
+    delegation.configure('three')
+    cruby.methods['three'] = lambda a, b, c: a + b + c
+    source = 'def three(a, b, c) = a + b + c\nputs three(1.5, 2.5, 3.0)'
+    assert ruby_program(source) == '7.0\n'
+    assert cruby.calls == [('three', 'main', [1.5, 2.5, 3.0])]
+
+
+def test_floats_and_symbols_cross_a_program(cruby, ruby_program):
+    delegation.configure('echo')
+    source = ('# frozen_string_literal: true\ndef echo(x) = x\n'
+              'puts echo(0.1)\nputs echo(:sym)\nputs echo(2 ** 80)\n'
+              'puts echo("s")')
+    assert ruby_program(source) == '0.1\nsym\n%d\ns\n' % 2 ** 80
+    assert [args for _, _, args in cruby.calls] == [
+        [0.1], [Sym('sym')], [2 ** 80], [Str('s')]]
+
+
+def test_the_cruby_symbol_is_made_once(cruby, ruby_program):
+    delegation.configure('echo')
+    made = []
+    original = cruby.id2sym
+    cruby_id2sym = lambda ident: made.append(ident) or original(ident)
+    delegation.id2sym = cruby_id2sym
+    ruby_program('def echo(x) = x\necho(:a)\necho(:a)')
+    assert len(made) == 1
 
 
 def expect_refusal(ruby_program, source, msg):
@@ -137,11 +313,11 @@ def expect_refusal(ruby_program, source, msg):
     assert info.value.msg == msg
 
 
-def test_a_string_argument_is_refused(cruby, ruby_program):
+def test_an_unfrozen_string_argument_is_refused(cruby, ruby_program):
     delegation.configure('fib')
-    expect_refusal(ruby_program, FIB + 'fib("a")',
-                   "a delegated call to 'fib' cannot pass \"a\"; only "
-                   "Fixnums, nil, true, false and main cross yet")
+    expect_refusal(ruby_program, FIB + 'fib("a" + "")',
+                   "a delegated call to 'fib' cannot pass the unfrozen String "
+                   "\"a\"; only frozen Strings cross yet")
     assert cruby.calls == []
 
 
@@ -160,10 +336,10 @@ def test_more_than_three_arguments_are_refused(cruby, ruby_program):
 
 def test_a_result_that_cannot_cross_is_refused(cruby, ruby_program):
     delegation.configure('fib')
-    cruby.result = 0x5550
+    cruby.result = cruby.new([1])
     expect_refusal(ruby_program, FIB + 'fib(3)',
-                   "the delegated call to 'fib' returned a value other than a "
-                   "Fixnum, nil, true or false, which cannot cross yet")
+                   "the delegated call to 'fib' returned a mutable object, "
+                   "which cannot cross yet")
 
 
 def test_an_exception_on_cruby_stops_the_program(cruby, ruby_program):
