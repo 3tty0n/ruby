@@ -47,6 +47,7 @@ SIGNATURES = {
     "rpyyarv_call": ([VALUE, VALUE, ctypes.c_int, VALUE, VALUE, VALUE],
                      VALUE),
     "rpyyarv_delegation_error": ([], ctypes.c_char_p),
+    "rpyyarv_const_get": ([VALUE, VALUE], VALUE),
     "rpyyarv_call_with_block": ([VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
                                  VALUE, VALUE], VALUE),
     "rpyyarv_direct_compile": ([VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
@@ -462,7 +463,9 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
                "def make = [1, 2]\n"
                "def gc = GC.start\n"
                "def twice = yield(1) + yield(2)\n"
-               "def give(o) = o.with_block { |x| x * 3 }\n")
+               "def give(o) = o.with_block { |x| x * 3 }\n"
+               "class Box\n  def initialize = @v = 6\n  def v = @v\nend\n"
+               "LIMIT = 5\n")
     state = ctypes.c_int(0)
     call0(lib.rpyyarv_compile_file(str(defs).encode(), ctypes.byref(state)),
           "eval")
@@ -498,6 +501,15 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
     assert v == fix(300), lib.rpyyarv_delegation_error()
     assert seen[-1][:3] == (6, "call", 1)
     assert call("give", lib.rpyyarv_proxy_arg(0, 2)) == fix(12)
+
+    box = lib.rpyyarv_const_get(nil, lib.rpyyarv_intern(b"Box"))
+    obj = lib.rpyyarv_call(box, lib.rpyyarv_intern(b"new"), 0, nil, nil, nil)
+    assert lib.rpyyarv_call(obj, lib.rpyyarv_intern(b"v"), 0, nil, nil,
+                            nil) == fix(6)
+    assert lib.rpyyarv_const_get(nil, lib.rpyyarv_intern(b"LIMIT")) == fix(5)
+    assert lib.rpyyarv_const_get(nil, lib.rpyyarv_intern(b"Nope")) == \
+        delegation.QUNDEF
+    assert b"NameError" in lib.rpyyarv_delegation_error()
 
     i = lib.rpyyarv_hold(call("make"))
     lib.rpyyarv_proxy_arg(0, 8)

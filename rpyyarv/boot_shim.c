@@ -679,3 +679,32 @@ define_proxy_class(void)
     rb_undef_method(proxy_class, "!=");
     rb_undef_method(proxy_class, "!");
 }
+
+struct const_args {
+    VALUE cbase;
+    ID id;
+};
+
+static VALUE
+const_get_body(VALUE argp)
+{
+    struct const_args *a = (struct const_args *)argp;
+    return rb_const_get_at(NIL_P(a->cbase) ? rb_cObject : a->cbase, a->id);
+}
+
+uintptr_t
+rpyyarv_const_get(uintptr_t cbase, uintptr_t id)
+{
+    struct const_args a;
+    int state = 0;
+    a.cbase = (VALUE)cbase;
+    a.id = (ID)id;
+    VALUE r = rb_protect(const_get_body, (VALUE)&a, &state);
+    if (state) {
+        delegation_error = rb_errinfo();
+        rb_set_errinfo(Qnil);
+        return (uintptr_t)Qundef;
+    }
+    delegation_result = r;
+    return (uintptr_t)r;
+}

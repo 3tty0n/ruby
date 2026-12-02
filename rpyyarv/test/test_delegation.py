@@ -64,6 +64,7 @@ class FakeCRuby(object):
         self.allocated = 0
         self.slots = {}
         self.held = []
+        self.constants = {}
         self.dropped = []
 
     def new(self, obj):
@@ -124,6 +125,8 @@ class FakeCRuby(object):
             return self.result
         if w_recv == 'main' or name in self.methods:
             return self.encode(self.methods[name](*args))
+        if hasattr(w_recv, 'rb_' + name):
+            return self.encode(getattr(w_recv, 'rb_' + name)(*args))
         if callable(w_recv) and name == 'call':
             return self.encode(w_recv(*args))
         return self.encode(getattr(self, 'list_' + name)(w_recv, *args))
@@ -135,6 +138,10 @@ class FakeCRuby(object):
             proxy = blk
             blk = lambda *args: self.send(proxy, 'call', *args)
         return self.call(recv, ident, argc, a0, a1, a2, blk)
+
+    def const_get(self, cbase, ident):
+        assert cbase == delegation.QNIL
+        return self.encode(self.constants[self.name_of(ident)])
 
     def list_each(self, items, blk):
         for x in items:
@@ -265,13 +272,14 @@ def cruby(monkeypatch):
                  'value_kind', 'float_value', 'integer_str', 'string_value',
                  'symbol_name', 'encoding_name', 'hold', 'release',
                  'proxy_arg', 'proxy_handle', 'dropped_pop',
-                 'call_with_block']:
+                 'call_with_block', 'const_get']:
         monkeypatch.setattr(delegation, name, getattr(fake, name))
     monkeypatch.setattr(delegation, 'held', fake.held_value)
     monkeypatch.setattr(delegation.state, 'handles_w', [])
     monkeypatch.setattr(delegation.state, 'free_handles', [])
     monkeypatch.setattr(delegation.state, 'mids_by_id', {})
     monkeypatch.setattr(delegation.state, 'callbacks', False)
+    monkeypatch.setattr(delegation.state, 'direct', False)
     monkeypatch.setattr(delegation, 'error_message',
                         lambda: '#<ZeroDivisionError: divided by 0>')
     return fake
@@ -455,8 +463,6 @@ def test_the_cruby_id_is_interned_once(cruby, ruby_program):
     ('def f = $x', 'a global variable'),
     ('def f = @x', 'an instance variable'),
     ('def f\n  [1].each { @x = 1 }\nend', 'an instance variable'),
-    ('class C; end', 'a class definition'),
-    ('LIMIT = 10', 'a constant definition'),
 ])
 def test_files_cruby_evaluates_must_not_hold_state(compile_source, source,
                                                     what):
@@ -465,6 +471,14 @@ def test_files_cruby_evaluates_must_not_hold_state(compile_source, source,
         delegation.check_stateless(w_iseq, 'lib.rb')
     assert info.value.msg == ('lib.rb uses %s, which --delegate cannot '
                               'share with CRuby' % what)
+
+
+def test_class_bodies_and_constants_may_hold_state(compile_source):
+    w_iseq = loader.load_dump(compile_source(
+        'LIMIT = 10\nclass C\n  @@n = 0\n  def initialize = @x = $y\n'
+        '  def get = instance_variable_get(:@x)\nend\nmodule M\nend'),
+        cruby_classes=True)
+    delegation.check_stateless(w_iseq, 'lib.rb')
 
 
 def test_files_cruby_evaluates_must_not_call_into_state(compile_source):
@@ -706,8 +720,9 @@ def test_a_cruby_block_runs_in_rpyyarv_and_calls_back(cruby, ruby_program):
     assert ruby_program(source) == '[2, 4]\n'
 
 
-def test_a_cruby_block_given_back_to_cruby_is_its_own_proc(cruby,
-                                                          ruby_program):
+def test_a_cruby_block_given_back_to_cruby_is_its_own_proc(
+        cruby, ruby_program, monkeypatch):
+    monkeypatch.setattr(delegation, 'owns', lambda w_iseq: False)
     delegation.configure('forward,make')
     procs = []
 
@@ -738,3 +753,60 @@ def test_a_block_under_direct_takes_the_call_with_block(cruby, ruby_program,
     cruby.methods['twice'] = lambda blk: blk(1) + blk(2)
     source = 'def twice = yield(1) + yield(2)\nputs twice { |x| x }'
     assert ruby_program(source) == '3\n'
+
+
+class Counter(object):
+    """A class CRuby defined, with its instances' state on CRuby."""
+
+    @classmethod
+    def rb_new(cls):
+        return cls()
+
+    def __init__(self):
+        self.n = 0
+
+    def rb_add(self, k):
+        self.n += k
+        return self
+
+    def rb_total(self):
+        return self.n
+
+
+COUNTER = 'class Counter\n  def initialize = @n = 0\nend\n'
+
+
+def test_a_class_cruby_evaluates_is_a_proxy_of_cruby_s(cruby, ruby_program):
+    delegation.configure('nothing')
+    cruby.constants['Counter'] = Counter
+    source = COUNTER + 'c = Counter.new\nc.add(2)\nc.add(3)\nputs c.total'
+    assert ruby_program(source) == '5\n'
+    assert [c[0] for c in cruby.calls] == ['new', 'add', 'add', 'total']
+
+
+def test_a_constant_cruby_evaluates_takes_cruby_s_value(cruby, ruby_program):
+    delegation.configure('nothing')
+    cruby.constants['LIMIT'] = 7
+    assert ruby_program('LIMIT = 3\nputs LIMIT') == '7\n'
+
+
+def test_reopening_a_class_rpyyarv_defines_is_refused(cruby, ruby_program):
+    delegation.configure('nothing')
+    cruby.constants['Integer'] = Counter
+    expect_refusal(ruby_program, 'class Integer\nend',
+                   'a file CRuby evaluates reopens Integer, which RPyYARV '
+                   'defines too')
+
+
+def test_a_cruby_object_goes_to_a_delegated_method(cruby, ruby_program):
+    delegation.configure('total_of')
+    cruby.constants['Counter'] = Counter
+    cruby.methods['total_of'] = lambda c: c.rb_total() * 10
+    source = (COUNTER + 'def total_of(c) = 0\n'
+              'c = Counter.new.add(4)\nputs total_of(c)')
+    assert ruby_program(source) == '40\n'
+
+
+def test_classes_stay_rpyyarv_s_without_delegate(cruby, ruby_program):
+    assert ruby_program('class K\n  def v = 1\nend\nputs K.new.v') == '1\n'
+    assert cruby.calls == []

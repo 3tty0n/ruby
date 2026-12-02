@@ -85,6 +85,10 @@ uintptr_t rpyyarv_call(uintptr_t recv, uintptr_t mid, int argc,
                        uintptr_t a0, uintptr_t a1, uintptr_t a2);
 const char *rpyyarv_delegation_error(void);
 
+/* The constant id directly under cbase, Object when cbase is nil, guarded
+   by rb_protect like rpyyarv_call. */
+uintptr_t rpyyarv_const_get(uintptr_t cbase, uintptr_t id);
+
 /* rpyyarv_call passing block: nil, a CRuby Proc, or an RPyYARV::Proxy of an
    RPyYARV Proc, whose block calls back */
 uintptr_t rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,

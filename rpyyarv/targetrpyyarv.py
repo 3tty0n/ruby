@@ -26,7 +26,7 @@ from rpyyarv.rlib import StackOverflow, check_stack_overflow
 
 def load_file(path):
     iseqw = boot.compile_file(path)
-    w_iseq = loader.load(bootiseq.load(iseqw))
+    w_iseq = loader.load(bootiseq.load(iseqw), delegation.enabled())
     if delegation.enabled():
         delegation.check_stateless(w_iseq, path)
         boot.call0(iseqw, 'eval')

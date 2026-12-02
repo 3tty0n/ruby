@@ -129,6 +129,7 @@ rb_integer_cstr = _value_ext('rpyyarv_integer_cstr', [VALUE], rffi.CCHARP)
 rb_string_len = _value_ext('rpyyarv_string_len', [VALUE], rffi.LONG)
 rb_string_ptr = _value_ext('rpyyarv_string_ptr', [VALUE], rffi.CCHARP)
 rb_encoding_name = _value_ext('rpyyarv_encoding_name', [VALUE], rffi.CCHARP)
+rb_const_get = _ext('rpyyarv_const_get', [VALUE, VALUE], VALUE)
 rb_hold = _value_ext('rpyyarv_hold', [VALUE], rffi.LONG)
 rb_held = _value_ext('rpyyarv_held', [rffi.LONG], VALUE)
 rb_release = _value_ext('rpyyarv_release', [rffi.LONG], lltype.Void)
@@ -450,3 +451,8 @@ def _callback(handle, mid, argc, argv, block, status):
 
 def install_callback():
     rb_set_callback(rffi.llhelper(CALLBACK, _callback))
+
+
+def const_get(cbase, ident):
+    return rffi.cast(lltype.Signed, rb_const_get(rffi.cast(VALUE, cbase),
+                                                 rffi.cast(VALUE, ident)))

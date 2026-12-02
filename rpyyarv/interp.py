@@ -911,9 +911,15 @@ def execute(iseq, frame, pc=0):
             flags = code[pc + 2]
             pc += 3
             w_super = frame.pop()
-            w_class = _define_class(frame.pop(), mid, w_super, flags)
-            frame.push(execute(w_body, Frame(w_body, w_class, None, None,
-                                             Cref(w_class, frame.cref))))
+            w_cbase = frame.pop()
+            if delegation.owns(iseq):
+                # CRuby runs the body; the class lives there
+                delegation.define_class(w_cbase, mid)
+                frame.push(w_nil)
+            else:
+                w_class = _define_class(w_cbase, mid, w_super, flags)
+                frame.push(execute(w_body, Frame(w_body, w_class, None, None,
+                                                 Cref(w_class, frame.cref))))
         elif opcode == insns.DEFINEMETHOD:
             mid = code[pc]
             w_body = iseq.consts[code[pc + 1]]
@@ -1028,6 +1034,8 @@ def execute(iseq, frame, pc=0):
             if not isinstance(w_cbase, W_Class):
                 raise UnsupportedOperation('%s is not a class/module'
                                            % w_cbase.repr())
+            if delegation.owns(iseq):
+                w_value = delegation.cruby_constant(w_cbase, mid)
             w_cbase.set_const(mid, w_value)
         elif opcode == insns.THROW:
             state = code[pc]

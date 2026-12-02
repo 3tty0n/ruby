@@ -55,15 +55,18 @@ def _regexp_pattern(inspect_text):
 
 
 class Loader(object):
-    def __init__(self, program):
+    def __init__(self, program, cruby_classes=False):
         self.program = program
+        # --delegate: CRuby runs this file's class bodies, never loaded here
+        self.cruby_classes = cruby_classes
         self.missing = {}           # unimplemented name -> occurrences
         self.missing_names = []     # first seen first, for a stable report
         self.w_iseqs = {}           # program index -> W_ISeq
         self.loading = []
 
     def load(self):
-        self.scan()
+        if not self.cruby_classes:
+            self.scan()
         if len(self.missing_names) > 0:
             raise UnsupportedOperation(self.report())
         return self.load_iseq(0)
@@ -239,7 +242,7 @@ class Loader(object):
                 raise UnsupportedOperation(
                     "putspecialobject %d in '%s' is not supported"
                     % (kind, raw.name))
-        if op == insns.DEFINECLASS:
+        if op == insns.DEFINECLASS and not self.cruby_classes:
             flags = self.int_of(ops[2], op, raw, 'flags')
             if (flags & optable.DEFINECLASS_TYPE_MASK) != 0:
                 raise UnsupportedOperation(
@@ -285,6 +288,8 @@ class Loader(object):
                 raise LoadError("%s in '%s' wants an ISeq, got %s"
                                 % (insns.NAMES[op], raw.name,
                                    operand.describe()))
+            if op == insns.DEFINECLASS and self.cruby_classes:
+                return pool.add(W_ISeq('<class body on CRuby>', [], [], 0, 0))
             return pool.add(self.load_iseq(operand.intval))
         raise LoadError("%s in '%s' has an operand of type %s, which "
                         "yarv_map.py supports but the loader does not"
@@ -422,8 +427,8 @@ class Loader(object):
         return operand.strval
 
 
-def load(program):
-    return Loader(program).load()
+def load(program, cruby_classes=False):
+    return Loader(program, cruby_classes).load()
 
 
 def _string(operand):
@@ -438,6 +443,6 @@ def load_argv(operand):
     return W_Array(items_w)
 
 
-def load_dump(text):
+def load_dump(text, cruby_classes=False):
     """The only format-aware entry point; the boot path calls load()."""
-    return load(iseqdump.parse(text))
+    return load(iseqdump.parse(text), cruby_classes)

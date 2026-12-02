@@ -4,8 +4,9 @@ A call to such a method leaves RPyYARV: CRuby runs it, and YJIT compiles it
 once it is hot. CRuby only knows methods it has evaluated itself, so while
 delegation is on, every file loaded with require_relative is evaluated by
 CRuby too, and a method named with --delegate must be defined in one of
-them. The two runtimes share no state, so such a file may not touch
-globals, instance or class variables, or define classes or constants.
+them. Classes and constants such a file defines are CRuby's, seen here as
+proxies; outside its class bodies, which run on both sides, it may not
+touch globals, instance or class variables.
 Immutable values cross a call by copy: Integers, Floats, Symbols, frozen
 UTF-8 or binary Strings, nil, true, false and main; a String a call returns
 is copied even when unfrozen. Any other object crosses as a proxy that
@@ -61,6 +62,7 @@ CALLBACK_OK = 0
 CALLBACK_NO_METHOD = 1
 CALLBACK_ERROR = 2
 
+# Outside a class body, where both runtimes would run them
 STATEFUL = {
     insns.GETGLOBAL: 'a global variable',
     insns.SETGLOBAL: 'a global variable',
@@ -68,8 +70,6 @@ STATEFUL = {
     insns.SETINSTANCEVARIABLE: 'an instance variable',
     insns.GETCLASSVARIABLE: 'a class variable',
     insns.SETCLASSVARIABLE: 'a class variable',
-    insns.SETCONSTANT: 'a constant definition',
-    insns.DEFINECLASS: 'a class definition',
 }
 
 STATEFUL_CALLS = dict.fromkeys([
@@ -153,6 +153,8 @@ def init():
 
 
 def check_stateless(w_iseq, path):
+    """The file runs on both sides but for its class bodies, which only
+    CRuby runs and the loader left empty here."""
     pending = [w_iseq]
     while len(pending) > 0:
         w_current = pending.pop()
@@ -177,6 +179,41 @@ def check_stateless(w_iseq, path):
         for w_const in w_current.consts:
             if isinstance(w_const, W_ISeq):
                 pending.append(w_const)
+
+
+def owns(w_iseq):
+    """Whether w_iseq is of a file CRuby evaluates, whose classes and
+    constants are CRuby's."""
+    return enabled() and w_iseq in state.cruby_iseqs
+
+
+def define_class(w_cbase, mid):
+    """`class mid` in a file CRuby evaluates: CRuby has run the body, and
+    the constant here becomes a proxy of CRuby's class."""
+    w_class = cruby_constant(w_cbase, mid)
+    if isinstance(w_cbase, W_Class):
+        w_old = w_cbase.find_const(mid)
+        if w_old is not None and not isinstance(w_old, W_CRubyProxy):
+            raise UnsupportedOperation(
+                "a file CRuby evaluates reopens %s, which RPyYARV defines "
+                "too" % symbols.name_of(mid))
+        w_cbase.set_const(mid, w_class)
+
+
+def cruby_constant(w_cbase, mid):
+    if w_cbase is w_object_class:
+        cbase = QNIL
+    elif isinstance(w_cbase, W_CRubyProxy):
+        cbase = held(w_cbase.index)
+    else:
+        raise UnsupportedOperation(
+            "constant %s under %s, in a file CRuby evaluates, is not "
+            "supported" % (symbols.name_of(mid), w_cbase.repr()))
+    v = const_get(cbase, cruby_id(mid))
+    if v == QUNDEF:
+        raise UnsupportedOperation("reading %s from CRuby raised %s"
+                                   % (symbols.name_of(mid), error_message()))
+    return from_value(mid, v)
 
 
 def call(mid, w_recv, args_w, w_block):
@@ -598,3 +635,8 @@ def dropped_pop():
 def call_with_block(recv, ident, argc, a0, a1, a2, block):
     from rpyyarv import boot
     return boot.call_with_block(recv, ident, argc, a0, a1, a2, block)
+
+
+def const_get(cbase, ident):
+    from rpyyarv import boot
+    return boot.const_get(cbase, ident)
