@@ -6,17 +6,70 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
                                 _enter_status, _leave_status, _enter_argv,
                                 _leave_argv, _failed)
+from rpyyarv.boot._shim import shim
 
 
-rb_ary_len = _ext('rpyyarv_ary_len', [VALUE], rffi.LONG,
-                  reenters=False, gc=False)
+ary_len = shim('ary_len', 'VALUE v', 'long', '''
+    if (!RB_TYPE_P(v, T_ARRAY)) return -1;
+    return RARRAY_LEN(v);''', reenters=False, gc=False)
+
+ary_entry = shim('ary_entry', 'VALUE v, long i', 'VALUE', 'rb_ary_entry(v, i)')
+
+ary_subseq = shim('ary_subseq', 'VALUE v, long beg, long length', 'VALUE',
+                  'rb_ary_subseq(v, beg, length)')
+
+ary_resurrect = shim('ary_resurrect', 'VALUE ary', 'VALUE',
+                     'rb_ary_resurrect(ary)', protect='Array#dup')
+
+ary_store = shim('ary_store', 'VALUE ary, long idx, VALUE val', 'void',
+                 'rb_ary_store(ary, idx, val)', protect='Array#[]=')
+
+# No rb_protect: a fresh array, unfrozen, unshared, 0 <= idx < capacity.
+ary_store_fresh = shim('ary_store_fresh', 'VALUE ary, long idx, VALUE val',
+                       'void', 'rb_ary_store(ary, idx, val)')
+
+ary_new_capa = shim('ary_new_capa', 'long capa', 'VALUE',
+                    'rb_ary_new_capa(capa)', protect='Array.new')
+
+# No rb_protect: interp.py checks 0 <= capa; only NoMemoryError remains.
+ary_new_capa_fast = shim('ary_new_capa_fast', 'long capa', 'VALUE',
+                         'rb_ary_new_capa(capa)')
+
+ary_pop = shim('ary_pop_fast', 'VALUE v', 'VALUE', '''
+    if (!RB_TYPE_P(v, T_ARRAY) || OBJ_FROZEN(v)) return Qundef;
+    return rb_ary_pop(v);''', reenters=False)
+
+ary_push1 = shim('ary_push1', 'VALUE v, VALUE elt', 'VALUE', '''
+    if (!RB_TYPE_P(v, T_ARRAY) || OBJ_FROZEN(v)) return Qundef;
+    return rb_ary_push(v, elt);''', reenters=False)
+
+ary_shift = shim('ary_shift_fast', 'VALUE v', 'VALUE', '''
+    if (!RB_TYPE_P(v, T_ARRAY) || OBJ_FROZEN(v)) return Qundef;
+    return rb_ary_shift(v);''', reenters=False)
+
+ary_unshift1 = shim('ary_unshift1', 'VALUE v, VALUE elt', 'VALUE', '''
+    if (!RB_TYPE_P(v, T_ARRAY) || OBJ_FROZEN(v)) return Qundef;
+    return rb_ary_unshift(v, elt);''', reenters=False)
+
+ary_hash_freeze = shim('ary_hash_freeze', 'VALUE v', 'VALUE', '''
+    if (!RB_TYPE_P(v, T_ARRAY) && !RB_TYPE_P(v, T_HASH)) return Qundef;
+    return rb_obj_freeze(v);''', reenters=False)
+
+# reenters: freezing a plain object can evict its ivars, so it allocates.
+obj_freeze = shim('obj_freeze', 'VALUE v', 'VALUE', '''
+    if (SPECIAL_CONST_P(v)) return v;
+    return rb_obj_freeze(v);''')
+
+# to_ary when the object has one, otherwise a one-element Array.
+ary_to_ary = shim('ary_to_ary', 'VALUE obj', 'VALUE', 'rb_ary_to_ary(obj)',
+                  protect='to_ary')
 
 
-rb_ary_entry = _ext('rpyyarv_ary_entry', [VALUE, rffi.LONG], VALUE, reenters=True)
 
 
-rb_ary_subseq = _ext('rpyyarv_ary_subseq', [VALUE, rffi.LONG, rffi.LONG],
-                     VALUE, reenters=True)
+
+
+
 
 
 rb_ary_new = _ext('rpyyarv_ary_new', [rffi.INT, VALUEP], VALUE, reenters=True)
@@ -26,21 +79,14 @@ rb_array_layout = _ext('rpyyarv_array_layout', [INTP], lltype.Void,
                        reenters=False, gc=False)
 
 
-rb_ary_resurrect = _ext('rpyyarv_ary_resurrect', [VALUE, INTP], VALUE, reenters=True)
 
 
-rb_ary_store_ = _ext('rpyyarv_ary_store', [VALUE, rffi.LONG, VALUE, INTP],
-                     lltype.Void, reenters=True)
 
 
-rb_ary_new_capa = _ext('rpyyarv_ary_new_capa', [rffi.LONG, INTP], VALUE, reenters=True)
 
 
-rb_ary_store_fresh = _ext('rpyyarv_ary_store_fresh', [VALUE, rffi.LONG, VALUE],
-                          lltype.Void, reenters=True)
 
 
-rb_ary_new_capa_fast = _ext('rpyyarv_ary_new_capa_fast', [rffi.LONG], VALUE, reenters=True)
 
 
 rb_ary_new_filled_fast = _ext('rpyyarv_ary_new_filled_fast', [rffi.LONG, VALUE],
@@ -55,25 +101,15 @@ rb_ary_cat = _ext('rpyyarv_ary_cat', [VALUE, rffi.INT, VALUEP, INTP],
                   lltype.Void, reenters=True)
 
 
-rb_ary_pop_fast = _ext('rpyyarv_ary_pop_fast', [VALUE], VALUE, reenters=False)
 
 
-rb_ary_push1 = _ext('rpyyarv_ary_push1', [VALUE, VALUE], VALUE, reenters=False)
 
 
-rb_ary_shift_fast = _ext('rpyyarv_ary_shift_fast', [VALUE], VALUE,
-                         reenters=False)
 
 
-rb_ary_unshift1 = _ext('rpyyarv_ary_unshift1', [VALUE, VALUE], VALUE,
-                       reenters=False)
 
 
-rb_ary_hash_freeze = _ext('rpyyarv_ary_hash_freeze', [VALUE], VALUE,
-                          reenters=False)
 
-# reenters: freezing a plain object can evict its ivars, so it allocates.
-rb_obj_freeze = _ext('rpyyarv_obj_freeze', [VALUE], VALUE, reenters=True)
 
 
 rb_ary_flatten_bang1 = _ext('rpyyarv_ary_flatten_bang1', [VALUE], VALUE,
@@ -86,23 +122,6 @@ rb_splat_array = _ext('rpyyarv_splat_array', [VALUE, rffi.INT, INTP], VALUE, ree
 rb_concat_array = _ext('rpyyarv_concat_array', [VALUE, VALUE, rffi.INT, INTP], VALUE, reenters=True)
 
 
-rb_ary_to_ary = _ext('rpyyarv_ary_to_ary', [VALUE, INTP], VALUE,
-                     reenters=True)
-
-
-def ary_len(v):
-    return rffi.cast(lltype.Signed, rb_ary_len(_v(v)))
-
-
-def ary_entry(v, i):
-    return rffi.cast(lltype.Signed,
-                     rb_ary_entry(_v(v), rffi.cast(rffi.LONG, i)))
-
-
-def ary_subseq(v, beg, length):
-    return rffi.cast(lltype.Signed,
-                     rb_ary_subseq(_v(v), rffi.cast(rffi.LONG, beg),
-                                   rffi.cast(rffi.LONG, length)))
 
 
 def ary_new(values):
@@ -122,13 +141,7 @@ def ary_new(values):
 def _ary_new_chunked(values):
     """`ary` is an RPython local; the conservative stack scan covers it."""
     n = len(values)
-    ary = 0
-    state = _enter_status()
-    ary = rffi.cast(lltype.Signed,
-                    rb_ary_new_capa(rffi.cast(rffi.LONG, n), state))
-    failed = _leave_status(state)
-    if failed:
-        _failed('Array.new')
+    ary = ary_new_capa(n)
     at = 0
     while at < n:
         count = n - at
@@ -149,46 +162,9 @@ def _ary_new_chunked(values):
     return ary
 
 
-def ary_resurrect(ary):
-    state = _enter_status()
-    v = rb_ary_resurrect(_v(ary), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('Array#dup')
-    return ret
-
-
-def ary_store(ary, idx, val):
-    state = _enter_status()
-    rb_ary_store_(_v(ary), rffi.cast(rffi.LONG, idx), _v(val), state)
-    failed = _leave_status(state)
-    if failed:
-        _failed('Array#[]=')
-
-
-def ary_store_fresh(ary, idx, val):
-    """No status cell: the shim call cannot raise."""
-    rb_ary_store_fresh(_v(ary), rffi.cast(rffi.LONG, idx), _v(val))
-
-
-def ary_new_capa_fast(capa):
-    return rffi.cast(lltype.Signed, rb_ary_new_capa_fast(rffi.cast(rffi.LONG, capa)))
-
-
 def ary_new_filled_fast(n, val):
     return rffi.cast(lltype.Signed,
                      rb_ary_new_filled_fast(rffi.cast(rffi.LONG, n), _v(val)))
-
-
-def ary_new_capa(capa):
-    state = _enter_status()
-    v = rb_ary_new_capa(rffi.cast(rffi.LONG, capa), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('Array.new')
-    return ret
 
 
 def ary_new_filled(n, val):
@@ -198,17 +174,6 @@ def ary_new_filled(n, val):
     ret = rffi.cast(lltype.Signed, v)
     if failed:
         _failed('Array.new')
-    return ret
-
-
-def ary_to_ary(obj):
-    """to_ary when the object has one, otherwise a one-element Array."""
-    state = _enter_status()
-    v = rb_ary_to_ary(_v(obj), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('to_ary')
     return ret
 
 
@@ -222,30 +187,6 @@ def array_layout():
         for i in range(ARRAY_LAYOUT_N):
             out[i] = rffi.cast(lltype.Signed, buf[i])
     return out
-
-
-def ary_pop(v):
-    return rffi.cast(lltype.Signed, rb_ary_pop_fast(_v(v)))
-
-
-def ary_push1(v, elt):
-    return rffi.cast(lltype.Signed, rb_ary_push1(_v(v), _v(elt)))
-
-
-def ary_shift(v):
-    return rffi.cast(lltype.Signed, rb_ary_shift_fast(_v(v)))
-
-
-def ary_unshift1(v, elt):
-    return rffi.cast(lltype.Signed, rb_ary_unshift1(_v(v), _v(elt)))
-
-
-def ary_hash_freeze(v):
-    return rffi.cast(lltype.Signed, rb_ary_hash_freeze(_v(v)))
-
-
-def obj_freeze(v):
-    return rffi.cast(lltype.Signed, rb_obj_freeze(_v(v)))
 
 
 def ary_flatten_bang1(v):

@@ -77,9 +77,6 @@ int rb_rpyyarv_gc_hooks_run_p(void);
 
 const char *rpyyarv_inspect_cstr(uintptr_t obj);
 
-long      rpyyarv_ary_len(uintptr_t ary);
-uintptr_t rpyyarv_ary_entry(uintptr_t ary, long idx);
-
 int rpyyarv_is_array(uintptr_t v);
 void rpyyarv_patch_method_equality(void);
 int rpyyarv_is_symbol(uintptr_t v);
@@ -124,12 +121,6 @@ uintptr_t rpyyarv_str_match_p(uintptr_t str, uintptr_t re, int *state);
 uintptr_t rpyyarv_str_eq_tilde(uintptr_t a, uintptr_t b, int *state);
 uintptr_t rpyyarv_reg_eqq(uintptr_t re, uintptr_t str, int *state);
 uintptr_t rpyyarv_str_match(uintptr_t str, uintptr_t re, int *state);
-uintptr_t rpyyarv_ary_pop_fast(uintptr_t v);
-uintptr_t rpyyarv_ary_push1(uintptr_t v, uintptr_t elt);
-uintptr_t rpyyarv_ary_shift_fast(uintptr_t v);
-uintptr_t rpyyarv_ary_unshift1(uintptr_t v, uintptr_t elt);
-uintptr_t rpyyarv_obj_freeze(uintptr_t v);
-uintptr_t rpyyarv_ary_hash_freeze(uintptr_t v);
 uintptr_t rpyyarv_hash_keys_fast(uintptr_t hash, int *state);
 uintptr_t rpyyarv_ary_flatten_bang1(uintptr_t v);
 uintptr_t rpyyarv_ss_pos(uintptr_t v);
@@ -184,7 +175,6 @@ void rpyyarv_gc_start(void);
 
 /* Both copy their input onto the machine stack first, as funcallv does. */
 uintptr_t rpyyarv_ary_new(int n, const uintptr_t *elems);
-uintptr_t rpyyarv_ary_subseq(uintptr_t ary, long beg, long len);
 uintptr_t rpyyarv_str_concat(int n, const uintptr_t *parts);
 
 /* Fetched once at boot; slot order is value.py's C_* constants. */
@@ -199,9 +189,6 @@ int rpyyarv_class_le(uintptr_t klass, uintptr_t target);
 
 /* respond_to? for every instance of klass: 1 yes, 0 no, -1 receiver only. */
 int rpyyarv_responds(uintptr_t klass, uintptr_t sym);
-
-/* rb_ary_to_ary: what expandarray expands a non-Array into. */
-uintptr_t rpyyarv_ary_to_ary(uintptr_t obj, int *state);
 
 /* The self of the frame running now; a yield can spot instance_eval's swap. */
 uintptr_t rpyyarv_current_receiver(void);
@@ -240,13 +227,7 @@ int rpyyarv_shape_add_ivar_fits(unsigned int before, unsigned int after,
 void rpyyarv_array_layout(int *out);
 void rpyyarv_struct_layout(int *out);
 
-/* Array and Range operations, each guarded by rb_protect. */
-uintptr_t rpyyarv_ary_resurrect(uintptr_t ary, int *state);
-void rpyyarv_ary_store(uintptr_t ary, long idx, uintptr_t val, int *state);
-uintptr_t rpyyarv_ary_new_capa(long capa, int *state);
 uintptr_t rpyyarv_ary_new_filled(long len, uintptr_t val, int *state);
-void rpyyarv_ary_store_fresh(uintptr_t ary, long idx, uintptr_t val);
-uintptr_t rpyyarv_ary_new_capa_fast(long capa);
 uintptr_t rpyyarv_ary_new_filled_fast(long len, uintptr_t val);
 /* Copies elems onto the machine stack first, as funcallv does. */
 void rpyyarv_ary_cat(uintptr_t ary, int n, const uintptr_t *elems, int *state);

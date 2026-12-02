@@ -980,26 +980,6 @@ rpyyarv_inspect_cstr(uintptr_t obj)
     return rb_string_value_cstr(&a.out);
 }
 
-long
-rpyyarv_ary_len(uintptr_t ary)
-{
-    VALUE v = (VALUE)ary;
-    if (!RB_TYPE_P(v, T_ARRAY)) return -1;
-    return RARRAY_LEN(v);
-}
-
-uintptr_t
-rpyyarv_ary_entry(uintptr_t ary, long idx)
-{
-    return (uintptr_t)rb_ary_entry((VALUE)ary, idx);
-}
-
-uintptr_t
-rpyyarv_ary_subseq(uintptr_t ary, long beg, long len)
-{
-    return (uintptr_t)rb_ary_subseq((VALUE)ary, beg, len);
-}
-
 int rpyyarv_is_array(uintptr_t v)  { return RB_TYPE_P((VALUE)v, T_ARRAY) ? 1 : 0; }
 int rpyyarv_is_symbol(uintptr_t v) { return SYMBOL_P((VALUE)v) ? 1 : 0; }
 int rpyyarv_is_fixnum(uintptr_t v) { return FIXNUM_P((VALUE)v) ? 1 : 0; }
@@ -1534,20 +1514,6 @@ rpyyarv_responds(uintptr_t klass, uintptr_t sym)
     return RTEST(r) ? 1 : 0;
 }
 
-static VALUE
-ary_to_ary_body(VALUE obj)
-{
-    return rb_ary_to_ary(obj);
-}
-
-/* vm_expandarray: to_ary when there is one, else a one-element Array. */
-uintptr_t
-rpyyarv_ary_to_ary(uintptr_t obj, int *state)
-{
-    *state = 0;
-    return (uintptr_t)rb_protect(ary_to_ary_body, (VALUE)obj, state);
-}
-
 struct obj_args {
     VALUE a;
     VALUE b;
@@ -1715,80 +1681,11 @@ rpyyarv_struct_layout(int *out)
     out[5] = (int)T_STRUCT;
 }
 
-static VALUE
-ary_resurrect_body(VALUE argp)
-{
-    struct obj_args *p = (struct obj_args *)argp;
-    return rb_ary_resurrect(p->a);
-}
-
-uintptr_t
-rpyyarv_ary_resurrect(uintptr_t ary, int *state)
-{
-    struct obj_args a;
-    a.a = (VALUE)ary;
-    *state = 0;
-    VALUE r = rb_protect(ary_resurrect_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
 struct ary_store_args {
     VALUE ary;
     VALUE val;
     long  idx;
 };
-
-static VALUE
-ary_store_body(VALUE argp)
-{
-    struct ary_store_args *p = (struct ary_store_args *)argp;
-    rb_ary_store(p->ary, p->idx, p->val);
-    return Qnil;
-}
-
-void
-rpyyarv_ary_store(uintptr_t ary, long idx, uintptr_t val, int *state)
-{
-    struct ary_store_args a;
-    a.ary = (VALUE)ary;
-    a.val = (VALUE)val;
-    a.idx = idx;
-    *state = 0;
-    rb_protect(ary_store_body, (VALUE)&a, state);
-}
-
-static VALUE
-ary_new_capa_body(VALUE argp)
-{
-    struct ary_store_args *p = (struct ary_store_args *)argp;
-    return rb_ary_new_capa(p->idx);
-}
-
-uintptr_t
-rpyyarv_ary_new_capa(long capa, int *state)
-{
-    struct ary_store_args a;
-    a.idx = capa;
-    *state = 0;
-    VALUE r = rb_protect(ary_new_capa_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-/* No rb_protect: interp.py checks 0 <= capa; only NoMemoryError remains. */
-uintptr_t
-rpyyarv_ary_new_capa_fast(long capa)
-{
-    return (uintptr_t)rb_ary_new_capa(capa);
-}
-
-/* No rb_protect: a fresh array, unfrozen, unshared, 0 <= idx < capacity. */
-void
-rpyyarv_ary_store_fresh(uintptr_t ary, long idx, uintptr_t val)
-{
-    rb_ary_store((VALUE)ary, idx, (VALUE)val);
-}
 
 /* rb_ary_initialize's non-block half (array.c:1194): one VALUE, not copies. */
 static VALUE
@@ -3357,47 +3254,6 @@ rpyyarv_str_match(uintptr_t str, uintptr_t re, int *state)
     return (uintptr_t)r;
 }
 
-uintptr_t
-rpyyarv_ary_pop_fast(uintptr_t v)
-{
-    VALUE a = (VALUE)v;
-    if (!RB_TYPE_P(a, T_ARRAY) || OBJ_FROZEN(a)) return (uintptr_t)Qundef;
-    return (uintptr_t)rb_ary_pop(a);
-}
-
-uintptr_t
-rpyyarv_ary_shift_fast(uintptr_t v)
-{
-    VALUE a = (VALUE)v;
-    if (!RB_TYPE_P(a, T_ARRAY) || OBJ_FROZEN(a)) return (uintptr_t)Qundef;
-    return (uintptr_t)rb_ary_shift(a);
-}
-
-uintptr_t
-rpyyarv_ary_unshift1(uintptr_t v, uintptr_t elt)
-{
-    VALUE a = (VALUE)v;
-    if (!RB_TYPE_P(a, T_ARRAY) || OBJ_FROZEN(a)) return (uintptr_t)Qundef;
-    return (uintptr_t)rb_ary_unshift(a, (VALUE)elt);
-}
-
-/* Array/Hash#freeze: OBJ_FREEZE_RAW cannot re-enter Ruby for either. */
-uintptr_t
-rpyyarv_obj_freeze(uintptr_t v)
-{
-    VALUE o = (VALUE)v;
-    if (SPECIAL_CONST_P(o)) return (uintptr_t)o;
-    return (uintptr_t)rb_obj_freeze(o);
-}
-
-uintptr_t
-rpyyarv_ary_hash_freeze(uintptr_t v)
-{
-    VALUE o = (VALUE)v;
-    if (!RB_TYPE_P(o, T_ARRAY) && !RB_TYPE_P(o, T_HASH)) return (uintptr_t)Qundef;
-    return (uintptr_t)rb_obj_freeze(o);
-}
-
 static int
 hash_keys_fast_i(VALUE key, VALUE val, VALUE out)
 {
@@ -3461,14 +3317,6 @@ rpyyarv_ary_flatten_bang1(uintptr_t v)
     }
     rb_ary_replace(a, out);
     return (uintptr_t)a;
-}
-
-uintptr_t
-rpyyarv_ary_push1(uintptr_t v, uintptr_t elt)
-{
-    VALUE a = (VALUE)v;
-    if (!RB_TYPE_P(a, T_ARRAY) || OBJ_FROZEN(a)) return (uintptr_t)Qundef;
-    return (uintptr_t)rb_ary_push(a, (VALUE)elt);
 }
 
 /* Mirrors ext/strscan/strscan.c's struct strscanner; ss_of checks the name. */
