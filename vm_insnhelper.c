@@ -553,6 +553,7 @@ rb_vm_bh_to_procval(const rb_execution_context_t *ec, VALUE block_handler)
           case block_handler_type_symbol:
             return rb_sym_to_proc(VM_BH_TO_SYMBOL(block_handler));
           case block_handler_type_proc:
+            rb_rpyyarv_block_escaped(VM_BH_TO_PROC(block_handler));
             return VM_BH_TO_PROC(block_handler);
           default:
             VM_UNREACHABLE(rb_vm_bh_to_procval);

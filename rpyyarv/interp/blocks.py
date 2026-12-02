@@ -63,8 +63,10 @@ def _release_handle(h):
     w_block = blocks.table[h]
     if w_block is None:
         return
-    # The Proc died; a later escape must build a fresh one.
-    w_block.proc_value = 0
+    if w_block.proc_handle == h:
+        # The Proc died; a later escape must build a fresh one.
+        w_block.proc_value = 0
+        w_block.proc_handle = -1
     blocks.table[h] = None
     blocks.selves[h] = 0
     blocks.nfree += 1
@@ -77,8 +79,10 @@ def _to_proc(w_block):
         return value.Q_NIL
     if w_block.proc_value != 0:
         return w_block.proc_value
-    v = boot.proc_new(_alloc_handle(w_block))
+    h = _alloc_handle(w_block)
+    v = boot.proc_new(h)
     w_block.proc_value = v
+    w_block.proc_handle = h
     return v
 
 

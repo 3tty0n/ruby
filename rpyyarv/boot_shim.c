@@ -1636,10 +1636,13 @@ rpyyarv_ary_cat(uintptr_t ary, int n, const uintptr_t *elems, int *state)
 
 static rpyyarv_block_fn block_callback;
 
+static void block_escaped(VALUE procval);
+
 void
 rpyyarv_set_block_callback(rpyyarv_block_fn fn)
 {
     block_callback = fn;
+    rb_rpyyarv_set_escape_hook(fn ? block_escaped : NULL);
 }
 
 /* Kept alive by the ifunc (imemo.c marks ifunc->data); dfree queues it. */
@@ -1760,7 +1763,7 @@ rpyyarv_set_handle_mark_callback(rpyyarv_handle_mark_fn fn)
 static void
 handle_owner_dmark(void *p)
 {
-    if (handle_mark_callback)
+    if (p && handle_mark_callback)
         handle_mark_callback((long)(uintptr_t)p - 1);
 }
 
@@ -1796,6 +1799,19 @@ sentinel_self(void)
         rb_gc_register_mark_object(block_self_sentinel);
     }
     return block_self_sentinel;
+}
+
+/* Set once CRuby can reach a call's handle Proc after the call returns. */
+#define OWNER_ESCAPED FL_USER5
+static VALUE block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, arg));
+
+static void
+block_escaped(VALUE procval)
+{
+    VALUE owner = rb_rpyyarv_ifunc_data(procval,
+                                        (rb_block_call_func_t)block_yielder);
+    if (owner != Qundef && RB_TYPE_P(owner, T_DATA))
+        FL_SET_RAW(owner, OWNER_ESCAPED);
 }
 
 uintptr_t
@@ -1874,6 +1890,7 @@ struct blockcall_args {
     void *native_cref;
     /* RB_PASS_KEYWORDS when the last argument is a keyword Hash. */
     int   kw_splat;
+    VALUE owner;
 };
 
 static VALUE
@@ -1888,6 +1905,7 @@ call_with_block_body(VALUE argp)
     }
     VALUE owner = TypedData_Wrap_Struct(0, &handle_owner_type,
                                         (void *)(uintptr_t)(a->handle + 1));
+    a->owner = owner;
     /* FCALL like rb_block_call, but the block self is the rebind sentinel. */
     return rb_rpyyarv_block_call_kw(a->recv, a->mid, a->argc, a->argv,
                                     block_yielder, owner, a->kw_splat,
@@ -1973,6 +1991,7 @@ rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
     a.native_iseq = native_iseq;
     a.native_cref = native_cref;
     a.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
+    a.owner = 0;
 
     int ractor_new = (VALUE)recv == rb_cRactor &&
                      (ID)mid == rb_intern("new");
@@ -1982,6 +2001,11 @@ rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
     VALUE r = rb_rpyyarv_protect(call_with_block_body, (VALUE)&a, state);
     if (ractor_new && native_iseq && !*state) remember_native_ractor(r);
     if (ractor_new && !native_iseq && *state) cancel_ractor_block(handle);
+    /* Unescaped, the Proc is dead to Ruby: free the slot now, not at sweep. */
+    if (a.owner && !ractor_new && !FL_TEST_RAW(a.owner, OWNER_ESCAPED)) {
+        handle_owner_dfree(RTYPEDDATA_DATA(a.owner));
+        RTYPEDDATA_DATA(a.owner) = NULL;
+    }
     absorb_unwind(state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;

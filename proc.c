@@ -932,6 +932,7 @@ proc_new(VALUE klass, int8_t is_lambda)
     switch (vm_block_handler_type(block_handler)) {
       case block_handler_type_proc:
         procval = VM_BH_TO_PROC(block_handler);
+        rb_rpyyarv_block_escaped(procval);
 
         if (RBASIC_CLASS(procval) == klass) {
             return procval;
@@ -3573,6 +3574,21 @@ rb_proc_new(
 {
     VALUE procval = rb_block_call(rb_mRubyVMFrozenCore, idProc, 0, 0, func, val);
     return procval;
+}
+
+static void (*rpyyarv_escape_hook)(VALUE);
+
+void
+rb_rpyyarv_set_escape_hook(void (*fn)(VALUE))
+{
+    rpyyarv_escape_hook = fn;
+}
+
+// A block-handler Proc made reachable past the call that passed it.
+void
+rb_rpyyarv_block_escaped(VALUE procval)
+{
+    if (rpyyarv_escape_hook) rpyyarv_escape_hook(procval);
 }
 
 // The ifunc data when the proc wraps the given C function; Qundef otherwise.

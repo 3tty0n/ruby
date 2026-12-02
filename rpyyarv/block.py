@@ -22,6 +22,7 @@ class W_Block(object):
         self.outer = outer
         # KIND_PROC: the Proc; KIND_ISEQ: getblockparam's Proc, handle-owned.
         self.proc_value = proc_value
+        self.proc_handle = -1   # the handle behind a memoised proc_value
         self.mid = mid
         # A lambda checks arity and owns its `return` (VM_FRAME_FLAG_LAMBDA).
         self.is_lambda = is_lambda
