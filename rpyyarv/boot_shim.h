@@ -149,7 +149,7 @@ enum {
     RPYYARV_CALLBACK_ERROR
 };
 typedef uintptr_t (*rpyyarv_callback_t)(long handle, uintptr_t mid, int argc,
-                                        const uintptr_t *argv, int *status);
+                                        uintptr_t *argv, int *status);
 void rpyyarv_set_callback(rpyyarv_callback_t f);
 void rpyyarv_set_callback_error(const char *msg);
 

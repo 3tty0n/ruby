@@ -599,7 +599,7 @@ proxy_call(VALUE self, ID mid, int argc, const VALUE *argv)
 {
     int status = RPYYARV_CALLBACK_OK;
     VALUE r = (VALUE)callback(rpyyarv_proxy_handle((uintptr_t)self),
-                              (uintptr_t)mid, argc, (const uintptr_t *)argv,
+                              (uintptr_t)mid, argc, (uintptr_t *)argv,
                               &status);
     if (status == RPYYARV_CALLBACK_NO_METHOD)
         rb_raise(rb_eNoMethodError, "undefined method '%s' for an RPyYARV "
