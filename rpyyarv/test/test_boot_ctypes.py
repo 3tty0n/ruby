@@ -42,6 +42,11 @@ SIGNATURES = {
     "rpyyarv_hash_aref": ([VALUE, ctypes.c_char_p], VALUE),
     "rpyyarv_sym_cstr": ([VALUE], ctypes.c_char_p),
     "rpyyarv_compile_file": ([ctypes.c_char_p, INTP], VALUE),
+    "rpyyarv_delegation_init": ([VALUE, VALUE, VALUE, VALUE], VALUE),
+    "rpyyarv_intern": ([ctypes.c_char_p], VALUE),
+    "rpyyarv_call": ([VALUE, VALUE, ctypes.c_int, VALUE, VALUE, VALUE],
+                     VALUE),
+    "rpyyarv_delegation_error": ([], ctypes.c_char_p),
 }
 
 
@@ -233,3 +238,35 @@ def test_compile_file_gives_a_top_iseq_at_the_real_path(booted, tmpdir):
     bad.write("def\n")
     lib.rpyyarv_compile_file(str(bad).encode(), ctypes.byref(state))
     assert state.value
+
+
+def test_a_delegated_call_runs_on_cruby(booted, tmpdir):
+    """The C half of --delegate; delegation.py turns VALUEs into words."""
+    lib, call0, _, _ = booted
+    QFALSE, QNIL, QTRUE, QUNDEF = 0x00, 0x04, 0x14, 0x24
+    words = (QFALSE, QNIL, QTRUE, QUNDEF)
+    assert lib.rpyyarv_delegation_init(0, 0, 0, 0) == 0
+    main = lib.rpyyarv_delegation_init(*words)
+    assert lib.rpyyarv_inspect_cstr(main) == b"main"
+
+    defs = tmpdir.join("defs.rb")
+    defs.write("def add3(a, b, c) = a + b + c\n"
+               "def boom(x) = 1 / x\n"
+               "def stdout_sync = $stdout.sync\n")
+    state = ctypes.c_int(0)
+    call0(lib.rpyyarv_compile_file(str(defs).encode(), ctypes.byref(state)),
+          "eval")
+
+    def fix(n):
+        return ((n << 1) | 1) & (2 ** 64 - 1)
+
+    def call(name, *args):
+        padded = list(args) + [QNIL] * (3 - len(args))
+        return lib.rpyyarv_call(main, lib.rpyyarv_intern(name.encode()),
+                                len(args), *padded)
+
+    assert call("add3", fix(1), fix(2), fix(39)) == fix(42)
+    assert call("stdout_sync") == QTRUE
+    assert call("boom", fix(0)) == QUNDEF
+    assert b"ZeroDivisionError" in lib.rpyyarv_delegation_error()
+    assert call("add3", fix(-1), fix(0), fix(0)) == fix(-1)

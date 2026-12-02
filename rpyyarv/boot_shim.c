@@ -212,3 +212,81 @@ rpyyarv_compile_file(const char *path, int *state)
     rb_gc_register_mark_object(v);
     return (uintptr_t)v;
 }
+
+static VALUE delegation_error = Qnil;
+
+static VALUE
+delegation_init_body(VALUE unused)
+{
+    (void)unused;
+    VALUE binding = rb_const_get(rb_cObject, rb_intern("TOPLEVEL_BINDING"));
+    /* RPyYARV writes fd 1 directly; a buffered $stdout would reorder output. */
+    rb_funcall(rb_stdout, rb_intern("sync="), 1, Qtrue);
+    return rb_funcall(binding, rb_intern("receiver"), 0);
+}
+
+uintptr_t
+rpyyarv_delegation_init(uintptr_t qfalse, uintptr_t qnil, uintptr_t qtrue,
+                        uintptr_t qundef)
+{
+    int state = 0;
+    if (qfalse != Qfalse || qnil != Qnil || qtrue != Qtrue || qundef != Qundef)
+        return 0;
+    rb_gc_register_address(&delegation_error);
+    VALUE main = rb_protect(delegation_init_body, Qnil, &state);
+    if (state) {
+        rb_set_errinfo(Qnil);
+        return 0;
+    }
+    return (uintptr_t)main;
+}
+
+uintptr_t
+rpyyarv_intern(const char *name)
+{
+    return (uintptr_t)rb_intern(name);
+}
+
+struct call_args {
+    VALUE recv;
+    ID mid;
+    int argc;
+    VALUE argv[3];
+};
+
+static VALUE
+call_body(VALUE argp)
+{
+    struct call_args *a = (struct call_args *)argp;
+    return rb_funcallv(a->recv, a->mid, a->argc, a->argv);
+}
+
+uintptr_t
+rpyyarv_call(uintptr_t recv, uintptr_t mid, int argc,
+             uintptr_t a0, uintptr_t a1, uintptr_t a2)
+{
+    struct call_args a;
+    int state = 0;
+    a.recv = (VALUE)recv;
+    a.mid = (ID)mid;
+    a.argc = argc;
+    a.argv[0] = (VALUE)a0;
+    a.argv[1] = (VALUE)a1;
+    a.argv[2] = (VALUE)a2;
+    VALUE r = rb_protect(call_body, (VALUE)&a, &state);
+    if (state) {
+        VALUE err = rb_errinfo();
+        /* break and throw leave an internal object here, not an exception */
+        delegation_error = RB_TYPE_P(err, T_OBJECT) ? err : Qnil;
+        rb_set_errinfo(Qnil);
+        return (uintptr_t)Qundef;
+    }
+    return (uintptr_t)r;
+}
+
+const char *
+rpyyarv_delegation_error(void)
+{
+    if (NIL_P(delegation_error)) return "a non-local jump";
+    return rpyyarv_inspect_cstr((uintptr_t)delegation_error);
+}

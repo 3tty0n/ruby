@@ -93,6 +93,15 @@ rb_get_argv = _ext('rb_get_argv', [], VALUE)
 rb_str_to_fixnum = _ext('rpyyarv_str_to_fixnum',
                         [rffi.CCHARP, rffi.LONG, rffi.LONGP], rffi.INT)
 rb_compile_file = _ext('rpyyarv_compile_file', [rffi.CCHARP, INTP], VALUE)
+rb_delegation_init = _ext('rpyyarv_delegation_init',
+                          [VALUE, VALUE, VALUE, VALUE], VALUE)
+rb_delegation_error = _ext('rpyyarv_delegation_error', [], rffi.CCHARP)
+# CRuby never calls back into RPython here, so traces keep their heap caches
+rb_intern = rffi.llexternal('rpyyarv_intern', [rffi.CCHARP], VALUE,
+                            compilation_info=eci, releasegil=False)
+rb_delegate_call = rffi.llexternal(
+    'rpyyarv_call', [VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE], VALUE,
+    compilation_info=eci, releasegil=False)
 
 
 class RubyError(Exception):
@@ -234,3 +243,29 @@ def boot(argv):
 
 def cleanup(status):
     return rffi.cast(lltype.Signed, rb_cleanup(rffi.cast(rffi.INT, status)))
+
+
+def delegation_init(qfalse, qnil, qtrue, qundef):
+    return rffi.cast(lltype.Signed, rb_delegation_init(
+        rffi.cast(VALUE, qfalse), rffi.cast(VALUE, qnil),
+        rffi.cast(VALUE, qtrue), rffi.cast(VALUE, qundef)))
+
+
+def intern_id(name):
+    with rffi.scoped_str2charp(name) as c_name:
+        return rffi.cast(lltype.Signed, rb_intern(c_name))
+
+
+def delegate_call(recv, mid, argc, a0, a1, a2):
+    """recv.mid(a0, ...) on CRuby, every VALUE as a word."""
+    return rffi.cast(lltype.Signed, rb_delegate_call(
+        rffi.cast(VALUE, recv), rffi.cast(VALUE, mid),
+        rffi.cast(rffi.INT, argc), rffi.cast(VALUE, a0),
+        rffi.cast(VALUE, a1), rffi.cast(VALUE, a2)))
+
+
+def delegation_error():
+    p = rb_delegation_error()
+    if not p:
+        return '<inspect failed>'
+    return rffi.charp2str(p)

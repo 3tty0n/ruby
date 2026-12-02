@@ -72,6 +72,19 @@ int rpyyarv_str_to_fixnum(const char *ptr, long len, long *out);
    *state is non-zero on raise. */
 uintptr_t rpyyarv_compile_file(const char *path, int *state);
 
+/* Sets up --delegate and returns CRuby's main object, or 0 when this CRuby
+   encodes false, nil, true or undef differently from the given words. */
+uintptr_t rpyyarv_delegation_init(uintptr_t qfalse, uintptr_t qnil,
+                                  uintptr_t qtrue, uintptr_t qundef);
+
+uintptr_t rpyyarv_intern(const char *name);
+
+/* recv.mid(a0, ..., a{argc-1}) on CRuby, argc <= 3, guarded by rb_protect.
+   Returns Qundef on raise; rpyyarv_delegation_error() then describes it. */
+uintptr_t rpyyarv_call(uintptr_t recv, uintptr_t mid, int argc,
+                       uintptr_t a0, uintptr_t a1, uintptr_t a2);
+const char *rpyyarv_delegation_error(void);
+
 #ifdef __cplusplus
 }
 #endif
