@@ -21,3 +21,5 @@ awfy/
 /yjit-bench/
 .bench-inventory.json
 .bench-gems/
+boot_gen.h
+boot_gen.inc

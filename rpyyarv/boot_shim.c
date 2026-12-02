@@ -1590,55 +1590,6 @@ dir_of_body(VALUE argp)
     return rb_funcall(rb_cFile, rb_intern("dirname"), 1, real);
 }
 
-struct cvar_args {
-    VALUE klass;
-    VALUE val;
-    ID    id;
-};
-
-static VALUE
-cvar_get_body(VALUE argp)
-{
-    struct cvar_args *p = (struct cvar_args *)argp;
-    return rb_cvar_get(p->klass, p->id);
-}
-
-static VALUE
-cvar_set_body(VALUE argp)
-{
-    struct cvar_args *p = (struct cvar_args *)argp;
-    rb_cvar_set(p->klass, p->id, p->val);
-    return Qnil;
-}
-
-uintptr_t
-rpyyarv_cvar_get(uintptr_t klass, uintptr_t id, int *state)
-{
-    struct cvar_args a;
-    a.klass = (VALUE)klass;
-    a.id = (ID)id;
-    a.val = Qnil;
-    *state = 0;
-    return (uintptr_t)rb_protect(cvar_get_body, (VALUE)&a, state);
-}
-
-void
-rpyyarv_cvar_set(uintptr_t klass, uintptr_t id, uintptr_t val, int *state)
-{
-    struct cvar_args a;
-    a.klass = (VALUE)klass;
-    a.id = (ID)id;
-    a.val = (VALUE)val;
-    *state = 0;
-    rb_protect(cvar_set_body, (VALUE)&a, state);
-}
-
-int
-rpyyarv_cvar_defined(uintptr_t klass, uintptr_t id)
-{
-    return rb_cvar_defined((VALUE)klass, (ID)id) ? 1 : 0;
-}
-
 /* A `class << self` scope names no class variables (vm_get_cvar_base). */
 int
 rpyyarv_is_singleton_class(uintptr_t klass)
@@ -1829,127 +1780,6 @@ rpyyarv_alloc_default(uintptr_t klass)
         || !RCLASS_INITIALIZED_P(k) || rb_get_alloc_func(k) != object_alloc)
         return (uintptr_t)Qundef;
     return (uintptr_t)rb_obj_alloc(k);
-}
-
-static VALUE
-const_get_body(VALUE argp)
-{
-    struct obj_args *p = (struct obj_args *)argp;
-    return rb_const_get(p->a, p->id);
-}
-
-uintptr_t
-rpyyarv_const_get(uintptr_t klass, uintptr_t id, int *state)
-{
-    struct obj_args a;
-    a.a = (VALUE)klass;
-    a.id = (ID)id;
-    *state = 0;
-    VALUE r = rb_protect(const_get_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-static VALUE
-const_get_from_body(VALUE argp)
-{
-    struct obj_args *p = (struct obj_args *)argp;
-    /* vm_get_ev_const with a cbase: a hit on Object does not count. */
-    if (!RB_TYPE_P(p->a, T_CLASS) && !RB_TYPE_P(p->a, T_MODULE)) {
-        rb_raise(rb_eTypeError, "%+"PRIsVALUE" is not a class/module", p->a);
-    }
-    /* rb_public_const_get_from is not exported; visibility stays as before. */
-    return rb_const_get_from(p->a, p->id);
-}
-
-uintptr_t
-rpyyarv_const_get_from(uintptr_t klass, uintptr_t id, int *state)
-{
-    struct obj_args a;
-    a.a = (VALUE)klass;
-    a.id = (ID)id;
-    *state = 0;
-    VALUE r = rb_protect(const_get_from_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-static VALUE
-const_at_body(VALUE argp)
-{
-    struct obj_args *p = (struct obj_args *)argp;
-    /* rb_const_lookup: this class's own table, no ancestors, no Object. */
-    if (!rb_const_defined_at(p->a, p->id)) return Qundef;
-    return rb_const_get_at(p->a, p->id);
-}
-
-uintptr_t
-rpyyarv_const_at(uintptr_t klass, uintptr_t id, int *state)
-{
-    struct obj_args a;
-    a.a = (VALUE)klass;
-    a.id = (ID)id;
-    *state = 0;
-    VALUE r = rb_protect(const_at_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-static VALUE
-const_set_body(VALUE argp)
-{
-    struct obj_args *p = (struct obj_args *)argp;
-    rb_const_set(p->a, p->id, p->b);
-    return Qnil;
-}
-
-void
-rpyyarv_const_set(uintptr_t klass, uintptr_t id, uintptr_t val, int *state)
-{
-    struct obj_args a;
-    a.a = (VALUE)klass;
-    a.b = (VALUE)val;
-    a.id = (ID)id;
-    *state = 0;
-    rb_protect(const_set_body, (VALUE)&a, state);
-}
-
-static VALUE
-ivar_get_body(VALUE argp)
-{
-    struct obj_args *p = (struct obj_args *)argp;
-    return rb_ivar_get(p->a, p->id);
-}
-
-uintptr_t
-rpyyarv_ivar_get(uintptr_t obj, uintptr_t id, int *state)
-{
-    struct obj_args a;
-    a.a = (VALUE)obj;
-    a.id = (ID)id;
-    *state = 0;
-    VALUE r = rb_protect(ivar_get_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-static VALUE
-ivar_set_body(VALUE argp)
-{
-    struct obj_args *p = (struct obj_args *)argp;
-    rb_ivar_set(p->a, p->id, p->b);
-    return Qnil;
-}
-
-void
-rpyyarv_ivar_set(uintptr_t obj, uintptr_t id, uintptr_t val, int *state)
-{
-    struct obj_args a;
-    a.a = (VALUE)obj;
-    a.b = (VALUE)val;
-    a.id = (ID)id;
-    *state = 0;
-    rb_protect(ivar_set_body, (VALUE)&a, state);
 }
 
 /* A corrupt shape tree would otherwise spin here forever. */
@@ -2251,52 +2081,6 @@ rpyyarv_range_new(uintptr_t low, uintptr_t high, int excl, int *state)
     VALUE r = rb_protect(range_new_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
-}
-
-struct gvar_args {
-    const char *name;
-    VALUE val;
-};
-
-static VALUE
-gvar_get_body(VALUE argp)
-{
-    struct gvar_args *p = (struct gvar_args *)argp;
-    return rb_gv_get(p->name);
-}
-
-uintptr_t
-rpyyarv_gvar_get(const char *name, int *state)
-{
-    struct gvar_args a;
-    a.name = name;
-    *state = 0;
-    VALUE r = rb_protect(gvar_get_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-int
-rpyyarv_gvar_defined(const char *name)
-{
-    return RTEST(rb_rpyyarv_gvar_defined(rb_intern(name))) ? 1 : 0;
-}
-
-static VALUE
-gvar_set_body(VALUE argp)
-{
-    struct gvar_args *p = (struct gvar_args *)argp;
-    return rb_gv_set(p->name, p->val);
-}
-
-void
-rpyyarv_gvar_set(const char *name, uintptr_t val, int *state)
-{
-    struct gvar_args a;
-    a.name = name;
-    a.val = (VALUE)val;
-    *state = 0;
-    rb_protect(gvar_set_body, (VALUE)&a, state);
 }
 
 static rpyyarv_block_fn block_callback;
@@ -3101,32 +2885,6 @@ rpyyarv_hash_pairs(uintptr_t hash, int *state)
     return (uintptr_t)r;
 }
 
-struct alias_var_args {
-    VALUE sym1;
-    VALUE sym2;
-};
-
-static VALUE
-alias_variable_body(VALUE argp)
-{
-    struct alias_var_args *a = (struct alias_var_args *)argp;
-    rb_alias_variable(SYM2ID(a->sym1), SYM2ID(a->sym2));
-    return Qnil;
-}
-
-/* `alias $new $old` (vm.c m_core_set_variable_alias). */
-uintptr_t
-rpyyarv_alias_variable(uintptr_t sym1, uintptr_t sym2, int *state)
-{
-    struct alias_var_args a;
-    a.sym1 = (VALUE)sym1;
-    a.sym2 = (VALUE)sym2;
-    *state = 0;
-    VALUE r = rb_protect(alias_variable_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
 static VALUE
 set_include_body(VALUE argp)
 {
@@ -3777,22 +3535,6 @@ rpyyarv_struct_alloc(uintptr_t klass)
         || RCLASS_SINGLETON_P(k) || !RCLASS_INITIALIZED_P(k))
         return (uintptr_t)Qundef;
     return (uintptr_t)rb_obj_alloc(k);
-}
-
-uintptr_t
-rpyyarv_class_ivar_get(uintptr_t obj, uintptr_t id)
-{
-    VALUE recv = (VALUE)obj;
-    if (SPECIAL_CONST_P(recv) ||
-        !(RB_TYPE_P(recv, T_CLASS) || RB_TYPE_P(recv, T_MODULE)))
-        return (uintptr_t)Qundef;
-    return (uintptr_t)rb_attr_get(recv, (ID)id);
-}
-
-int
-rpyyarv_ivar_defined(uintptr_t obj, uintptr_t id)
-{
-    return RTEST(rb_ivar_defined((VALUE)obj, (ID)id)) ? 1 : 0;
 }
 
 int
@@ -4658,3 +4400,5 @@ rpyyarv_str_match_p_fast(uintptr_t str, uintptr_t re)
     return matchp_search(reg, s, NULL, NULL) == ONIG_MISMATCH
            ? (uintptr_t)Qfalse : (uintptr_t)Qtrue;
 }
+
+#include "boot_gen.inc"

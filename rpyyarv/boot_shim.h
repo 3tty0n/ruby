@@ -246,10 +246,6 @@ uintptr_t rpyyarv_sym_name(uintptr_t sym);
 /* dirname(realpath(path)), what __dir__ answers; Qundef without a realpath. */
 uintptr_t rpyyarv_dir_of(uintptr_t path);
 
-/* Class variables against the caller's cbase; *state non-zero on raise. */
-uintptr_t rpyyarv_cvar_get(uintptr_t klass, uintptr_t id, int *state);
-void rpyyarv_cvar_set(uintptr_t klass, uintptr_t id, uintptr_t val, int *state);
-int rpyyarv_cvar_defined(uintptr_t klass, uintptr_t id);
 int rpyyarv_is_singleton_class(uintptr_t klass);
 
 /* String#<< of two Strings of one encoding; else Qundef (rb_str_concat). */
@@ -273,14 +269,6 @@ uintptr_t rpyyarv_singleton_class(uintptr_t obj, int *state);
 uintptr_t rpyyarv_obj_alloc(uintptr_t klass, int *state);
 uintptr_t rpyyarv_obj_alloc_fast(uintptr_t klass);
 uintptr_t rpyyarv_alloc_default(uintptr_t klass);
-uintptr_t rpyyarv_const_get(uintptr_t klass, uintptr_t id, int *state);
-uintptr_t rpyyarv_const_get_from(uintptr_t klass, uintptr_t id, int *state);
-uintptr_t rpyyarv_const_at(uintptr_t klass, uintptr_t id, int *state);
-void rpyyarv_const_set(uintptr_t klass, uintptr_t id, uintptr_t val,
-                       int *state);
-uintptr_t rpyyarv_ivar_get(uintptr_t obj, uintptr_t id, int *state);
-void rpyyarv_ivar_set(uintptr_t obj, uintptr_t id, uintptr_t val, int *state);
-
 /* shape_iv_index: 1 found, 0 absent, -1 no fast path, allocating nothing. */
 /* Write barrier alone for a raw-word ivar store; wb_direct vouches for it. */
 void rpyyarv_obj_written(uintptr_t a, uintptr_t b);
@@ -314,10 +302,6 @@ uintptr_t rpyyarv_ary_new_filled_fast(long len, uintptr_t val);
 void rpyyarv_ary_cat(uintptr_t ary, int n, const uintptr_t *elems, int *state);
 uintptr_t rpyyarv_range_new(uintptr_t low, uintptr_t high, int excl,
                             int *state);
-
-/* By name, not by ID: libruby exports rb_gv_get/rb_gv_set, not rb_gvar_*. */
-uintptr_t rpyyarv_gvar_get(const char *name, int *state);
-void rpyyarv_gvar_set(const char *name, uintptr_t val, int *state);
 
 /* An integer handle, not a pointer: RPython's GC moves objects. */
 /* bowner/bmid: the bmethod identity when the proc runs as one, else Qnil/0. */
@@ -375,7 +359,6 @@ uintptr_t rpyyarv_kw_hash_dup(uintptr_t h, int *state);
 uintptr_t rpyyarv_hash_aref_v(uintptr_t hash, uintptr_t key, int *state);
 uintptr_t rpyyarv_set_include(uintptr_t set, uintptr_t elt, int *state);
 uintptr_t rpyyarv_hash_pairs(uintptr_t hash, int *state);
-uintptr_t rpyyarv_alias_variable(uintptr_t sym1, uintptr_t sym2, int *state);
 uintptr_t rpyyarv_hash_lookup_fast(uintptr_t hash, uintptr_t key);
 uintptr_t rpyyarv_hash_aset_fast(uintptr_t hash, uintptr_t key, uintptr_t val);
 uintptr_t rpyyarv_str_push(uintptr_t str, uintptr_t other, int *state);
@@ -383,9 +366,6 @@ uintptr_t rpyyarv_str_start_with(uintptr_t str, uintptr_t prefix);
 int rpyyarv_is_proc(uintptr_t v);
 
 int rpyyarv_is_class(uintptr_t v);
-
-/* defined?($x): rb_gvar_defined, without creating the global entry. */
-int rpyyarv_gvar_defined(const char *name);
 
 /* rb_ec_get_errinfo (eval.c) falls back to ec->errinfo; `$!` must go there. */
 uintptr_t rpyyarv_swap_errinfo(uintptr_t v);
@@ -447,8 +427,6 @@ long rpyyarv_struct_arity(uintptr_t klass);
 uintptr_t rpyyarv_struct_alloc(uintptr_t klass);
 uintptr_t rpyyarv_yield_values(int argc, const uintptr_t *argv, int kw,
                                int *state);
-uintptr_t rpyyarv_class_ivar_get(uintptr_t obj, uintptr_t id);
-int rpyyarv_ivar_defined(uintptr_t obj, uintptr_t id);
 int rpyyarv_const_defined(uintptr_t klass, uintptr_t id, int inherit);
 int rpyyarv_method_defined(uintptr_t obj, uintptr_t id, int include_private);
 uintptr_t rpyyarv_str_getbyte(uintptr_t str, uintptr_t index);
@@ -465,6 +443,8 @@ void rpyyarv_provide(uintptr_t path, int *state);
 
 /* RPyYARV pushes no CRuby frame: rb_current_realfilepath cannot name it. */
 uintptr_t rpyyarv_absolute_path(uintptr_t fname, uintptr_t base, int *state);
+
+#include "boot_gen.h"
 
 #ifdef __cplusplus
 }

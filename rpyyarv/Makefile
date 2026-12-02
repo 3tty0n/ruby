@@ -124,7 +124,10 @@ host:
 	rm -f host/hostconsts
 	RPYYARV_HOST_SRC=$(HOST_SRC) $(BASERUBY) ../rpyvmgen/verify.rb
 
-$(SHIM): boot_shim.c boot_shim.h
+boot_gen.h boot_gen.inc: boot/*.py
+	RPYYARV_BUILD=$(BUILD) PYTHONPATH=$(PYTHONPATH):$(PYPY) $(PYTHON2) -c 'import rpyyarv.boot'
+
+$(SHIM): boot_shim.c boot_shim.h boot_gen.h boot_gen.inc
 	@test -n "$(ARCHDIR)" || { echo "ERROR: build CRuby first (--enable-shared)"; exit 1; }
 	@test -n "$(LIBRUBY)" || { \
 	  echo "ERROR: $(BUILD) has no shared Ruby library; run 'make build-cruby'"; \
@@ -354,5 +357,5 @@ $(PYPY):
 	$(call fetch_pinned,$@,$(PYPY_REPO),$(PYPY_COMMIT))
 
 clean:
-	rm -f $(PROBE) $(SHIM) rpyyarv rpyyarv-jit
+	rm -f $(PROBE) $(SHIM) boot_gen.h boot_gen.inc rpyyarv rpyyarv-jit
 	rm -rf $(PROBE).dSYM $(SHIM).dSYM *.pyc
