@@ -171,7 +171,9 @@ class FakeCRuby(object):
         return self.call(recv, ident, argc, a0, a1, a2, blk)
 
     def const_get(self, cbase, ident):
-        assert cbase == delegation.QNIL
+        if cbase != delegation.QNIL:
+            scope = self.decode(cbase)
+            return self.encode(getattr(scope, 'const_' + self.name_of(ident)))
         return self.encode(self.constants[self.name_of(ident)])
 
     def list_each(self, items, blk):
@@ -833,6 +835,17 @@ def test_a_constant_cruby_evaluates_takes_cruby_s_value(cruby, ruby_program):
     delegation.configure('nothing')
     cruby.constants['LIMIT'] = 7
     assert ruby_program('LIMIT = 3\nputs LIMIT') == '7\n'
+
+
+def test_a_constant_under_a_cruby_class_is_read_from_cruby(cruby,
+                                                           ruby_program):
+    delegation.configure('nothing')
+    cruby.constants['Counter'] = Counter
+    Counter.const_LIMIT = 9
+    try:
+        assert ruby_program(COUNTER + 'puts Counter::LIMIT') == '9\n'
+    finally:
+        del Counter.const_LIMIT
 
 
 def test_reopening_a_class_rpyyarv_defines_is_refused(cruby, ruby_program):

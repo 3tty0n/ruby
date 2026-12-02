@@ -438,6 +438,11 @@ def _const(cref, w_path):
         i = 1
     while i < len(w_path.mids):
         mid = w_path.mids[i]
+        if isinstance(w_scope, delegation.W_CRubyProxy):
+            # ponytail: read from CRuby each time; cache if it shows up hot
+            w_scope = delegation.cruby_constant(w_scope, mid)
+            i += 1
+            continue
         if not isinstance(w_scope, W_Class):
             raise UnsupportedOperation('%s is not a class/module'
                                        % w_scope.repr())
