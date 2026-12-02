@@ -187,10 +187,12 @@ uintptr_t rpyyarv_dir_of(uintptr_t path);
 /* String#<< of two Strings of one encoding; else Qundef (rb_str_concat). */
 uintptr_t rpyyarv_str_append(uintptr_t str, uintptr_t other);
 
-/* The method after owner's along klass's chain; Qundef when there is none. */
-uintptr_t rpyyarv_call_super(uintptr_t klass, uintptr_t owner, uintptr_t recv,
-                             uintptr_t id, int argc, const uintptr_t *argv,
-                             int kw, uintptr_t proc, int *state);
+/* That method as an UnboundMethod, or Qnil; callers cache it. */
+uintptr_t rpyyarv_super_method(uintptr_t klass, uintptr_t owner, uintptr_t id);
+/* rpyyarv_call_super through a method rpyyarv_super_method returned. */
+uintptr_t rpyyarv_call_super_method(uintptr_t m, uintptr_t recv, int argc,
+                                    const uintptr_t *argv, int kw,
+                                    uintptr_t proc, int *state);
 
 void rpyyarv_float_layout(int *out);
 

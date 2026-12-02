@@ -133,10 +133,9 @@ def yield_values(args, kw):
     return rffi.cast(lltype.Signed, v), state
 
 
-rb_call_super = _ext('rpyyarv_call_super',
-                     [VALUE, VALUE, VALUE, VALUE, rffi.INT, VALUEP,
-                      rffi.INT, VALUE, INTP],
-                     VALUE, reenters=True)
+rb_call_super_method = _ext('rpyyarv_call_super_method',
+                            [VALUE, VALUE, rffi.INT, VALUEP, rffi.INT, VALUE,
+                             INTP], VALUE, reenters=True)
 
 
 def call0(recv, mid):
@@ -341,8 +340,8 @@ def as_value(n):
     return rffi.cast(VALUE, n)
 
 
-def call_super(klass, owner, recv, rid, args, mid, kw=False, proc=0):
-    """The method after owner's along klass's chain: where `super` lands."""
+def call_super_method(m, recv, args, mid, kw=False, proc=0):
+    """call_super through the UnboundMethod super_method resolved."""
     argc = len(args)
     if argc > MAX_ARGC:
         raise RubyError(symbols.name_of(mid))
@@ -352,11 +351,10 @@ def call_super(klass, owner, recv, rid, args, mid, kw=False, proc=0):
         argv[i] = rffi.cast(VALUE, args[i])
         i += 1
     state = _enter_status()
-    v = rb_call_super(rffi.cast(VALUE, klass), rffi.cast(VALUE, owner),
-                      rffi.cast(VALUE, recv), rffi.cast(VALUE, rid),
-                      rffi.cast(rffi.INT, argc), argv,
-                      rffi.cast(rffi.INT, 1 if kw else 0),
-                      rffi.cast(VALUE, proc), state)
+    v = rb_call_super_method(rffi.cast(VALUE, m), rffi.cast(VALUE, recv),
+                             rffi.cast(rffi.INT, argc), argv,
+                             rffi.cast(rffi.INT, 1 if kw else 0),
+                             rffi.cast(VALUE, proc), state)
     failed = _leave_status(state)
     ret = rffi.cast(lltype.Signed, v)
     _leave_argv(argv)

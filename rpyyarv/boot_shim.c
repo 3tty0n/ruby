@@ -1360,6 +1360,13 @@ super_owner_body(VALUE argp)
     return rb_funcall(m, rb_intern("owner"), 0);
 }
 
+static VALUE
+super_method_body(VALUE argp)
+{
+    struct super_args *p = (struct super_args *)argp;
+    return super_method_after(p->klass, p->owner, p->id);
+}
+
 uintptr_t
 rpyyarv_super_owner(uintptr_t klass, uintptr_t owner, uintptr_t id)
 {
@@ -1397,26 +1404,36 @@ struct super_call_args {
     VALUE proc;
 };
 
+uintptr_t
+rpyyarv_super_method(uintptr_t klass, uintptr_t owner, uintptr_t id)
+{
+    struct super_args a;
+    int state = 0;
+    VALUE r;
+    a.klass = (VALUE)klass;
+    a.owner = (VALUE)owner;
+    a.id = (ID)id;
+    r = protect_keeping_errinfo(super_method_body, (VALUE)&a, &state);
+    return (uintptr_t)(state ? Qnil : r);
+}
+
 static VALUE
-call_super_body(VALUE argp)
+call_super_method_body(VALUE argp)
 {
     struct super_call_args *p = (struct super_call_args *)argp;
     VALUE args[RPYYARV_MAX_ARGC + 1];
     int i;
-    VALUE m = super_method_after(p->klass, p->owner, p->id);
-    if (NIL_P(m)) return Qundef;
-    /* bind_call, not rb_call_super: super needs a CRuby control frame. */
     args[0] = p->recv;
     for (i = 0; i < p->argc; i++) args[i + 1] = p->argv[i];
-    /* A bare `super` forwards its method's block (vm_insnhelper.c:5033). */
-    return rb_funcall_with_block_kw(m, rb_intern("bind_call"), p->argc + 1,
-                                    args, p->proc, p->kw_splat);
+    return rb_funcall_with_block_kw(p->klass, rb_intern("bind_call"),
+                                    p->argc + 1, args, p->proc, p->kw_splat);
 }
 
+/* rpyyarv_call_super with the method already resolved: m is its klass slot. */
 uintptr_t
-rpyyarv_call_super(uintptr_t klass, uintptr_t owner, uintptr_t recv,
-                   uintptr_t id, int argc, const uintptr_t *argv, int kw,
-                   uintptr_t proc, int *state)
+rpyyarv_call_super_method(uintptr_t m, uintptr_t recv, int argc,
+                          const uintptr_t *argv, int kw, uintptr_t proc,
+                          int *state)
 {
     struct super_call_args a;
     VALUE local[RPYYARV_MAX_ARGC];
@@ -1425,18 +1442,16 @@ rpyyarv_call_super(uintptr_t klass, uintptr_t owner, uintptr_t recv,
         *state = -1;
         return (uintptr_t)Qnil;
     }
-    /* argv may live where CRuby never scans: copied to the machine stack. */
+    *state = 0;
+    if (NIL_P((VALUE)m)) return (uintptr_t)Qundef;
     for (i = 0; i < argc; i++) local[i] = (VALUE)argv[i];
-    a.klass = (VALUE)klass;
-    a.owner = (VALUE)owner;
+    a.klass = (VALUE)m;
     a.recv = (VALUE)recv;
-    a.id = (ID)id;
     a.argc = argc;
     a.argv = local;
     a.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
     a.proc = proc ? (VALUE)proc : Qnil;
-    *state = 0;
-    return (uintptr_t)protect_send(call_super_body, (VALUE)&a, state);
+    return (uintptr_t)protect_send(call_super_method_body, (VALUE)&a, state);
 }
 
 static VALUE

@@ -21,6 +21,7 @@ class _Owners(object):
     def __init__(self):
         self.tab = {}       # (klass VALUE, mid) -> owning module VALUE
         self.stab = {}      # the same, for the module above that one
+        self.smtab = {}     # stab's keys -> the UnboundMethod super calls
         self.rtab = {}  # (klass VALUE, Symbol VALUE) -> respond_to? per inst
         self.ktab = {}  # (klass VALUE, module VALUE) -> kind_of? per instance
         # Which cached answers name each mid, so a def drops those and
@@ -223,6 +224,8 @@ def invalidate_for(mid):
         for klass, owner in pairs:
             if (klass, owner, mid) in owners.stab:
                 del owners.stab[(klass, owner, mid)]
+            if (klass, owner, mid) in owners.smtab:
+                del owners.smtab[(klass, owner, mid)]
         del owners.by_sup[mid]
     sym = rubycall.sym_value(mid)
     syms = owners.by_sym.get(sym, None)
@@ -241,10 +244,12 @@ def _purge_tables():
     """The tables are a cache and are refilled; what a version bump decides
     is which compiled traces die with them."""
     if len(owners.tab) == 0 and len(owners.stab) == 0 \
+            and len(owners.smtab) == 0 \
             and len(owners.rtab) == 0 and len(owners.ktab) == 0:
         return False
     owners.tab = {}
     owners.stab = {}
+    owners.smtab = {}
     owners.rtab = {}
     owners.ktab = {}
     owners.res = {}
@@ -477,6 +482,37 @@ def super_owner(klass, owner, mid):
     return got
 
 
+@elidable
+def _super_method(klass, owner, mid, version, nversion, cversion):
+    return owners.smtab.get((klass, owner, mid), 0)
+
+
+@dont_look_inside
+def _fill_super_method(klass, owner, mid):
+    m = owners.smtab.get((klass, owner, mid), 0)
+    if m != 0:
+        return m
+    m = boot.super_method(klass, owner, rubycall.rid(mid))
+    # Forever: a trace folds m in and may outlive its smtab entry.
+    # shortcut: one leaked Method per refill, bounded by invalidations.
+    gcroots.pin_forever(m)
+    owners.smtab[(klass, owner, mid)] = m
+    if mid in owners.by_sup:
+        owners.by_sup[mid].append((klass, owner))
+    else:
+        owners.by_sup[mid] = [(klass, owner)]
+    return m
+
+
+def super_method(klass, owner, mid):
+    """The UnboundMethod `super` from owner's mid calls, or Qnil."""
+    m = _super_method(klass, owner, mid, registry.version,
+                      name_version(mid), class_version(klass))
+    if m == 0:
+        m = _fill_super_method(klass, owner, mid)
+    return m
+
+
 class _StructArity(object):
     def __init__(self):
         self.tab = {}       # class VALUE -> member count, -1 when not a Struct
@@ -608,6 +644,12 @@ def _forget_classes(n):
             skeys.append(skey)
     for skey in skeys:
         del owners.stab[skey]
+    skeys = []
+    for skey in owners.smtab:
+        if skey[0] in dead:
+            skeys.append(skey)
+    for skey in skeys:
+        del owners.smtab[skey]
     _drop_listed(owners.by_mid, dead)
     _drop_listed(owners.by_sym, dead)
     _drop_listed(owners.res_by_mid, dead)

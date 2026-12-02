@@ -37,6 +37,10 @@ rb_super_owner = _ext('rpyyarv_super_owner', [VALUE, VALUE, VALUE], VALUE,
                       reenters=True)
 
 
+rb_super_method = _ext('rpyyarv_super_method', [VALUE, VALUE, VALUE], VALUE,
+                       reenters=True)
+
+
 rb_responds = _ext('rpyyarv_responds', [VALUE, VALUE], rffi.INT,
                    reenters=True)
 
@@ -77,6 +81,12 @@ def super_owner(klass, owner, rid):
     """The module `super` from owner's rid reaches next, or Qnil."""
     return rffi.cast(lltype.Signed,
                      rb_super_owner(_v(klass), _v(owner), _v(rid)))
+
+
+def super_method(klass, owner, rid):
+    """The UnboundMethod `super` from owner's rid calls, or Qnil."""
+    return rffi.cast(lltype.Signed,
+                     rb_super_method(_v(klass), _v(owner), _v(rid)))
 
 
 def class_superclass(klass):

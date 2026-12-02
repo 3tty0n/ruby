@@ -34,11 +34,13 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
             and helpers.basic_initialize_pristine():
         _drop(frame, recv_at)
         return value.Q_NIL
+    # First: resolving allocates, and args are still covered by the frame.
+    m = dispatch.super_method(klass, owner, mid)
     if len(kw_names) > 0:
         args = _kw_to_positional(args, kw_names)
     _drop(frame, recv_at)
     # blk: the frame's own for a bare super, the written one otherwise.
-    ret = rubycall.call_super(klass, owner, recv, mid, args,
+    ret = rubycall.call_super(m, recv, mid, args,
                               kw_splat or len(kw_names) > 0,
                               _to_proc(w_block))
     if ret == value.Q_UNDEF:

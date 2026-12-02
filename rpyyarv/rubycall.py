@@ -231,9 +231,9 @@ def call2(recv, mid, a, b):
 
 
 @dont_look_inside
-def call_super(klass, owner, recv, mid, args, kw=False, proc=0):
+def call_super(m, recv, mid, args, kw=False, proc=0):
     debug.count_foreign(mid)
-    return boot.call_super(klass, owner, recv, rid(mid), args, mid, kw, proc)
+    return boot.call_super_method(m, recv, args, mid, kw, proc)
 
 
 @dont_look_inside
