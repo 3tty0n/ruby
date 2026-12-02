@@ -70,6 +70,26 @@ class W_Print(W_CFunc):
         return w_nil
 
 
+INSPECT = symbols.intern('inspect')
+
+
+class W_P(W_CFunc):
+    def call(self, w_recv, args_w, w_block):
+        from rpyyarv import interp
+        from rpyyarv.objects.array import W_Array
+        for w_arg in args_w:
+            w_str = interp.send(w_arg, INSPECT, [])
+            if not isinstance(w_str, W_String):
+                raise UnsupportedOperation('inspect of %s returned no String'
+                                           % w_arg.repr())
+            write(w_str.str_w() + '\n')
+        if len(args_w) == 0:
+            return w_nil
+        if len(args_w) == 1:
+            return args_w[0]
+        return W_Array(args_w[:])
+
+
 class W_Printf(W_CFunc):
     def call(self, w_recv, args_w, w_block):
         if len(args_w) == 0:
@@ -372,6 +392,8 @@ def install(w_class):
     w_class.add_method(puts_id, W_Puts(puts_id, -1, True))  # Kernel#puts is private
     print_id = symbols.intern('print')
     w_class.add_method(print_id, W_Print(print_id, -1, True))
+    p_id = symbols.intern('p')
+    w_class.add_method(p_id, W_P(p_id, -1, True))
     printf_id = symbols.intern('printf')
     w_class.add_method(printf_id, W_Printf(printf_id, -1, True))
     to_s_id = symbols.intern('to_s')
