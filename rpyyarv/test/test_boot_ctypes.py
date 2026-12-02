@@ -52,6 +52,17 @@ SIGNATURES = {
     "rpyyarv_direct_run": ([VALUE, VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
                             VALUE], VALUE),
     "rpyyarv_direct_stale": ([], ctypes.c_int),
+    "rpyyarv_float_arg": ([ctypes.c_int, ctypes.c_double], VALUE),
+    "rpyyarv_integer_arg": ([ctypes.c_int, ctypes.c_char_p], VALUE),
+    "rpyyarv_string_arg": ([ctypes.c_int, ctypes.c_char_p, ctypes.c_long,
+                            ctypes.c_int], VALUE),
+    "rpyyarv_id2sym": ([VALUE], VALUE),
+    "rpyyarv_value_kind": ([VALUE], ctypes.c_int),
+    "rpyyarv_float_value": ([VALUE], ctypes.c_double),
+    "rpyyarv_integer_cstr": ([VALUE], ctypes.c_char_p),
+    "rpyyarv_string_len": ([VALUE], ctypes.c_long),
+    "rpyyarv_string_ptr": ([VALUE], ctypes.c_void_p),
+    "rpyyarv_encoding_name": ([VALUE], ctypes.c_char_p),
 }
 
 
@@ -323,3 +334,65 @@ def test_a_registered_yjit_entry_runs_directly(booted, tmpdir):
     assert fresh > 1 and fresh != entry
     assert lib.rpyyarv_direct_run(fresh, main, mid, 3, fix(2), fix(3),
                                   fix(7)) == fix(12)
+
+
+def test_immutable_values_cross_by_value_under_gc_stress(booted, tmpdir):
+    """Each argument made on CRuby's heap must survive the GC that making
+    the next one may run, and the result the GC that reading it may run."""
+    from rpyyarv import delegation
+    lib, call0, _, _ = booted
+    main = lib.rpyyarv_delegation_init(
+        delegation.QFALSE, delegation.QNIL, delegation.QTRUE,
+        delegation.QUNDEF)
+    defs = tmpdir.join("values.rb")
+    defs.write("def stress(on) = GC.stress = on\n"
+               "def describe(f, i, s) = "
+               "\"#{f} #{i} #{s} #{s.encoding} #{s.frozen?}\".freeze\n"
+               "def echo(x) = x\n"
+               "def fresh = +'a'\n")
+    state = ctypes.c_int(0)
+    call0(lib.rpyyarv_compile_file(str(defs).encode(), ctypes.byref(state)),
+          "eval")
+    nil = delegation.QNIL
+
+    def call(name, *args):
+        padded = list(args) + [nil] * (3 - len(args))
+        v = lib.rpyyarv_call(main, lib.rpyyarv_intern(name.encode()),
+                             len(args), *padded)
+        assert v != delegation.QUNDEF, lib.rpyyarv_delegation_error()
+        return v
+
+    def text(v):
+        return ctypes.string_at(lib.rpyyarv_string_ptr(v),
+                                lib.rpyyarv_string_len(v))
+
+    call("stress", delegation.QTRUE)
+    try:
+        f = lib.rpyyarv_float_arg(0, 1e300)
+        i = lib.rpyyarv_integer_arg(1, str(2 ** 70).encode())
+        s = lib.rpyyarv_string_arg(2, b"h\xc3\xa9", 3, 0)
+        v = call("describe", f, i, s)
+        assert lib.rpyyarv_value_kind(v) == delegation.KIND_STRING_UTF8
+        assert text(v) == ("1.0e+300 %d h\xc3\xa9 UTF-8 true"
+                           % 2 ** 70).encode("latin-1")
+
+        v = call("echo", lib.rpyyarv_float_arg(0, 0.1))
+        assert lib.rpyyarv_value_kind(v) == delegation.KIND_FLOAT
+        assert lib.rpyyarv_float_value(v) == 0.1
+        v = call("echo", lib.rpyyarv_float_arg(0, 1e300))
+        assert lib.rpyyarv_float_value(v) == 1e300
+        v = call("echo", lib.rpyyarv_integer_arg(0, str(-2 ** 80).encode()))
+        assert lib.rpyyarv_value_kind(v) == delegation.KIND_BIGNUM
+        assert lib.rpyyarv_integer_cstr(v) == str(-2 ** 80).encode()
+        assert lib.rpyyarv_integer_arg(0, b"42") == 85
+        v = call("echo", lib.rpyyarv_string_arg(0, b"\xff", 1, 1))
+        assert lib.rpyyarv_value_kind(v) == delegation.KIND_STRING_BINARY
+        assert text(v) == b"\xff"
+        v = call("echo", lib.rpyyarv_id2sym(lib.rpyyarv_intern(b"abc")))
+        assert lib.rpyyarv_value_kind(v) == delegation.KIND_SYMBOL
+        assert sym(lib, v) == "abc"
+        v = call("fresh")
+        assert lib.rpyyarv_value_kind(v) == delegation.KIND_STRING_MUTABLE
+        assert lib.rpyyarv_value_kind(main) == 0
+    finally:
+        call("stress", delegation.QFALSE)

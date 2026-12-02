@@ -98,6 +98,33 @@ uintptr_t rpyyarv_direct_run(uintptr_t entry, uintptr_t recv, uintptr_t mid,
                              uintptr_t a2);
 int rpyyarv_direct_stale(void);
 
+/* --delegate copies immutable values by value. A *_arg function makes the
+   VALUE for argument slot 0..2, or 3 for the receiver, and keeps it alive
+   until the slot is reused; the result of the last call is kept the same
+   way, and rpyyarv_integer_cstr's buffer until its next call. */
+#define RPYYARV_SLOTS 4
+uintptr_t rpyyarv_float_arg(int slot, double x);
+uintptr_t rpyyarv_integer_arg(int slot, const char *decimal);
+uintptr_t rpyyarv_string_arg(int slot, const char *ptr, long len, int binary);
+uintptr_t rpyyarv_id2sym(uintptr_t id);
+
+enum {
+    RPYYARV_KIND_OTHER,
+    RPYYARV_KIND_FLOAT,
+    RPYYARV_KIND_BIGNUM,
+    RPYYARV_KIND_SYMBOL,
+    RPYYARV_KIND_STRING_UTF8,
+    RPYYARV_KIND_STRING_BINARY,
+    RPYYARV_KIND_STRING_OTHER,
+    RPYYARV_KIND_STRING_MUTABLE
+};
+int rpyyarv_value_kind(uintptr_t v);
+double rpyyarv_float_value(uintptr_t v);
+const char *rpyyarv_integer_cstr(uintptr_t v);
+long rpyyarv_string_len(uintptr_t v);
+const char *rpyyarv_string_ptr(uintptr_t v);
+const char *rpyyarv_encoding_name(uintptr_t v);
+
 #ifdef __cplusplus
 }
 #endif

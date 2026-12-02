@@ -111,6 +111,25 @@ rb_direct_run = rffi.llexternal(
 rb_direct_stale = _ext('rpyyarv_direct_stale', [], rffi.INT)
 
 
+def _value_ext(name, args, result):
+    return rffi.llexternal(name, args, result, compilation_info=eci,
+                           releasegil=False)
+
+
+rb_float_arg = _value_ext('rpyyarv_float_arg', [rffi.INT, rffi.DOUBLE], VALUE)
+rb_integer_arg = _value_ext('rpyyarv_integer_arg', [rffi.INT, rffi.CCHARP],
+                            VALUE)
+rb_string_arg = _value_ext('rpyyarv_string_arg',
+                           [rffi.INT, rffi.CCHARP, rffi.LONG, rffi.INT], VALUE)
+rb_id2sym = _value_ext('rpyyarv_id2sym', [VALUE], VALUE)
+rb_value_kind = _value_ext('rpyyarv_value_kind', [VALUE], rffi.INT)
+rb_float_value = _value_ext('rpyyarv_float_value', [VALUE], rffi.DOUBLE)
+rb_integer_cstr = _value_ext('rpyyarv_integer_cstr', [VALUE], rffi.CCHARP)
+rb_string_len = _value_ext('rpyyarv_string_len', [VALUE], rffi.LONG)
+rb_string_ptr = _value_ext('rpyyarv_string_ptr', [VALUE], rffi.CCHARP)
+rb_encoding_name = _value_ext('rpyyarv_encoding_name', [VALUE], rffi.CCHARP)
+
+
 class RubyError(Exception):
     def __init__(self, mid):
         self.mid = mid
@@ -294,3 +313,50 @@ def direct_run(entry, recv, mid, argc, a0, a1, a2):
 
 def direct_stale():
     return rffi.cast(lltype.Signed, rb_direct_stale()) != 0
+
+
+def float_arg(slot, x):
+    return rffi.cast(lltype.Signed, rb_float_arg(rffi.cast(rffi.INT, slot), x))
+
+
+def integer_arg(slot, decimal):
+    with rffi.scoped_str2charp(decimal) as c_decimal:
+        return rffi.cast(lltype.Signed, rb_integer_arg(
+            rffi.cast(rffi.INT, slot), c_decimal))
+
+
+def string_arg(slot, s, binary):
+    with rffi.scoped_nonmovingbuffer(s) as buf:
+        return rffi.cast(lltype.Signed, rb_string_arg(
+            rffi.cast(rffi.INT, slot), buf, len(s),
+            rffi.cast(rffi.INT, binary)))
+
+
+def id2sym(ident):
+    return rffi.cast(lltype.Signed, rb_id2sym(rffi.cast(VALUE, ident)))
+
+
+def value_kind(v):
+    return rffi.cast(lltype.Signed, rb_value_kind(rffi.cast(VALUE, v)))
+
+
+def float_value(v):
+    return rb_float_value(rffi.cast(VALUE, v))
+
+
+def integer_str(v):
+    return rffi.charp2str(rb_integer_cstr(rffi.cast(VALUE, v)))
+
+
+def string_value(v):
+    value = rffi.cast(VALUE, v)
+    length = rffi.cast(lltype.Signed, rb_string_len(value))
+    return rffi.charpsize2str(rb_string_ptr(value), length)
+
+
+def encoding_name(v):
+    return rffi.charp2str(rb_encoding_name(rffi.cast(VALUE, v)))
+
+
+def symbol_name(v):
+    return sym_of(rffi.cast(VALUE, v))

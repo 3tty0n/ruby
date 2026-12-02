@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <ruby.h>
+#include <ruby/encoding.h>
 
 #include "boot_shim.h"
 
@@ -214,6 +215,11 @@ rpyyarv_compile_file(const char *path, int *state)
 }
 
 static VALUE delegation_error = Qnil;
+/* Heap VALUEs made for the next call's receiver and arguments, its result,
+   and a String read back; registered so no GC frees them in between. */
+static VALUE delegation_slots[RPYYARV_SLOTS];
+static VALUE delegation_result = Qnil;
+static VALUE delegation_scratch = Qnil;
 
 static VALUE
 delegation_init_body(VALUE unused)
@@ -233,6 +239,12 @@ rpyyarv_delegation_init(uintptr_t qfalse, uintptr_t qnil, uintptr_t qtrue,
     if (qfalse != Qfalse || qnil != Qnil || qtrue != Qtrue || qundef != Qundef)
         return 0;
     rb_gc_register_address(&delegation_error);
+    rb_gc_register_address(&delegation_result);
+    rb_gc_register_address(&delegation_scratch);
+    for (int i = 0; i < RPYYARV_SLOTS; i++) {
+        delegation_slots[i] = Qnil;
+        rb_gc_register_address(&delegation_slots[i]);
+    }
     VALUE main = rb_protect(delegation_init_body, Qnil, &state);
     if (state) {
         rb_set_errinfo(Qnil);
@@ -281,6 +293,7 @@ rpyyarv_call(uintptr_t recv, uintptr_t mid, int argc,
         rb_set_errinfo(Qnil);
         return (uintptr_t)Qundef;
     }
+    delegation_result = r;
     return (uintptr_t)r;
 }
 
@@ -374,6 +387,8 @@ rpyyarv_direct_run(uintptr_t entry, uintptr_t recv, uintptr_t mid, int argc,
     /* rb_rpyyarv_yjit_run returns Qundef itself only for a stale entry */
     if (RB_UNDEF_P(r) && !direct_raised)
         direct_stale = 1;
+    else if (!RB_UNDEF_P(r))
+        delegation_result = r;
     return (uintptr_t)r;
 }
 
@@ -381,4 +396,76 @@ int
 rpyyarv_direct_stale(void)
 {
     return direct_stale;
+}
+
+uintptr_t
+rpyyarv_float_arg(int slot, double x)
+{
+    return (uintptr_t)(delegation_slots[slot] = DBL2NUM(x));
+}
+
+uintptr_t
+rpyyarv_integer_arg(int slot, const char *decimal)
+{
+    return (uintptr_t)(delegation_slots[slot] = rb_cstr2inum(decimal, 10));
+}
+
+uintptr_t
+rpyyarv_string_arg(int slot, const char *ptr, long len, int binary)
+{
+    VALUE s = binary ? rb_str_new(ptr, len) : rb_utf8_str_new(ptr, len);
+    return (uintptr_t)(delegation_slots[slot] = rb_str_freeze(s));
+}
+
+uintptr_t
+rpyyarv_id2sym(uintptr_t id)
+{
+    return (uintptr_t)ID2SYM((ID)id);
+}
+
+int
+rpyyarv_value_kind(uintptr_t value)
+{
+    VALUE v = (VALUE)value;
+    if (RB_FLOAT_TYPE_P(v)) return RPYYARV_KIND_FLOAT;
+    if (RB_TYPE_P(v, T_BIGNUM)) return RPYYARV_KIND_BIGNUM;
+    if (RB_SYMBOL_P(v)) return RPYYARV_KIND_SYMBOL;
+    if (!RB_TYPE_P(v, T_STRING)) return RPYYARV_KIND_OTHER;
+    if (!OBJ_FROZEN(v)) return RPYYARV_KIND_STRING_MUTABLE;
+    rb_encoding *enc = rb_enc_get(v);
+    if (enc == rb_utf8_encoding() || enc == rb_usascii_encoding())
+        return RPYYARV_KIND_STRING_UTF8;
+    if (enc == rb_ascii8bit_encoding()) return RPYYARV_KIND_STRING_BINARY;
+    return RPYYARV_KIND_STRING_OTHER;
+}
+
+double
+rpyyarv_float_value(uintptr_t v)
+{
+    return RFLOAT_VALUE((VALUE)v);
+}
+
+const char *
+rpyyarv_integer_cstr(uintptr_t v)
+{
+    delegation_scratch = rb_big2str((VALUE)v, 10);
+    return StringValueCStr(delegation_scratch);
+}
+
+long
+rpyyarv_string_len(uintptr_t v)
+{
+    return RSTRING_LEN((VALUE)v);
+}
+
+const char *
+rpyyarv_string_ptr(uintptr_t v)
+{
+    return RSTRING_PTR((VALUE)v);
+}
+
+const char *
+rpyyarv_encoding_name(uintptr_t v)
+{
+    return rb_enc_name(rb_enc_get((VALUE)v));
 }
