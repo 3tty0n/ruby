@@ -105,7 +105,8 @@ int rpyyarv_direct_stale(void);
 #define RPYYARV_SLOTS 4
 uintptr_t rpyyarv_float_arg(int slot, double x);
 uintptr_t rpyyarv_integer_arg(int slot, const char *decimal);
-uintptr_t rpyyarv_string_arg(int slot, const char *ptr, long len, int binary);
+uintptr_t rpyyarv_string_arg(int slot, const char *ptr, long len, int binary,
+                             int frozen);
 uintptr_t rpyyarv_id2sym(uintptr_t id);
 
 enum {
@@ -116,7 +117,8 @@ enum {
     RPYYARV_KIND_STRING_UTF8,
     RPYYARV_KIND_STRING_BINARY,
     RPYYARV_KIND_STRING_OTHER,
-    RPYYARV_KIND_STRING_MUTABLE
+    RPYYARV_KIND_PROXY,
+    RPYYARV_KIND_UNFROZEN = 0x10    /* or'd into a String's kind */
 };
 int rpyyarv_value_kind(uintptr_t v);
 double rpyyarv_float_value(uintptr_t v);
@@ -124,6 +126,32 @@ const char *rpyyarv_integer_cstr(uintptr_t v);
 long rpyyarv_string_len(uintptr_t v);
 const char *rpyyarv_string_ptr(uintptr_t v);
 const char *rpyyarv_encoding_name(uintptr_t v);
+
+/* Mutable objects cross as proxies. RPyYARV holds a CRuby object by an
+   index into a registered Array: rpyyarv_hold makes one, rpyyarv_release
+   frees it. CRuby holds an RPyYARV object as an RPyYARV::Proxy wrapping a
+   handle into RPyYARV's own table; once CRuby's GC frees the proxy,
+   rpyyarv_dropped_pop returns its handle, or -1 when there is none. */
+long rpyyarv_hold(uintptr_t v);
+uintptr_t rpyyarv_held(long i);
+void rpyyarv_release(long i);
+uintptr_t rpyyarv_proxy_arg(int slot, long handle);
+long rpyyarv_proxy_handle(uintptr_t v);
+long rpyyarv_dropped_pop(void);
+
+/* A call on a proxy runs callback(handle, mid, argc, argv, &status) in
+   RPyYARV, with argc -1 asking whether the object has mid. A status other
+   than OK raises in CRuby, after RPyYARV has returned; RPyYARV gives the
+   message of ERROR with rpyyarv_set_callback_error. */
+enum {
+    RPYYARV_CALLBACK_OK,
+    RPYYARV_CALLBACK_NO_METHOD,
+    RPYYARV_CALLBACK_ERROR
+};
+typedef uintptr_t (*rpyyarv_callback_t)(long handle, uintptr_t mid, int argc,
+                                        const uintptr_t *argv, int *status);
+void rpyyarv_set_callback(rpyyarv_callback_t f);
+void rpyyarv_set_callback_error(const char *msg);
 
 #ifdef __cplusplus
 }

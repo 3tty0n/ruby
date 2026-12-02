@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <string.h>
 #include <ruby.h>
 #include <ruby/encoding.h>
 
@@ -221,10 +222,15 @@ static VALUE delegation_slots[RPYYARV_SLOTS];
 static VALUE delegation_result = Qnil;
 static VALUE delegation_scratch = Qnil;
 
+static VALUE held = Qnil;
+static VALUE proxy_class = Qnil;
+static void define_proxy_class(void);
+
 static VALUE
 delegation_init_body(VALUE unused)
 {
     (void)unused;
+    define_proxy_class();
     VALUE binding = rb_const_get(rb_cObject, rb_intern("TOPLEVEL_BINDING"));
     /* RPyYARV writes fd 1 directly; a buffered $stdout would reorder output. */
     rb_funcall(rb_stdout, rb_intern("sync="), 1, Qtrue);
@@ -241,6 +247,9 @@ rpyyarv_delegation_init(uintptr_t qfalse, uintptr_t qnil, uintptr_t qtrue,
     rb_gc_register_address(&delegation_error);
     rb_gc_register_address(&delegation_result);
     rb_gc_register_address(&delegation_scratch);
+    rb_gc_register_address(&held);
+    rb_gc_register_address(&proxy_class);
+    if (NIL_P(held)) held = rb_ary_new();
     for (int i = 0; i < RPYYARV_SLOTS; i++) {
         delegation_slots[i] = Qnil;
         rb_gc_register_address(&delegation_slots[i]);
@@ -411,10 +420,12 @@ rpyyarv_integer_arg(int slot, const char *decimal)
 }
 
 uintptr_t
-rpyyarv_string_arg(int slot, const char *ptr, long len, int binary)
+rpyyarv_string_arg(int slot, const char *ptr, long len, int binary,
+                   int frozen)
 {
     VALUE s = binary ? rb_str_new(ptr, len) : rb_utf8_str_new(ptr, len);
-    return (uintptr_t)(delegation_slots[slot] = rb_str_freeze(s));
+    if (frozen) rb_str_freeze(s);
+    return (uintptr_t)(delegation_slots[slot] = s);
 }
 
 uintptr_t
@@ -430,13 +441,15 @@ rpyyarv_value_kind(uintptr_t value)
     if (RB_FLOAT_TYPE_P(v)) return RPYYARV_KIND_FLOAT;
     if (RB_TYPE_P(v, T_BIGNUM)) return RPYYARV_KIND_BIGNUM;
     if (RB_SYMBOL_P(v)) return RPYYARV_KIND_SYMBOL;
+    if (rpyyarv_proxy_handle(value) >= 0) return RPYYARV_KIND_PROXY;
     if (!RB_TYPE_P(v, T_STRING)) return RPYYARV_KIND_OTHER;
-    if (!OBJ_FROZEN(v)) return RPYYARV_KIND_STRING_MUTABLE;
+    int unfrozen = OBJ_FROZEN(v) ? 0 : RPYYARV_KIND_UNFROZEN;
     rb_encoding *enc = rb_enc_get(v);
     if (enc == rb_utf8_encoding() || enc == rb_usascii_encoding())
-        return RPYYARV_KIND_STRING_UTF8;
-    if (enc == rb_ascii8bit_encoding()) return RPYYARV_KIND_STRING_BINARY;
-    return RPYYARV_KIND_STRING_OTHER;
+        return RPYYARV_KIND_STRING_UTF8 | unfrozen;
+    if (enc == rb_ascii8bit_encoding())
+        return RPYYARV_KIND_STRING_BINARY | unfrozen;
+    return RPYYARV_KIND_STRING_OTHER | unfrozen;
 }
 
 double
@@ -468,4 +481,164 @@ const char *
 rpyyarv_encoding_name(uintptr_t v)
 {
     return rb_enc_name(rb_enc_get((VALUE)v));
+}
+
+/* Indices of held that RPyYARV no longer uses, or of dropped proxies */
+struct index_stack {
+    long *items;
+    long len, cap;
+};
+
+static int
+index_push(struct index_stack *st, long i)
+{
+    if (st->len == st->cap) {
+        long cap = st->cap ? st->cap * 2 : 64;
+        long *items = realloc(st->items, cap * sizeof(long));
+        if (!items) return 0;
+        st->items = items;
+        st->cap = cap;
+    }
+    st->items[st->len++] = i;
+    return 1;
+}
+
+static long
+index_pop(struct index_stack *st)
+{
+    return st->len ? st->items[--st->len] : -1;
+}
+
+static struct index_stack held_free;
+static struct index_stack dropped;
+
+long
+rpyyarv_hold(uintptr_t v)
+{
+    long i = index_pop(&held_free);
+    if (i < 0) {
+        i = RARRAY_LEN(held);
+        rb_ary_push(held, (VALUE)v);
+    }
+    else {
+        rb_ary_store(held, i, (VALUE)v);
+    }
+    return i;
+}
+
+uintptr_t
+rpyyarv_held(long i)
+{
+    return (uintptr_t)RARRAY_AREF(held, i);
+}
+
+void
+rpyyarv_release(long i)
+{
+    rb_ary_store(held, i, Qnil);
+    if (!index_push(&held_free, i))
+        rb_bug("rpyyarv: out of memory releasing a held VALUE");
+}
+
+/* A proxy's data is its handle + 1, since GC skips dfree for a NULL one */
+static void
+proxy_free(void *data)
+{
+    if (!index_push(&dropped, (long)(intptr_t)data - 1))
+        rb_bug("rpyyarv: out of memory dropping a proxy");
+}
+
+static const rb_data_type_t proxy_type = {
+    "RPyYARV::Proxy",
+    {0, proxy_free, 0, 0, {0}},
+    0, 0, RUBY_TYPED_FREE_IMMEDIATELY | RUBY_TYPED_WB_PROTECTED
+};
+
+uintptr_t
+rpyyarv_proxy_arg(int slot, long handle)
+{
+    VALUE proxy = rb_data_typed_object_wrap(
+        proxy_class, (void *)(intptr_t)(handle + 1), &proxy_type);
+    return (uintptr_t)(delegation_slots[slot] = proxy);
+}
+
+long
+rpyyarv_proxy_handle(uintptr_t value)
+{
+    VALUE v = (VALUE)value;
+    if (!RB_TYPE_P(v, T_DATA) || !RTYPEDDATA_P(v) ||
+            RTYPEDDATA_TYPE(v) != &proxy_type)
+        return -1;
+    return (long)(intptr_t)RTYPEDDATA_GET_DATA(v) - 1;
+}
+
+long
+rpyyarv_dropped_pop(void)
+{
+    return index_pop(&dropped);
+}
+
+static rpyyarv_callback_t callback = NULL;
+static char *callback_error = NULL;
+
+void
+rpyyarv_set_callback(rpyyarv_callback_t f)
+{
+    callback = f;
+}
+
+void
+rpyyarv_set_callback_error(const char *msg)
+{
+    free(callback_error);
+    callback_error = strdup(msg);
+}
+
+static VALUE
+proxy_call(VALUE self, ID mid, int argc, const VALUE *argv)
+{
+    int status = RPYYARV_CALLBACK_OK;
+    VALUE r = (VALUE)callback(rpyyarv_proxy_handle((uintptr_t)self),
+                              (uintptr_t)mid, argc, (const uintptr_t *)argv,
+                              &status);
+    if (status == RPYYARV_CALLBACK_NO_METHOD)
+        rb_raise(rb_eNoMethodError, "undefined method '%s' for an RPyYARV "
+                 "object", rb_id2name(mid));
+    if (status != RPYYARV_CALLBACK_OK)
+        rb_raise(rb_eRuntimeError, "%s",
+                 callback_error ? callback_error : "RPyYARV failed");
+    return r;
+}
+
+static VALUE
+proxy_method_missing(int argc, VALUE *argv, VALUE self)
+{
+    if (argc < 1 || !RB_SYMBOL_P(argv[0]))
+        rb_raise(rb_eArgError, "no method name given");
+    return proxy_call(self, SYM2ID(argv[0]), argc - 1, argv + 1);
+}
+
+/* argc -1 asks whether RPyYARV's object has the method */
+static VALUE
+proxy_respond_to_missing(VALUE self, VALUE name, VALUE priv)
+{
+    (void)priv;
+    return proxy_call(self, rb_sym2id(name), -1, NULL);
+}
+
+static void
+define_proxy_class(void)
+{
+    if (!NIL_P(proxy_class)) return;
+    VALUE mod = rb_define_module("RPyYARV");
+    proxy_class = rb_define_class_under(mod, "Proxy", rb_cBasicObject);
+    rb_undef_alloc_func(proxy_class);
+    rb_define_private_method(proxy_class, "method_missing",
+                             proxy_method_missing, -1);
+    rb_define_private_method(proxy_class, "respond_to_missing?",
+                             proxy_respond_to_missing, 2);
+    /* RPyYARV answers these, not BasicObject's identity */
+    rb_undef_method(proxy_class, "==");
+    rb_undef_method(proxy_class, "!=");
+    rb_undef_method(proxy_class, "!");
 }
