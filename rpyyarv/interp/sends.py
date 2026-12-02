@@ -1020,6 +1020,7 @@ def _parameters_of(recv):
     return _iseq_parameters(entry.w_iseq, False)
 
 
+@unroll_safe
 def _struct_new(frame, recv, recv_at, argc):
     """Allocate and fill the slots; rb_struct_initialize does only that."""
     n = dispatch.struct_arity(promote(recv))
