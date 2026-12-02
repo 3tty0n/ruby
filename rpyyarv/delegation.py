@@ -237,7 +237,11 @@ def cross(mid, w_recv, args_w, w_block, direct):
     a0 = to_value(mid, args_w[0], 0) if argc > 0 else QNIL
     a1 = to_value(mid, args_w[1], 1) if argc > 1 else QNIL
     a2 = to_value(mid, args_w[2], 2) if argc > 2 else QNIL
-    recv = to_value(mid, w_recv, RECV_SLOT)
+    if by_proxy(w_recv):
+        # a BasicObject proxy cannot reach Object's methods; main runs them
+        recv = state.main
+    else:
+        recv = to_value(mid, w_recv, RECV_SLOT)
     if w_block is not None:
         # YJIT's entries run without a block, so this takes rb_funcall's way
         v = call_with_block(recv, cruby_id(mid), argc, a0, a1, a2,
@@ -257,6 +261,7 @@ class CRubyError(UnsupportedOperation):
 
     def __init__(self, msg, w_exc):
         UnsupportedOperation.__init__(self, msg)
+        assert isinstance(w_exc, W_CRubyProxy)
         self.w_exc = w_exc
 
 
@@ -272,6 +277,17 @@ def raise_from_cruby(mid):
     w_exc = from_value(mid, v)
     raise CRubyError("the delegated call to '%s' raised %s on CRuby"
                      % (symbols.name_of(mid), error_message()), w_exc)
+
+
+def by_proxy(w_value):
+    return not (isinstance(w_value, W_Integer) or w_value is w_nil or
+                w_value is w_true or w_value is w_false or
+                isinstance(w_value, W_Float) or
+                isinstance(w_value, W_Symbol) or
+                isinstance(w_value, W_String) or
+                isinstance(w_value, W_Main) or
+                isinstance(w_value, W_CRubyProxy) or
+                isinstance(w_value, W_Class) or isinstance(w_value, W_Method))
 
 
 def to_value(mid, w_value, slot, result=False):

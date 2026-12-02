@@ -335,6 +335,15 @@ def test_a_delegated_call_leaves_once_and_recursion_stays_on_cruby(
     assert cruby.calls == [('fib', 'main', [20])]
 
 
+def test_an_rpyyarv_self_calls_a_delegated_method_on_main(
+        cruby, ruby_program, monkeypatch):
+    monkeypatch.setattr(delegation, 'owns', lambda iseq: False)
+    delegation.configure('fib')
+    source = FIB + 'class Runner\n  def run = fib(10)\nend\nputs Runner.new.run'
+    assert ruby_program(source) == '55\n'
+    assert cruby.calls == [('fib', 'main', [10])]
+
+
 def test_methods_not_named_stay_in_rpyyarv(cruby, ruby_program):
     delegation.configure('fib')
     source = FIB + 'def twice(x) = x * 2\nputs twice(fib(10))'
