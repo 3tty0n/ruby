@@ -96,9 +96,6 @@ int rpyyarv_is_false(uintptr_t v);
 
 long rpyyarv_num2long(uintptr_t v);
 
-/* hash[:key], for the to_a side tables (misc, params, call data). */
-uintptr_t rpyyarv_hash_aref(uintptr_t hash, const char *key);
-
 /* Escaped VALUEs are invisible to the stack scan; a TypedData dmark marks. */
 void rpyyarv_gc_set_mark_hook(void (*fn)(void));
 
@@ -139,7 +136,6 @@ uintptr_t rpyyarv_last_match0(void);
 uintptr_t rpyyarv_last_match1(uintptr_t n);
 uintptr_t rpyyarv_str_match(uintptr_t str, uintptr_t re, int *state);
 uintptr_t rpyyarv_str_empty_p(uintptr_t v);
-uintptr_t rpyyarv_hash_empty_p(uintptr_t v);
 uintptr_t rpyyarv_str_uminus(uintptr_t v);
 uintptr_t rpyyarv_ary_pop_fast(uintptr_t v);
 uintptr_t rpyyarv_ary_push1(uintptr_t v, uintptr_t elt);
@@ -325,11 +321,7 @@ long rpyyarv_proc_handle(uintptr_t v);
 int rpyyarv_kw_hash_p(uintptr_t h);
 uintptr_t rpyyarv_kw_hash_dup(uintptr_t h, int *state);
 
-uintptr_t rpyyarv_hash_aref_v(uintptr_t hash, uintptr_t key, int *state);
-uintptr_t rpyyarv_set_include(uintptr_t set, uintptr_t elt, int *state);
 uintptr_t rpyyarv_hash_pairs(uintptr_t hash, int *state);
-uintptr_t rpyyarv_hash_lookup_fast(uintptr_t hash, uintptr_t key);
-uintptr_t rpyyarv_hash_aset_fast(uintptr_t hash, uintptr_t key, uintptr_t val);
 uintptr_t rpyyarv_str_push(uintptr_t str, uintptr_t other, int *state);
 uintptr_t rpyyarv_str_start_with(uintptr_t str, uintptr_t prefix);
 int rpyyarv_is_proc(uintptr_t v);
@@ -344,20 +336,6 @@ uintptr_t rpyyarv_local_jump_error(const char *mesg, uintptr_t value,
                                    int reason, int *state);
 
 int rpyyarv_obj_is_kind_of(uintptr_t obj, uintptr_t klass, int *state);
-
-/* Hash literals: the ops themselves stay on the funcallv path. */
-uintptr_t rpyyarv_hash_new_capa(long capa, int *state);
-void rpyyarv_hash_aset(uintptr_t hash, uintptr_t key, uintptr_t val,
-                       int *state);
-uintptr_t rpyyarv_hash_resurrect(uintptr_t hash, int *state);
-
-/* A **splat's Hash; lookup answers Qundef for an absent key. */
-long rpyyarv_hash_size(uintptr_t hash);
-uintptr_t rpyyarv_hash_lookup(uintptr_t hash, uintptr_t key, int *state);
-void rpyyarv_hash_delete(uintptr_t hash, uintptr_t key, int *state);
-uintptr_t rpyyarv_hash_keys(uintptr_t hash, int *state);
-/* vm_caller_setup_keyword_hash: a ** that is not a Hash goes to to_hash. */
-uintptr_t rpyyarv_to_hash_type(uintptr_t v, int *state);
 
 uintptr_t rpyyarv_splat_array(uintptr_t ary, int flag, int *state);
 

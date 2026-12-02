@@ -5,134 +5,75 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 
 from rpyyarv.boot._core import (_ext, _v, VALUE, INTP, _enter_status,
                                 _leave_status, _failed)
+from rpyyarv.boot._shim import shim
 
 
-rb_hash_aref = _ext('rpyyarv_hash_aref', [VALUE, rffi.CCHARP], VALUE, reenters=True)
+# hash[:key], for the to_a side tables (misc, params, call data).
+hash_aref = shim('hash_aref', 'VALUE hash_v, str key', 'VALUE', '''
+    if (!RB_TYPE_P(hash_v, T_HASH)) return Qnil;
+    return rb_hash_aref(hash_v, ID2SYM(rb_intern(key)));''')
 
+hash_new = shim('hash_new_capa', 'long capa', 'VALUE',
+                'rb_hash_new_capa(capa)', protect='Hash.new')
 
-rb_hash_new_capa = _ext('rpyyarv_hash_new_capa', [rffi.LONG, INTP], VALUE, reenters=True)
+hash_aset = shim('hash_aset', 'VALUE hash_v, VALUE key, VALUE val', 'void',
+                 'rb_hash_aset(hash_v, key, val)', protect='Hash#[]=')
 
+hash_resurrect = shim('hash_resurrect', 'VALUE hash_v', 'VALUE',
+                      'rb_hash_dup(hash_v)', protect='Hash#dup')
 
-rb_hash_aset_ = _ext('rpyyarv_hash_aset', [VALUE, VALUE, VALUE, INTP],
-                     lltype.Void, reenters=True)
+# Not RHASH_SIZE: internal/hash.h undefines it.
+hash_size = shim('hash_size', 'VALUE hash_v', 'long',
+                 '(long)rb_hash_size_num(hash_v)', reenters=False, gc=False)
 
+# Qundef when the key is absent.
+hash_lookup = shim('hash_lookup', 'VALUE hash_v, VALUE key', 'VALUE',
+                   'rb_hash_lookup2(hash_v, key, Qundef)', protect='Hash#[]')
 
-rb_hash_resurrect = _ext('rpyyarv_hash_resurrect', [VALUE, INTP], VALUE, reenters=True)
+# Hash#[] with defaults, VALUE-keyed unlike hash_aref's C-string key.
+hash_aref_value = shim('hash_aref_v', 'VALUE hash_v, VALUE key', 'VALUE',
+                       'rb_hash_aref(hash_v, key)', protect='Hash#[]')
 
-
-rb_hash_size = _ext('rpyyarv_hash_size', [VALUE], rffi.LONG,
-                    reenters=False, gc=False)
-
-
-rb_hash_lookup = _ext('rpyyarv_hash_lookup', [VALUE, VALUE, INTP], VALUE, reenters=True)
-
-
-rb_hash_aref_full = _ext('rpyyarv_hash_aref_v', [VALUE, VALUE, INTP], VALUE,
-                         reenters=True)
-
-
-rb_set_include = _ext('rpyyarv_set_include', [VALUE, VALUE, INTP], VALUE,
-                      reenters=True)
-
+# Qundef for anything but a direct core Set; #hash may be Ruby, so protected.
+set_include = shim('set_include', 'VALUE set_v, VALUE elt', 'VALUE', '''
+    if (SPECIAL_CONST_P(set_v) || rb_class_of(set_v) != rb_cSet)
+        return Qundef;
+    return rb_set_lookup(set_v, elt) ? Qtrue : Qfalse;''',
+                   protect='Set#include?')
 
 rb_hash_pairs = _ext('rpyyarv_hash_pairs', [VALUE, INTP], VALUE,
                      reenters=True)
 
 
+# Unprotected: only for a key that cannot call Ruby; Q_UNDEF on miss.
 # reenters: rb_hash_lookup2/rb_hash_aset call the key's #hash and #eql?.
-rb_hash_lookup_fast = _ext('rpyyarv_hash_lookup_fast', [VALUE, VALUE], VALUE,
-                           reenters=True)
+hash_lookup_fast = shim('hash_lookup_fast', 'VALUE hash_v, VALUE key',
+                        'VALUE', 'rb_hash_lookup2(hash_v, key, Qundef)')
 
+# Unprotected: only an unfrozen plain Hash, key that cannot call Ruby.
+hash_aset_fast = shim('hash_aset_fast',
+                      'VALUE hash_v, VALUE key, VALUE val', 'VALUE',
+                      'rb_hash_aset(hash_v, key, val)')
 
-rb_hash_aset_fast = _ext('rpyyarv_hash_aset_fast', [VALUE, VALUE, VALUE],
-                         VALUE, reenters=True)
-
-
-rb_hash_empty_p = _ext('rpyyarv_hash_empty_p', [VALUE], VALUE,
-                       reenters=False, gc=False)
-
+hash_empty_p = shim('hash_empty_p', 'VALUE v', 'VALUE', '''
+    if (!RB_TYPE_P(v, T_HASH)) return Qundef;
+    return rb_hash_size_num(v) == 0 ? Qtrue : Qfalse;''',
+                    reenters=False, gc=False)
 
 rb_hash_keys_fast = _ext('rpyyarv_hash_keys_fast', [VALUE, INTP], VALUE,
                          reenters=True)
 
+hash_delete = shim('hash_delete', 'VALUE hash_v, VALUE key', 'void',
+                   'rb_hash_delete(hash_v, key)', protect='Hash#delete')
 
-rb_hash_delete = _ext('rpyyarv_hash_delete', [VALUE, VALUE, INTP],
-                      lltype.Void, reenters=True)
+hash_keys = shim('hash_keys', 'VALUE hash_v', 'VALUE',
+                 'rb_funcall(hash_v, rb_intern("keys"), 0)',
+                 protect='Hash#keys')
 
-
-rb_hash_keys = _ext('rpyyarv_hash_keys', [VALUE, INTP], VALUE, reenters=True)
-
-
-rb_to_hash_type = _ext('rpyyarv_to_hash_type', [VALUE, INTP], VALUE, reenters=True)
-
-
-def hash_aref(hash_v, key):
-    with rffi.scoped_str2charp(key) as c_key:
-        return rffi.cast(lltype.Signed, rb_hash_aref(_v(hash_v), c_key))
-
-
-def hash_new(capa):
-    state = _enter_status()
-    v = rb_hash_new_capa(rffi.cast(rffi.LONG, capa), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('Hash.new')
-    return ret
-
-
-def hash_aset(hash_v, key, val):
-    state = _enter_status()
-    rb_hash_aset_(_v(hash_v), _v(key), _v(val), state)
-    failed = _leave_status(state)
-    if failed:
-        _failed('Hash#[]=')
-
-
-def hash_resurrect(hash_v):
-    state = _enter_status()
-    v = rb_hash_resurrect(_v(hash_v), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('Hash#dup')
-    return ret
-
-
-def hash_size(hash_v):
-    return rffi.cast(lltype.Signed, rb_hash_size(_v(hash_v)))
-
-
-def hash_lookup(hash_v, key):
-    """Qundef when the key is absent."""
-    state = _enter_status()
-    v = rb_hash_lookup(_v(hash_v), _v(key), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('Hash#[]')
-    return ret
-
-
-def hash_aref_value(hash_v, key):
-    """Hash#[] with defaults, VALUE-keyed unlike hash_aref's C-string key."""
-    state = _enter_status()
-    v = rb_hash_aref_full(_v(hash_v), _v(key), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('Hash#[]')
-    return ret
-
-
-def hash_lookup_fast(hash_v, key):
-    """Unprotected: only for a key that cannot call Ruby; Q_UNDEF on miss."""
-    return rffi.cast(lltype.Signed, rb_hash_lookup_fast(_v(hash_v), _v(key)))
-
-
-def hash_aset_fast(hash_v, key, val):
-    """Unprotected: only an unfrozen plain Hash, key that cannot call Ruby."""
-    rb_hash_aset_fast(_v(hash_v), _v(key), _v(val))
+# What rb_to_hash_type is (hash.c:1869); that one is not exported.
+to_hash_type = shim('to_hash_type', 'VALUE v', 'VALUE',
+                    'rb_convert_type(v, T_HASH, "Hash", "to_hash")',
+                    protect='Hash()')
 
 
 def hash_pairs(hash_v):
@@ -146,21 +87,6 @@ def hash_pairs(hash_v):
     return ret
 
 
-def set_include(set_v, elt):
-    """Qundef for anything but a direct core Set."""
-    state = _enter_status()
-    v = rb_set_include(_v(set_v), _v(elt), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('Set#include?')
-    return ret
-
-
-def hash_empty_p(v):
-    return rffi.cast(lltype.Signed, rb_hash_empty_p(_v(v)))
-
-
 def hash_keys_fast(hash_v):
     """[k0, k1, ...] in entry order; not rubycall.hash_keys (error path)."""
     state = _enter_status()
@@ -169,32 +95,4 @@ def hash_keys_fast(hash_v):
     ret = rffi.cast(lltype.Signed, v)
     if failed:
         _failed('Hash#keys')
-    return ret
-
-
-def hash_delete(hash_v, key):
-    state = _enter_status()
-    rb_hash_delete(_v(hash_v), _v(key), state)
-    failed = _leave_status(state)
-    if failed:
-        _failed('Hash#delete')
-
-
-def hash_keys(hash_v):
-    state = _enter_status()
-    v = rb_hash_keys(_v(hash_v), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('Hash#keys')
-    return ret
-
-
-def to_hash_type(v):
-    state = _enter_status()
-    r = rb_to_hash_type(_v(v), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, r)
-    if failed:
-        _failed('Hash()')
     return ret

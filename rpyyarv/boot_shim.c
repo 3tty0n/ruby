@@ -1092,14 +1092,6 @@ rpyyarv_num2long(uintptr_t v)
     return NUM2LONG(val);
 }
 
-uintptr_t
-rpyyarv_hash_aref(uintptr_t hash, const char *key)
-{
-    VALUE h = (VALUE)hash;
-    if (!RB_TYPE_P(h, T_HASH)) return (uintptr_t)Qnil;
-    return (uintptr_t)rb_hash_aref(h, ID2SYM(rb_intern(key)));
-}
-
 static void (*gc_mark_hook)(void);
 
 /* Singleton classes held weakly; a dead one is reported before sweeping. */
@@ -2539,137 +2531,6 @@ struct hash_args {
     long  capa;
 };
 
-static VALUE
-hash_new_capa_body(VALUE argp)
-{
-    struct hash_args *p = (struct hash_args *)argp;
-    return rb_hash_new_capa(p->capa);
-}
-
-uintptr_t
-rpyyarv_hash_new_capa(long capa, int *state)
-{
-    struct hash_args a;
-    a.capa = capa;
-    *state = 0;
-    VALUE r = rb_protect(hash_new_capa_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-static VALUE
-hash_aset_body(VALUE argp)
-{
-    struct hash_args *p = (struct hash_args *)argp;
-    return rb_hash_aset(p->hash, p->key, p->val);
-}
-
-void
-rpyyarv_hash_aset(uintptr_t hash, uintptr_t key, uintptr_t val, int *state)
-{
-    struct hash_args a;
-    a.hash = (VALUE)hash;
-    a.key = (VALUE)key;
-    a.val = (VALUE)val;
-    *state = 0;
-    rb_protect(hash_aset_body, (VALUE)&a, state);
-}
-
-static VALUE
-hash_resurrect_body(VALUE argp)
-{
-    struct hash_args *p = (struct hash_args *)argp;
-    return rb_hash_dup(p->hash);
-}
-
-uintptr_t
-rpyyarv_hash_resurrect(uintptr_t hash, int *state)
-{
-    struct hash_args a;
-    a.hash = (VALUE)hash;
-    *state = 0;
-    VALUE r = rb_protect(hash_resurrect_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-long
-rpyyarv_hash_size(uintptr_t hash)
-{
-    /* Not RHASH_SIZE: internal/hash.h undefines it. */
-    return (long)rb_hash_size_num((VALUE)hash);
-}
-
-static VALUE
-hash_lookup_body(VALUE argp)
-{
-    struct hash_args *p = (struct hash_args *)argp;
-    return rb_hash_lookup2(p->hash, p->key, Qundef);
-}
-
-uintptr_t
-rpyyarv_hash_lookup(uintptr_t hash, uintptr_t key, int *state)
-{
-    struct hash_args a;
-    a.hash = (VALUE)hash;
-    a.key = (VALUE)key;
-    *state = 0;
-    VALUE r = rb_protect(hash_lookup_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qundef;
-    return (uintptr_t)r;
-}
-
-static VALUE
-hash_delete_body(VALUE argp)
-{
-    struct hash_args *p = (struct hash_args *)argp;
-    return rb_hash_delete(p->hash, p->key);
-}
-
-void
-rpyyarv_hash_delete(uintptr_t hash, uintptr_t key, int *state)
-{
-    struct hash_args a;
-    a.hash = (VALUE)hash;
-    a.key = (VALUE)key;
-    *state = 0;
-    rb_protect(hash_delete_body, (VALUE)&a, state);
-}
-
-static VALUE
-hash_aref_body(VALUE argp)
-{
-    struct hash_args *p = (struct hash_args *)argp;
-    return rb_hash_aref(p->hash, p->key);
-}
-
-/* Hash#[] whole: hit, miss and the default, in one protected call. */
-uintptr_t
-rpyyarv_hash_aref_v(uintptr_t hash, uintptr_t key, int *state)
-{
-    struct hash_args a;
-    a.hash = (VALUE)hash;
-    a.key = (VALUE)key;
-    *state = 0;
-    VALUE r = rb_protect(hash_aref_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-/* An immediate or String key cannot reenter Ruby; Qundef on miss. */
-uintptr_t
-rpyyarv_hash_lookup_fast(uintptr_t hash, uintptr_t key)
-{
-    return (uintptr_t)rb_hash_lookup2((VALUE)hash, (VALUE)key, Qundef);
-}
-
-/* As above for store; the caller already checked the frozen bit. */
-uintptr_t
-rpyyarv_hash_aset_fast(uintptr_t hash, uintptr_t key, uintptr_t val)
-{
-    return (uintptr_t)rb_hash_aset((VALUE)hash, (VALUE)key, (VALUE)val);
-}
-
 static int
 hash_pairs_i(VALUE key, VALUE val, VALUE out)
 {
@@ -2692,29 +2553,6 @@ rpyyarv_hash_pairs(uintptr_t hash, int *state)
 {
     *state = 0;
     VALUE r = rb_protect(hash_pairs_body, (VALUE)hash, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-static VALUE
-set_include_body(VALUE argp)
-{
-    struct hash_args *p = (struct hash_args *)argp;
-    return rb_set_lookup(p->hash, p->key) ? Qtrue : Qfalse;
-}
-
-/* Set#include? of an exact core Set; #hash may be Ruby, so protected. */
-uintptr_t
-rpyyarv_set_include(uintptr_t set, uintptr_t elt, int *state)
-{
-    VALUE s = (VALUE)set;
-    struct hash_args a;
-    *state = 0;
-    if (SPECIAL_CONST_P(s) || rb_class_of(s) != rb_cSet)
-        return (uintptr_t)Qundef;
-    a.hash = s;
-    a.key = (VALUE)elt;
-    VALUE r = rb_protect(set_include_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -2898,43 +2736,6 @@ rpyyarv_str_start_with(uintptr_t str, uintptr_t prefix)
     if (lp > ls) return (uintptr_t)Qfalse;
     return memcmp(RSTRING_PTR(s), RSTRING_PTR(p), lp) == 0
         ? (uintptr_t)Qtrue : (uintptr_t)Qfalse;
-}
-
-static VALUE
-to_hash_type_body(VALUE argp)
-{
-    struct hash_args *p = (struct hash_args *)argp;
-    /* What rb_to_hash_type is (hash.c:1869); that one is not exported. */
-    return rb_convert_type(p->hash, T_HASH, "Hash", "to_hash");
-}
-
-uintptr_t
-rpyyarv_to_hash_type(uintptr_t v, int *state)
-{
-    struct hash_args a;
-    a.hash = (VALUE)v;
-    *state = 0;
-    VALUE r = rb_protect(to_hash_type_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-static VALUE
-hash_keys_body(VALUE argp)
-{
-    struct hash_args *p = (struct hash_args *)argp;
-    return rb_funcall(p->hash, rb_intern("keys"), 0);
-}
-
-uintptr_t
-rpyyarv_hash_keys(uintptr_t hash, int *state)
-{
-    struct hash_args a;
-    a.hash = (VALUE)hash;
-    *state = 0;
-    VALUE r = rb_protect(hash_keys_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
 }
 
 /* rb_check_to_array is internal; this is the same to_a conversion. */
@@ -3696,13 +3497,6 @@ rpyyarv_str_empty_p(uintptr_t v)
 {
     if (!RB_TYPE_P((VALUE)v, T_STRING)) return (uintptr_t)Qundef;
     return (uintptr_t)(RSTRING_LEN((VALUE)v) == 0 ? Qtrue : Qfalse);
-}
-
-uintptr_t
-rpyyarv_hash_empty_p(uintptr_t v)
-{
-    if (!RB_TYPE_P((VALUE)v, T_HASH)) return (uintptr_t)Qundef;
-    return (uintptr_t)(rb_hash_size_num((VALUE)v) == 0 ? Qtrue : Qfalse);
 }
 
 /* String#-@: the deduplicated frozen copy, or the receiver if interned. */
