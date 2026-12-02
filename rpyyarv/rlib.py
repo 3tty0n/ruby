@@ -120,6 +120,14 @@ except ImportError:
         def fromfloat(value):
             return rbigint(int(value))
 
+        @staticmethod
+        def fromlong(value):
+            return rbigint(value)
+
+        @staticmethod
+        def fromdecimalstr(s):
+            return rbigint(int(s))
+
         def toint(self):
             return ovfcheck(self.value)
 
