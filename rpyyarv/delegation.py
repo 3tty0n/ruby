@@ -1,0 +1,200 @@
+"""Running methods chosen with --delegate on the embedded CRuby.
+
+A call to such a method leaves RPyYARV: CRuby runs it, and YJIT compiles it
+once it is hot. CRuby only knows methods it has evaluated itself, so while
+delegation is on, every file loaded with require_relative is evaluated by
+CRuby too, and a method named with --delegate must be defined in one of
+them. The two runtimes share no state, so such a file may not touch
+globals, instance or class variables, or define classes or constants, and
+only Integers in the Fixnum range, nil, true, false and main cross a call.
+The check is static, so a method reached by a name computed at run time,
+as with send(name), escapes it.
+"""
+
+from rpyyarv import insns
+from rpyyarv import optable
+from rpyyarv import symbols
+from rpyyarv.error import RPyYarvError, UnsupportedOperation
+from rpyyarv.iseq import W_CallInfo, W_ISeq
+from rpyyarv.objects.main import W_Main
+from rpyyarv.objects.transparent import (W_Bignum, W_Integer, newint,
+                                         w_false, w_nil, w_true)
+from rpyyarv.rlib import elidable
+
+# Special constants of a 64-bit CRuby with flonums (special_consts.h),
+# checked against the running libruby by init()
+QFALSE = 0x00
+QNIL = 0x04
+QTRUE = 0x14
+QUNDEF = 0x24
+FIXNUM_MAX = (1 << 62) - 1
+FIXNUM_MIN = -(1 << 62)
+MAX_ARGS = 3
+
+STATEFUL = {
+    insns.GETGLOBAL: 'a global variable',
+    insns.SETGLOBAL: 'a global variable',
+    insns.GETINSTANCEVARIABLE: 'an instance variable',
+    insns.SETINSTANCEVARIABLE: 'an instance variable',
+    insns.GETCLASSVARIABLE: 'a class variable',
+    insns.SETCLASSVARIABLE: 'a class variable',
+    insns.SETCONSTANT: 'a constant definition',
+    insns.DEFINECLASS: 'a class definition',
+}
+
+STATEFUL_CALLS = dict.fromkeys([
+    'instance_variable_get', 'instance_variable_set', 'class_variable_get',
+    'class_variable_set', 'const_get', 'const_set', 'define_method',
+    'remove_method', 'undef_method', 'eval', 'instance_eval', 'class_eval',
+    'module_eval', 'binding', 'srand'], True)
+
+
+class State(object):
+    _immutable_fields_ = ['main?']
+
+    def __init__(self):
+        self.mids = {}
+        self.ids = {}
+        self.main = 0
+        self.cruby_iseqs = {}
+
+
+state = State()
+
+
+def configure(text):
+    for name in text.split(','):
+        if name == '':
+            raise RPyYarvError(
+                '--delegate takes method names separated by commas')
+        state.mids[symbols.intern(name)] = True
+
+
+def enabled():
+    return len(state.mids) > 0
+
+
+def is_delegated(mid):
+    return mid in state.mids
+
+
+def runs_on_cruby(mid, w_iseq):
+    if not is_delegated(mid):
+        return False
+    if w_iseq not in state.cruby_iseqs:
+        raise UnsupportedOperation(
+            "'%s' is named by --delegate but defined in %s, which CRuby does "
+            "not evaluate; define it in a file loaded with require_relative"
+            % (symbols.name_of(mid), w_iseq.path))
+    return True
+
+
+def init():
+    from rpyyarv import boot
+    main = boot.delegation_init(QFALSE, QNIL, QTRUE, QUNDEF)
+    if main == 0:
+        raise RPyYarvError('--delegate needs a 64-bit CRuby with flonums')
+    state.main = main
+
+
+def check_stateless(w_iseq, path):
+    pending = [w_iseq]
+    while len(pending) > 0:
+        w_current = pending.pop()
+        state.cruby_iseqs[w_current] = True
+        code = w_current.code
+        pc = 0
+        while pc < len(code):
+            op = code[pc]
+            if op in STATEFUL:
+                raise UnsupportedOperation(
+                    '%s uses %s, which --delegate cannot share with CRuby'
+                    % (path, STATEFUL[op]))
+            if op == insns.SEND or op == insns.OPT_SEND_WITHOUT_BLOCK:
+                w_ci = w_current.consts[code[pc + 1]]
+                assert isinstance(w_ci, W_CallInfo)
+                name = symbols.name_of(w_ci.mid)
+                if name in STATEFUL_CALLS:
+                    raise UnsupportedOperation(
+                        '%s calls %s, which --delegate cannot share with '
+                        'CRuby' % (path, name))
+            pc += 1 + optable.NUM_OPERANDS[op]
+        for w_const in w_current.consts:
+            if isinstance(w_const, W_ISeq):
+                pending.append(w_const)
+
+
+def call(mid, w_recv, args_w, w_block):
+    if w_block is not None:
+        raise UnsupportedOperation("a delegated call to '%s' cannot pass a "
+                                   "block yet" % symbols.name_of(mid))
+    argc = len(args_w)
+    if argc > MAX_ARGS:
+        raise UnsupportedOperation(
+            "a delegated call to '%s' passes %d arguments; at most %d can "
+            "cross yet" % (symbols.name_of(mid), argc, MAX_ARGS))
+    a0 = to_value(mid, args_w[0]) if argc > 0 else QNIL
+    a1 = to_value(mid, args_w[1]) if argc > 1 else QNIL
+    a2 = to_value(mid, args_w[2]) if argc > 2 else QNIL
+    v = call_cruby(to_value(mid, w_recv), cruby_id(mid), argc, a0, a1, a2)
+    if v == QUNDEF:
+        raise UnsupportedOperation(
+            "the delegated call to '%s' raised %s on CRuby; exceptions do "
+            "not cross yet" % (symbols.name_of(mid), error_message()))
+    return from_value(mid, v)
+
+
+def to_value(mid, w_value):
+    if isinstance(w_value, W_Integer) and not isinstance(w_value, W_Bignum):
+        n = w_value.int_w()
+        if FIXNUM_MIN <= n <= FIXNUM_MAX:
+            return (n << 1) | 1
+    elif w_value is w_nil:
+        return QNIL
+    elif w_value is w_true:
+        return QTRUE
+    elif w_value is w_false:
+        return QFALSE
+    elif isinstance(w_value, W_Main):
+        return state.main
+    raise UnsupportedOperation(
+        "a delegated call to '%s' cannot pass %s; only Fixnums, nil, true, "
+        "false and main cross yet" % (symbols.name_of(mid), w_value.repr()))
+
+
+def from_value(mid, v):
+    if v & 1:
+        return newint(v >> 1)
+    if v == QNIL:
+        return w_nil
+    if v == QTRUE:
+        return w_true
+    if v == QFALSE:
+        return w_false
+    raise UnsupportedOperation(
+        "the delegated call to '%s' returned a value other than a Fixnum, "
+        "nil, true or false, which cannot cross yet" % symbols.name_of(mid))
+
+
+@elidable
+def cruby_id(mid):
+    ident = state.ids.get(mid, 0)
+    if ident == 0:
+        ident = intern_id(symbols.name_of(mid))
+        state.ids[mid] = ident
+    return ident
+
+
+def call_cruby(recv, ident, argc, a0, a1, a2):
+    from rpyyarv import boot
+    return boot.delegate_call(recv, ident, argc, a0, a1, a2)
+
+
+def intern_id(name):
+    from rpyyarv import boot
+    return boot.intern_id(name)
+
+
+def error_message():
+    from rpyyarv import boot
+    return boot.delegation_error()

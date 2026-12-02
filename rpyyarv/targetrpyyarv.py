@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from rpyyarv import boot
 from rpyyarv import bootiseq
 from rpyyarv import debug
+from rpyyarv import delegation
 from rpyyarv import interp
 from rpyyarv import kernel
 from rpyyarv import loader
@@ -24,7 +25,12 @@ from rpyyarv.rlib import StackOverflow, check_stack_overflow
 
 
 def load_file(path):
-    return loader.load(bootiseq.load(boot.compile_file(path)))
+    iseqw = boot.compile_file(path)
+    w_iseq = loader.load(bootiseq.load(iseqw))
+    if delegation.enabled():
+        delegation.check_stateless(w_iseq, path)
+        boot.call0(iseqw, 'eval')
+    return w_iseq
 
 
 kernel.load_file = load_file
@@ -37,7 +43,7 @@ def entry_point(argv):
         print '[rpyyarv] %s' % e.msg
         return 1
     if len(argv) < 2:
-        print 'usage: %s [--jit PARAM=VALUE,...] [--debug CHANNELS] [RUBY_OPTIONS] SCRIPT.rb' % argv[0]
+        print 'usage: %s [--jit PARAM=VALUE,...] [--debug CHANNELS] [--delegate METHOD,...] [RUBY_OPTIONS] SCRIPT.rb' % argv[0]
         return 1
 
     iseqw, status = boot.boot(argv)
@@ -45,6 +51,8 @@ def entry_point(argv):
         return status
 
     try:
+        if delegation.enabled():
+            delegation.init()
         w_iseq = loader.load(bootiseq.load(iseqw))
         w_object_class.set_const(symbols.intern('ARGV'),
                                  loader.load_argv(bootiseq.argv()))

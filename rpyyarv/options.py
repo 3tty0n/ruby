@@ -1,4 +1,5 @@
 from rpyyarv import debug
+from rpyyarv import delegation
 
 from rpyyarv.error import RPyYarvError
 from rpyyarv.rlib import TraceLimitTooHigh, set_user_param
@@ -8,7 +9,8 @@ def configure_options(argv, driver):
     index = 1
     while index < len(argv):
         option = argv[index]
-        if option != '--jit' and option != '--debug':
+        if (option != '--jit' and option != '--debug'
+                and option != '--delegate'):
             break
         if index + 1 == len(argv):
             raise RPyYarvError(option + ' requires a parameter string')
@@ -17,6 +19,8 @@ def configure_options(argv, driver):
             for name in debug.configure(text):
                 debug.note('unknown --debug channel %s; known: %s'
                            % (name, debug.CHANNELS))
+        elif option == '--delegate':
+            delegation.configure(text)
         else:
             try:
                 set_user_param(driver, text)

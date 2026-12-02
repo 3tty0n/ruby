@@ -22,13 +22,16 @@ class W_Undefined(W_Method):
 
 
 class W_ISeqMethod(W_Method):
-    _immutable_fields_ = ['w_iseq', 'cref', 'w_owner']
+    _immutable_fields_ = ['w_iseq', 'cref', 'w_owner', 'delegated']
 
-    def __init__(self, mid, w_iseq, private=False, cref=None, w_owner=None):
+    def __init__(self, mid, w_iseq, private=False, cref=None, w_owner=None,
+                 delegated=False):
         W_Method.__init__(self, mid, private)
         self.w_iseq = w_iseq
         self.cref = cref
         self.w_owner = w_owner
+        # --delegate: CRuby runs this method; see delegation.py
+        self.delegated = delegated
 
     def repr(self):
         return '<W_ISeqMethod %s>' % self.w_iseq.name

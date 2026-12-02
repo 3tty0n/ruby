@@ -242,9 +242,10 @@ def test_compile_file_gives_a_top_iseq_at_the_real_path(booted, tmpdir):
 
 def test_a_delegated_call_runs_on_cruby(booted, tmpdir):
     """The C half of --delegate; delegation.py turns VALUEs into words."""
+    from rpyyarv import delegation
     lib, call0, _, _ = booted
-    QFALSE, QNIL, QTRUE, QUNDEF = 0x00, 0x04, 0x14, 0x24
-    words = (QFALSE, QNIL, QTRUE, QUNDEF)
+    words = (delegation.QFALSE, delegation.QNIL, delegation.QTRUE,
+             delegation.QUNDEF)
     assert lib.rpyyarv_delegation_init(0, 0, 0, 0) == 0
     main = lib.rpyyarv_delegation_init(*words)
     assert lib.rpyyarv_inspect_cstr(main) == b"main"
@@ -261,12 +262,12 @@ def test_a_delegated_call_runs_on_cruby(booted, tmpdir):
         return ((n << 1) | 1) & (2 ** 64 - 1)
 
     def call(name, *args):
-        padded = list(args) + [QNIL] * (3 - len(args))
+        padded = list(args) + [delegation.QNIL] * (3 - len(args))
         return lib.rpyyarv_call(main, lib.rpyyarv_intern(name.encode()),
                                 len(args), *padded)
 
     assert call("add3", fix(1), fix(2), fix(39)) == fix(42)
-    assert call("stdout_sync") == QTRUE
-    assert call("boom", fix(0)) == QUNDEF
+    assert call("stdout_sync") == delegation.QTRUE
+    assert call("boom", fix(0)) == delegation.QUNDEF
     assert b"ZeroDivisionError" in lib.rpyyarv_delegation_error()
     assert call("add3", fix(-1), fix(0), fix(0)) == fix(-1)

@@ -1,5 +1,6 @@
 from rpyyarv import classlib
 from rpyyarv import debug
+from rpyyarv import delegation
 from rpyyarv import insns
 from rpyyarv import helpers
 from rpyyarv import optable
@@ -99,6 +100,14 @@ def invoke(frame, iseq, w_ci, w_block, tail=False):
         return call_method(w_method, w_recv, args_w, w_block)
 
     if isinstance(w_method, W_ISeqMethod):
+        if w_method.delegated:
+            args_w = []
+            i = 0
+            while i < argc:
+                args_w.append(frame.peek(recv_at + 1 + i))
+                i += 1
+            _drop(frame, recv_at)
+            return delegation.call(w_ci.mid, w_recv, args_w, w_block)
         callee_iseq = w_method.w_iseq
         if not callee_iseq.simple_params:
             raise UnsupportedOperation(
@@ -177,6 +186,8 @@ def call_method(w_method, w_recv, args_w, w_block):
         return w_method.call(w_recv, args_w, w_block)
 
     assert isinstance(w_method, W_ISeqMethod)
+    if w_method.delegated:
+        return delegation.call(w_method.mid, w_recv, args_w, w_block)
     callee_iseq = w_method.w_iseq
     if not callee_iseq.simple_params:
         raise UnsupportedOperation(
@@ -908,8 +919,10 @@ def execute(iseq, frame, pc=0):
             w_self = frame.w_self
             private = w_self.defines_private() or mid in ALWAYS_PRIVATE
             w_owner = w_self.method_owner()
+            w_method_iseq = _as_iseq(w_body)
             w_owner.add_user_method(mid, W_ISeqMethod(
-                mid, _as_iseq(w_body), private, frame.cref, w_owner))
+                mid, w_method_iseq, private, frame.cref, w_owner,
+                delegation.runs_on_cruby(mid, w_method_iseq)))
         elif opcode == insns.DEFINESMETHOD:
             mid = code[pc]
             w_body = iseq.consts[code[pc + 1]]

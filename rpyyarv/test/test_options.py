@@ -1,7 +1,9 @@
 import pytest
 
 from rpyyarv import debug
+from rpyyarv import delegation
 from rpyyarv import options
+from rpyyarv import symbols
 from rpyyarv.error import RPyYarvError
 
 
@@ -19,7 +21,7 @@ def test_jit_options_are_consumed_before_forwarding_ruby_arguments(monkeypatch):
     assert options.configure_options(['vm'] + ruby_args, driver) == ['vm'] + ruby_args
 
 
-@pytest.mark.parametrize('option', ['--jit', '--debug'])
+@pytest.mark.parametrize('option', ['--jit', '--debug', '--delegate'])
 def test_missing_parameters(option):
     with pytest.raises(RPyYarvError) as info:
         options.configure_options(['vm', option], object())
@@ -61,3 +63,22 @@ def test_invalid_jit_parameters_are_reported(monkeypatch, error):
     with pytest.raises(RPyYarvError) as info:
         options.configure_options(['vm', '--jit', 'bad=value'], object())
     assert '--jit' in info.value.msg
+
+
+def test_delegate_names_methods_and_leaves_ruby_arguments(monkeypatch):
+    monkeypatch.setattr(delegation.state, 'mids', {})
+    argv = ['vm', '--delegate', 'fib,tak', '--yjit', 'script.rb']
+    assert options.configure_options(argv, object()) == [
+        'vm', '--yjit', 'script.rb']
+    assert delegation.enabled()
+    assert delegation.is_delegated(symbols.intern('fib'))
+    assert delegation.is_delegated(symbols.intern('tak'))
+    assert not delegation.is_delegated(symbols.intern('main'))
+
+
+def test_delegate_rejects_an_empty_name(monkeypatch):
+    monkeypatch.setattr(delegation.state, 'mids', {})
+    with pytest.raises(RPyYarvError) as info:
+        options.configure_options(['vm', '--delegate', 'fib,', 'x.rb'],
+                                  object())
+    assert 'method names separated by commas' in info.value.msg
