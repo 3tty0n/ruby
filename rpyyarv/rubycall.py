@@ -204,7 +204,7 @@ def _args_of(a0, a1, a2, argc):
 @dont_look_inside
 def call_kw(recv, mid, args, public_only=False):
     """args[-1] is the keyword Hash, unpacked by RB_PASS_KEYWORDS."""
-    debug.count_foreign(mid)
+    debug.count_foreign_site(mid, recv, value.Q_UNDEF, 'kw ')
     prev = _publish_errinfo(mid)
     try:
         return boot.funcallv_kw(recv, rid(mid), args, mid, public_only)
@@ -220,31 +220,31 @@ def call1(recv, mid, arg):
 
 @dont_look_inside
 def call0(recv, mid):
-    debug.count_foreign(mid)
+    debug.count_foreign_site(mid, recv, value.Q_UNDEF, '0 ')
     return boot.funcallv(recv, rid(mid), [], mid)
 
 
 @dont_look_inside
 def call2(recv, mid, a, b):
-    debug.count_foreign(mid)
+    debug.count_foreign_site(mid, recv, value.Q_UNDEF, '2 ')
     return boot.funcallv(recv, rid(mid), [a, b], mid)
 
 
 @dont_look_inside
 def call_super(m, recv, mid, args, kw=False, proc=0):
-    debug.count_foreign(mid)
+    debug.count_foreign_site(mid, recv, value.Q_UNDEF, 'super ')
     return boot.call_super_method(m, recv, args, mid, kw, proc)
 
 
 @dont_look_inside
 def call_with_proc(recv, mid, args, proc, kw=False):
-    debug.count_foreign(mid)
+    debug.count_foreign_site(mid, recv, value.Q_UNDEF, 'proc ')
     return boot.call_with_proc(recv, rid(mid), args, proc, mid, kw)
 
 
 @dont_look_inside
 def call_with_block(recv, mid, args, handle, native, native_cref, kw=False):
-    debug.count_foreign(mid)
+    debug.count_foreign_site(mid, recv, value.Q_UNDEF, 'blk ')
     if mid == NEW and boot.ractor_class_p(recv):
         threading.activate()
     return boot.call_with_block(recv, rid(mid), args, handle, native,

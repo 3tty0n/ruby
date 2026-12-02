@@ -76,12 +76,12 @@ def count_foreign(mid):
 
 
 @dont_look_inside
-def count_foreign_site(mid, recv, arg):
+def count_foreign_site(mid, recv, arg, kind=''):
     """count_foreign, plus receiver and argument classes, named at report."""
     if coverage.enabled:
         count_foreign(mid)
         key = (mid, value.class_of(recv),
-               0 if arg == value.Q_UNDEF else value.class_of(arg))
+               0 if arg == value.Q_UNDEF else value.class_of(arg), kind)
         coverage.by_site[key] = coverage.by_site.get(key, 0) + 1
 
 
@@ -147,8 +147,8 @@ def report():
     for name, n in _top_foreign():
         note('  cruby send: %s %d' % (name, n))
     for key, n in _top_sites():
-        note('  cruby site: %s(%s, %s) %d'
-             % (symbols.name_of(key[0]), _class_name(key[1]),
+        note('  cruby site: %s%s(%s, %s) %d'
+             % (key[3], symbols.name_of(key[0]), _class_name(key[1]),
                 _class_name(key[2]), n))
     for key, n in _top_invalidations():
         note('  invalidated by: %s#%s %d'
@@ -197,7 +197,7 @@ def _top_sites():
         keys.insert(at, key)
     out = []
     for i in range(len(counts)):
-        if i == 25:
+        if i == 80:
             break
         out.append((keys[i], counts[i]))
     return out
