@@ -3312,6 +3312,15 @@ rpyyarv_str_dup(uintptr_t v)
     return (uintptr_t)rb_str_dup(s);
 }
 
+/* putstring/putchilledstring: rb_ec_str_resurrect, which libruby keeps local. */
+uintptr_t
+rpyyarv_str_resurrect(uintptr_t v, int chilled)
+{
+    VALUE s = rb_str_resurrect((VALUE)v);
+    if (chilled) FL_SET_RAW(s, STR_CHILLED_LITERAL);
+    return (uintptr_t)s;
+}
+
 /* String#start_with? of a same-encoding String: a byte compare, no raise. */
 uintptr_t
 rpyyarv_str_start_with(uintptr_t str, uintptr_t prefix)

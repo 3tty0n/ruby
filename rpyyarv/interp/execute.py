@@ -19,7 +19,7 @@ from rpyyarv.iseq import NO_BLOCK_ISEQ
 from rpyyarv.rlib import (JitDriver, clock_ns, dont_look_inside,
                           set_user_param)
 
-from rpyyarv.interp.consts_ids import BANG, BINDING, ALLOCATE, DUP, EACH_SLICE, EACH_WITH_INDEX, EVAL, FORCE_ENCODING, GETBYTE, MATCH, SEND, SEND2, SETBYTE, STEP, SUCC, UNPACK1
+from rpyyarv.interp.consts_ids import BANG, TO_S, BINDING, ALLOCATE, DUP, EACH_SLICE, EACH_WITH_INDEX, EVAL, FORCE_ENCODING, GETBYTE, MATCH, SEND, SEND2, SETBYTE, STEP, SUCC, UNPACK1
 from rpyyarv.interp.cref import _cref_of
 
 PROXY_NAME = '__rpyyarv_block_param_proxy__'
@@ -314,8 +314,9 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.PUTSTRING or opcode == insns.PUTCHILLEDSTRING:
             idx = code[pc]
             pc += 1
-            # A literal is a fresh String on every evaluation in Ruby.
-            frame.push(rubycall.call0(iseq.consts[idx], DUP))
+            # A literal is a fresh String on every evaluation; no dup is sent.
+            frame.push(boot.str_resurrect(
+                iseq.consts[idx], int(opcode == insns.PUTCHILLEDSTRING)))
         elif opcode == insns.GETLOCAL:
             packed = code[pc]
             pc += 1
@@ -431,7 +432,9 @@ def _execute(iseq, frame, pc):
             frame.push(v if v != value.Q_UNDEF
                        else _binop(frame, a, b, helpers.EQ))
         elif opcode == insns.OBJTOSTRING:
-            frame.push(_to_s(frame.pop()))
+            v = frame.pop()
+            # Our own send: a to_s RPyYARV defines need not cross to CRuby.
+            frame.push(v if value.is_string(v) else _unop(frame, v, TO_S))
         elif opcode == insns.ANYTOSTRING:
             v_str = frame.pop()
             v_val = frame.pop()
@@ -916,5 +919,5 @@ from rpyyarv.interp.defs import define_method
 from rpyyarv.interp.blocks import _outer_frame, _to_proc, blocks, invoke_block
 from rpyyarv.interp.callbacks import block_callback, trampoline_callback
 from rpyyarv.interp.throws import Throw, _throw, _unwind
-from rpyyarv.interp.stackops import _adjuststack, _concat, _drop, _dupn, _expand, _local_frame, _newarray, _newarray_send, _newhash, _pushtoarray, _reverse, _to_s
+from rpyyarv.interp.stackops import _adjuststack, _concat, _drop, _dupn, _expand, _local_frame, _newarray, _newarray_send, _newhash, _pushtoarray, _reverse
 from rpyyarv.interp.consts import _cbase, _checkmatch, _const_base, _const_lexical, _const_path, _cvar_get, _cvar_set, _defineclass, _defined, _definesingletonclass, _opt_new_alloc, _run_once

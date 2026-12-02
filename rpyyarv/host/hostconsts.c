@@ -48,6 +48,7 @@ main(void)
     C("T_OBJECT", RUBY_T_OBJECT);
     C("T_CLASS", RUBY_T_CLASS);
     C("T_MODULE", RUBY_T_MODULE);
+    C("T_STRING", RUBY_T_STRING);
     C("T_ARRAY", RUBY_T_ARRAY);
     C("T_STRUCT", RUBY_T_STRUCT);
     C("T_DATA", RUBY_T_DATA);

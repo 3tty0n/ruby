@@ -11,9 +11,9 @@ from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
-from rpyyarv.rlib import always_inline, dont_look_inside, promote, raw_word, unroll_safe, we_are_jitted
+from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, raw_word, unroll_safe, we_are_jitted
 
-from rpyyarv.interp.consts_ids import ABS, ALIAS_METHOD, ALLOCATE, ARITY, ATTR_ACCESSOR, ATTR_READER, ATTR_WRITER, BACKTRACE_PRIM, BINDING, BLOCK_GIVEN, BUFFER, CALLEE_UNDERSCORE, CGI_CONST, CLASS_EVAL, CORE_ALIAS, CORE_GVAR_ALIAS, CORE_LAMBDA, CORE_UNDEF, DEFINE, DEFINE_METHOD, DEFINE_SINGLETON_METHOD, DIR_UNDERSCORE, EACH_SLICE, EACH_WITH_INDEX, ENC_FIND, EVAL, FIRST, FORCE_ENCODING, FREEZE, GETBYTE, HASH_COERCE, HASH_MERGE_BANG_KWD, HASH_MERGE_BANG_PTR, HASH_MERGE_KWD, HASH_MERGE_PTR, HASH_PAIRS_PRIM, INDEX, INITIALIZE, INSTANCE_EVAL, INSTANCE_EXEC, ITSELF, KERNEL_PROC, LAMBDA_P, LAST, MATCH, METHOD_UNDERSCORE, MODULE_EVAL, MODULE_FUNCTION, NEGATIVE_P, NEW, OFFSET, ORD, OWNER, PARAMETERS, PRIVATE, PRIVATE_CLASS_METHOD, PROTECTED, PUBLIC, PUBLIC_SEND, R1_COLLECT_PRIM, R1_STATS_PRIM, REMOVE_METHOD, REQUIRE_PRIM, REVERSE_EACH, RUBY2_KEYWORDS, SEND, SEND2, SETBYTE, SLICE, SOURCE_LOCATION, STEP, TO_A, TO_I, TO_INT, TO_SYM, UNDEF_METHOD, UNPACK1
+from rpyyarv.interp.consts_ids import ABS, ALIAS_METHOD, ALLOCATE, ARITY, ATTR_ACCESSOR, ATTR_READER, ATTR_WRITER, BACKTRACE_PRIM, BINDING, BLOCK_GIVEN, BUFFER, CALLEE_UNDERSCORE, CGI_CONST, CLASS_EVAL, CORE_ALIAS, CORE_GVAR_ALIAS, CORE_LAMBDA, CORE_UNDEF, DEFINE, DEFINE_METHOD, DEFINE_SINGLETON_METHOD, DIR_UNDERSCORE, EACH_SLICE, EACH_WITH_INDEX, ENC_FIND, EVAL, FIRST, FORCE_ENCODING, FREEZE, GETBYTE, HASH_COERCE, HASH_MERGE_BANG_KWD, HASH_MERGE_BANG_PTR, HASH_MERGE_KWD, HASH_MERGE_PTR, HASH_PAIRS_PRIM, INDEX, INITIALIZE, INSTANCE_EVAL, INSTANCE_EXEC, ITSELF, KERNEL_PROC, LAMBDA_P, LAST, MATCH, METHOD_MISSING, METHOD_UNDERSCORE, MODULE_EVAL, MODULE_FUNCTION, NEGATIVE_P, NEW, OFFSET, ORD, OWNER, PARAMETERS, PRIVATE, PRIVATE_CLASS_METHOD, PROTECTED, PUBLIC, PUBLIC_SEND, R1_COLLECT_PRIM, R1_STATS_PRIM, REMOVE_METHOD, REQUIRE_PRIM, REVERSE_EACH, RUBY2_KEYWORDS, SEND, SEND2, SETBYTE, SLICE, SOURCE_LOCATION, STEP, TO_A, TO_I, TO_INT, TO_SYM, UNDEF_METHOD, UNPACK1
 from rpyyarv.interp.args import NO_KEYWORDS, _arity_error, _kw_to_positional, _refuse_iseq, setup_params
 
 
@@ -145,6 +145,59 @@ def invoke(frame, w_ci, w_block=None):
                 raise
             return e.value
 
+    v = _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
+                     fcall, entry)
+    if v != value.Q_UNDEF:
+        return v
+    if entry is None:
+        v = _method_missing(frame, klass, recv, recv_at, argc, mid, w_block,
+                            w_ci.blockarg)
+        if v != value.Q_UNDEF:
+            return v
+    # Short calls skip the args list: it is two allocations per foreign send.
+    if w_block is None and argc <= 3 and not debug.state.enabled:
+        a0 = frame.slots[recv_at + 1] if argc > 0 else 0
+        a1 = frame.slots[recv_at + 2] if argc > 1 else 0
+        a2 = frame.slots[recv_at + 3] if argc > 2 else 0
+        _drop(frame, recv_at)
+        ret = rubycall.calln(recv, mid, a0, a1, a2, argc,
+                             entry is not None and not fcall)
+        _check_block_error()
+        return ret
+    args = []
+    i = 0
+    while i < argc:
+        args.append(frame.slots[recv_at + 1 + i])
+        i += 1
+    _drop(frame, recv_at)
+    if w_block is not None:
+        if w_ci.blockarg:
+            return _call_with_block(recv, mid, args, w_block)
+        try:
+            return _call_with_block(recv, mid, args, w_block)
+        except block_mod.BlockBreak, e:
+            # Only the send the block was written at catches it.
+            if e.w_block is not w_block:
+                raise
+            return e.value
+    # Entry survives only as private to a receiverless call (CALL_FCALL).
+    public_only = entry is not None and not fcall
+    if not debug.state.enabled:
+        ret = rubycall.call(recv, mid, args, public_only)
+        # A Proc of ours cannot raise through libruby's frames; it parked.
+        _check_block_error()
+        return ret
+    debug.trace_enter(mid, args)
+    ret = rubycall.call(recv, mid, args, public_only)
+    _check_block_error()
+    debug.trace_leave(mid, ret)
+    return ret
+
+
+@unroll_safe
+def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
+                 entry):
+    """A send RPyYARV answers without crossing to CRuby, or Qundef."""
     if mid == ITSELF and argc == 0 and dispatch.owner_of(klass, ITSELF) == \
             send_owners.kernel:
         _drop(frame, recv_at)
@@ -451,9 +504,9 @@ def invoke(frame, w_ci, w_block=None):
             return v
     if w_block is not None and mid == NEW \
             and dispatch.is_known_class(recv):
-        entry = dispatch.lookup(promote(recv), INITIALIZE)
-        if entry is not None and entry.kind == dispatch.KIND_ISEQ:
-            return _new_with_block(frame, entry, recv, recv_at, argc, w_block)
+        init = dispatch.lookup(promote(recv), INITIALIZE)
+        if init is not None and init.kind == dispatch.KIND_ISEQ:
+            return _new_with_block(frame, init, recv, recv_at, argc, w_block)
     if w_block is not None and entry is None and argc == 0 \
             and value.is_plain_array(recv) and value.ary_len(recv) == 0 \
             and dispatch.owner_of(klass, mid) == value.core_class(value.C_ARRAY):
@@ -522,7 +575,7 @@ def invoke(frame, w_ci, w_block=None):
     if entry is None and w_block is None and not value.is_immediate(recv) \
             and (raw_word(recv, value.FLAGS_WORD) & value.T_MASK) == \
             value.T_STRUCT:
-        writer = symbols.name_of(mid).endswith('=')
+        writer = _is_setter(mid)
         if (argc == 1 and writer) or (argc == 0 and not writer):
             index = dispatch.struct_member_index(klass, mid)
             if index >= 0:
@@ -643,45 +696,46 @@ def invoke(frame, w_ci, w_block=None):
         raise UnsupportedOperation(
             "RubyVM::FrozenCore#%s is not supported"
             % symbols.name_of(mid))
+    return value.Q_UNDEF
 
-    # Short calls skip the args list: it is two allocations per foreign send.
-    if w_block is None and argc <= 3 and not debug.state.enabled:
-        a0 = frame.slots[recv_at + 1] if argc > 0 else 0
-        a1 = frame.slots[recv_at + 2] if argc > 1 else 0
-        a2 = frame.slots[recv_at + 3] if argc > 2 else 0
-        _drop(frame, recv_at)
-        ret = rubycall.calln(recv, mid, a0, a1, a2, argc,
-                             entry is not None and not fcall)
-        _check_block_error()
-        return ret
-    args = []
+
+@unroll_safe
+def _method_missing(frame, klass, recv, recv_at, argc, mid, w_block,
+                    blockarg):
+    """vm_call_method_missing for a method_missing of ours; else Qundef."""
+    if dispatch.owner_of(klass, mid) != value.Q_NIL:
+        return value.Q_UNDEF
+    mm = dispatch.lookup(klass, METHOD_MISSING)
+    if mm is None or mm.kind != dispatch.KIND_ISEQ:
+        return value.Q_UNDEF
+    args = [0] * (argc + 1)
+    args[0] = _mid_sym(mid)
     i = 0
     while i < argc:
-        args.append(frame.slots[recv_at + 1 + i])
+        args[i + 1] = frame.slots[recv_at + 1 + i]
         i += 1
-    _drop(frame, recv_at)
-    if w_block is not None:
-        if w_ci.blockarg:
-            return _call_with_block(recv, mid, args, w_block)
-        try:
-            return _call_with_block(recv, mid, args, w_block)
-        except block_mod.BlockBreak, e:
-            # Only the send the block was written at catches it.
-            if e.w_block is not w_block:
-                raise
-            return e.value
-    # Entry survives only as private to a receiverless call (CALL_FCALL).
-    public_only = entry is not None and not fcall
-    if not debug.state.enabled:
-        ret = rubycall.call(recv, mid, args, public_only)
-        # A Proc of ours cannot raise through libruby's frames; it parked.
-        _check_block_error()
-        return ret
-    debug.trace_enter(mid, args)
-    ret = rubycall.call(recv, mid, args, public_only)
-    _check_block_error()
-    debug.trace_leave(mid, ret)
-    return ret
+    if w_block is None or blockarg:
+        return _enter_args(frame, mm, recv, recv_at, args, METHOD_MISSING,
+                           w_block)
+    try:
+        return _enter_args(frame, mm, recv, recv_at, args, METHOD_MISSING,
+                           w_block)
+    except block_mod.BlockBreak, e:
+        if e.w_block is not w_block:
+            raise
+        return e.value
+
+
+def _mid_sym(mid):
+    v = _cached_sym(mid)
+    return v if v != 0 else rubycall.sym_value(mid)
+
+
+@elidable
+def _cached_sym(mid):
+    # sym_value pins the Symbol, so a mid has one for the process.
+    syms = rubycall.state.syms
+    return syms[mid] if mid < len(syms) else 0
 
 
 def _protected_ok(frame, entry, fcall):
@@ -690,6 +744,11 @@ def _protected_ok(frame, entry, fcall):
         return False
     return dispatch.kind_of(promote(value.class_of(frame.self_val)),
                             entry.owner) == 1
+
+
+@elidable
+def _is_setter(mid):
+    return symbols.name_of(mid).endswith('=')
 
 
 def _is_attr_mid(mid):
@@ -769,9 +828,40 @@ def _send_target_of(klass, mid, name):
     return _name_mid(name)
 
 
-@dont_look_inside
 def _name_mid(v):
     """rb_check_id of a send's first argument (vm_eval.c:1245)."""
+    if (v & value.SYMBOL_MASK) == value.SYMBOL_FLAG:
+        v = promote(v)
+        mid = _static_sym_cached(v)
+        if mid == rubycall.NO_MID:
+            mid = _static_sym_fill(v)
+        return promote(mid)
+    return _dynamic_name_mid(v)
+
+
+class _StaticSyms(object):
+    def __init__(self):
+        # A static Symbol is never freed, so its mid is fixed for the process.
+        self.tab = {}
+
+
+static_syms = _StaticSyms()
+
+
+@elidable
+def _static_sym_cached(v):
+    return static_syms.tab.get(v, rubycall.NO_MID)
+
+
+@dont_look_inside
+def _static_sym_fill(v):
+    mid = symbols.intern(boot.sym_of(v))
+    static_syms.tab[v] = mid
+    return mid
+
+
+@dont_look_inside
+def _dynamic_name_mid(v):
     if boot.is_symbol(v):
         return symbols.intern(boot.sym_of(v))
     if not value.is_immediate(v) and boot.is_string(v):

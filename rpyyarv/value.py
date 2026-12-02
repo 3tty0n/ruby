@@ -9,7 +9,7 @@ from rpyyarv.hostconsts import (
     Q_FALSE, Q_NIL, Q_TRUE, Q_UNDEF, FIXNUM_FLAG, IMMEDIATE_MASK,
     FLONUM_MASK, FLONUM_FLAG, SYMBOL_MASK, SYMBOL_FLAG,
     FLAGS_WORD, KLASS_WORD, FLOAT_VALUE_WORD,
-    T_MASK, T_OBJECT, T_CLASS, T_MODULE, T_ARRAY, T_STRUCT, T_DATA,
+    T_MASK, T_OBJECT, T_CLASS, T_MODULE, T_STRING, T_ARRAY, T_STRUCT, T_DATA,
     FL_FREEZE, FL_SINGLETON, FL_SHAREABLE, FL_TYPED_DATA,
     SHAPE_SHIFT, SHAPE_ID_BITS, SHAPE_ID_IN_FLAGS, FIELDS_WORD,
     IV_HEAP_MASK, IV_HEAP_BITS, IV_HEAP_BASE, IV_HEAP_IS_OBJECT,
@@ -190,6 +190,11 @@ def is_plain_array(v):
 def is_array(v):
     return (v != 0 and (v & IMMEDIATE_MASK) == 0
             and raw_word(v, FLAGS_WORD) & T_MASK == T_ARRAY)
+
+
+def is_string(v):
+    return (v != 0 and (v & IMMEDIATE_MASK) == 0
+            and raw_word(v, FLAGS_WORD) & T_MASK == T_STRING)
 
 
 def is_plain_string(v):

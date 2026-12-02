@@ -139,6 +139,7 @@ uintptr_t rpyyarv_str_upcase(uintptr_t s);
 uintptr_t rpyyarv_str_upcase_bang(uintptr_t s);
 uintptr_t rpyyarv_sym_to_s(uintptr_t v);
 uintptr_t rpyyarv_str_dup(uintptr_t v);
+uintptr_t rpyyarv_str_resurrect(uintptr_t v, int chilled);
 uintptr_t rpyyarv_str_length(uintptr_t v);
 uintptr_t rpyyarv_str_tr1(uintptr_t str, uintptr_t from, uintptr_t to);
 uintptr_t rpyyarv_str_index_of(uintptr_t str, uintptr_t needle);

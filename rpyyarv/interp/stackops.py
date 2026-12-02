@@ -11,7 +11,7 @@ from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.rlib import dont_look_inside, unroll_safe
 
-from rpyyarv.interp.consts_ids import BUFFER, TO_S
+from rpyyarv.interp.consts_ids import BUFFER
 
 @unroll_safe
 def _local_frame(frame, packed):
@@ -44,13 +44,6 @@ def _pushtoarray(frame, n):
         rubycall.ary_store(ary, base + i, frame.slots[j])
         i += 1
     _drop(frame, at)
-
-
-@dont_look_inside
-def _to_s(v):
-    if rubycall.is_string(v):
-        return v
-    return rubycall.call0(v, TO_S)
 
 
 @dont_look_inside

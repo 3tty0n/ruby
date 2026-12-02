@@ -5,6 +5,7 @@ from rpyyarv import block as block_mod
 from rpyyarv import boot
 from rpyyarv import debug
 from rpyyarv import dispatch
+from rpyyarv import helpers
 from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import value
@@ -89,9 +90,16 @@ def _is_proxy_call(mid):
     return mid == CALL or mid == YIELD or mid == AREF or mid == EQQ_
 
 
-@dont_look_inside
 def _block_from_value(frame_block, v):
     """The block a &arg site passes on (vm_args.c:1116); takes no frame."""
+    if (v & value.SYMBOL_MASK) == value.SYMBOL_FLAG and v != proxy.value:
+        # Seen by the trace, so a &:sym block stays virtual with its mid known.
+        return block_mod.from_symbol(_name_mid(v))
+    return _block_from_heap_value(frame_block, v)
+
+
+@dont_look_inside
+def _block_from_heap_value(frame_block, v):
     if v == value.Q_NIL:
         return None
     if v == proxy.value:
@@ -101,7 +109,7 @@ def _block_from_value(frame_block, v):
     if w_own is not None:
         return w_own
     if boot.is_symbol(v):
-        return block_mod.from_symbol(symbols.intern(boot.sym_of(v)))
+        return block_mod.from_symbol(_name_mid(v))
     if not value.is_immediate(v) and boot.is_proc(v):
         return block_mod.from_proc(v)
     # vm_to_proc, vm_args.c:1044.
@@ -165,6 +173,8 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
     if w_block.kind != block_mod.KIND_ISEQ:
         if keyed:
             return _call_foreign_block_kw(w_block, args, kw_names, kw_splat)
+        if w_block.kind == block_mod.KIND_SYM:
+            return _sym_yield(w_block, args)
         return _call_foreign_block(w_block, args)
     # Promoted here: the frame's arrays then take constant sizes.
     b_iseq = promote(w_block.w_iseq)
@@ -283,34 +293,44 @@ def _call_foreign_block_kw(w_block, args, kw_names, kw_splat):
 
 @dont_look_inside
 def _call_foreign_block(w_block, args):
-    """A foreign block: a CRuby Proc, or &:sym (vm_insnhelper.c:552)."""
-    if w_block.kind == block_mod.KIND_PROC:
-        v = _yield_in_frame(w_block, args, False)
-        if v != value.Q_UNDEF:
-            return v
-        return rubycall.call(w_block.proc_value, CALL, args)
+    """A foreign block: a CRuby Proc (vm_insnhelper.c:552)."""
+    v = _yield_in_frame(w_block, args, False)
+    if v != value.Q_UNDEF:
+        return v
+    return rubycall.call(w_block.proc_value, CALL, args)
+
+
+@unroll_safe
+def _sym_yield(w_block, args):
+    """&:sym: a public send of the block's name to the first argument."""
     if len(args) == 0:
         raise UnsupportedOperation('a &:symbol block needs a receiver')
-    rest = []
-    i = 1
-    while i < len(args):
-        rest.append(args[i])
+    rest = [0] * (len(args) - 1)
+    i = 0
+    while i < len(rest):
+        rest[i] = args[i + 1]
         i += 1
-    return _sym_send(args[0], w_block.mid, rest)
+    return _sym_send(args[0], promote(w_block.mid), rest)
 
 
-@dont_look_inside
+@unroll_safe
 def _sym_send(recv, mid, args):
     """&:sym is a public send; one RPyYARV owns need not cross to CRuby."""
-    klass = value.class_of(recv)
+    klass = promote(value.class_of(recv))
     entry = dispatch.lookup(klass, mid)
-    if entry is None and len(args) == 0:
+    if entry is None:
         # The same core fast paths a written-out send takes.
-        v = zero_arg_native(recv, klass, mid)
+        v = value.Q_UNDEF
+        if len(args) == 0:
+            v = zero_arg_native(recv, klass, mid)
+            if v == value.Q_UNDEF:
+                v = helpers.zero_arg(recv, mid)
+        elif len(args) == 1:
+            v = _native_binop(recv, args[0], mid)
         if v != value.Q_UNDEF:
             debug.count_native()
             return v
-    if entry is not None and not (entry.private or entry.prot):
+    elif not (entry.private or entry.prot):
         if entry.kind == dispatch.KIND_ATTR_READER and len(args) == 0:
             debug.count_native()
             return dispatch.ivar_get(recv, entry.ivar)
@@ -323,6 +343,11 @@ def _sym_send(recv, mid, args):
                 i += 1
             debug.count_native()
             return execute(entry.w_iseq, callee, 0)
+    return _sym_send_foreign(recv, mid, args)
+
+
+@dont_look_inside
+def _sym_send_foreign(recv, mid, args):
     return rubycall.call(recv, mid, args, True)
 
 
@@ -396,6 +421,7 @@ def invoke_block(frame, w_ci):
 # own bottom import asks this module for a name, everything
 # above is already bound.
 from rpyyarv.interp.builtins import proxy
-from rpyyarv.interp.sends import _kw_splat_hash, _splat_args, zero_arg_native
+from rpyyarv.interp.sends import (_kw_splat_hash, _name_mid, _native_binop,
+                                  _splat_args, zero_arg_native)
 from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp.execute import execute

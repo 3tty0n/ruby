@@ -63,6 +63,8 @@ rb_str_upcase_bang = _ext('rpyyarv_str_upcase_bang', [VALUE], VALUE,
 
 
 rb_str_dup_fast = _ext('rpyyarv_str_dup', [VALUE], VALUE, reenters=False)
+rb_str_resurrect = _ext('rpyyarv_str_resurrect', [VALUE, rffi.INT], VALUE,
+                        reenters=False)
 
 
 rb_str_length_fast = _ext('rpyyarv_str_length', [VALUE], VALUE,
@@ -228,6 +230,11 @@ def str_upcase_bang(s):
 
 def str_dup(v):
     return rffi.cast(lltype.Signed, rb_str_dup_fast(_v(v)))
+
+
+def str_resurrect(v, chilled):
+    return rffi.cast(lltype.Signed,
+                     rb_str_resurrect(_v(v), rffi.cast(rffi.INT, chilled)))
 
 
 def str_length(v):
