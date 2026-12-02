@@ -74,6 +74,24 @@ rpyyarv_call0(uintptr_t recv, const char *mid, int *state)
     return (uintptr_t)r;
 }
 
+static VALUE
+require_body(VALUE path)
+{
+    return rb_require_string(path);
+}
+
+/* CRuby's own require, so a file its require_relative already loaded is
+   not evaluated a second time */
+int
+rpyyarv_require(const char *path)
+{
+    int state = 0;
+    rb_protect(require_body, rb_str_new_cstr(path), &state);
+    if (state)
+        rb_set_errinfo(Qnil);
+    return state;
+}
+
 uintptr_t
 rpyyarv_iseqw_new(void *iseq)
 {

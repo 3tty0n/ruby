@@ -29,7 +29,7 @@ def load_file(path):
     w_iseq = loader.load(bootiseq.load(iseqw), delegation.enabled())
     if delegation.enabled():
         delegation.check_stateless(w_iseq, path)
-        boot.call0(iseqw, 'eval')
+        boot.require(path)
     return w_iseq
 
 

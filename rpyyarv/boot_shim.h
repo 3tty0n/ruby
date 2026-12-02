@@ -31,6 +31,7 @@ int rpyyarv_cleanup(int status);
 
 /* Zero-arg method call guarded by rb_protect. *state is non-zero on raise. */
 uintptr_t rpyyarv_call0(uintptr_t recv, const char *mid, int *state);
+int rpyyarv_require(const char *path);
 
 /* rb_iseq_t is incomplete here, so the ISeq crosses the FFI as void *. */
 uintptr_t rpyyarv_iseqw_new(void *iseq);

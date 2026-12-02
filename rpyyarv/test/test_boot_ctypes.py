@@ -24,6 +24,7 @@ SIGNATURES = {
     "rpyyarv_cleanup": ([ctypes.c_int], ctypes.c_int),
     "rpyyarv_iseqw_new": ([ctypes.c_void_p], VALUE),
     "rpyyarv_call0": ([VALUE, ctypes.c_char_p, INTP], VALUE),
+    "rpyyarv_require": ([ctypes.c_char_p], ctypes.c_int),
     "rpyyarv_cstr": ([VALUE], ctypes.c_char_p),
     "rpyyarv_inspect_cstr": ([VALUE], ctypes.c_char_p),
     "rpyyarv_ary_len": ([VALUE], ctypes.c_long),
@@ -414,6 +415,21 @@ def test_immutable_values_cross_by_value_under_gc_stress(booted, tmpdir):
 
 CALLBACK = ctypes.CFUNCTYPE(VALUE, ctypes.c_long, VALUE, ctypes.c_int,
                             ctypes.POINTER(VALUE), VALUE, INTP)
+
+
+def test_require_leaves_a_file_cruby_loaded_alone(booted, tmpdir):
+    lib, call0, _, _ = booted
+    tmpdir.join("a.rb").write("require_relative 'b'\n")
+    tmpdir.join("b.rb").write("$rpyyarv_b = ($rpyyarv_b || 0) + 1\n"
+                              "def b_count = $rpyyarv_b\n")
+    assert lib.rpyyarv_require(str(tmpdir.join("a.rb")).encode()) == 0
+    assert lib.rpyyarv_require(str(tmpdir.join("b.rb")).encode()) == 0
+    assert lib.rpyyarv_require(b"/nonexistent/rpyyarv.rb") != 0
+    main = call0(lib.rpyyarv_compile_file(
+        str(tmpdir.join("a.rb")).encode(), ctypes.byref(ctypes.c_int(0))),
+        "eval")
+    v = lib.rpyyarv_call(main, lib.rpyyarv_intern(b"b_count"), 0, 4, 4, 4)
+    assert v == 3
 
 
 def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):

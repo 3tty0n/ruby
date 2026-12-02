@@ -93,6 +93,7 @@ rb_get_argv = _ext('rb_get_argv', [], VALUE)
 rb_str_to_fixnum = _ext('rpyyarv_str_to_fixnum',
                         [rffi.CCHARP, rffi.LONG, rffi.LONGP], rffi.INT)
 rb_compile_file = _ext('rpyyarv_compile_file', [rffi.CCHARP, INTP], VALUE)
+rb_require = _ext('rpyyarv_require', [rffi.CCHARP], rffi.INT)
 rb_delegation_init = _ext('rpyyarv_delegation_init',
                           [VALUE, VALUE, VALUE, VALUE], VALUE)
 rb_delegation_error = _ext('rpyyarv_delegation_error', [], rffi.CCHARP)
@@ -281,6 +282,13 @@ def compile_file(path):
         if rffi.cast(lltype.Signed, state[0]) != 0:
             raise RubyError('compile_file')
         return v
+
+
+def require(path):
+    with rffi.scoped_str2charp(path) as c_path:
+        state = rffi.cast(lltype.Signed, rb_require(c_path))
+    if state != 0:
+        raise RubyError('require')
 
 
 def boot(argv):
