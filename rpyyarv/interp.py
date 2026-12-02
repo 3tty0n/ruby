@@ -170,6 +170,7 @@ def invoke(frame, iseq, w_ci, w_block, tail=False):
     return w_ret
 
 
+@unroll_safe
 def call_method(w_method, w_recv, args_w, w_block):
     if isinstance(w_method, W_CFunc):
         if w_method.arity >= 0:
