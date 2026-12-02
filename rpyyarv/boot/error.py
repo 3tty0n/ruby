@@ -5,10 +5,13 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 
 from rpyyarv.boot._core import (_ext, _v, VALUE, INTP, _enter_status,
                                 _leave_status, _failed, rb_swap_errinfo)
+from rpyyarv.boot._shim import shim
 
 
-rb_cleanup_with_error = _ext('rpyyarv_cleanup_with_error', [VALUE], rffi.INT,
-                             reenters=True)
+# 6 is RUBY_TAG_RAISE.
+cleanup_with_error = shim('cleanup_with_error', 'VALUE v', 'int', '''
+    rb_set_errinfo(v);
+    return ruby_cleanup(6);''')
 
 
 rb_arity_error = _ext('rpyyarv_arity_error',
@@ -27,10 +30,6 @@ rb_local_jump_error = _ext('rpyyarv_local_jump_error',
 
 def swap_errinfo(v):
     return rffi.cast(lltype.Signed, rb_swap_errinfo(_v(v)))
-
-
-def cleanup_with_error(v):
-    return rffi.cast(lltype.Signed, rb_cleanup_with_error(_v(v)))
 
 
 def keyword_error(kind, keys):

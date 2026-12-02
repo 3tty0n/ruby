@@ -16,6 +16,7 @@ _ARGS = {
     'int': ('int', 'int', rffi.INT),
     'uint': ('unsigned int', 'unsigned int', rffi.UINT),
     'long': ('long', 'long', rffi.LONG),
+    'double': ('double', 'double', rffi.DOUBLE),
     'str': ('const char *', 'const char *', rffi.CCHARP),
 }
 # kind -> (C return type, impl return type, RPython FFI type)

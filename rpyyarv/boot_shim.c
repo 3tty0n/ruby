@@ -874,19 +874,6 @@ rpyyarv_top_self(void)
     return (uintptr_t)top_self;
 }
 
-uintptr_t
-rpyyarv_int2inum(long n)
-{
-    return (uintptr_t)rb_int2inum(n);
-}
-
-/* Only for a double no flonum can hold: value.py encodes the rest itself. */
-uintptr_t
-rpyyarv_float_new(double d)
-{
-    return (uintptr_t)rb_float_new(d);
-}
-
 void
 rpyyarv_float_layout(int *out)
 {
@@ -2014,32 +2001,6 @@ rpyyarv_ary_cat(uintptr_t ary, int n, const uintptr_t *elems, int *state)
     rb_protect(ary_cat_body, (VALUE)&a, state);
 }
 
-struct range_args {
-    VALUE low;
-    VALUE high;
-    int   excl;
-};
-
-static VALUE
-range_new_body(VALUE argp)
-{
-    struct range_args *p = (struct range_args *)argp;
-    return rb_range_new(p->low, p->high, p->excl);
-}
-
-uintptr_t
-rpyyarv_range_new(uintptr_t low, uintptr_t high, int excl, int *state)
-{
-    struct range_args a;
-    a.low = (VALUE)low;
-    a.high = (VALUE)high;
-    a.excl = excl;
-    *state = 0;
-    VALUE r = rb_protect(range_new_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
 static rpyyarv_block_fn block_callback;
 
 void
@@ -2663,13 +2624,6 @@ rpyyarv_obj_is_kind_of(uintptr_t obj, uintptr_t klass, int *state)
     VALUE r = rb_protect(obj_is_kind_of_body, (VALUE)&a, state);
     if (*state) return 0;
     return RTEST(r) ? 1 : 0;
-}
-
-int
-rpyyarv_cleanup_with_error(uintptr_t err)
-{
-    rb_set_errinfo((VALUE)err);
-    return ruby_cleanup(6);      /* RUBY_TAG_RAISE */
 }
 
 struct hash_args {

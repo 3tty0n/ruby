@@ -65,8 +65,6 @@ uintptr_t rpyyarv_funcallv_kw_id(uintptr_t recv, uintptr_t mid, int argc,
 /* The toplevel `main`, pinned on first use. */
 uintptr_t rpyyarv_top_self(void);
 
-uintptr_t rpyyarv_int2inum(long n);
-
 /* The immediate tags this libruby uses, checked against compiled-in ones. */
 void rpyyarv_special_consts(uintptr_t *qfalse, uintptr_t *qnil,
                             uintptr_t *qtrue, uintptr_t *fixnum_flag);
@@ -244,8 +242,6 @@ uintptr_t rpyyarv_call_super(uintptr_t klass, uintptr_t owner, uintptr_t recv,
                              uintptr_t id, int argc, const uintptr_t *argv,
                              int kw, uintptr_t proc, int *state);
 
-/* The heap Float flonums cannot hold, plus the RFloat layout value.py reads. */
-uintptr_t rpyyarv_float_new(double d);
 void rpyyarv_float_layout(int *out);
 
 /* Class and object operations, each guarded by rb_protect. */
@@ -288,9 +284,6 @@ uintptr_t rpyyarv_ary_new_capa_fast(long capa);
 uintptr_t rpyyarv_ary_new_filled_fast(long len, uintptr_t val);
 /* Copies elems onto the machine stack first, as funcallv does. */
 void rpyyarv_ary_cat(uintptr_t ary, int n, const uintptr_t *elems, int *state);
-uintptr_t rpyyarv_range_new(uintptr_t low, uintptr_t high, int excl,
-                            int *state);
-
 /* An integer handle, not a pointer: RPython's GC moves objects. */
 /* bowner/bmid: the bmethod identity when the proc runs as one, else Qnil/0. */
 typedef uintptr_t (*rpyyarv_block_fn)(long handle, int argc,
@@ -362,9 +355,6 @@ uintptr_t rpyyarv_local_jump_error(const char *mesg, uintptr_t value,
                                    int reason, int *state);
 
 int rpyyarv_obj_is_kind_of(uintptr_t obj, uintptr_t klass, int *state);
-
-/* ruby_cleanup with an exception pending: CRuby prints it, gives status. */
-int rpyyarv_cleanup_with_error(uintptr_t err);
 
 /* Hash literals: the ops themselves stay on the funcallv path. */
 uintptr_t rpyyarv_hash_new_capa(long capa, int *state);
