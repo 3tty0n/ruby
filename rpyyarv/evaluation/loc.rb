@@ -42,8 +42,8 @@ module Loc
     ]],
     ["method dispatch and sends", %w[interp/sends.py dispatch/*.py]],
     ["object model and values", %w[
-      value.py objects/*.py to_a_layout.py classlib.py methods.py
-      symbols.py error.py kernel.py
+      value.py to_a_layout.py
+      symbols.py error.py
     ]],
     ["CRuby boundary (RPython side)", %w[
       boot/*.py rubycall.py requires.py rlib.py

@@ -133,8 +133,6 @@ $(SHIM): boot_shim.c boot_shim.h
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(SHARED) -o $@ boot_shim.c $(LDFLAGS) $(LDLIBS)
 	$(call fix_install_name,$@)
 
-# TODO: test_interp/test_debug/test_loader are parked on this branch; they
-# assert on the W_* object model the VALUE-direct rewrite replaced.
 test: $(SHIM)
 	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_boot_ctypes.py $(SCRIPT)
 	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_gc_ctypes.py
