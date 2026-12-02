@@ -102,6 +102,9 @@ class State(object):
         # RPyYARV's errors out in CRuby as RPyYARV::Error, by @token
         self.pending = {}
         self.next_token = 0
+        # Calls out to CRuby and back in, for --debug summary
+        self.calls_out = 0
+        self.calls_in = 0
 
 
 class Entry(object):
@@ -190,6 +193,11 @@ def check_stateless(w_iseq, path):
                 pending.append(w_const)
 
 
+def summary():
+    return '== %d call(s) out to CRuby, %d back in\n' % (state.calls_out,
+                                                         state.calls_in)
+
+
 def owns(w_iseq):
     """Whether w_iseq is of a file CRuby evaluates, whose classes and
     constants are CRuby's."""
@@ -230,6 +238,7 @@ def call(mid, w_recv, args_w, w_block):
 
 
 def cross(mid, w_recv, args_w, w_block, direct):
+    state.calls_out += 1
     argc = len(args_w)
     if argc > MAX_ARGS:
         raise UnsupportedOperation(
@@ -405,6 +414,7 @@ def callback(handle, ident, argc, args, block):
     VALUE); argc -1 asks whether the object has the method, and block is
     nil or the call's block as a CRuby Proc. Nothing may raise past here
     into C."""
+    state.calls_in += 1
     try:
         w_recv = state.handles_w[handle]
         assert w_recv is not None

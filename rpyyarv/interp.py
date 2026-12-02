@@ -1059,4 +1059,6 @@ def run(iseq):
             raise
         w_ret = e.w_value
     debug.summary()
+    if debug.on(debug.SUMMARY) and delegation.enabled():
+        debug.write(delegation.summary())
     return w_ret
