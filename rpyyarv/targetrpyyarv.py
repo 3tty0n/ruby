@@ -34,8 +34,6 @@ def load_file(path):
 
 
 kernel.load_file = load_file
-# Fixnums become W_SmallFixnum immediates (transparent.py)
-TAGGED_INTS = True
 
 
 def entry_point(argv):
@@ -75,7 +73,6 @@ def entry_point(argv):
 
 def target(driver, args):
     driver.exe_name = 'rpyyarv-runtime-replacing'
-    driver.config.translation.taggedpointers = TAGGED_INTS
     return entry_point, None
 
 
