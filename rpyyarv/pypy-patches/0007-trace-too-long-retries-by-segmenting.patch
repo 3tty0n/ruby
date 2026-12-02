@@ -1,0 +1,101 @@
+diff --git a/rpython/jit/metainterp/pyjitpl.py b/rpython/jit/metainterp/pyjitpl.py
+index 2a266e1..e1a164f 100644
+--- a/rpython/jit/metainterp/pyjitpl.py
++++ b/rpython/jit/metainterp/pyjitpl.py
+@@ -1659,8 +1659,11 @@ class MIFrame(object):
+                 metainterp, greenkey, metainterp.history.trace,
+                 fake_runtime_boxes, enable_opts, cut_at,
+                 patch_jumpop_at_end=False)
+-            jd_sd.warmstate.attach_procedure_to_interp(
+-                greenkey, target_token.targeting_jitcell_token)
++            if target_token is not None:
++                token = target_token.targeting_jitcell_token
++                # its bridges continue the same huge code: segment them too
++                token.retraced_count |= token.FORCE_BRIDGE_SEGMENTING
++                jd_sd.warmstate.attach_procedure_to_interp(greenkey, token)
+ 
+         else:
+             target_token = compile.compile_trace(metainterp, metainterp.resumekey, [exception_box])
+@@ -2822,20 +2825,17 @@ class MetaInterp(object):
+                     greenkey_of_huge_function)
+                 self.aborted_tracing_jitdriver = jd_sd
+                 self.aborted_tracing_greenkey = greenkey_of_huge_function
+-                if self.current_merge_points:
+-                    jd_sd = self.jitdriver_sd
+-                    greenkey = self.current_merge_points[0][0][:jd_sd.num_green_args]
+-                    warmrunnerstate.JitCell.trace_next_iteration(greenkey)
+-            else:
+-                self.prepare_trace_segmenting()
++            # retry segments when still too long, rather than abort again
++            self.prepare_trace_segmenting(greenkey_of_huge_function is None)
+             raise SwitchToBlackhole(Counters.ABORT_TOO_LONG)
+ 
+-    def prepare_trace_segmenting(self):
++    def prepare_trace_segmenting(self, own_code_too_long=True):
+         warmrunnerstate = self.jitdriver_sd.warmstate
+         # huge function, not due to inlining. the next time we trace
+         # it, force a trace to be created
+         debug_start("jit-disableinlining")
+-        debug_print("no inlinable function found!")
++        if own_code_too_long:
++            debug_print("no inlinable function found!")
+         if self.current_merge_points:
+             # loop
+             jd_sd = self.jitdriver_sd
+@@ -2843,7 +2843,8 @@ class MetaInterp(object):
+             warmrunnerstate.JitCell.trace_next_iteration(greenkey)
+             jd_sd.warmstate.mark_force_finish_tracing(greenkey)
+             # bizarrely enough, this means *do trace here* ??!
+-            jd_sd.warmstate.dont_trace_here(greenkey)
++            if own_code_too_long:
++                jd_sd.warmstate.dont_trace_here(greenkey)
+             loc = jd_sd.warmstate.get_location_str(greenkey)
+             debug_print("force tracing loop next time", loc)
+         if not isinstance(self.resumekey, compile.ResumeFromInterpDescr):
+diff --git a/rpython/jit/metainterp/warmstate.py b/rpython/jit/metainterp/warmstate.py
+index b61f9f7..5f478d5 100644
+--- a/rpython/jit/metainterp/warmstate.py
++++ b/rpython/jit/metainterp/warmstate.py
+@@ -215,10 +215,8 @@ class BaseJitCell(object):
+         if self.flags & JC_TRACING:
+             return False    # don't remove JitCells that are being traced
+         if self.flags & JC_DONT_TRACE_HERE:
+-            # if we have this flag, and we *had* a procedure_token but
+-            # we no longer have one, then remove me.  this prevents this
+-            # JitCell from being immortal.
+-            return self.has_seen_a_procedure_token()     # i.e. dead weakref
++            # keep it past an invalidation: relearning costs a too-long abort
++            return False
+         if self.flags & JC_FORCE_FINISH:
+             # don't remove, we need to remember that we should really finish a
+             # trace for this
+@@ -482,18 +480,17 @@ class WarmEnterState(object):
+             # machine code was already compiled for these greenargs
+             procedure_token = cell.get_procedure_token()
+             if procedure_token is None:
+-                if cell.flags & JC_DONT_TRACE_HERE:
+-                    if not cell.has_seen_a_procedure_token():
+-                        # A JC_DONT_TRACE_HERE, i.e. a non-inlinable function.
+-                        # If we never tried to trace it, try it now immediately.
+-                        # Otherwise, count normally.
+-                        if cell.flags & JC_TRACING_OCCURRED:
+-                            tick = jitcounter.tick(hash, increment_threshold)
+-                        else:
+-                            tick = True
+-                        if tick:
+-                            bound_reached(hash, cell, *args)
+-                        return
++                if not cell.should_remove_jitcell():
++                    # A non-inlinable or force-finish function.
++                    # If we never tried to trace it, try it now immediately.
++                    # Otherwise, count normally.
++                    if cell.flags & JC_TRACING_OCCURRED:
++                        tick = jitcounter.tick(hash, increment_threshold)
++                    else:
++                        tick = True
++                    if tick:
++                        bound_reached(hash, cell, *args)
++                    return
+                 # it was an aborted compilation, or maybe a weakref that
+                 # has been freed
+                 jitcounter.cleanup_chain(hash)
