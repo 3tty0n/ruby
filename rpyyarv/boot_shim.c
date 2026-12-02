@@ -617,18 +617,6 @@ rpyyarv_call0(uintptr_t recv, const char *mid, int *state)
     return (uintptr_t)r;
 }
 
-uintptr_t
-rpyyarv_intern(const char *name)
-{
-    return (uintptr_t)rb_intern(name);
-}
-
-uintptr_t
-rpyyarv_sym_new(const char *name)
-{
-    return (uintptr_t)ID2SYM(rb_intern(name));
-}
-
 static VALUE
 getspecial_body(VALUE type)
 {
@@ -651,21 +639,6 @@ rpyyarv_getspecial(int type, int *state)
 {
     *state = 0;
     VALUE r = rb_protect(getspecial_body, INT2FIX(type), state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-static VALUE
-str_intern_body(VALUE str)
-{
-    return rb_str_intern(str);
-}
-
-uintptr_t
-rpyyarv_str_intern(uintptr_t str, int *state)
-{
-    *state = 0;
-    VALUE r = rb_protect(str_intern_body, (VALUE)str, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -1140,14 +1113,6 @@ rpyyarv_hash_aref(uintptr_t hash, const char *key)
     return (uintptr_t)rb_hash_aref(h, ID2SYM(rb_intern(key)));
 }
 
-const char *
-rpyyarv_sym_cstr(uintptr_t sym)
-{
-    VALUE v = (VALUE)sym;
-    if (!SYMBOL_P(v)) return NULL;
-    return rb_id2name(SYM2ID(v));
-}
-
 static void (*gc_mark_hook)(void);
 
 /* Singleton classes held weakly; a dead one is reported before sweeping. */
@@ -1615,14 +1580,6 @@ uintptr_t
 rpyyarv_current_receiver(void)
 {
     return (uintptr_t)rb_current_receiver();
-}
-
-uintptr_t
-rpyyarv_sym_name(uintptr_t sym)
-{
-    if (!RB_STATIC_SYM_P((VALUE)sym)) return (uintptr_t)Qundef;
-    /* rb_sym2str is the frozen name, the object Symbol#name returns. */
-    return (uintptr_t)rb_sym2str((VALUE)sym);
 }
 
 int
@@ -2652,12 +2609,6 @@ rpyyarv_is_proc(uintptr_t v)
     return rb_obj_is_proc((VALUE)v) == Qtrue ? 1 : 0;
 }
 
-const char *
-rpyyarv_id_name(uintptr_t id)
-{
-    return rb_id2name((ID)id);
-}
-
 /* The handle a live handle-proc stands for, from the proc itself; -1 else. */
 long
 rpyyarv_proc_handle(uintptr_t v)
@@ -3051,14 +3002,6 @@ uintptr_t
 rpyyarv_str_upcase(uintptr_t s) { return str_change_case(s, 1, 0); }
 uintptr_t
 rpyyarv_str_upcase_bang(uintptr_t s) { return str_change_case(s, 1, 1); }
-
-/* Symbol#to_s itself: chilled on 4.0, the frozen name on 4.1. */
-uintptr_t
-rpyyarv_sym_to_s(uintptr_t v)
-{
-    if (!SYMBOL_P((VALUE)v)) return (uintptr_t)Qundef;
-    return (uintptr_t)rb_sym_to_s((VALUE)v);
-}
 
 /* String#dup on the exact class, whose initialize_copy is C. */
 uintptr_t

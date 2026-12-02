@@ -30,14 +30,8 @@ int rpyyarv_run_node(void *n);
 /* Zero-arg method call guarded by rb_protect. *state is non-zero on raise. */
 uintptr_t rpyyarv_call0(uintptr_t recv, const char *mid, int *state);
 
-uintptr_t rpyyarv_intern(const char *name);
-
-uintptr_t rpyyarv_sym_new(const char *name);
-
 /* $~ or one of its captures from the active CRuby frame. */
 uintptr_t rpyyarv_getspecial(int type, int *state);
-
-uintptr_t rpyyarv_str_intern(uintptr_t str, int *state);
 
 uintptr_t rpyyarv_str_ord(uintptr_t str);
 
@@ -107,8 +101,6 @@ long rpyyarv_num2long(uintptr_t v);
 /* hash[:key], for the to_a side tables (misc, params, call data). */
 uintptr_t rpyyarv_hash_aref(uintptr_t hash, const char *key);
 
-const char *rpyyarv_sym_cstr(uintptr_t sym);
-
 /* Escaped VALUEs are invisible to the stack scan; a TypedData dmark marks. */
 void rpyyarv_gc_set_mark_hook(void (*fn)(void));
 
@@ -137,7 +129,6 @@ uintptr_t rpyyarv_str_downcase(uintptr_t s);
 uintptr_t rpyyarv_str_downcase_bang(uintptr_t s);
 uintptr_t rpyyarv_str_upcase(uintptr_t s);
 uintptr_t rpyyarv_str_upcase_bang(uintptr_t s);
-uintptr_t rpyyarv_sym_to_s(uintptr_t v);
 uintptr_t rpyyarv_str_dup(uintptr_t v);
 uintptr_t rpyyarv_str_resurrect(uintptr_t v, int chilled);
 uintptr_t rpyyarv_str_length(uintptr_t v);
@@ -239,9 +230,6 @@ uintptr_t rpyyarv_ary_to_ary(uintptr_t obj, int *state);
 
 /* The self of the frame running now; a yield can spot instance_eval's swap. */
 uintptr_t rpyyarv_current_receiver(void);
-
-/* The frozen String Symbol#name returns, or Qundef for a dynamic symbol. */
-uintptr_t rpyyarv_sym_name(uintptr_t sym);
 
 /* dirname(realpath(path)), what __dir__ answers; Qundef without a realpath. */
 uintptr_t rpyyarv_dir_of(uintptr_t path);
@@ -352,7 +340,6 @@ long rpyyarv_pop_dead_handle(void);
 long rpyyarv_dead_handle_count(void);
 uintptr_t rpyyarv_block_sentinel(void);
 long rpyyarv_proc_handle(uintptr_t v);
-const char *rpyyarv_id_name(uintptr_t id);
 int rpyyarv_kw_hash_p(uintptr_t h);
 uintptr_t rpyyarv_kw_hash_dup(uintptr_t h, int *state);
 

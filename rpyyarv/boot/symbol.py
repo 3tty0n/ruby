@@ -3,31 +3,35 @@ from __future__ import absolute_import
 
 from rpython.rtyper.lltypesystem import lltype, rffi
 
-from rpyyarv.boot._core import (_ext, _v, VALUE, INTP, _enter_status,
-                                _leave_status, _failed, RubyError)
+from rpyyarv.boot._core import _v, RubyError
+from rpyyarv.boot._shim import shim
 
 
-rb_sym_cstr = _ext('rpyyarv_sym_cstr', [VALUE], rffi.CCHARP, reenters=True)
-
+rb_sym_cstr = shim('sym_cstr', 'VALUE sym', 'cstr', '''
+    if (!SYMBOL_P(sym)) return NULL;
+    return rb_id2name(SYM2ID(sym));''', raw=True)
 
 # No reenters: rejected inside an elidable; nothing here allocates.
-rb_intern_ = _ext('rpyyarv_intern', [rffi.CCHARP], VALUE, reenters=False)
+rb_intern_ = shim('intern', 'str name', 'VALUE', 'rb_intern(name)',
+                  reenters=False, raw=True)
 
+sym_new = shim('sym_new', 'str name', 'VALUE', 'ID2SYM(rb_intern(name))')
 
-rb_sym_new = _ext('rpyyarv_sym_new', [rffi.CCHARP], VALUE, reenters=True)
+str_intern = shim('str_intern', 'VALUE v', 'VALUE', 'rb_str_intern(v)',
+                  protect='intern')
 
+# Symbol#to_s itself: chilled on 4.0, the frozen name on 4.1.
+sym_to_s = shim('sym_to_s', 'VALUE v', 'VALUE', '''
+    if (!SYMBOL_P(v)) return Qundef;
+    return rb_sym_to_s(v);''', reenters=False)
 
-rb_str_intern = _ext('rpyyarv_str_intern', [VALUE, INTP], VALUE,
-                     reenters=True)
+# The frozen String Symbol#name returns, or Qundef for a dynamic symbol.
+sym_name = shim('sym_name', 'VALUE sym', 'VALUE', '''
+    if (!RB_STATIC_SYM_P(sym)) return Qundef;
+    return rb_sym2str(sym);''')
 
-
-rb_sym_to_s_fast = _ext('rpyyarv_sym_to_s', [VALUE], VALUE, reenters=False)
-
-
-rb_sym_name = _ext('rpyyarv_sym_name', [VALUE], VALUE, reenters=True)
-
-
-rb_id_name = _ext('rpyyarv_id_name', [VALUE], rffi.CCHARP, reenters=True)
+# rb_id2name; empty when the ID has no name.
+id_name = shim('id_name', 'ID r', 'cstr', 'rb_id2name(r)')
 
 
 def sym_of(v):
@@ -48,35 +52,3 @@ def intern(name):
         r = rffi.cast(lltype.Signed, rb_intern_(c_name))
     _intern_memo[name] = r
     return r
-
-
-def sym_new(name):
-    with rffi.scoped_str2charp(name) as c_name:
-        return rffi.cast(lltype.Signed, rb_sym_new(c_name))
-
-
-def str_intern(v):
-    state = _enter_status()
-    out = rb_str_intern(rffi.cast(VALUE, v), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, out)
-    if failed:
-        _failed('intern')
-    return ret
-
-
-def id_name(r):
-    """rb_id2name; empty when the ID has no name."""
-    p = rb_id_name(_v(r))
-    if not p:
-        return ''
-    return rffi.charp2str(p)
-
-
-def sym_name(sym):
-    """The frozen String Symbol#name returns, or Qundef for a dynamic symbol."""
-    return rffi.cast(lltype.Signed, rb_sym_name(_v(sym)))
-
-
-def sym_to_s(v):
-    return rffi.cast(lltype.Signed, rb_sym_to_s_fast(_v(v)))
