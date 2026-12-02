@@ -61,6 +61,7 @@ KIND_UNFROZEN = 0x10
 CALLBACK_OK = 0
 CALLBACK_NO_METHOD = 1
 CALLBACK_ERROR = 2
+CALLBACK_RAISE = 3
 
 # Outside a class body, where both runtimes would run them
 STATEFUL = {
@@ -97,6 +98,9 @@ class State(object):
         # Set by the first RPyYARV::Proxy: from then on CRuby may call back
         self.callbacks = False
         self.callback_error = ''
+        # RPyYARV's errors out in CRuby as RPyYARV::Error, by @token
+        self.pending = {}
+        self.next_token = 0
 
 
 class Entry(object):
@@ -239,10 +243,31 @@ def cross(mid, w_recv, args_w, w_block, direct):
     else:
         v = call_cruby(recv, cruby_id(mid), argc, a0, a1, a2)
     if v == QUNDEF:
-        raise UnsupportedOperation(
-            "the delegated call to '%s' raised %s on CRuby; exceptions do "
-            "not cross yet" % (symbols.name_of(mid), error_message()))
+        raise_from_cruby(mid)
     return from_value(mid, v)
+
+
+class CRubyError(UnsupportedOperation):
+    """A CRuby exception on its way through RPyYARV, which cannot rescue it
+    yet, back to CRuby or to the top."""
+
+    def __init__(self, msg, w_exc):
+        UnsupportedOperation.__init__(self, msg)
+        self.w_exc = w_exc
+
+
+def raise_from_cruby(mid):
+    token = error_token()
+    if token >= 0 and token in state.pending:
+        raise state.pending.pop(token)
+    v = delegation_exception()
+    if v == QNIL:
+        raise UnsupportedOperation("the delegated call to '%s' made a "
+                                   "non-local jump on CRuby"
+                                   % symbols.name_of(mid))
+    w_exc = from_value(mid, v)
+    raise CRubyError("the delegated call to '%s' raised %s on CRuby"
+                     % (symbols.name_of(mid), error_message()), w_exc)
 
 
 def to_value(mid, w_value, slot, result=False):
@@ -373,10 +398,16 @@ def callback(handle, ident, argc, args, block):
         from rpyyarv import interp
         w_result = interp.call_method(w_method, w_recv, args_w, w_block)
         return CALLBACK_OK, to_value(mid, w_result, 0, result=True)
-    except UnsupportedOperation as e:
-        state.callback_error = e.msg
+    except CRubyError as e:
+        return CALLBACK_RAISE, held(e.w_exc.index)
     except RPyYarvError as e:
+        # break and return from a block are among these, and come back
         state.callback_error = e.msg
+        token = state.next_token
+        state.next_token += 1
+        # ponytail: an error CRuby rescues stays here; a cap if that grows
+        state.pending[token] = e
+        return CALLBACK_ERROR, (token << 1) | 1
     except StackOverflow:
         state.callback_error = 'stack level too deep in RPyYARV'
     return CALLBACK_ERROR, QNIL
@@ -640,3 +671,13 @@ def call_with_block(recv, ident, argc, a0, a1, a2, block):
 def const_get(cbase, ident):
     from rpyyarv import boot
     return boot.const_get(cbase, ident)
+
+
+def delegation_exception():
+    from rpyyarv import boot
+    return boot.delegation_exception()
+
+
+def error_token():
+    from rpyyarv import boot
+    return boot.error_token()

@@ -43,6 +43,21 @@ class Str(object):
         return 'Str(%r, %r, %r)' % (self.text, self.enc, self.frozen)
 
 
+class RbError(object):
+    """A CRuby exception object."""
+
+    def __init__(self, name, token=-1):
+        self.name, self.token = name, token
+
+
+class RbRaise(Exception):
+    """A CRuby exception in flight through the fake's Python frames."""
+
+    def __init__(self, exc):
+        Exception.__init__(self, exc.name)
+        self.exc = exc
+
+
 class Proxy(object):
     """An RPyYARV::Proxy."""
 
@@ -65,6 +80,7 @@ class FakeCRuby(object):
         self.slots = {}
         self.held = []
         self.constants = {}
+        self.error = None
         self.dropped = []
 
     def new(self, obj):
@@ -122,14 +138,29 @@ class FakeCRuby(object):
         w_recv = self.decode(recv)
         self.calls.append((name, w_recv, args))
         if self.result is not None:
+            if self.result == delegation.QUNDEF:
+                self.error = RbError('ZeroDivisionError')
             return self.result
+        try:
+            return self.encode(self.dispatch(name, w_recv, args))
+        except RbRaise as e:
+            self.error = e.exc
+            return delegation.QUNDEF
+
+    def dispatch(self, name, w_recv, args):
         if w_recv == 'main' or name in self.methods:
-            return self.encode(self.methods[name](*args))
+            return self.methods[name](*args)
         if hasattr(w_recv, 'rb_' + name):
-            return self.encode(getattr(w_recv, 'rb_' + name)(*args))
+            return getattr(w_recv, 'rb_' + name)(*args)
         if callable(w_recv) and name == 'call':
-            return self.encode(w_recv(*args))
-        return self.encode(getattr(self, 'list_' + name)(w_recv, *args))
+            return w_recv(*args)
+        return getattr(self, 'list_' + name)(w_recv, *args)
+
+    def delegation_exception(self):
+        return self.encode(self.error)
+
+    def error_token(self):
+        return self.error.token
 
     def call_with_block(self, recv, ident, argc, a0, a1, a2, block):
         """A CRuby block is a Python callable; an RPyYARV one calls back."""
@@ -168,8 +199,11 @@ class FakeCRuby(object):
             delegation.QNIL if block is None else self.new(block))
         if status == delegation.CALLBACK_NO_METHOD:
             raise NameError(name)
+        if status == delegation.CALLBACK_RAISE:
+            raise RbRaise(self.decode(v))
         if status == delegation.CALLBACK_ERROR:
-            raise RuntimeError(delegation.state.callback_error)
+            raise RbRaise(RbError(delegation.state.callback_error,
+                                  self.decode(v) if v & 1 else -1))
         return self.decode(v)
 
     def responds(self, proxy, name):
@@ -272,7 +306,8 @@ def cruby(monkeypatch):
                  'value_kind', 'float_value', 'integer_str', 'string_value',
                  'symbol_name', 'encoding_name', 'hold', 'release',
                  'proxy_arg', 'proxy_handle', 'dropped_pop',
-                 'call_with_block', 'const_get']:
+                 'call_with_block', 'const_get', 'delegation_exception',
+                 'error_token']:
         monkeypatch.setattr(delegation, name, getattr(fake, name))
     monkeypatch.setattr(delegation, 'held', fake.held_value)
     monkeypatch.setattr(delegation.state, 'handles_w', [])
@@ -280,6 +315,7 @@ def cruby(monkeypatch):
     monkeypatch.setattr(delegation.state, 'mids_by_id', {})
     monkeypatch.setattr(delegation.state, 'callbacks', False)
     monkeypatch.setattr(delegation.state, 'direct', False)
+    monkeypatch.setattr(delegation.state, 'pending', {})
     monkeypatch.setattr(delegation, 'error_message',
                         lambda: '#<ZeroDivisionError: divided by 0>')
     return fake
@@ -448,7 +484,7 @@ def test_an_exception_on_cruby_stops_the_program(cruby, ruby_program):
     cruby.result = delegation.QUNDEF
     expect_refusal(ruby_program, FIB + 'fib(3)',
                    "the delegated call to 'fib' raised #<ZeroDivisionError: "
-                   "divided by 0> on CRuby; exceptions do not cross yet")
+                   "divided by 0> on CRuby")
 
 
 def test_the_cruby_id_is_interned_once(cruby, ruby_program):
@@ -670,9 +706,9 @@ def test_an_error_in_a_callback_does_not_escape_into_c(cruby, ruby_program):
     delegation.configure('poke')
 
     def poke(proxy):
-        with pytest.raises(RuntimeError) as info:
+        with pytest.raises(RbRaise) as info:
             cruby.send(proxy, '[]', Str('x'))
-        return Str(str(info.value))
+        return Str(info.value.exc.name)
 
     cruby.methods['poke'] = poke
     out = ruby_program('def poke(a) = a\nputs poke([])')
@@ -810,3 +846,62 @@ def test_a_cruby_object_goes_to_a_delegated_method(cruby, ruby_program):
 def test_classes_stay_rpyyarv_s_without_delegate(cruby, ruby_program):
     assert ruby_program('class K\n  def v = 1\nend\nputs K.new.v') == '1\n'
     assert cruby.calls == []
+
+
+def test_a_cruby_exception_goes_through_rpyyarv_back_to_cruby_unchanged(
+        cruby, ruby_program, monkeypatch):
+    monkeypatch.setattr(delegation, 'owns', lambda w_iseq: False)
+    delegation.configure('outer,boom')
+    boom = RbError('KeyError')
+    caught = []
+
+    def raise_boom():
+        raise RbRaise(boom)
+
+    def outer(proxy):
+        try:
+            cruby.send(proxy, 'go')
+        except RbRaise as e:
+            caught.append(e.exc)
+        return 1
+
+    cruby.methods['boom'] = raise_boom
+    cruby.methods['outer'] = outer
+    source = ('def boom = 0\ndef outer(o) = 0\n'
+              'class G\n  def go = boom + 1\nend\nputs outer(G.new)')
+    assert ruby_program(source) == '1\n'
+    assert caught == [boom]
+
+
+def test_an_rpyyarv_error_through_cruby_comes_back_as_itself(cruby,
+                                                             ruby_program):
+    delegation.configure('apply')
+    cruby.methods['apply'] = lambda proxy: cruby.send(proxy, '[]', Str('x'))
+    with pytest.raises(UnsupportedOperation) as info:
+        ruby_program('def apply(o) = 0\napply([])')
+    assert not isinstance(info.value, delegation.CRubyError)
+    assert info.value.msg == 'not an integer'
+    assert delegation.state.pending == {}
+
+
+def test_break_from_a_block_cruby_yields_to_leaves_the_call(cruby,
+                                                            ruby_program):
+    delegation.configure('twice')
+    cruby.methods['twice'] = lambda blk: blk(1) + blk(2)
+    source = ('def twice = yield(1) + yield(2)\n'
+              'puts twice { |x| break 99 if x == 2; x }')
+    assert ruby_program(source) == '99\n'
+    assert delegation.state.pending == {}
+
+
+def test_a_cruby_exception_reaching_the_top_stops_with_its_message(
+        cruby, ruby_program):
+    delegation.configure('boom')
+
+    def boom():
+        raise RbRaise(RbError('ArgumentError'))
+
+    cruby.methods['boom'] = boom
+    with pytest.raises(delegation.CRubyError) as info:
+        ruby_program('def boom = 0\nboom')
+    assert info.value.w_exc is not None

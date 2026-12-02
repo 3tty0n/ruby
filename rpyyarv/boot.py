@@ -129,6 +129,9 @@ rb_integer_cstr = _value_ext('rpyyarv_integer_cstr', [VALUE], rffi.CCHARP)
 rb_string_len = _value_ext('rpyyarv_string_len', [VALUE], rffi.LONG)
 rb_string_ptr = _value_ext('rpyyarv_string_ptr', [VALUE], rffi.CCHARP)
 rb_encoding_name = _value_ext('rpyyarv_encoding_name', [VALUE], rffi.CCHARP)
+rb_delegation_exception = _value_ext('rpyyarv_delegation_exception', [],
+                                     VALUE)
+rb_error_token = _value_ext('rpyyarv_error_token', [], rffi.LONG)
 rb_const_get = _ext('rpyyarv_const_get', [VALUE, VALUE], VALUE)
 rb_hold = _value_ext('rpyyarv_hold', [VALUE], rffi.LONG)
 rb_held = _value_ext('rpyyarv_held', [rffi.LONG], VALUE)
@@ -456,3 +459,11 @@ def install_callback():
 def const_get(cbase, ident):
     return rffi.cast(lltype.Signed, rb_const_get(rffi.cast(VALUE, cbase),
                                                  rffi.cast(VALUE, ident)))
+
+
+def delegation_exception():
+    return rffi.cast(lltype.Signed, rb_delegation_exception())
+
+
+def error_token():
+    return rffi.cast(lltype.Signed, rb_error_token())

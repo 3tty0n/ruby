@@ -224,6 +224,7 @@ static VALUE delegation_scratch = Qnil;
 
 static VALUE held = Qnil;
 static VALUE proxy_class = Qnil;
+static VALUE error_class = Qnil;
 static void define_proxy_class(void);
 
 static VALUE
@@ -249,6 +250,7 @@ rpyyarv_delegation_init(uintptr_t qfalse, uintptr_t qnil, uintptr_t qtrue,
     rb_gc_register_address(&delegation_scratch);
     rb_gc_register_address(&held);
     rb_gc_register_address(&proxy_class);
+    rb_gc_register_address(&error_class);
     if (NIL_P(held)) held = rb_ary_new();
     for (int i = 0; i < RPYYARV_SLOTS; i++) {
         delegation_slots[i] = Qnil;
@@ -632,9 +634,14 @@ proxy_call(VALUE self, ID mid, int argc, const VALUE *argv, VALUE block)
     if (status == RPYYARV_CALLBACK_NO_METHOD)
         rb_raise(rb_eNoMethodError, "undefined method '%s' for an RPyYARV "
                  "object", rb_id2name(mid));
-    if (status != RPYYARV_CALLBACK_OK)
-        rb_raise(rb_eRuntimeError, "%s",
-                 callback_error ? callback_error : "RPyYARV failed");
+    if (status == RPYYARV_CALLBACK_RAISE)
+        rb_exc_raise(r);
+    if (status != RPYYARV_CALLBACK_OK) {
+        VALUE exc = rb_exc_new_cstr(error_class, callback_error ?
+                                    callback_error : "RPyYARV failed");
+        rb_ivar_set(exc, rb_intern("@token"), r);
+        rb_exc_raise(exc);
+    }
     return r;
 }
 
@@ -668,6 +675,7 @@ define_proxy_class(void)
 {
     if (!NIL_P(proxy_class)) return;
     VALUE mod = rb_define_module("RPyYARV");
+    error_class = rb_define_class_under(mod, "Error", rb_eStandardError);
     proxy_class = rb_define_class_under(mod, "Proxy", rb_cBasicObject);
     rb_undef_alloc_func(proxy_class);
     rb_define_private_method(proxy_class, "method_missing",
@@ -707,4 +715,19 @@ rpyyarv_const_get(uintptr_t cbase, uintptr_t id)
     }
     delegation_result = r;
     return (uintptr_t)r;
+}
+
+uintptr_t
+rpyyarv_delegation_exception(void)
+{
+    return (uintptr_t)delegation_error;
+}
+
+long
+rpyyarv_error_token(void)
+{
+    if (NIL_P(error_class) || !rb_obj_is_kind_of(delegation_error, error_class))
+        return -1;
+    VALUE token = rb_attr_get(delegation_error, rb_intern("@token"));
+    return FIXNUM_P(token) ? FIX2LONG(token) : -1;
 }

@@ -48,6 +48,8 @@ SIGNATURES = {
                      VALUE),
     "rpyyarv_delegation_error": ([], ctypes.c_char_p),
     "rpyyarv_const_get": ([VALUE, VALUE], VALUE),
+    "rpyyarv_delegation_exception": ([], VALUE),
+    "rpyyarv_error_token": ([], ctypes.c_long),
     "rpyyarv_call_with_block": ([VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
                                  VALUE, VALUE], VALUE),
     "rpyyarv_direct_compile": ([VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
@@ -424,6 +426,7 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
         delegation.QUNDEF)
     nil = delegation.QNIL
     seen = []
+    raised = []
 
     def fix(n):
         return ((n << 1) | 1) & (2 ** 64 - 1)
@@ -445,7 +448,10 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
         if name == "boom":
             lib.rpyyarv_set_callback_error(b"RPyYARV says no")
             status[0] = delegation.CALLBACK_ERROR
-            return nil
+            return fix(17)
+        if name == "reraise":
+            status[0] = delegation.CALLBACK_RAISE
+            return raised[0]
         status[0] = delegation.CALLBACK_NO_METHOD
         return nil
 
@@ -465,7 +471,10 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
                "def twice = yield(1) + yield(2)\n"
                "def give(o) = o.with_block { |x| x * 3 }\n"
                "class Box\n  def initialize = @v = 6\n  def v = @v\nend\n"
-               "LIMIT = 5\n")
+               "LIMIT = 5\n"
+               "def leak(o) = o.boom\n"
+               "def mkerr = KeyError.new('k')\n"
+               "def catch_it(o) = (o.reraise; :no) rescue $!\n")
     state = ctypes.c_int(0)
     call0(lib.rpyyarv_compile_file(str(defs).encode(), ctypes.byref(state)),
           "eval")
@@ -510,6 +519,19 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
     assert lib.rpyyarv_const_get(nil, lib.rpyyarv_intern(b"Nope")) == \
         delegation.QUNDEF
     assert b"NameError" in lib.rpyyarv_delegation_error()
+
+    leak = lib.rpyyarv_call(main, lib.rpyyarv_intern(b"leak"), 1,
+                            lib.rpyyarv_proxy_arg(0, 1), nil, nil)
+    assert leak == delegation.QUNDEF
+    assert lib.rpyyarv_error_token() == 17
+    assert b"RPyYARV::Error" in lib.rpyyarv_delegation_error()
+    raised.append(lib.rpyyarv_held(lib.rpyyarv_hold(call("mkerr"))))
+    assert call("catch_it", lib.rpyyarv_proxy_arg(0, 1)) == raised[0]
+    assert lib.rpyyarv_call(main, lib.rpyyarv_intern(b"size_of"), 1, nil,
+                            nil, nil) == delegation.QUNDEF
+    assert lib.rpyyarv_error_token() == -1
+    assert b"NoMethodError" in lib.rpyyarv_inspect_cstr(
+        lib.rpyyarv_delegation_exception())
 
     i = lib.rpyyarv_hold(call("make"))
     lib.rpyyarv_proxy_arg(0, 8)

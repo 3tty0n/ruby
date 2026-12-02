@@ -84,6 +84,10 @@ uintptr_t rpyyarv_intern(const char *name);
 uintptr_t rpyyarv_call(uintptr_t recv, uintptr_t mid, int argc,
                        uintptr_t a0, uintptr_t a1, uintptr_t a2);
 const char *rpyyarv_delegation_error(void);
+/* The exception the last call raised, nil for a non-local jump, and the
+   @token of an RPyYARV::Error, else -1 */
+uintptr_t rpyyarv_delegation_exception(void);
+long rpyyarv_error_token(void);
 
 /* The constant id directly under cbase, Object when cbase is nil, guarded
    by rb_protect like rpyyarv_call. */
@@ -153,12 +157,15 @@ long rpyyarv_dropped_pop(void);
 /* A call on a proxy runs callback(handle, mid, argc, argv, block, &status)
    in RPyYARV, block being nil or the call's block as a Proc, and argc -1
    asking whether the object has mid. A status other
-   than OK raises in CRuby, after RPyYARV has returned; RPyYARV gives the
-   message of ERROR with rpyyarv_set_callback_error. */
+   than OK raises in CRuby, after RPyYARV has returned: RAISE raises the
+   returned exception, ERROR an RPyYARV::Error with the message
+   rpyyarv_set_callback_error gave and the returned Fixnum as @token, by
+   which RPyYARV knows its own error when it comes back. */
 enum {
     RPYYARV_CALLBACK_OK,
     RPYYARV_CALLBACK_NO_METHOD,
-    RPYYARV_CALLBACK_ERROR
+    RPYYARV_CALLBACK_ERROR,
+    RPYYARV_CALLBACK_RAISE
 };
 typedef uintptr_t (*rpyyarv_callback_t)(long handle, uintptr_t mid, int argc,
                                         uintptr_t *argv, uintptr_t block,
