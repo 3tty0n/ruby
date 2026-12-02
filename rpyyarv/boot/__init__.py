@@ -25,5 +25,6 @@ from rpyyarv.boot.symbol import _intern_memo
 from rpyyarv.boot.array import _ary_new_chunked
 from rpyyarv.boot.vm import _Node, _uninstalled_dirs, _boot_argv
 from rpyyarv.boot import _shim
+from rpyyarv.boot import native
 
 _shim.flush()

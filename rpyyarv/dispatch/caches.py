@@ -4,6 +4,7 @@ from __future__ import absolute_import
 from rpython.rlib import rgc
 
 from rpyyarv import boot
+from rpyyarv.boot import native
 from rpyyarv import debug
 from rpyyarv import gcroots
 from rpyyarv import symbols
@@ -456,6 +457,8 @@ def struct_member_index(klass, mid):
 
 
 ATTR_NONE = -1
+# Below this, NATIVE_BASE - (entry * 2 + private): a boot.native entry.
+NATIVE_BASE = -4
 
 
 @elidable
@@ -475,6 +478,10 @@ def _fill_cruby_attr(klass, mid):
         ivar = rubycall.intern_rid(r if r > 0 else -r)
         if ivar != rubycall.NO_MID:
             got = ivar * 4 + (2 if r < 0 else 0) + (1 if writer else 0)
+    else:
+        n = native.index(klass, rubycall.rid(mid))
+        if n != 0:
+            got = NATIVE_BASE - ((n - 1) * 2 if n > 0 else (-n - 1) * 2 + 1)
     gcroots.register_class(klass)
     owners.atab[(klass, mid)] = got
     _note_key(owners.by_mid, mid, klass)
@@ -482,7 +489,10 @@ def _fill_cruby_attr(klass, mid):
 
 
 def cruby_attr(klass, mid):
-    """CRuby attr method: ivar mid * 4 + 2 if private + 1 if a writer."""
+    """CRuby attr method: ivar mid * 4 + 2 if private + 1 if a writer.
+
+    At or below NATIVE_BASE, a boot.native entry instead.
+    """
     got = _cruby_attr(klass, mid, registry.version, name_version(mid),
                       class_version(klass))
     if got == IV_UNKNOWN:

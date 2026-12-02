@@ -2,6 +2,7 @@
 from __future__ import absolute_import
 
 from rpyyarv import boot
+from rpyyarv.boot import native as natives
 from rpyyarv import dispatch
 from rpyyarv import helpers
 from rpyyarv import optable
@@ -176,14 +177,21 @@ def _opt_new_alloc(klass):
     """A fresh instance, or 0; only RPyYARV's classes kept Class#new."""
     # Promoted: both tests fold, leaving only the allocation in the trace.
     klass = promote(klass)
+    meta = promote(value.class_of(klass))
+    # String.new is Class#new for every class but String's own fast path.
+    if dispatch.cruby_attr(meta, NEW) == \
+            dispatch.NATIVE_BASE - natives.STR_S_NEW * 2:
+        if klass == value.core_class(value.C_STRING) \
+                or dispatch.is_known_class(klass):
+            return dispatch.alloc(klass)
+        return 0
     if not dispatch.is_known_class(klass):
         return 0
     if helpers.ary_new_pristine(klass):
         # The miss branch's `send new` is where _array_new runs.
         return 0
     # A `def self.new` (liquid-c's ResourceLimits) must win over the alloc.
-    if dispatch.owner_of(promote(value.class_of(klass)), NEW) != \
-            value.core_class(value.C_CLASS):
+    if dispatch.owner_of(meta, NEW) != value.core_class(value.C_CLASS):
         return 0
     return dispatch.alloc(klass)
 

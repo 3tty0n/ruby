@@ -2,6 +2,7 @@
 from __future__ import absolute_import
 
 from rpyyarv import dispatch
+from rpyyarv.boot import native as natives
 from rpyyarv import helpers
 from rpyyarv import rubycall
 from rpyyarv import symbols
@@ -34,6 +35,16 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
             and helpers.basic_initialize_pristine():
         _drop(frame, recv_at)
         return value.Q_NIL
+    if w_block is None and not kw_splat and len(kw_names) == 0 \
+            and len(args) <= 2 and not helpers.bops.disabled:
+        got = dispatch.cruby_attr(dispatch.super_owner(klass, owner, mid), mid)
+        if got <= dispatch.NATIVE_BASE:
+            v = natives.call((dispatch.NATIVE_BASE - got) >> 1, recv,
+                             len(args), args[0] if len(args) > 0 else 0,
+                             args[1] if len(args) > 1 else 0)
+            if v != value.Q_UNDEF:
+                _drop(frame, recv_at)
+                return v
     # First: resolving allocates, and args are still covered by the frame.
     m = dispatch.super_method(klass, owner, mid)
     if len(kw_names) > 0:

@@ -9,11 +9,12 @@ from rpyyarv import helpers
 from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import value
+from rpyyarv.boot import native as natives
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
 from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, raw_word, unroll_safe, we_are_jitted
 
-from rpyyarv.interp.consts_ids import ABS, ALIAS_METHOD, ALLOCATE, ARITY, ATTR_ACCESSOR, ATTR_READER, ATTR_WRITER, BACKTRACE_PRIM, BINDING, BLOCK_GIVEN, BUFFER, CALLEE_UNDERSCORE, CGI_CONST, CLASS_EVAL, CORE_ALIAS, CORE_GVAR_ALIAS, CORE_LAMBDA, CORE_UNDEF, CURRENT, DEFINE, DEFINE_METHOD, DEFINE_SINGLETON_METHOD, DIR_UNDERSCORE, EACH_SLICE, EACH_WITH_INDEX, ENC_FIND, EVAL, FIRST, FORCE_ENCODING, FREEZE, GETBYTE, HASH_COERCE, HASH_MERGE_BANG_KWD, HASH_MERGE_BANG_PTR, HASH_MERGE_KWD, HASH_MERGE_PTR, HASH_PAIRS_PRIM, INDEX, INITIALIZE, INSTANCE_EVAL, INSTANCE_EXEC, ITSELF, KERNEL_PROC, LAMBDA_P, LAST, MATCH, METHOD_MISSING, METHOD_UNDERSCORE, MODULE_EVAL, MODULE_FUNCTION, NEGATIVE_P, NEW, OFFSET, ORD, OWNER, PARAMETERS, PRIVATE, PRIVATE_CLASS_METHOD, PROTECTED, PUBLIC, PUBLIC_SEND, R1_COLLECT_PRIM, R1_STATS_PRIM, REMOVE_METHOD, REQUIRE_PRIM, REVERSE_EACH, RUBY2_KEYWORDS, SEND, SEND2, SETBYTE, SLICE, SOURCE_LOCATION, STEP, TO_A, TO_I, TO_INT, TO_SYM, UNDEF_METHOD, UNPACK1
+from rpyyarv.interp.consts_ids import ABS, ALIAS_METHOD, ALLOCATE, ARITY, ATTR_ACCESSOR, ATTR_READER, ATTR_WRITER, BACKTRACE_PRIM, BINDING, BLOCK_GIVEN, BUFFER, CALLEE_UNDERSCORE, CGI_CONST, CLASS_EVAL, CORE_ALIAS, CORE_GVAR_ALIAS, CORE_LAMBDA, CORE_UNDEF, DEFINE, DEFINE_METHOD, DEFINE_SINGLETON_METHOD, DIR_UNDERSCORE, EACH_SLICE, EACH_WITH_INDEX, ENC_FIND, EVAL, FIRST, FORCE_ENCODING, FREEZE, GETBYTE, HASH_COERCE, HASH_MERGE_BANG_KWD, HASH_MERGE_BANG_PTR, HASH_MERGE_KWD, HASH_MERGE_PTR, HASH_PAIRS_PRIM, INDEX, INITIALIZE, INSTANCE_EVAL, INSTANCE_EXEC, ITSELF, KERNEL_PROC, LAMBDA_P, LAST, MATCH, METHOD_MISSING, METHOD_UNDERSCORE, MODULE_EVAL, MODULE_FUNCTION, NEGATIVE_P, NEW, OFFSET, ORD, OWNER, PARAMETERS, PRIVATE, PRIVATE_CLASS_METHOD, PROTECTED, PUBLIC, PUBLIC_SEND, R1_COLLECT_PRIM, R1_STATS_PRIM, REMOVE_METHOD, REQUIRE_PRIM, REVERSE_EACH, RUBY2_KEYWORDS, SEND, SEND2, SETBYTE, SLICE, SOURCE_LOCATION, STEP, TO_A, TO_I, TO_INT, TO_SYM, UNDEF_METHOD, UNPACK1
 from rpyyarv.interp.args import NO_KEYWORDS, _arity_error, _kw_to_positional, _refuse_iseq, setup_params
 
 
@@ -27,14 +28,6 @@ def zero_arg_native(recv, klass, mid):
             send_owners.kernel:
         return boot.obj_freeze(recv)
     # Symbol#to_sym and Array#to_a answer with the receiver itself.
-    # Thread.current / Fiber.current on the classes, owners as at boot.
-    if mid == CURRENT and recv == send_owners.thread_class \
-            and dispatch.owner_of(klass, CURRENT) == \
-            send_owners.thread_current:
-        return boot.thread_current()
-    if mid == CURRENT and recv == send_owners.fiber_class \
-            and dispatch.owner_of(klass, CURRENT) == send_owners.fiber_current:
-        return boot.fiber_current()
     if mid == TO_SYM and klass == value.core_class(value.C_SYMBOL) \
             and dispatch.owner_of(klass, TO_SYM) == klass:
         return recv
@@ -788,8 +781,7 @@ class _SendOwners(object):
                           'data_class?',
                           'comparable?', 'class_allocate?',
                           'string_force_encoding?', 'string_unpack1?',
-                          'array_pack?', 'thread_class?', 'thread_current?',
-                          'fiber_class?', 'fiber_current?']
+                          'array_pack?']
 
     def __init__(self):
         self.kernel = 0
@@ -808,10 +800,6 @@ class _SendOwners(object):
         self.string_force_encoding = 0
         self.string_unpack1 = 0
         self.array_pack = 0
-        self.thread_class = 0
-        self.thread_current = 0
-        self.fiber_class = 0
-        self.fiber_current = 0
 
 
 # Kernel#send and BasicObject#__send__, so an override of either is seen.
@@ -993,11 +981,23 @@ def _native_binop(recv, arg, mid):
 
 
 def _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, fcall):
-    """CRuby's own attr_reader/writer: the ivar access, not a send out."""
-    if argc > 1 or helpers.bops.disabled or debug.state.enabled \
-            or value.is_immediate(recv):
+    """CRuby's own attr_reader/writer or a boot.native entry, not a send."""
+    if argc > 2 or helpers.bops.disabled or debug.state.enabled:
         return value.Q_UNDEF
     got = dispatch.cruby_attr(klass, mid)
+    if got <= dispatch.NATIVE_BASE:
+        n = dispatch.NATIVE_BASE - got
+        if n & 1 and not fcall:
+            return value.Q_UNDEF
+        v = natives.call(n >> 1, recv, argc,
+                         frame.slots[recv_at + 1] if argc > 0 else 0,
+                         frame.slots[recv_at + 2] if argc > 1 else 0)
+        if v != value.Q_UNDEF:
+            _drop(frame, recv_at)
+            debug.count_native()
+        return v
+    if argc > 1 or value.is_immediate(recv):
+        return value.Q_UNDEF
     if got == dispatch.ATTR_NONE or argc != (got & 1) \
             or (got & 2 and not fcall):
         return value.Q_UNDEF
