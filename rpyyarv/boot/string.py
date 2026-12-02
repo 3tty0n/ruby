@@ -39,7 +39,7 @@ int_to_s = shim('int_to_s', 'VALUE v', 'VALUE', '''
 # String#<=> for two Strings.
 str_cmp = shim('str_cmp', 'VALUE a, VALUE b', 'VALUE', '''
     if (!RB_TYPE_P(a, T_STRING) || !RB_TYPE_P(b, T_STRING)) return Qundef;
-    return INT2FIX(rb_str_cmp(a, b));''', reenters=False)
+    return INT2FIX(rb_str_cmp(a, b));''', reenters=False, gc=False)
 
 # String#dup on the exact class, whose initialize_copy is C.
 str_dup = shim('str_dup', 'VALUE v', 'VALUE', '''

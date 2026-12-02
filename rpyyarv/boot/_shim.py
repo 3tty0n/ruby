@@ -139,7 +139,7 @@ def _make_caller(name, params, ret, fn, protect, fail_arg):
 
 @not_rpython
 def shim(name, sig, ret, body, protect=None, fail_arg=None, raw=False,
-         reenters=True, gc=True, marks=False, releasegil=False):
+         reenters=True, gc=True, marks=None, releasegil=False):
     """protect: failure label; the call then runs under rb_protect."""
     assert protect is None or reenters, 'a protected call re-enters Ruby'
     params = _params(sig)

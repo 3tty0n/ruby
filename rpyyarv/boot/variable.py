@@ -55,7 +55,7 @@ class_ivar_get = shim('class_ivar_get', 'VALUE obj, ID id', 'VALUE', '''
     if (SPECIAL_CONST_P(obj) ||
         !(RB_TYPE_P(obj, T_CLASS) || RB_TYPE_P(obj, T_MODULE)))
         return Qundef;
-    return rb_attr_get(obj, id);''', reenters=False)
+    return rb_attr_get(obj, id);''', reenters=False, gc=False)
 
 ivar_defined = shim('ivar_defined', 'VALUE obj, ID id', 'bool',
                     'RTEST(rb_ivar_defined(obj, id))', reenters=False)

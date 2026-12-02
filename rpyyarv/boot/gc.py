@@ -31,7 +31,7 @@ rb_weak_class_p = _ext('rpyyarv_weak_class_p', [VALUE], rffi.INT,
 
 
 rb_weak_class_add = _ext('rpyyarv_weak_class_add', [VALUE], lltype.Void,
-                         reenters=False)
+                         reenters=False, gc=False)
 
 
 CLASSES_GONE_HOOK = lltype.Ptr(lltype.FuncType([lltype.Signed], lltype.Void))

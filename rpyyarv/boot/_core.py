@@ -110,17 +110,20 @@ nocollect = lltype.malloc(rffi.CArray(lltype.Signed), 1, flavor='raw',
                           zero=True, immortal=True)
 
 
-def _ext(name, args, result, reenters=True, marks=False, releasegil=False,
+def _ext(name, args, result, reenters=True, marks=None, releasegil=False,
          gc=True):
     # reenters is the safe default: an extern that re-enters Ruby can run
     # the RPython GC under us, and a forgotten annotation must not lie.
     # Most shim calls keep GIL to preserve CRuby/RPython lock ordering.
     # gc=False: its C side allocates nothing, so no host GC starts in it.
+    # A host GC marks this frame's live VALUEs, which may sit in the jitframe.
+    if marks is None:
+        marks = gc and not reenters
     fn = rffi.llexternal(name, args, result, compilation_info=eci,
                          releasegil=releasegil,
                          random_effects_on_gcobjs=reenters,
                          forces_virtualizable=marks)
-    if reenters or marks or releasegil or not gc:
+    if reenters or releasegil or not gc:
         return fn
 
     def call(*args):

@@ -11,9 +11,9 @@ rb_sym_cstr = shim('sym_cstr', 'VALUE sym', 'cstr', '''
     if (!SYMBOL_P(sym)) return NULL;
     return rb_id2name(SYM2ID(sym));''', raw=True)
 
-# No reenters: rejected inside an elidable; nothing here allocates.
+# Unmarked: only elidable lookups reach it, folded at trace time.
 rb_intern_ = shim('intern', 'str name', 'VALUE', 'rb_intern(name)',
-                  reenters=False, raw=True)
+                  reenters=False, marks=False, raw=True)
 
 sym_new = shim('sym_new', 'str name', 'VALUE', 'ID2SYM(rb_intern(name))')
 
