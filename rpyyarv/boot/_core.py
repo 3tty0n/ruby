@@ -3,6 +3,7 @@ from __future__ import absolute_import
 import os
 import sys
 
+from rpython.rlib import jit
 from rpython.rtyper.lltypesystem import lltype, rffi
 from rpython.rlib.objectmodel import not_rpython
 from rpython.rlib.rthread import ThreadLocalReference
@@ -231,6 +232,8 @@ def release_thread_state():
     _nesting_tls.set(None)
 
 
+# Per thread, fixed until the thread dies: a trace reads it once per loop.
+@jit.loop_invariant
 def _current_nesting():
     nesting = _nesting_tls.get()
     if nesting is None:

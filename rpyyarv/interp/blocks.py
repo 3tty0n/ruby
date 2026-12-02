@@ -23,7 +23,10 @@ class _Blocks(object):
         self.table = []         # handle -> W_Block, None for a free slot
         # handle -> the self it was handed over under, for instance_eval yields.
         self.selves = []
-        self.free = []          # handles whose GC owner died
+        self.nfree = 0          # None slots: handles whose GC owner died
+        # Next-fit, not a free list: owners die in CRuby's sweep order, and
+        # reusing their slots in that order dirties every GC card of table.
+        self.cursor = 0
         self.error = None       # an RPython error the callback could not raise
         self.exc = []           # exceptions handed to CRuby, still rooted
         self.jump = None        # likewise, a break or a non-local return
@@ -41,8 +44,13 @@ def _alloc_handle(w_block):
         _release_handle(h)
     # The sentinel, not the live receiver: a real rebind must never collide.
     here = boot.block_sentinel()
-    if len(blocks.free) > 0:
-        h = blocks.free.pop()
+    if blocks.nfree > 0:
+        n = len(blocks.table)
+        h = blocks.cursor
+        while blocks.table[h] is not None:
+            h = h + 1 if h + 1 < n else 0
+        blocks.cursor = h + 1 if h + 1 < n else 0
+        blocks.nfree -= 1
         blocks.table[h] = w_block
         blocks.selves[h] = here
         return h
@@ -53,12 +61,13 @@ def _alloc_handle(w_block):
 
 def _release_handle(h):
     w_block = blocks.table[h]
-    if w_block is not None:
-        # The Proc died; a later escape must build a fresh one.
-        w_block.proc_value = 0
+    if w_block is None:
+        return
+    # The Proc died; a later escape must build a fresh one.
+    w_block.proc_value = 0
     blocks.table[h] = None
     blocks.selves[h] = 0
-    blocks.free.append(h)
+    blocks.nfree += 1
 
 
 @dont_look_inside
