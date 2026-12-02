@@ -119,6 +119,13 @@ def bump_class(klass):
     class_cell(klass).version = Version()
 
 
+def bump_singleton(klass):
+    """A weak class no trace has asked about has no cell to bump."""
+    cell = singleton_cells.tab.get(klass, None)
+    if cell is not None:
+        cell.version = Version()
+
+
 KIND_ISEQ = 0
 KIND_ATTR_READER = 1
 KIND_ATTR_WRITER = 2
@@ -192,7 +199,7 @@ def define(klass, mid, w_iseq, private, cref=0, lexical=None,
                         cref, KIND_ISEQ, 0, lexical, None, prot)
     _table_for(klass)[mid] = entry
     flush_trampoline_cache()
-    invalidate_for(mid)
+    invalidate_for(mid, heirless(klass))
     _install_trampoline(klass, mid, 2 if prot else (1 if private else 0),
                         entry)
 
@@ -205,7 +212,7 @@ def set_visibility(klass, mid, entry, private, prot):
     entry.prot = prot
     _table_for(klass)[mid] = entry
     flush_trampoline_cache()
-    invalidate_for(mid)
+    invalidate_for(mid, heirless(klass))
 
 
 def define_attr(klass, mid, ivar, kind, private=False, prot=False):
@@ -213,7 +220,7 @@ def define_attr(klass, mid, ivar, kind, private=False, prot=False):
     _table_for(klass)[mid] = MethodEntry(None, private, klass, mid, 0, kind,
                                          ivar, None, None, prot)
     flush_trampoline_cache()
-    invalidate_for(mid)
+    invalidate_for(mid, heirless(klass))
 
 
 def define_bmethod(klass, mid, w_block, private, prot=False):
@@ -221,7 +228,7 @@ def define_bmethod(klass, mid, w_block, private, prot=False):
     _table_for(klass)[mid] = MethodEntry(None, private, klass, mid, 0,
                                          KIND_BMETHOD, 0, None, w_block, prot)
     flush_trampoline_cache()
-    invalidate_for(mid)
+    invalidate_for(mid, heirless(klass))
     gcroots.register_bmethod(w_block)
 
 
@@ -256,7 +263,7 @@ def undefine(klass, mid):
         return False
     del table[mid]
     flush_trampoline_cache()
-    invalidate_for(mid)
+    invalidate_for(mid, heirless(klass))
     return True
 
 
@@ -264,7 +271,7 @@ def undef_method(klass, mid):
     """Module#undef_method leaves a poison entry, so ancestors are blocked."""
     _table_for(klass)[mid] = MethodEntry(None, False, klass, mid, 0, KIND_UNDEF)
     flush_trampoline_cache()
-    invalidate_for(mid)
+    invalidate_for(mid, heirless(klass))
 
 
 def own_lookup(klass, mid):
@@ -440,7 +447,7 @@ def owns_identity(klass, mid):
 # bound once core's own definitions exist.
 from rpyyarv.dispatch.caches import (LOOKUP_MISS, LOOKUP_PENDING, keep_resolved,
                                      resolved, core_resolved, keep_core,
-                                     invalidate_for, invalidate_owners, owner_of, owners,
+                                     invalidate_for, heirless, invalidate_owners, owner_of, owners,
                                      _fill_owner, OWNER_UNKNOWN)
 from rpyyarv.dispatch.trampoline import (flush_trampoline_cache,
                                          _install_trampoline, _record_ancestry)

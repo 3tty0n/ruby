@@ -13,7 +13,7 @@ from rpyyarv import threading
 from rpyyarv.rlib import elidable, dont_look_inside
 from rpyyarv.dispatch.core import (lookup, registry, MethodEntry, Version,
                                    bump_name, name_version,
-                                   bump_class, class_version, class_cell,
+                                   bump_class, bump_singleton, class_version, class_cell,
                                    singleton_cells)
 
 
@@ -96,7 +96,7 @@ def method_state_changed(klass, rid):
     _drop_redefined(own_klass, own_rid)
     mid = rubycall.mid_of_rid(own_rid) if own_rid != 0 else rubycall.NO_MID
     if mid != rubycall.NO_MID:
-        invalidate_for(mid)
+        invalidate_for(mid, heirless(own_klass))
     elif own_klass != 0:
         invalidate_class(own_klass)
     else:
@@ -191,56 +191,68 @@ def site_lookup(site, klass, mid):
     return entry
 
 
-def invalidate_for(mid):
+def _drop_resolved(tables, by_mid, mid, only):
+    klasses = by_mid.get(mid, None)
+    if klasses is None:
+        return
+    for klass in klasses:
+        table = tables.get(klass, None)
+        if (only == 0 or klass == only) and table is not None \
+                and mid in table:
+            del table[mid]
+    if only == 0:
+        del by_mid[mid]
+
+
+def invalidate_for(mid, only=0):
     """A def of mid stales only answers naming mid; drop exactly those.
+    only: the def's class has no heirs, so only its answers can change.
     kind_of? does not depend on methods, so ktab is never touched here."""
     if invalidation_scope.method_global:
         flush_trampoline_cache()
         invalidate_owners()
         return
     owners.skipped += 1
-    res = owners.res_by_mid.get(mid, None)
-    if res is not None:
-        for klass in res:
-            table = owners.res.get(klass, None)
-            if table is not None and mid in table:
-                del table[mid]
-        del owners.res_by_mid[mid]
-    cres = owners.cres_by_mid.get(mid, None)
-    if cres is not None:
-        for klass in cres:
-            table = owners.cres.get(klass, None)
-            if table is not None and mid in table:
-                del table[mid]
-        del owners.cres_by_mid[mid]
+    _drop_resolved(owners.res, owners.res_by_mid, mid, only)
+    _drop_resolved(owners.cres, owners.cres_by_mid, mid, only)
     klasses = owners.by_mid.get(mid, None)
     if klasses is not None:
         for klass in klasses:
+            if only != 0 and klass != only:
+                continue
             if (klass, mid) in owners.tab:
                 del owners.tab[(klass, mid)]
             if (klass, mid) in struct_slots.tab:
                 del struct_slots.tab[(klass, mid)]
             if (klass, mid) in owners.atab:
                 del owners.atab[(klass, mid)]
-        del owners.by_mid[mid]
+        if only == 0:
+            del owners.by_mid[mid]
     pairs = owners.by_sup.get(mid, None)
     if pairs is not None:
         for klass, owner in pairs:
+            if only != 0 and klass != only:
+                continue
             if (klass, owner, mid) in owners.stab:
                 del owners.stab[(klass, owner, mid)]
             if (klass, owner, mid) in owners.smtab:
                 del owners.smtab[(klass, owner, mid)]
-        del owners.by_sup[mid]
+        if only == 0:
+            del owners.by_sup[mid]
     sym = rubycall.sym_value(mid)
     syms = owners.by_sym.get(sym, None)
     if syms is not None:
         for klass in syms:
-            if (klass, sym) in owners.rtab:
+            if (only == 0 or klass == only) and (klass, sym) in owners.rtab:
                 del owners.rtab[(klass, sym)]
-        del owners.by_sym[sym]
-        # respond_to? answers hang off the global version, not the name's.
-        registry.version = Version()
-    bump_name(mid)
+        if only == 0:
+            del owners.by_sym[sym]
+            # respond_to? answers hang off the global version, not the name's.
+            registry.version = Version()
+    if only != 0:
+        bump_singleton(only)
+    else:
+        bump_name(mid)
     flush_trampoline_cache()
 
 
@@ -265,6 +277,11 @@ def _purge_tables():
     owners.by_sup = {}
     owners.by_sym = {}
     return True
+
+
+def heirless(klass):
+    """klass itself when it is a plain object's singleton class, else 0."""
+    return klass if klass != 0 and boot.weak_class_p(klass) else 0
 
 
 def invalidate_class(klass):
