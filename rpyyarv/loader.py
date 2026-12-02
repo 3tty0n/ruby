@@ -6,8 +6,8 @@ from rpyyarv import optable
 from rpyyarv import rawiseq
 from rpyyarv import symbols
 from rpyyarv.error import LoadError, UnsupportedOperation
-from rpyyarv.iseq import (W_CallInfo, W_ConstPath, W_ISeq, NO_BLOCK_ISEQ,
-                          tail_position)
+from rpyyarv.iseq import (W_CallInfo, W_ConstPath, W_CRubyOnlyISeq, W_ISeq,
+                          NO_BLOCK_ISEQ, tail_position)
 from rpyyarv.objects.array import W_Array
 from rpyyarv.objects.float import W_Float
 from rpyyarv.objects import hash as hashlib
@@ -266,6 +266,16 @@ class Loader(object):
                     "expandarray with a splat or post arguments in '%s' is "
                     "not supported" % raw.name)
 
+    def load_or_leave(self, index):
+        """A method body, or one CRuby alone can run when it uses what
+        RPyYARV does not support."""
+        depth = len(self.loading)
+        try:
+            return self.load_iseq(index)
+        except UnsupportedOperation as e:
+            del self.loading[depth:]
+            return W_CRubyOnlyISeq(self.program.iseqs[index].name, e.msg)
+
     def operand(self, op, pos, ops, raw, pool, labels):
         operand = ops[pos]
         t = insns.OPERAND_TYPES[op][pos]
@@ -288,8 +298,10 @@ class Loader(object):
                 raise LoadError("%s in '%s' wants an ISeq, got %s"
                                 % (insns.NAMES[op], raw.name,
                                    operand.describe()))
-            if op == insns.DEFINECLASS and self.cruby_classes:
-                return pool.add(W_ISeq('<class body on CRuby>', [], [], 0, 0))
+            if self.cruby_classes and op == insns.DEFINECLASS:
+                return pool.add(W_CRubyOnlyISeq('<class body>', ''))
+            if self.cruby_classes and op == insns.DEFINEMETHOD:
+                return pool.add(self.load_or_leave(operand.intval))
             return pool.add(self.load_iseq(operand.intval))
         raise LoadError("%s in '%s' has an operand of type %s, which "
                         "yarv_map.py supports but the loader does not"

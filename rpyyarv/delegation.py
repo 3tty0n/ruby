@@ -22,7 +22,7 @@ from rpyyarv import insns
 from rpyyarv import optable
 from rpyyarv import symbols
 from rpyyarv.error import RPyYarvError, UnsupportedOperation
-from rpyyarv.iseq import W_Block, W_CallInfo, W_ISeq
+from rpyyarv.iseq import W_Block, W_CallInfo, W_CRubyOnlyISeq, W_ISeq
 from rpyyarv.methods import W_CFunc, W_Method
 from rpyyarv.objects.base import W_Root
 from rpyyarv.objects.klass import W_Class, w_object_class
@@ -138,6 +138,10 @@ def is_delegated(mid):
 
 def runs_on_cruby(mid, w_iseq):
     if not is_delegated(mid):
+        if isinstance(w_iseq, W_CRubyOnlyISeq):
+            raise UnsupportedOperation(
+                "'%s' runs only on CRuby (%s); name it with --delegate"
+                % (symbols.name_of(mid), w_iseq.reason))
         return False
     if w_iseq not in state.cruby_iseqs:
         raise UnsupportedOperation(

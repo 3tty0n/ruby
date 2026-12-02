@@ -905,3 +905,30 @@ def test_a_cruby_exception_reaching_the_top_stops_with_its_message(
     with pytest.raises(delegation.CRubyError) as info:
         ruby_program('def boom = 0\nboom')
     assert info.value.w_exc is not None
+
+
+RESCUING = 'def guarded(o)\n  o.run\nrescue KeyError\n  0\nend\n'
+
+
+def test_a_method_rpyyarv_cannot_load_is_left_to_cruby(compile_source,
+                                                         monkeypatch):
+    monkeypatch.setattr(delegation.state, 'mids', {})
+    monkeypatch.setattr(delegation.state, 'cruby_iseqs', {})
+    w_iseq = loader.load_dump(compile_source(RESCUING), cruby_classes=True)
+    delegation.check_stateless(w_iseq, 'lib.rb')
+    w_body, = [w for w in w_iseq.consts if isinstance(w, W_ISeq)]
+    assert w_body.code == []
+    delegation.configure('guarded')
+    assert delegation.runs_on_cruby(symbols.intern('guarded'), w_body)
+
+
+def test_a_method_rpyyarv_cannot_load_must_be_delegated(compile_source,
+                                                        monkeypatch):
+    monkeypatch.setattr(delegation.state, 'mids', {})
+    delegation.configure('other')
+    w_iseq = loader.load_dump(compile_source(RESCUING), cruby_classes=True)
+    w_body, = [w for w in w_iseq.consts if isinstance(w, W_ISeq)]
+    with pytest.raises(UnsupportedOperation) as info:
+        delegation.runs_on_cruby(symbols.intern('guarded'), w_body)
+    assert info.value.msg.startswith("'guarded' runs only on CRuby (")
+    assert info.value.msg.endswith('); name it with --delegate')
