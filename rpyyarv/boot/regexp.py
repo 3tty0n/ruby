@@ -6,6 +6,7 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
                                 _enter_status, _leave_status, _enter_argv,
                                 _leave_argv, _failed, _failed_mid, RubyError)
+from rpyyarv.boot._shim import shim
 
 
 rb_getspecial = _ext('rpyyarv_getspecial', [rffi.INT, INTP], VALUE,
@@ -37,10 +38,20 @@ rb_reg_eqq_fast = _ext('rpyyarv_reg_eqq', [VALUE, VALUE, INTP], VALUE,
                        reenters=True)
 
 
-rb_last_match0 = _ext('rpyyarv_last_match0', [], VALUE, reenters=False)
+# rb_backref_get plus rb_match_busy (re.c match_getter): no later mutation.
+last_match0 = shim('last_match0', '', 'VALUE', '''
+    VALUE md = rb_backref_get();
+    if (NIL_P(md)) return Qnil;
+    rb_match_busy(md);
+    return md;''', reenters=False)
 
-
-rb_last_match1 = _ext('rpyyarv_last_match1', [VALUE], VALUE, reenters=False)
+# rb_reg_nth_match answers nil for an out-of-range n, so nothing raises.
+last_match1 = shim('last_match1', 'VALUE n', 'VALUE', '''
+    VALUE md;
+    if (!FIXNUM_P(n)) return Qundef;
+    md = rb_backref_get();
+    if (NIL_P(md)) return Qnil;
+    return rb_reg_nth_match(FIX2INT(n), md);''', reenters=False)
 
 
 rb_str_match_fast = _ext('rpyyarv_str_match', [VALUE, VALUE, INTP], VALUE,
@@ -129,14 +140,6 @@ def reg_eqq(re, s):
     if failed:
         _failed('===')
     return ret
-
-
-def last_match0():
-    return rffi.cast(lltype.Signed, rb_last_match0())
-
-
-def last_match1(n):
-    return rffi.cast(lltype.Signed, rb_last_match1(_v(n)))
 
 
 def str_match(s, re):

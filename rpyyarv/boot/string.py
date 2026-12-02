@@ -6,45 +6,107 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
                                 _enter_status, _leave_status, _enter_argv,
                                 _leave_argv, _failed, RubyError)
+from rpyyarv.boot._shim import shim
 
 
-rb_str_len = _ext('rpyyarv_str_len', [VALUE], rffi.LONG,
-                  reenters=False, gc=False)
+# No reenters: rb_str_eql_internal neither allocates nor raises.
+str_eq = shim('str_eq', 'VALUE a, VALUE b', 'VALUE', '''
+    if (a == b) return Qtrue;
+    if (!RB_TYPE_P(b, T_STRING)) return Qundef;
+    return rb_str_eql_internal(a, b);''', reenters=False, gc=False)
+
+str_bytesize = shim('str_len', 'VALUE v', 'long', '''
+    if (!RB_TYPE_P(v, T_STRING)) return -1;
+    return RSTRING_LEN(v);''', reenters=False, gc=False)
+
+rb_str_ptr = shim('str_ptr', 'VALUE v', 'cstr', 'RSTRING_PTR(v)',
+                  reenters=False, gc=False, raw=True)
+
+rb_str_new = shim('str_new', 'str s, long n', 'VALUE', 'rb_str_new(s, n)',
+                  raw=True)
+
+# String#<< needing encoding negotiation or the frozen check: both raise.
+str_push = shim('str_push', 'VALUE string, VALUE other', 'VALUE', '''
+    if (!RB_TYPE_P(string, T_STRING) || !RB_TYPE_P(other, T_STRING))
+        return Qundef;
+    return rb_str_concat(string, other);''', protect='String#<<')
+
+# Integer#to_s, no base: rb_fix2str never re-enters Ruby for a FIXNUM.
+int_to_s = shim('int_to_s', 'VALUE v', 'VALUE', '''
+    if (!FIXNUM_P(v)) return Qundef;
+    return rb_fix2str(v, 10);''', reenters=False)
+
+# String#<=> for two Strings.
+str_cmp = shim('str_cmp', 'VALUE a, VALUE b', 'VALUE', '''
+    if (!RB_TYPE_P(a, T_STRING) || !RB_TYPE_P(b, T_STRING)) return Qundef;
+    return INT2FIX(rb_str_cmp(a, b));''', reenters=False)
+
+# String#dup on the exact class, whose initialize_copy is C.
+str_dup = shim('str_dup', 'VALUE v', 'VALUE', '''
+    if (!RB_TYPE_P(v, T_STRING) || rb_obj_class(v) != rb_cString)
+        return Qundef;
+    return rb_str_dup(v);''', reenters=False)
+
+# putstring/putchilledstring: rb_ec_str_resurrect, which libruby keeps local.
+str_resurrect = shim('str_resurrect', 'VALUE v, int chilled', 'VALUE', '''
+    VALUE s = rb_str_resurrect(v);
+    if (chilled) FL_SET_RAW(s, STR_CHILLED_LITERAL);
+    return s;''', reenters=False)
+
+# String#length: rb_str_strlen counts characters without allocating.
+str_length = shim('str_length', 'VALUE v', 'VALUE', '''
+    if (!RB_TYPE_P(v, T_STRING)) return Qundef;
+    return LONG2FIX(rb_str_strlen(v));''', reenters=False, gc=False)
+
+str_empty_p = shim('str_empty_p', 'VALUE v', 'VALUE', '''
+    if (!RB_TYPE_P(v, T_STRING)) return Qundef;
+    return RSTRING_LEN(v) == 0 ? Qtrue : Qfalse;''',
+                   reenters=False, gc=False)
+
+# String#-@: the deduplicated frozen copy, or the receiver if interned.
+str_uminus = shim('str_uminus', 'VALUE v', 'VALUE', '''
+    if (!RB_TYPE_P(v, T_STRING)) return Qundef;
+    return rb_str_to_interned_str(v);''', reenters=False)
+
+# No reenters: scans and caches a coderange in the flags, allocating nothing.
+str_ascii_only_p = shim('str_ascii_only_p', 'VALUE v', 'VALUE', '''
+    if (!RB_TYPE_P(v, T_STRING)) return Qundef;
+    return RBOOL(rb_enc_str_coderange(v) == ENC_CODERANGE_7BIT);''',
+                        reenters=False, gc=False)
+
+# Unprotected: Qundef unless 7-bit and non-empty.
+str_ord = shim('str_ord', 'VALUE s', 'VALUE', '''
+    if (!RB_TYPE_P(s, T_STRING)) return Qundef;
+    if (rb_enc_str_coderange(s) != ENC_CODERANGE_7BIT) return Qundef;
+    if (RSTRING_LEN(s) == 0) return Qundef;
+    return INT2FIX((unsigned char)RSTRING_PTR(s)[0]);''',
+                reenters=False, gc=False)
 
 
-rb_str_ptr = _ext('rpyyarv_str_ptr', [VALUE], rffi.CCHARP,
-                  reenters=False, gc=False)
 
 
-rb_str_new = _ext('rpyyarv_str_new', [rffi.CCHARP, rffi.LONG], VALUE,
-                  reenters=True)
+
+
+
 
 
 rb_str_concat = _ext('rpyyarv_str_concat', [rffi.INT, VALUEP], VALUE, reenters=True)
 
 
-# No reenters: rb_str_eql_internal neither allocates nor raises.
-rb_str_eq = _ext('rpyyarv_str_eq', [VALUE, VALUE], VALUE,
-                 reenters=False, gc=False)
 
 
-rb_str_push = _ext('rpyyarv_str_push', [VALUE, VALUE, INTP], VALUE,
-                   reenters=True)
 
 
 rb_str_start_with = _ext('rpyyarv_str_start_with', [VALUE, VALUE], VALUE,
                          reenters=False, gc=False)
 
 
-rb_int_to_s_fast = _ext('rpyyarv_int_to_s', [VALUE], VALUE, reenters=False)
 
 
 rb_str_casecmp_fast = _ext('rpyyarv_str_casecmp', [VALUE, VALUE], VALUE,
                            reenters=False, gc=False)
 
 
-rb_str_cmp_fast = _ext('rpyyarv_str_cmp', [VALUE, VALUE], VALUE,
-                       reenters=False)
 
 
 rb_str_downcase_fast = _ext('rpyyarv_str_downcase', [VALUE], VALUE,
@@ -62,24 +124,16 @@ rb_str_upcase_bang = _ext('rpyyarv_str_upcase_bang', [VALUE], VALUE,
                           reenters=False)
 
 
-rb_str_dup_fast = _ext('rpyyarv_str_dup', [VALUE], VALUE, reenters=False)
-rb_str_resurrect = _ext('rpyyarv_str_resurrect', [VALUE, rffi.INT], VALUE,
-                        reenters=False)
 
 
-rb_str_length_fast = _ext('rpyyarv_str_length', [VALUE], VALUE,
-                          reenters=False, gc=False)
 
 
 rb_str_index_of = _ext('rpyyarv_str_index_of', [VALUE, VALUE], VALUE,
                        reenters=False, gc=False)
 
 
-rb_str_empty_p = _ext('rpyyarv_str_empty_p', [VALUE], VALUE,
-                      reenters=False, gc=False)
 
 
-rb_str_uminus = _ext('rpyyarv_str_uminus', [VALUE], VALUE, reenters=False)
 
 
 rb_str_byteslice2 = _ext('rpyyarv_str_byteslice2', [VALUE, VALUE, VALUE],
@@ -94,9 +148,6 @@ rb_unpack1_double = _ext('rpyyarv_unpack1_double', [VALUE, VALUE, VALUE],
                          VALUE, reenters=True)
 
 
-# No reenters: scans and caches a coderange in the flags, allocating nothing.
-rb_str_ascii_only_p = _ext('rpyyarv_str_ascii_only_p', [VALUE], VALUE,
-                           reenters=False, gc=False)
 
 
 rb_pack_double_into = _ext('rpyyarv_pack_double_into', [VALUE, VALUE, VALUE],
@@ -123,7 +174,6 @@ rb_str_append = _ext('rpyyarv_str_append', [VALUE, VALUE], VALUE,
                      reenters=True)
 
 
-rb_str_ord = _ext('rpyyarv_str_ord', [VALUE], VALUE, reenters=False, gc=False)
 
 
 rb_str_char_at = _ext('rpyyarv_str_char_at', [VALUE, VALUE], VALUE,
@@ -132,7 +182,7 @@ rb_str_char_at = _ext('rpyyarv_str_char_at', [VALUE, VALUE], VALUE,
 
 def str_of(v):
     # rb_string_value_cstr raises on embedded NUL: longjmp past this frame.
-    n = rffi.cast(lltype.Signed, rb_str_len(_v(v)))
+    n = str_bytesize(v)
     if n < 0:
         raise RubyError('to_s')
     return rffi.charpsize2str(rb_str_ptr(_v(v)), n)
@@ -171,45 +221,17 @@ def str_setbyte(string, index, v):
                      rb_str_setbyte(_v(string), _v(index), _v(v)))
 
 
-def str_ord(string):
-    """Unprotected: Qundef unless 7-bit and non-empty."""
-    return rffi.cast(lltype.Signed, rb_str_ord(_v(string)))
-
-
 def str_char_at(string, idx):
     """Unprotected: Qundef unless 7-bit."""
     return rffi.cast(lltype.Signed, rb_str_char_at(_v(string), _v(idx)))
-
-
-def str_eq(a, b):
-    return rffi.cast(lltype.Signed, rb_str_eq(_v(a), _v(b)))
-
-
-def str_push(string, other):
-    """Qundef unless both are Strings."""
-    state = _enter_status()
-    v = rb_str_push(_v(string), _v(other), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('String#<<')
-    return ret
 
 
 def str_start_with(string, prefix):
     return rffi.cast(lltype.Signed, rb_str_start_with(_v(string), _v(prefix)))
 
 
-def int_to_s(v):
-    return rffi.cast(lltype.Signed, rb_int_to_s_fast(_v(v)))
-
-
 def str_casecmp(a, b):
     return rffi.cast(lltype.Signed, rb_str_casecmp_fast(_v(a), _v(b)))
-
-
-def str_cmp(a, b):
-    return rffi.cast(lltype.Signed, rb_str_cmp_fast(_v(a), _v(b)))
 
 
 def str_downcase(s):
@@ -226,19 +248,6 @@ def str_upcase(s):
 
 def str_upcase_bang(s):
     return rffi.cast(lltype.Signed, rb_str_upcase_bang(_v(s)))
-
-
-def str_dup(v):
-    return rffi.cast(lltype.Signed, rb_str_dup_fast(_v(v)))
-
-
-def str_resurrect(v, chilled):
-    return rffi.cast(lltype.Signed,
-                     rb_str_resurrect(_v(v), rffi.cast(rffi.INT, chilled)))
-
-
-def str_length(v):
-    return rffi.cast(lltype.Signed, rb_str_length_fast(_v(v)))
 
 
 def str_index_of(s, needle):
@@ -267,14 +276,6 @@ def cgi_escape_html(s):
     return rffi.cast(lltype.Signed, rb_cgi_escape_html(_v(s)))
 
 
-def str_empty_p(v):
-    return rffi.cast(lltype.Signed, rb_str_empty_p(_v(v)))
-
-
-def str_uminus(v):
-    return rffi.cast(lltype.Signed, rb_str_uminus(_v(v)))
-
-
 def str_byteslice2(s, beg, length):
     return rffi.cast(lltype.Signed,
                      rb_str_byteslice2(_v(s), _v(beg), _v(length)))
@@ -289,14 +290,6 @@ def unpack1_double(s, fmt, offset):
     """Unprotected unpack1: Qundef unless format "E" and 8 bytes in range."""
     return rffi.cast(lltype.Signed,
                      rb_unpack1_double(_v(s), _v(fmt), _v(offset)))
-
-
-def str_bytesize(v):
-    return rffi.cast(lltype.Signed, rb_str_len(_v(v)))
-
-
-def str_ascii_only_p(v):
-    return rffi.cast(lltype.Signed, rb_str_ascii_only_p(_v(v)))
 
 
 def pack_double_into(ary, fmt, buf):

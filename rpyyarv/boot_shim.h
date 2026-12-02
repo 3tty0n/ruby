@@ -33,8 +33,6 @@ uintptr_t rpyyarv_call0(uintptr_t recv, const char *mid, int *state);
 /* $~ or one of its captures from the active CRuby frame. */
 uintptr_t rpyyarv_getspecial(int type, int *state);
 
-uintptr_t rpyyarv_str_ord(uintptr_t str);
-
 uintptr_t rpyyarv_str_char_at(uintptr_t str, uintptr_t idx);
 
 uintptr_t rpyyarv_toregexp(int opt, int n, const uintptr_t *parts,
@@ -77,8 +75,6 @@ long rpyyarv_iseqw_child_index(uintptr_t children, uintptr_t ary, long hint);
 void *rb_rpyyarv_cref_new(const void *outer, uintptr_t klass, int by_eval);
 int rb_rpyyarv_gc_hooks_run_p(void);
 
-long      rpyyarv_str_len(uintptr_t str);
-const char *rpyyarv_str_ptr(uintptr_t str);
 const char *rpyyarv_inspect_cstr(uintptr_t obj);
 
 long      rpyyarv_ary_len(uintptr_t ary);
@@ -115,28 +111,19 @@ uintptr_t rpyyarv_gone_class(long i);
 void rpyyarv_pin_load_tree(uintptr_t v);
 void rpyyarv_unpin_load_trees(void);
 
-uintptr_t rpyyarv_int_to_s(uintptr_t v);
 uintptr_t rpyyarv_str_gsub2(uintptr_t str, uintptr_t pat, uintptr_t rep,
                             uintptr_t mid, int *state);
 uintptr_t rpyyarv_str_casecmp(uintptr_t a, uintptr_t b);
-uintptr_t rpyyarv_str_cmp(uintptr_t a, uintptr_t b);
 uintptr_t rpyyarv_str_downcase(uintptr_t s);
 uintptr_t rpyyarv_str_downcase_bang(uintptr_t s);
 uintptr_t rpyyarv_str_upcase(uintptr_t s);
 uintptr_t rpyyarv_str_upcase_bang(uintptr_t s);
-uintptr_t rpyyarv_str_dup(uintptr_t v);
-uintptr_t rpyyarv_str_resurrect(uintptr_t v, int chilled);
-uintptr_t rpyyarv_str_length(uintptr_t v);
 uintptr_t rpyyarv_str_tr1(uintptr_t str, uintptr_t from, uintptr_t to);
 uintptr_t rpyyarv_str_index_of(uintptr_t str, uintptr_t needle);
 uintptr_t rpyyarv_str_match_p(uintptr_t str, uintptr_t re, int *state);
 uintptr_t rpyyarv_str_eq_tilde(uintptr_t a, uintptr_t b, int *state);
 uintptr_t rpyyarv_reg_eqq(uintptr_t re, uintptr_t str, int *state);
-uintptr_t rpyyarv_last_match0(void);
-uintptr_t rpyyarv_last_match1(uintptr_t n);
 uintptr_t rpyyarv_str_match(uintptr_t str, uintptr_t re, int *state);
-uintptr_t rpyyarv_str_empty_p(uintptr_t v);
-uintptr_t rpyyarv_str_uminus(uintptr_t v);
 uintptr_t rpyyarv_ary_pop_fast(uintptr_t v);
 uintptr_t rpyyarv_ary_push1(uintptr_t v, uintptr_t elt);
 uintptr_t rpyyarv_ary_shift_fast(uintptr_t v);
@@ -153,7 +140,6 @@ uintptr_t rpyyarv_ss_skip(uintptr_t v, uintptr_t re, int *state);
 uintptr_t rpyyarv_str_byteslice2(uintptr_t str, uintptr_t begv, uintptr_t lenv);
 uintptr_t rpyyarv_str_force_encoding_fast(uintptr_t str, uintptr_t enc);
 uintptr_t rpyyarv_unpack1_double(uintptr_t str, uintptr_t fmt, uintptr_t offv);
-uintptr_t rpyyarv_str_ascii_only_p(uintptr_t str);
 uintptr_t rpyyarv_pack_double_into(uintptr_t ary, uintptr_t fmt, uintptr_t buf);
 
 /* Kernel#format: rb_str_format(argc, argv, fmt) under rb_protect. */
@@ -195,8 +181,6 @@ void rpyyarv_set_const_hook(void (*fn)(uintptr_t id));
 void rpyyarv_set_method_hook(void (*fn)(uintptr_t, uintptr_t));
 
 void rpyyarv_gc_start(void);
-
-uintptr_t rpyyarv_str_new(const char *s, long n);
 
 /* Both copy their input onto the machine stack first, as funcallv does. */
 uintptr_t rpyyarv_ary_new(int n, const uintptr_t *elems);
@@ -255,9 +239,6 @@ int rpyyarv_shape_add_ivar_fits(unsigned int before, unsigned int after,
 #define RPYYARV_ARRAY_LAYOUT_N 10
 void rpyyarv_array_layout(int *out);
 void rpyyarv_struct_layout(int *out);
-
-/* rb_str_equal's String-argument half, which neither allocates nor raises. */
-uintptr_t rpyyarv_str_eq(uintptr_t a, uintptr_t b);
 
 /* Array and Range operations, each guarded by rb_protect. */
 uintptr_t rpyyarv_ary_resurrect(uintptr_t ary, int *state);
@@ -322,7 +303,6 @@ int rpyyarv_kw_hash_p(uintptr_t h);
 uintptr_t rpyyarv_kw_hash_dup(uintptr_t h, int *state);
 
 uintptr_t rpyyarv_hash_pairs(uintptr_t hash, int *state);
-uintptr_t rpyyarv_str_push(uintptr_t str, uintptr_t other, int *state);
 uintptr_t rpyyarv_str_start_with(uintptr_t str, uintptr_t prefix);
 int rpyyarv_is_proc(uintptr_t v);
 

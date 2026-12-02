@@ -643,17 +643,6 @@ rpyyarv_getspecial(int type, int *state)
     return (uintptr_t)r;
 }
 
-/* Qundef unless the string is 7-bit: a wide first char needs the encoding. */
-uintptr_t
-rpyyarv_str_ord(uintptr_t str)
-{
-    VALUE s = (VALUE)str;
-    if (!RB_TYPE_P(s, T_STRING)) return (uintptr_t)Qundef;
-    if (rb_enc_str_coderange(s) != ENC_CODERANGE_7BIT) return (uintptr_t)Qundef;
-    if (RSTRING_LEN(s) == 0) return (uintptr_t)Qundef;
-    return (uintptr_t)INT2FIX((unsigned char)RSTRING_PTR(s)[0]);
-}
-
 /* Qundef unless 7-bit: one byte is one character only then. */
 uintptr_t
 rpyyarv_str_char_at(uintptr_t str, uintptr_t idx)
@@ -961,20 +950,6 @@ rpyyarv_iseqw_child_index(uintptr_t children, uintptr_t ary, long hint)
     }
     rb_raise(rb_eRuntimeError, "rpyyarv: native child ISeq not found");
     return -1;
-}
-
-long
-rpyyarv_str_len(uintptr_t str)
-{
-    VALUE v = (VALUE)str;
-    if (!RB_TYPE_P(v, T_STRING)) return -1;
-    return RSTRING_LEN(v);
-}
-
-const char *
-rpyyarv_str_ptr(uintptr_t str)
-{
-    return RSTRING_PTR((VALUE)str);
 }
 
 struct inspect_args {
@@ -1365,12 +1340,6 @@ rpyyarv_gc_start(void)
 }
 
 uintptr_t
-rpyyarv_str_new(const char *s, long n)
-{
-    return (uintptr_t)rb_str_new(s, n);
-}
-
-uintptr_t
 rpyyarv_ary_new(int n, const uintptr_t *elems)
 {
     VALUE buf[RPYYARV_MAX_ARGC];
@@ -1744,16 +1713,6 @@ rpyyarv_struct_layout(int *out)
     out[3] = (int)(offsetof(struct RStruct, as.heap.ptr) / SIZEOF_VALUE);
     out[4] = (int)(offsetof(struct RStruct, as.ary) / SIZEOF_VALUE);
     out[5] = (int)T_STRUCT;
-}
-
-/* vm_opt_str_eq (vm_insnhelper.c:2540); rb_str_eql_internal cannot raise. */
-uintptr_t
-rpyyarv_str_eq(uintptr_t a, uintptr_t b)
-{
-    VALUE x = (VALUE)a, y = (VALUE)b;
-    if (x == y) return (uintptr_t)Qtrue;
-    if (!RB_TYPE_P(y, T_STRING)) return (uintptr_t)Qundef;
-    return (uintptr_t)rb_str_eql_internal(x, y);
 }
 
 static VALUE
@@ -2524,13 +2483,6 @@ rpyyarv_obj_is_kind_of(uintptr_t obj, uintptr_t klass, int *state)
     return RTEST(r) ? 1 : 0;
 }
 
-struct hash_args {
-    VALUE hash;
-    VALUE key;
-    VALUE val;
-    long  capa;
-};
-
 static int
 hash_pairs_i(VALUE key, VALUE val, VALUE out)
 {
@@ -2555,36 +2507,6 @@ rpyyarv_hash_pairs(uintptr_t hash, int *state)
     VALUE r = rb_protect(hash_pairs_body, (VALUE)hash, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
-}
-
-static VALUE
-str_push_body(VALUE argp)
-{
-    struct hash_args *p = (struct hash_args *)argp;
-    return rb_str_concat(p->hash, p->key);
-}
-
-/* String#<< needing encoding negotiation or the frozen check: both raise. */
-uintptr_t
-rpyyarv_str_push(uintptr_t str, uintptr_t other, int *state)
-{
-    struct hash_args a;
-    *state = 0;
-    if (!RB_TYPE_P((VALUE)str, T_STRING) || !RB_TYPE_P((VALUE)other, T_STRING))
-        return (uintptr_t)Qundef;
-    a.hash = (VALUE)str;
-    a.key = (VALUE)other;
-    VALUE r = rb_protect(str_push_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-/* Integer#to_s, no base: rb_fix2str never re-enters Ruby for a FIXNUM. */
-uintptr_t
-rpyyarv_int_to_s(uintptr_t v)
-{
-    if (!FIXNUM_P((VALUE)v)) return (uintptr_t)Qundef;
-    return (uintptr_t)rb_fix2str((VALUE)v, 10);
 }
 
 /* String#casecmp of two 7-bit Strings: the ASCII fold CRuby uses there. */
@@ -2656,15 +2578,6 @@ rpyyarv_str_gsub2(uintptr_t str, uintptr_t pat, uintptr_t rep, uintptr_t mid,
     }
 }
 
-/* String#<=> for two Strings. */
-uintptr_t
-rpyyarv_str_cmp(uintptr_t a, uintptr_t b)
-{
-    if (!RB_TYPE_P((VALUE)a, T_STRING) || !RB_TYPE_P((VALUE)b, T_STRING))
-        return (uintptr_t)Qundef;
-    return (uintptr_t)INT2FIX(rb_str_cmp((VALUE)a, (VALUE)b));
-}
-
 /* String#downcase/#upcase and bang forms for 7-bit strings: a byte map. */
 static uintptr_t
 str_change_case(uintptr_t str, int up, int bang)
@@ -2700,25 +2613,6 @@ uintptr_t
 rpyyarv_str_upcase(uintptr_t s) { return str_change_case(s, 1, 0); }
 uintptr_t
 rpyyarv_str_upcase_bang(uintptr_t s) { return str_change_case(s, 1, 1); }
-
-/* String#dup on the exact class, whose initialize_copy is C. */
-uintptr_t
-rpyyarv_str_dup(uintptr_t v)
-{
-    VALUE s = (VALUE)v;
-    if (!RB_TYPE_P(s, T_STRING) || rb_obj_class(s) != rb_cString)
-        return (uintptr_t)Qundef;
-    return (uintptr_t)rb_str_dup(s);
-}
-
-/* putstring/putchilledstring: rb_ec_str_resurrect, which libruby keeps local. */
-uintptr_t
-rpyyarv_str_resurrect(uintptr_t v, int chilled)
-{
-    VALUE s = rb_str_resurrect((VALUE)v);
-    if (chilled) FL_SET_RAW(s, STR_CHILLED_LITERAL);
-    return (uintptr_t)s;
-}
 
 /* String#start_with? of a same-encoding String: a byte compare, no raise. */
 uintptr_t
@@ -3295,14 +3189,6 @@ rpyyarv_require_resolve(uintptr_t fname, uintptr_t *path_out, int *state)
     return a.kind;
 }
 
-/* String#length: rb_str_strlen counts characters without allocating. */
-uintptr_t
-rpyyarv_str_length(uintptr_t v)
-{
-    if (!RB_TYPE_P((VALUE)v, T_STRING)) return (uintptr_t)Qundef;
-    return (uintptr_t)LONG2FIX(rb_str_strlen((VALUE)v));
-}
-
 /* String#tr with two single-byte sets on a 7-bit string: mail's dasherize. */
 uintptr_t
 rpyyarv_str_tr1(uintptr_t str, uintptr_t from, uintptr_t to)
@@ -3445,27 +3331,6 @@ rpyyarv_reg_eqq(uintptr_t re, uintptr_t str, int *state)
     return (uintptr_t)(NIL_P(r) ? Qfalse : Qtrue);
 }
 
-/* rb_backref_get plus rb_match_busy (re.c match_getter): no later mutation. */
-uintptr_t
-rpyyarv_last_match0(void)
-{
-    VALUE md = rb_backref_get();
-    if (NIL_P(md)) return (uintptr_t)Qnil;
-    rb_match_busy(md);
-    return (uintptr_t)md;
-}
-
-/* rb_reg_nth_match answers nil for an out-of-range n, so nothing raises. */
-uintptr_t
-rpyyarv_last_match1(uintptr_t n)
-{
-    VALUE md;
-    if (!FIXNUM_P((VALUE)n)) return (uintptr_t)Qundef;
-    md = rb_backref_get();
-    if (NIL_P(md)) return (uintptr_t)Qnil;
-    return (uintptr_t)rb_reg_nth_match(FIX2INT((VALUE)n), md);
-}
-
 static VALUE
 str_match_body(VALUE argp)
 {
@@ -3490,21 +3355,6 @@ rpyyarv_str_match(uintptr_t str, uintptr_t re, int *state)
     r = rb_protect(str_match_body, (VALUE)&args, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
-}
-
-uintptr_t
-rpyyarv_str_empty_p(uintptr_t v)
-{
-    if (!RB_TYPE_P((VALUE)v, T_STRING)) return (uintptr_t)Qundef;
-    return (uintptr_t)(RSTRING_LEN((VALUE)v) == 0 ? Qtrue : Qfalse);
-}
-
-/* String#-@: the deduplicated frozen copy, or the receiver if interned. */
-uintptr_t
-rpyyarv_str_uminus(uintptr_t v)
-{
-    if (!RB_TYPE_P((VALUE)v, T_STRING)) return (uintptr_t)Qundef;
-    return (uintptr_t)rb_str_to_interned_str((VALUE)v);
 }
 
 uintptr_t
@@ -3808,15 +3658,6 @@ rpyyarv_unpack1_double(uintptr_t str, uintptr_t fmt, uintptr_t offv)
         return (uintptr_t)Qundef;
     memcpy(&v, RSTRING_PTR(s) + off, 8);
     return (uintptr_t)rb_float_new(v);
-}
-
-/* rb_enc_str_coderange scans and caches in the flags: no alloc, no raise. */
-uintptr_t
-rpyyarv_str_ascii_only_p(uintptr_t str)
-{
-    VALUE s = (VALUE)str;
-    if (!RB_TYPE_P(s, T_STRING)) return (uintptr_t)Qundef;
-    return (uintptr_t)RBOOL(rb_enc_str_coderange(s) == ENC_CODERANGE_7BIT);
 }
 
 /* Unprotected: Qundef unless pack_pack's raises are out; host assumed LE. */
