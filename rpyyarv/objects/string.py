@@ -565,7 +565,32 @@ class W_Split(W_CFunc):
             "split on %s: RPyYARV only supports split(//) so far"
             % w_pattern.repr())
 
+class W_StrFreeze(W_CFunc):
+    def call(self, w_recv, args_w, w_block):
+        assert isinstance(w_recv, W_String)
+        w_recv.frozen = True
+        return w_recv
+
+
+class W_StrUplus(W_CFunc):
+    def call(self, w_recv, args_w, w_block):
+        assert isinstance(w_recv, W_String)
+        if w_recv.frozen:
+            return W_String(w_recv.str_w(), w_recv.encoding)
+        return w_recv
+
+
+class W_StrFrozen(W_CFunc):
+    def call(self, w_recv, args_w, w_block):
+        assert isinstance(w_recv, W_String)
+        return newbool(w_recv.frozen)
+
+
 def install(w_class):
+    for name, cls in [('freeze', W_StrFreeze), ('frozen?', W_StrFrozen),
+                      ('+@', W_StrUplus)]:
+        mid = symbols.intern(name)
+        w_class.add_method(mid, cls(mid, 0))
     mid = symbols.intern('to_i')
     w_class.add_method(mid, W_ToI(mid, 0))  # arity=0
     split_id = symbols.intern('split')

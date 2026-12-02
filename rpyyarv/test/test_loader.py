@@ -970,6 +970,8 @@ CRUBY_CASES = [
     ('env', 'puts ENV["NOPE_RPYYARV"] == nil, ENV.fetch("NOPE_RPYYARV", 1)\n'
             'puts ENV.key?("NOPE_RPYYARV"), ENV["PATH"] == ENV.fetch("PATH")\n'
             'puts ENV.fetch("NOPE_RPYYARV") { |k| k }\n'),
+    ('string_freeze', 's = +"ab"\nputs s.frozen?\nt = s.freeze\n'
+                      'puts s.frozen?, t.equal?(s), "lit".frozen?\n'),
 ]
 
 # bench_clock.rb needs RPyYARV's bench_now_ns, which CRuby does not have.
