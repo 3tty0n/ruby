@@ -33,6 +33,25 @@ singleton_class = shim('singleton_class', 'VALUE obj', 'VALUE',
 method_owner = shim('method_owner', 'VALUE klass, ID rid', 'VALUE',
                     'rb_rpyyarv_method_owner(klass, rid)')
 
+# attr_reader's ivar ID (attr_writer's when writer), through aliases;
+# negated when private, 0 for any other method. 3/1 are vm_method.c's
+# BOUND_RESPONDS|BOUND_PRIVATE and BOUND_PRIVATE.
+attr_ivar = shim('attr_ivar', 'VALUE klass, ID mid, int writer', 'long', '''
+    const rb_method_definition_t *def;
+    VALUE owner;
+    if (!RB_TYPE_P(klass, T_CLASS)) return 0;
+    owner = rb_rpyyarv_method_owner(klass, mid);
+    if (NIL_P(owner)) return 0;
+    def = rb_rpyyarv_method_def(owner, mid);
+    while (def && def->type == VM_METHOD_TYPE_ALIAS)
+        def = def->body.alias.original_me->def;
+    if (!def || def->type !=
+            (writer ? VM_METHOD_TYPE_ATTRSET : VM_METHOD_TYPE_IVAR))
+        return 0;
+    if (rb_method_boundp(klass, mid, 3)) return (long)def->body.attr.id;
+    if (!rb_method_boundp(klass, mid, 1)) return -(long)def->body.attr.id;
+    return 0;''')
+
 rb_super_owner = _ext('rpyyarv_super_owner', [VALUE, VALUE, VALUE], VALUE,
                       reenters=True)
 

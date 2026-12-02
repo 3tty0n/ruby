@@ -22,6 +22,7 @@ class _Owners(object):
         self.tab = {}       # (klass VALUE, mid) -> owning module VALUE
         self.stab = {}      # the same, for the module above that one
         self.smtab = {}     # stab's keys -> the UnboundMethod super calls
+        self.atab = {}      # tab's keys -> a CRuby attr method's ivar
         self.rtab = {}  # (klass VALUE, Symbol VALUE) -> respond_to? per inst
         self.ktab = {}  # (klass VALUE, module VALUE) -> kind_of? per instance
         # Which cached answers name each mid, so a def drops those and
@@ -218,6 +219,8 @@ def invalidate_for(mid):
                 del owners.tab[(klass, mid)]
             if (klass, mid) in struct_slots.tab:
                 del struct_slots.tab[(klass, mid)]
+            if (klass, mid) in owners.atab:
+                del owners.atab[(klass, mid)]
         del owners.by_mid[mid]
     pairs = owners.by_sup.get(mid, None)
     if pairs is not None:
@@ -244,12 +247,13 @@ def _purge_tables():
     """The tables are a cache and are refilled; what a version bump decides
     is which compiled traces die with them."""
     if len(owners.tab) == 0 and len(owners.stab) == 0 \
-            and len(owners.smtab) == 0 \
+            and len(owners.smtab) == 0 and len(owners.atab) == 0 \
             and len(owners.rtab) == 0 and len(owners.ktab) == 0:
         return False
     owners.tab = {}
     owners.stab = {}
     owners.smtab = {}
+    owners.atab = {}
     owners.rtab = {}
     owners.ktab = {}
     owners.res = {}
@@ -451,6 +455,41 @@ def struct_member_index(klass, mid):
     return got
 
 
+ATTR_NONE = -1
+
+
+@elidable
+def _cruby_attr(klass, mid, version, nversion, cversion):
+    return owners.atab.get((klass, mid), IV_UNKNOWN)
+
+
+@dont_look_inside
+def _fill_cruby_attr(klass, mid):
+    got = owners.atab.get((klass, mid), IV_UNKNOWN)
+    if got != IV_UNKNOWN:
+        return got
+    writer = symbols.name_of(mid).endswith('=')
+    r = boot.attr_ivar(klass, rubycall.rid(mid), 1 if writer else 0)
+    got = ATTR_NONE
+    if r != 0:
+        ivar = rubycall.intern_rid(r if r > 0 else -r)
+        if ivar != rubycall.NO_MID:
+            got = ivar * 4 + (2 if r < 0 else 0) + (1 if writer else 0)
+    gcroots.register_class(klass)
+    owners.atab[(klass, mid)] = got
+    _note_key(owners.by_mid, mid, klass)
+    return got
+
+
+def cruby_attr(klass, mid):
+    """CRuby attr method: ivar mid * 4 + 2 if private + 1 if a writer."""
+    got = _cruby_attr(klass, mid, registry.version, name_version(mid),
+                      class_version(klass))
+    if got == IV_UNKNOWN:
+        got = _fill_cruby_attr(klass, mid)
+    return got
+
+
 @elidable
 def _super_owner(klass, owner, mid, version, nversion, cversion):
     return owners.stab.get((klass, owner, mid), OWNER_UNKNOWN)
@@ -638,6 +677,7 @@ def _forget_classes(n):
     _drop_pairs(owners.rtab, dead)
     _drop_pairs(owners.ktab, dead)
     _drop_pairs(struct_slots.tab, dead)
+    _drop_pairs(owners.atab, dead)
     skeys = []
     for skey in owners.stab:
         if skey[0] in dead:

@@ -150,6 +150,10 @@ def invoke(frame, w_ci, w_block=None):
     if v != value.Q_UNDEF:
         return v
     if entry is None:
+        if w_block is None:
+            v = _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, fcall)
+            if v != value.Q_UNDEF:
+                return v
         v = _method_missing(frame, klass, recv, recv_at, argc, mid, w_block,
                             w_ci.blockarg)
         if v != value.Q_UNDEF:
@@ -967,6 +971,26 @@ def _native_binop(recv, arg, mid):
     return value.Q_UNDEF
 
 
+def _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, fcall):
+    """CRuby's own attr_reader/writer: the ivar access, not a send out."""
+    if argc > 1 or helpers.bops.disabled or debug.state.enabled \
+            or value.is_immediate(recv):
+        return value.Q_UNDEF
+    got = dispatch.cruby_attr(klass, mid)
+    if got == dispatch.ATTR_NONE or argc != (got & 1) \
+            or (got & 2 and not fcall):
+        return value.Q_UNDEF
+    ivar = got >> 2
+    debug.count_native()
+    if argc == 0:
+        _drop(frame, recv_at)
+        return dispatch.ivar_get(recv, ivar)
+    v = frame.slots[recv_at + 1]
+    dispatch.ivar_set(recv, ivar, v)
+    _drop(frame, recv_at)
+    return v
+
+
 @unroll_safe
 def _attr_send(frame, entry, recv, recv_at, argc, w_block=None,
                kw_names=NO_KEYWORDS, kw_splat=False):
@@ -1504,6 +1528,10 @@ def _opt_send(frame, mid, argc):
             and dispatch.owner_of(klass, mid) == send_owners.comparable:
         # opt_lt and friends fall through here for a Comparable receiver.
         return _comparable_op(frame, mid, recv_at)
+    if entry is None:
+        v = _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, False)
+        if v != value.Q_UNDEF:
+            return v
     args = []
     i = 0
     while i < argc:
