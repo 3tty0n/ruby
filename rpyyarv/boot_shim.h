@@ -42,6 +42,9 @@ uintptr_t rpyyarv_toregexp(int opt, int n, const uintptr_t *parts,
 /* rb_funcallv under rb_protect; argv is copied to the machine stack first. */
 uintptr_t rpyyarv_funcallv_id(uintptr_t recv, uintptr_t mid, int argc,
                               const uintptr_t *argv, int *state);
+uintptr_t rpyyarv_funcall3_id(uintptr_t recv, uintptr_t mid, int argc,
+                              uintptr_t a0, uintptr_t a1, uintptr_t a2,
+                              int pub, int *state);
 uintptr_t rpyyarv_funcallv_id_blocking(uintptr_t recv, uintptr_t mid, int argc,
                                        const uintptr_t *argv, int *state);
 uintptr_t rpyyarv_funcallv(uintptr_t recv, const char *mid, int argc,

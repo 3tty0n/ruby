@@ -43,6 +43,10 @@ rb_funcallv_id_blocking = _ext(
     [VALUE, VALUE, rffi.INT, VALUEP, INTP], VALUE, reenters=True)
 
 
+rb_funcall3_id = _ext('rpyyarv_funcall3_id',
+                      [VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE, rffi.INT,
+                       INTP], VALUE, reenters=True)
+
 rb_funcallv_public_id = _ext('rpyyarv_funcallv_public_id',
                              [VALUE, VALUE, rffi.INT, VALUEP, INTP], VALUE,
                              reenters=True)
@@ -167,17 +171,20 @@ def funcallv(recv, rid, args, mid, public_only=False, blocking=False):
 
 
 def funcalln(recv, rid, a0, a1, a2, argc, mid, public_only=False):
-    """funcallv for argc <= 3, with no RPython list to allocate per send."""
+    """funcallv for argc <= 3, the args passed by value: no argv to fill."""
     nesting = _current_nesting()
-    argv = _enter_argv_at(nesting, argc)
-    if argc > 0:
-        argv[0] = rffi.cast(VALUE, a0)
-    if argc > 1:
-        argv[1] = rffi.cast(VALUE, a1)
-    if argc > 2:
-        argv[2] = rffi.cast(VALUE, a2)
-    return _funcallv_argv(nesting, argv, recv, rid, argc, mid, public_only,
-                          False)
+    state = _enter_status_at(nesting)
+    v = rb_funcall3_id(
+        rffi.cast(VALUE, recv), rffi.cast(VALUE, rid),
+        rffi.cast(rffi.INT, argc), rffi.cast(VALUE, a0),
+        rffi.cast(VALUE, a1), rffi.cast(VALUE, a2),
+        rffi.cast(rffi.INT, 1 if public_only else 0), state)
+    code = _leave_status_code_at(nesting, state)
+    if code == FOREIGN_TAG:
+        raise ForeignJump()
+    if code != 0:
+        _failed_mid(mid)
+    return rffi.cast(lltype.Signed, v)
 
 
 def _funcallv_argv(nesting, argv, recv, rid, argc, mid, public_only, blocking):

@@ -731,6 +731,37 @@ rpyyarv_funcallv_id(uintptr_t recv, uintptr_t mid, int argc,
     return (uintptr_t)r;
 }
 
+static VALUE
+funcallv_pub_body(VALUE argp)
+{
+    struct funcallv_args *a = (struct funcallv_args *)argp;
+    if (a->pub) return rb_funcallv_public(a->recv, a->mid, a->argc, a->argv);
+    return rb_funcallv(a->recv, a->mid, a->argc, a->argv);
+}
+
+/* argc <= 3 straight from registers: no argv pool on the RPython side. */
+uintptr_t
+rpyyarv_funcall3_id(uintptr_t recv, uintptr_t mid, int argc, uintptr_t a0,
+                    uintptr_t a1, uintptr_t a2, int pub, int *state)
+{
+    VALUE buf[3];
+    struct funcallv_args a;
+    VALUE r;
+    buf[0] = (VALUE)a0;
+    buf[1] = (VALUE)a1;
+    buf[2] = (VALUE)a2;
+    a.recv = (VALUE)recv;
+    a.mid = (ID)mid;
+    a.argc = argc;
+    a.argv = buf;
+    a.pub = pub;
+    *state = 0;
+    r = protect_send(funcallv_pub_body, (VALUE)&a, state);
+    absorb_unwind(state);
+    if (*state) return (uintptr_t)Qnil;
+    return (uintptr_t)r;
+}
+
 uintptr_t
 rpyyarv_funcallv_id_blocking(uintptr_t recv, uintptr_t mid, int argc,
                              const uintptr_t *argv, int *state)
