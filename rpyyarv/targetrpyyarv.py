@@ -43,7 +43,7 @@ def entry_point(argv):
         print '[rpyyarv] %s' % e.msg
         return 1
     if len(argv) < 2:
-        print 'usage: %s [--jit PARAM=VALUE,...] [--debug CHANNELS] [--delegate METHOD,...] [RUBY_OPTIONS] SCRIPT.rb' % argv[0]
+        print 'usage: %s [--jit PARAM=VALUE,...] [--debug CHANNELS] [--delegate[-direct] METHOD,...] [RUBY_OPTIONS] SCRIPT.rb' % argv[0]
         return 1
 
     iseqw, status = boot.boot(argv)

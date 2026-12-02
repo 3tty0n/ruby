@@ -41,8 +41,11 @@ class FakeCRuby(object):
     def intern_id(self, name):
         return self.names.setdefault(name, 2 * len(self.names) + 0x100)
 
+    def name_of(self, ident):
+        return [n for n, i in self.names.items() if i == ident][0]
+
     def call(self, recv, ident, argc, a0, a1, a2):
-        name = [n for n, i in self.names.items() if i == ident][0]
+        name = self.name_of(ident)
         args = [decode(a) for a in (a0, a1, a2)[:argc]]
         self.calls.append((name, decode(recv), args))
         if self.result is not None:
@@ -234,3 +237,80 @@ def test_a_method_cruby_did_not_evaluate_is_refused(cruby, ruby_program,
         ", which CRuby does not evaluate; define it in a file loaded with "
         "require_relative")
     assert cruby.calls == []
+
+
+class FakeYJIT(object):
+    """--delegate-direct's view of CRuby: entries it compiles and drops."""
+
+    def __init__(self, cruby):
+        self.cruby = cruby
+        self.compiled = []
+        self.current = {}
+        self.stale = False
+        self.give = None
+
+    def compile(self, recv, ident, argc, a0, a1, a2):
+        name = self.cruby.name_of(ident)
+        self.compiled.append(name)
+        if self.give is not None:
+            return self.give
+        self.current[name] = 0x1000 + 0x10 * len(self.compiled)
+        return self.current[name]
+
+    def run(self, address, recv, ident, argc, a0, a1, a2):
+        self.stale = address != self.current[self.cruby.name_of(ident)]
+        if self.stale:
+            return delegation.QUNDEF
+        return self.cruby.call(recv, ident, argc, a0, a1, a2)
+
+
+@pytest.fixture
+def yjit(cruby, monkeypatch):
+    fake = FakeYJIT(cruby)
+    monkeypatch.setattr(delegation.state, 'direct', True)
+    monkeypatch.setattr(delegation.state, 'entries', {})
+    monkeypatch.setattr(delegation, 'direct_compile', fake.compile)
+    monkeypatch.setattr(delegation, 'direct_run', fake.run)
+    monkeypatch.setattr(delegation, 'direct_stale', lambda: fake.stale)
+    return fake
+
+
+def test_direct_compiles_once_and_runs_the_registered_entry(yjit,
+                                                            ruby_program):
+    delegation.configure_direct('fib')
+    assert ruby_program(FIB + 'puts fib(10)\nputs fib(12)') == '55\n144\n'
+    assert yjit.compiled == ['fib']
+    assert yjit.cruby.calls == [('fib', 'main', [10]), ('fib', 'main', [12])]
+
+
+def test_direct_registers_again_when_cruby_drops_the_entry(yjit,
+                                                           ruby_program):
+    delegation.configure_direct('fib')
+    source = FIB + 'puts fib(10)\nfib(1)\nputs fib(12)'
+    original = yjit.run
+    dropped = []
+
+    def drop_after_two(address, *rest):
+        if len(yjit.cruby.calls) == 2 and not dropped:
+            dropped.append(yjit.current['fib'])
+            yjit.current['fib'] = 0x9990
+        return original(address, *rest)
+
+    delegation.direct_run = drop_after_two
+    assert ruby_program(source) == '55\n144\n'
+    assert yjit.compiled == ['fib', 'fib']
+    assert len(yjit.cruby.calls) == 3
+
+
+@pytest.mark.parametrize('give, msg', [
+    (0, "YJIT gave no entry for 'fib'; --delegate-direct needs --yjit"),
+    (1, "compiling 'fib' for --delegate-direct raised #<ZeroDivisionError: "
+        "divided by 0> on CRuby"),
+    (2, "--delegate-direct cannot run 'fib': CRuby's method is not defined "
+        "in Ruby or forwards its arguments with (...)"),
+])
+def test_direct_without_an_entry_stops(yjit, ruby_program, give, msg):
+    delegation.configure_direct('fib')
+    yjit.give = give
+    expect_refusal(ruby_program, FIB + 'fib(3)', msg)
+    assert yjit.cruby.calls == []

@@ -50,13 +50,24 @@ STATEFUL_CALLS = dict.fromkeys([
 
 
 class State(object):
-    _immutable_fields_ = ['main?']
+    _immutable_fields_ = ['main?', 'direct?']
 
     def __init__(self):
         self.mids = {}
         self.ids = {}
         self.main = 0
+        self.direct = False
+        self.entries = {}
         self.cruby_iseqs = {}
+
+
+class Entry(object):
+    """The YJIT entry registered for one method under --delegate-direct;
+    0 until the first call compiles it."""
+    _immutable_fields_ = ['address?']
+
+    def __init__(self):
+        self.address = 0
 
 
 state = State()
@@ -68,6 +79,11 @@ def configure(text):
             raise RPyYarvError(
                 '--delegate takes method names separated by commas')
         state.mids[symbols.intern(name)] = True
+
+
+def configure_direct(text):
+    configure(text)
+    state.direct = True
 
 
 def enabled():
@@ -136,7 +152,11 @@ def call(mid, w_recv, args_w, w_block):
     a0 = to_value(mid, args_w[0]) if argc > 0 else QNIL
     a1 = to_value(mid, args_w[1]) if argc > 1 else QNIL
     a2 = to_value(mid, args_w[2]) if argc > 2 else QNIL
-    v = call_cruby(to_value(mid, w_recv), cruby_id(mid), argc, a0, a1, a2)
+    recv = to_value(mid, w_recv)
+    if state.direct:
+        v = call_direct(mid, recv, argc, a0, a1, a2)
+    else:
+        v = call_cruby(recv, cruby_id(mid), argc, a0, a1, a2)
     if v == QUNDEF:
         raise UnsupportedOperation(
             "the delegated call to '%s' raised %s on CRuby; exceptions do "
@@ -185,6 +205,53 @@ def cruby_id(mid):
     return ident
 
 
+def call_direct(mid, recv, argc, a0, a1, a2):
+    """Runs the registered YJIT entry itself instead of rb_funcallv, and
+    registers a fresh one when CRuby has dropped it."""
+    ident = cruby_id(mid)
+    entry = entry_of(mid)
+    address = entry.address
+    if address == 0:
+        address = register(mid, entry, recv, ident, argc, a0, a1, a2)
+    v = direct_run(address, recv, ident, argc, a0, a1, a2)
+    if v == QUNDEF and direct_stale():
+        address = register(mid, entry, recv, ident, argc, a0, a1, a2)
+        v = direct_run(address, recv, ident, argc, a0, a1, a2)
+        if v == QUNDEF and direct_stale():
+            raise UnsupportedOperation(
+                "the YJIT entry of '%s' was dropped right after it was "
+                "compiled" % symbols.name_of(mid))
+    return v
+
+
+def register(mid, entry, recv, ident, argc, a0, a1, a2):
+    address = direct_compile(recv, ident, argc, a0, a1, a2)
+    if address == 1:
+        raise UnsupportedOperation(
+            "compiling '%s' for --delegate-direct raised %s on CRuby"
+            % (symbols.name_of(mid), error_message()))
+    if address == 2:
+        raise UnsupportedOperation(
+            "--delegate-direct cannot run '%s': CRuby's method is not "
+            "defined in Ruby or forwards its arguments with (...)"
+            % symbols.name_of(mid))
+    if address == 0:
+        raise UnsupportedOperation(
+            "YJIT gave no entry for '%s'; --delegate-direct needs --yjit"
+            % symbols.name_of(mid))
+    entry.address = address
+    return address
+
+
+@elidable
+def entry_of(mid):
+    entry = state.entries.get(mid, None)
+    if entry is None:
+        entry = Entry()
+        state.entries[mid] = entry
+    return entry
+
+
 def call_cruby(recv, ident, argc, a0, a1, a2):
     from rpyyarv import boot
     return boot.delegate_call(recv, ident, argc, a0, a1, a2)
@@ -198,3 +265,18 @@ def intern_id(name):
 def error_message():
     from rpyyarv import boot
     return boot.delegation_error()
+
+
+def direct_compile(recv, ident, argc, a0, a1, a2):
+    from rpyyarv import boot
+    return boot.direct_compile(recv, ident, argc, a0, a1, a2)
+
+
+def direct_run(address, recv, ident, argc, a0, a1, a2):
+    from rpyyarv import boot
+    return boot.direct_run(address, recv, ident, argc, a0, a1, a2)
+
+
+def direct_stale():
+    from rpyyarv import boot
+    return boot.direct_stale()

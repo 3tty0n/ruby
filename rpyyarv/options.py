@@ -10,7 +10,7 @@ def configure_options(argv, driver):
     while index < len(argv):
         option = argv[index]
         if (option != '--jit' and option != '--debug'
-                and option != '--delegate'):
+                and option != '--delegate' and option != '--delegate-direct'):
             break
         if index + 1 == len(argv):
             raise RPyYarvError(option + ' requires a parameter string')
@@ -21,6 +21,8 @@ def configure_options(argv, driver):
                            % (name, debug.CHANNELS))
         elif option == '--delegate':
             delegation.configure(text)
+        elif option == '--delegate-direct':
+            delegation.configure_direct(text)
         else:
             try:
                 set_user_param(driver, text)
