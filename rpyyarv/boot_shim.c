@@ -1412,13 +1412,6 @@ struct owner_args {
     ID    id;
 };
 
-uintptr_t
-rpyyarv_method_owner(uintptr_t klass, uintptr_t id)
-{
-    /* No such method, or klass is not a Module: Qnil, never an error. */
-    return (uintptr_t)rb_rpyyarv_method_owner((VALUE)klass, (ID)id);
-}
-
 struct super_args {
     VALUE klass;
     VALUE owner;
@@ -1542,15 +1535,6 @@ dir_of_body(VALUE argp)
     return rb_funcall(rb_cFile, rb_intern("dirname"), 1, real);
 }
 
-/* A `class << self` scope names no class variables (vm_get_cvar_base). */
-int
-rpyyarv_is_singleton_class(uintptr_t klass)
-{
-    VALUE k = (VALUE)klass;
-    if (SPECIAL_CONST_P(k) || !RB_TYPE_P(k, T_CLASS)) return 0;
-    return RTEST(rb_funcall(k, rb_intern("singleton_class?"), 0)) ? 1 : 0;
-}
-
 uintptr_t
 rpyyarv_dir_of(uintptr_t path)
 {
@@ -1609,84 +1593,6 @@ struct obj_args {
     VALUE c;
     ID    id;
 };
-
-static VALUE
-define_class_body(VALUE argp)
-{
-    struct obj_args *p = (struct obj_args *)argp;
-    return rb_define_class_id_under(p->a, p->id, p->b);
-}
-
-uintptr_t
-rpyyarv_define_class(uintptr_t cbase, uintptr_t id, uintptr_t super,
-                     int *state)
-{
-    struct obj_args a;
-    a.a = (VALUE)cbase;
-    a.b = (VALUE)super;
-    a.id = (ID)id;
-    *state = 0;
-    VALUE r = rb_protect(define_class_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-/* rb_define_module_id_under reopens an existing module, so no lookup. */
-static VALUE
-define_module_body(VALUE argp)
-{
-    struct obj_args *p = (struct obj_args *)argp;
-    return rb_define_module_id_under(p->a, p->id);
-}
-
-uintptr_t
-rpyyarv_define_module(uintptr_t cbase, uintptr_t id, int *state)
-{
-    struct obj_args a;
-    a.a = (VALUE)cbase;
-    a.id = (ID)id;
-    *state = 0;
-    VALUE r = rb_protect(define_module_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-static VALUE
-class_superclass_body(VALUE argp)
-{
-    struct obj_args *p = (struct obj_args *)argp;
-    return rb_class_superclass(p->a);
-}
-
-uintptr_t
-rpyyarv_class_superclass(uintptr_t klass, int *state)
-{
-    struct obj_args a;
-    a.a = (VALUE)klass;
-    *state = 0;
-    VALUE r = rb_protect(class_superclass_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-static VALUE
-singleton_class_body(VALUE argp)
-{
-    struct obj_args *p = (struct obj_args *)argp;
-    /* The receiver may have one and is unfrozen (vm_insnhelper.c:6035). */
-    return rb_singleton_class(p->a);
-}
-
-uintptr_t
-rpyyarv_singleton_class(uintptr_t obj, int *state)
-{
-    struct obj_args a;
-    a.a = (VALUE)obj;
-    *state = 0;
-    VALUE r = rb_protect(singleton_class_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
 
 static VALUE
 obj_alloc_body(VALUE argp)
@@ -3432,21 +3338,6 @@ rpyyarv_struct_alloc(uintptr_t klass)
         || RCLASS_SINGLETON_P(k) || !RCLASS_INITIALIZED_P(k))
         return (uintptr_t)Qundef;
     return (uintptr_t)rb_obj_alloc(k);
-}
-
-int
-rpyyarv_const_defined(uintptr_t klass, uintptr_t id, int inherit)
-{
-    /* 2 is vm_get_ev_const's cbase form: a hit on Object does not count. */
-    if (inherit == 2) return rb_const_defined_from((VALUE)klass, (ID)id) ? 1 : 0;
-    return (inherit ? rb_const_defined((VALUE)klass, (ID)id)
-                    : rb_const_defined_at((VALUE)klass, (ID)id)) ? 1 : 0;
-}
-
-int
-rpyyarv_method_defined(uintptr_t obj, uintptr_t id, int include_private)
-{
-    return rb_obj_respond_to((VALUE)obj, (ID)id, include_private) ? 1 : 0;
 }
 
 uintptr_t

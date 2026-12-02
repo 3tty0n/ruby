@@ -211,9 +211,6 @@ uintptr_t rpyyarv_str_concat(int n, const uintptr_t *parts);
 #define RPYYARV_NCLASS 14
 void rpyyarv_core_classes(uintptr_t *out);
 
-/* The module a class resolves an instance method through, or Qnil. */
-uintptr_t rpyyarv_method_owner(uintptr_t klass, uintptr_t id);
-
 /* The module `super` from owner's id reaches next along klass's chain. */
 uintptr_t rpyyarv_super_owner(uintptr_t klass, uintptr_t owner, uintptr_t id);
 
@@ -232,8 +229,6 @@ uintptr_t rpyyarv_current_receiver(void);
 /* dirname(realpath(path)), what __dir__ answers; Qundef without a realpath. */
 uintptr_t rpyyarv_dir_of(uintptr_t path);
 
-int rpyyarv_is_singleton_class(uintptr_t klass);
-
 /* String#<< of two Strings of one encoding; else Qundef (rb_str_concat). */
 uintptr_t rpyyarv_str_append(uintptr_t str, uintptr_t other);
 
@@ -244,12 +239,6 @@ uintptr_t rpyyarv_call_super(uintptr_t klass, uintptr_t owner, uintptr_t recv,
 
 void rpyyarv_float_layout(int *out);
 
-/* Class and object operations, each guarded by rb_protect. */
-uintptr_t rpyyarv_define_module(uintptr_t cbase, uintptr_t id, int *state);
-uintptr_t rpyyarv_define_class(uintptr_t cbase, uintptr_t id, uintptr_t super,
-                               int *state);
-uintptr_t rpyyarv_class_superclass(uintptr_t klass, int *state);
-uintptr_t rpyyarv_singleton_class(uintptr_t obj, int *state);
 uintptr_t rpyyarv_obj_alloc(uintptr_t klass, int *state);
 uintptr_t rpyyarv_obj_alloc_fast(uintptr_t klass);
 uintptr_t rpyyarv_alloc_default(uintptr_t klass);
@@ -404,8 +393,6 @@ long rpyyarv_struct_arity(uintptr_t klass);
 uintptr_t rpyyarv_struct_alloc(uintptr_t klass);
 uintptr_t rpyyarv_yield_values(int argc, const uintptr_t *argv, int kw,
                                int *state);
-int rpyyarv_const_defined(uintptr_t klass, uintptr_t id, int inherit);
-int rpyyarv_method_defined(uintptr_t obj, uintptr_t id, int include_private);
 uintptr_t rpyyarv_str_getbyte(uintptr_t str, uintptr_t index);
 uintptr_t rpyyarv_str_setbyte(uintptr_t str, uintptr_t index, uintptr_t value);
 
