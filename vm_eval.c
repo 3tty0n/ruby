@@ -1596,6 +1596,30 @@ rb_rpyyarv_call_with_proc_kw(VALUE obj, ID mid, int argc, const VALUE *argv,
     return rb_call(obj, mid, argc, argv, kw_splat ? CALL_FCALL_KW : CALL_FCALL);
 }
 
+// rb_protect that leaves $! as it found it on a normal return; one ec lookup.
+VALUE
+rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate)
+{
+    volatile VALUE result = Qnil;
+    volatile enum ruby_tag_type state;
+    rb_execution_context_t * volatile ec = GET_EC();
+    rb_control_frame_t *volatile cfp = ec->cfp;
+    volatile VALUE saved = ec->errinfo;
+
+    EC_PUSH_TAG(ec);
+    if ((state = EC_EXEC_TAG()) == TAG_NONE) {
+        result = (*proc)(data);
+    }
+    else {
+        rb_vm_rewind_cfp(ec, cfp);
+    }
+    EC_POP_TAG();
+
+    if (state == TAG_NONE) ec->errinfo = saved;
+    *pstate = state;
+    return result;
+}
+
 VALUE
 rb_block_call_kw(VALUE obj, ID mid, int argc, const VALUE * argv,
               rb_block_call_func_t bl_proc, VALUE data2, int kw_splat)

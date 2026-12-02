@@ -30,6 +30,7 @@ const void *rb_rpyyarv_def_iseq(const void *def);
 void rb_rpyyarv_set_fiber_hooks(const rb_rpyyarv_fiber_hooks_t *hooks);
 void rb_rpyyarv_fiber_kill_rethrow(void);
 VALUE rb_rpyyarv_frame_owner(void);
+VALUE rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate);
 const void *rb_rpyyarv_frame_method_def(void);
 int rb_rpyyarv_frame_bmethod(VALUE *owner_out, ID *mid_out, VALUE *proc_out);
 const void *rb_rpyyarv_method_def(VALUE klass, ID mid);

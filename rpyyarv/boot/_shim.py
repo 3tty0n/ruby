@@ -89,9 +89,9 @@ def _emit_c(name, params, ret, body, protect):
             % (impl, fields, impl, impl, impl, result))
         init = ''.join('    a.%s = (%s)%s;\n' % (n, _ARGS[k][1], n)
                        for k, n in params)
-        tail = ('    rb_protect(%s_body, (VALUE)&a, state);\n' % impl
+        tail = ('    rb_rpyyarv_protect(%s_body, (VALUE)&a, state);\n' % impl
                 if ret == 'void' else
-                '    VALUE r = rb_protect(%s_body, (VALUE)&a, state);\n'
+                '    VALUE r = rb_rpyyarv_protect(%s_body, (VALUE)&a, state);\n'
                 '    return *state ? (uintptr_t)Qnil : (uintptr_t)r;\n' % impl)
         _c_defs.append('%s\n{\n    struct %s_args a;\n%s    *state = 0;\n%s}\n'
                        % (proto, impl, init, tail))
@@ -140,7 +140,7 @@ def _make_caller(name, params, ret, fn, protect, fail_arg):
 @not_rpython
 def shim(name, sig, ret, body, protect=None, fail_arg=None, raw=False,
          reenters=True, gc=True, marks=None, releasegil=False):
-    """protect: failure label; the call then runs under rb_protect."""
+    """protect: failure label; the call then runs under rb_rpyyarv_protect."""
     assert protect is None or reenters, 'a protected call re-enters Ruby'
     params = _params(sig)
     _emit_c(name, params, ret, body, protect)
