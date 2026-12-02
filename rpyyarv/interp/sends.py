@@ -13,7 +13,7 @@ from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
 from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, raw_word, unroll_safe, we_are_jitted
 
-from rpyyarv.interp.consts_ids import ABS, ALIAS_METHOD, ALLOCATE, ARITY, ATTR_ACCESSOR, ATTR_READER, ATTR_WRITER, BACKTRACE_PRIM, BINDING, BLOCK_GIVEN, BUFFER, CALLEE_UNDERSCORE, CGI_CONST, CLASS_EVAL, CORE_ALIAS, CORE_GVAR_ALIAS, CORE_LAMBDA, CORE_UNDEF, DEFINE, DEFINE_METHOD, DEFINE_SINGLETON_METHOD, DIR_UNDERSCORE, EACH_SLICE, EACH_WITH_INDEX, ENC_FIND, EVAL, FIRST, FORCE_ENCODING, FREEZE, GETBYTE, HASH_COERCE, HASH_MERGE_BANG_KWD, HASH_MERGE_BANG_PTR, HASH_MERGE_KWD, HASH_MERGE_PTR, HASH_PAIRS_PRIM, INDEX, INITIALIZE, INSTANCE_EVAL, INSTANCE_EXEC, ITSELF, KERNEL_PROC, LAMBDA_P, LAST, MATCH, METHOD_MISSING, METHOD_UNDERSCORE, MODULE_EVAL, MODULE_FUNCTION, NEGATIVE_P, NEW, OFFSET, ORD, OWNER, PARAMETERS, PRIVATE, PRIVATE_CLASS_METHOD, PROTECTED, PUBLIC, PUBLIC_SEND, R1_COLLECT_PRIM, R1_STATS_PRIM, REMOVE_METHOD, REQUIRE_PRIM, REVERSE_EACH, RUBY2_KEYWORDS, SEND, SEND2, SETBYTE, SLICE, SOURCE_LOCATION, STEP, TO_A, TO_I, TO_INT, TO_SYM, UNDEF_METHOD, UNPACK1
+from rpyyarv.interp.consts_ids import ABS, ALIAS_METHOD, ALLOCATE, ARITY, ATTR_ACCESSOR, ATTR_READER, ATTR_WRITER, BACKTRACE_PRIM, BINDING, BLOCK_GIVEN, BUFFER, CALLEE_UNDERSCORE, CGI_CONST, CLASS_EVAL, CORE_ALIAS, CORE_GVAR_ALIAS, CORE_LAMBDA, CORE_UNDEF, CURRENT, DEFINE, DEFINE_METHOD, DEFINE_SINGLETON_METHOD, DIR_UNDERSCORE, EACH_SLICE, EACH_WITH_INDEX, ENC_FIND, EVAL, FIRST, FORCE_ENCODING, FREEZE, GETBYTE, HASH_COERCE, HASH_MERGE_BANG_KWD, HASH_MERGE_BANG_PTR, HASH_MERGE_KWD, HASH_MERGE_PTR, HASH_PAIRS_PRIM, INDEX, INITIALIZE, INSTANCE_EVAL, INSTANCE_EXEC, ITSELF, KERNEL_PROC, LAMBDA_P, LAST, MATCH, METHOD_MISSING, METHOD_UNDERSCORE, MODULE_EVAL, MODULE_FUNCTION, NEGATIVE_P, NEW, OFFSET, ORD, OWNER, PARAMETERS, PRIVATE, PRIVATE_CLASS_METHOD, PROTECTED, PUBLIC, PUBLIC_SEND, R1_COLLECT_PRIM, R1_STATS_PRIM, REMOVE_METHOD, REQUIRE_PRIM, REVERSE_EACH, RUBY2_KEYWORDS, SEND, SEND2, SETBYTE, SLICE, SOURCE_LOCATION, STEP, TO_A, TO_I, TO_INT, TO_SYM, UNDEF_METHOD, UNPACK1
 from rpyyarv.interp.args import NO_KEYWORDS, _arity_error, _kw_to_positional, _refuse_iseq, setup_params
 
 
@@ -27,6 +27,14 @@ def zero_arg_native(recv, klass, mid):
             send_owners.kernel:
         return boot.obj_freeze(recv)
     # Symbol#to_sym and Array#to_a answer with the receiver itself.
+    # Thread.current / Fiber.current on the classes, owners as at boot.
+    if mid == CURRENT and recv == send_owners.thread_class \
+            and dispatch.owner_of(klass, CURRENT) == \
+            send_owners.thread_current:
+        return boot.thread_current()
+    if mid == CURRENT and recv == send_owners.fiber_class \
+            and dispatch.owner_of(klass, CURRENT) == send_owners.fiber_current:
+        return boot.fiber_current()
     if mid == TO_SYM and klass == value.core_class(value.C_SYMBOL) \
             and dispatch.owner_of(klass, TO_SYM) == klass:
         return recv
@@ -780,7 +788,8 @@ class _SendOwners(object):
                           'data_class?',
                           'comparable?', 'class_allocate?',
                           'string_force_encoding?', 'string_unpack1?',
-                          'array_pack?']
+                          'array_pack?', 'thread_class?', 'thread_current?',
+                          'fiber_class?', 'fiber_current?']
 
     def __init__(self):
         self.kernel = 0
@@ -799,6 +808,10 @@ class _SendOwners(object):
         self.string_force_encoding = 0
         self.string_unpack1 = 0
         self.array_pack = 0
+        self.thread_class = 0
+        self.thread_current = 0
+        self.fiber_class = 0
+        self.fiber_current = 0
 
 
 # Kernel#send and BasicObject#__send__, so an override of either is seen.
@@ -914,6 +927,9 @@ def _native_binop(recv, arg, mid):
         if v != value.Q_UNDEF:
             return v
     if mid == helpers.INCLUDE_P:
+        v = helpers.str_include(recv, arg)
+        if v != value.Q_UNDEF:
+            return v
         return helpers.set_include(recv, arg)
     if mid == helpers.START_WITH_P:
         return helpers.str_start_with(recv, arg)
@@ -928,7 +944,12 @@ def _native_binop(recv, arg, mid):
     if mid == helpers.INDEX_MID:
         return helpers.str_index(recv, arg)
     if mid == helpers.MATCH_P:
+        if regexp_class.value != 0 and not value.is_immediate(recv) \
+                and raw_word(recv, value.KLASS_WORD) == regexp_class.value:
+            return helpers.reg_match_p(recv, arg, regexp_class.value)
         return helpers.str_match_p(recv, arg)
+    if mid == helpers.END_WITH_P:
+        return helpers.str_end_with(recv, arg)
     if mid == helpers.PUSH_MID:
         return helpers.ary_push_one(recv, arg)
     if mid == helpers.UNSHIFT_MID:

@@ -20,6 +20,13 @@ ractor_p = shim('ractor_p', 'VALUE v', 'bool',
 
 vm_core = shim('vm_core', '', 'VALUE', 'rb_mRubyVMFrozenCore')
 
+thread_current = shim('thread_current', '', 'VALUE', 'rb_thread_current()',
+                      reenters=False, gc=False)
+
+# The first ask makes the root Fiber, so it may allocate.
+fiber_current = shim('fiber_current', '', 'VALUE', 'rb_fiber_current()',
+                     reenters=False)
+
 # 4.0's core#hash_merge_ptr merges in place; f01bf185f6 made it copy.
 vmcore_merge_ptr_in_place = shim('vmcore_merge_ptr_in_place', '', 'bool', '''
     VALUE args[3] = { rb_hash_new(), ID2SYM(rb_intern("k")), Qnil };

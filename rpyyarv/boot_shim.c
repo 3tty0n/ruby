@@ -2470,6 +2470,18 @@ rpyyarv_str_start_with(uintptr_t str, uintptr_t prefix)
         ? (uintptr_t)Qtrue : (uintptr_t)Qfalse;
 }
 
+/* The encoding rb_enc_check picks for two Strings, NULL where it may raise. */
+static rb_encoding *
+str_pair_enc(VALUE s, VALUE t)
+{
+    rb_encoding *es = rb_enc_get(s), *et = rb_enc_get(t);
+    if (es == et) return es;
+    if (!rb_enc_asciicompat(es) || !rb_enc_asciicompat(et)) return NULL;
+    if (rb_enc_str_coderange(t) == ENC_CODERANGE_7BIT) return es;
+    if (rb_enc_str_coderange(s) == ENC_CODERANGE_7BIT) return et;
+    return NULL;
+}
+
 /* rb_check_to_array is internal; this is the same to_a conversion. */
 static VALUE
 check_to_array(VALUE v)
@@ -3527,7 +3539,10 @@ rpyyarv_str_match_p_fast(uintptr_t str, uintptr_t re)
     if (rb_enc_str_coderange(s) == ENC_CODERANGE_BROKEN)
         return (uintptr_t)Qundef;
     reg = RREGEXP_PTR(r);
-    if (reg->enc != rb_enc_get(s))
+    if (!reg) return (uintptr_t)Qundef;
+    /* rb_reg_prepare_enc keeps a US-ASCII pattern for a 7-bit String. */
+    if (reg->enc != rb_enc_get(s) && !(reg->enc == rb_usascii_encoding() &&
+            rb_enc_str_coderange(s) == ENC_CODERANGE_7BIT))
         return (uintptr_t)Qundef;
     rb_reg_timeout_p(reg, &end_time);
     if (end_time != RB_HRTIME_MAX)

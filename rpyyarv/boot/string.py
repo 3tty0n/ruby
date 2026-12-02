@@ -226,6 +226,53 @@ def str_char_at(string, idx):
     return rffi.cast(lltype.Signed, rb_str_char_at(_v(string), _v(idx)))
 
 
+# String/Symbol#end_with? of one String (string.c rb_str_end_with); Qundef
+# where rb_enc_check could raise.
+str_end_with = shim('str_end_with', 'VALUE str, VALUE suffix', 'VALUE', '''
+    VALUE s = SYMBOL_P(str) ? rb_sym2str(str) : str;
+    rb_encoding *enc;
+    const char *p, *e, *t;
+    long ls, lt;
+    if (!RB_TYPE_P(s, T_STRING) || !RB_TYPE_P(suffix, T_STRING)) return Qundef;
+    enc = str_pair_enc(s, suffix);
+    if (!enc) return Qundef;
+    lt = RSTRING_LEN(suffix);
+    ls = RSTRING_LEN(s);
+    if (lt == 0) return Qtrue;
+    if (ls < lt) return Qfalse;
+    p = RSTRING_PTR(s);
+    e = p + ls;
+    t = e - lt;
+    return RBOOL(at_char_boundary(p, t, e, enc) &&
+                 memcmp(t, RSTRING_PTR(suffix), lt) == 0);''',
+                    reenters=False)
+
+# String#include? of a String (string.c strseq_core); Qundef where it may raise.
+str_include = shim('str_include', 'VALUE str, VALUE sub', 'VALUE', '''
+    rb_encoding *enc;
+    const char *p, *e, *start, *h;
+    long len, pos;
+    if (!RB_TYPE_P(str, T_STRING) || !RB_TYPE_P(sub, T_STRING)) return Qundef;
+    enc = str_pair_enc(str, sub);
+    if (!enc) return Qundef;
+    if (rb_enc_str_coderange(sub) == ENC_CODERANGE_BROKEN) return Qfalse;
+    if (RSTRING_LEN(str) < RSTRING_LEN(sub)) return Qfalse;
+    if (RSTRING_LEN(sub) == 0) return Qtrue;
+    p = RSTRING_PTR(str);
+    e = p + RSTRING_LEN(str);
+    start = p;
+    len = RSTRING_LEN(str);
+    for (;;) {
+        pos = rb_memsearch(RSTRING_PTR(sub), RSTRING_LEN(sub), start, len, enc);
+        if (pos < 0) return Qfalse;
+        h = rb_enc_right_char_head(start, start + pos, e, enc);
+        if (h == start + pos) return Qtrue;
+        len -= h - start;
+        if (len <= 0) return Qfalse;
+        start = h;
+    }''', reenters=False)
+
+
 def str_start_with(string, prefix):
     return rffi.cast(lltype.Signed, rb_str_start_with(_v(string), _v(prefix)))
 

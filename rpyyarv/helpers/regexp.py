@@ -21,6 +21,17 @@ def str_match_p(recv, arg):
     return boot.str_match_p(recv, arg)
 
 
+def reg_match_p(recv, arg, regexp):
+    """Regexp#match? of a String: String#match?'s search, operands swapped."""
+    if bops.disabled or not value.is_plain_string(arg) \
+            or dispatch.owner_of(regexp, MATCH_P) != regexp:
+        return value.Q_UNDEF
+    v = boot.str_match_p_fast(arg, recv)
+    if v != value.Q_UNDEF:
+        return v
+    return boot.str_match_p(arg, recv)
+
+
 def str_gsub2(recv, pat, rep, mid):
     """gsub/sub(!): the shim rules out backref escapes and encoding mismatch."""
     if not value.is_plain_string(recv):

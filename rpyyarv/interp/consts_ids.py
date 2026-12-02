@@ -148,6 +148,7 @@ FREEZE = symbols.intern('freeze')
 
 
 TO_SYM = symbols.intern('to_sym')
+CURRENT = symbols.intern('current')
 
 
 TO_A = symbols.intern('to_a')

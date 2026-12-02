@@ -19,6 +19,33 @@ def str_to_s(recv):
     return recv
 
 
+END_WITH_P = symbols.intern('end_with?')
+
+
+def str_end_with(recv, suffix):
+    """String/Symbol#end_with? of one String; the shim refuses what raises."""
+    if bops.disabled or not value.is_plain_string(suffix):
+        return value.Q_UNDEF
+    klass = promote(value.class_of(recv))
+    if klass == value.core_class(value.C_SYMBOL):
+        owner = klass
+    elif value.is_plain_string(recv):
+        owner = value.core_class(value.C_STRING)
+    else:
+        return value.Q_UNDEF
+    if dispatch.owner_of(klass, END_WITH_P) != owner:
+        return value.Q_UNDEF
+    return boot.str_end_with(recv, suffix)
+
+
+def str_include(recv, sub):
+    """String#include? of a String; the shim refuses what may raise."""
+    if not value.is_plain_string(recv) or not value.is_plain_string(sub) \
+            or not _owned_by_core(recv, value.C_STRING, INCLUDE_P):
+        return value.Q_UNDEF
+    return boot.str_include(recv, sub)
+
+
 def str_start_with(recv, prefix):
     """String#start_with? with one String arg: a byte compare in the shim."""
     if not value.is_plain_string(recv) \

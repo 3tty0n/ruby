@@ -19,7 +19,7 @@ from rpyyarv.iseq import NO_BLOCK_ISEQ
 from rpyyarv.rlib import (JitDriver, clock_ns, dont_look_inside,
                           set_user_param)
 
-from rpyyarv.interp.consts_ids import BANG, TO_S, BINDING, ALLOCATE, DUP, EACH_SLICE, EACH_WITH_INDEX, EVAL, FORCE_ENCODING, GETBYTE, MATCH, SEND, SEND2, SETBYTE, STEP, SUCC, UNPACK1
+from rpyyarv.interp.consts_ids import BANG, CURRENT, TO_S, BINDING, ALLOCATE, DUP, EACH_SLICE, EACH_WITH_INDEX, EVAL, FORCE_ENCODING, GETBYTE, MATCH, SEND, SEND2, SETBYTE, STEP, SUCC, UNPACK1
 from rpyyarv.interp.cref import _cref_of
 
 PROXY_NAME = '__rpyyarv_block_param_proxy__'
@@ -145,6 +145,18 @@ def install():
         value.core_class(value.C_STRING), UNPACK1)
     send_owners.array_pack = dispatch.owner_of(
         value.core_class(value.C_ARRAY), helpers.PACK)
+    for name in ['Thread', 'Fiber']:
+        cls = dispatch.const_get(value.core_class(value.C_OBJECT),
+                                 symbols.intern(name))
+        owner = dispatch.owner_of(value.class_of(cls), CURRENT)
+        if owner == value.Q_NIL:
+            continue
+        if name == 'Thread':
+            send_owners.thread_class = cls
+            send_owners.thread_current = owner
+        else:
+            send_owners.fiber_class = cls
+            send_owners.fiber_current = owner
     send_owners.comparable = dispatch.const_get(
         value.core_class(value.C_OBJECT), symbols.intern('Comparable'))
     encodings.value = dispatch.const_get(
