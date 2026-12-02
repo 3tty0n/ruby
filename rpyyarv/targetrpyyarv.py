@@ -34,6 +34,8 @@ def load_file(path):
 
 
 kernel.load_file = load_file
+# Fixnums become W_SmallFixnum immediates (transparent.py)
+TAGGED_INTS = True
 
 
 def entry_point(argv):
