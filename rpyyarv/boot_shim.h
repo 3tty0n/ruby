@@ -77,17 +77,7 @@ int rb_rpyyarv_gc_hooks_run_p(void);
 
 const char *rpyyarv_inspect_cstr(uintptr_t obj);
 
-int rpyyarv_is_array(uintptr_t v);
 void rpyyarv_patch_method_equality(void);
-int rpyyarv_is_symbol(uintptr_t v);
-int rpyyarv_is_fixnum(uintptr_t v);
-int rpyyarv_is_string(uintptr_t v);
-int rpyyarv_is_hash(uintptr_t v);
-int rpyyarv_is_nil(uintptr_t v);
-int rpyyarv_is_true(uintptr_t v);
-int rpyyarv_is_false(uintptr_t v);
-
-long rpyyarv_num2long(uintptr_t v);
 
 /* Escaped VALUEs are invisible to the stack scan; a TypedData dmark marks. */
 void rpyyarv_gc_set_mark_hook(void (*fn)(void));
@@ -207,7 +197,6 @@ uintptr_t rpyyarv_call_super(uintptr_t klass, uintptr_t owner, uintptr_t recv,
 void rpyyarv_float_layout(int *out);
 
 uintptr_t rpyyarv_obj_alloc(uintptr_t klass, int *state);
-uintptr_t rpyyarv_obj_alloc_fast(uintptr_t klass);
 uintptr_t rpyyarv_alloc_default(uintptr_t klass);
 /* shape_iv_index: 1 found, 0 absent, -1 no fast path, allocating nothing. */
 /* Write barrier alone for a raw-word ivar store; wb_direct vouches for it. */
@@ -287,8 +276,6 @@ uintptr_t rpyyarv_hash_pairs(uintptr_t hash, int *state);
 uintptr_t rpyyarv_str_start_with(uintptr_t str, uintptr_t prefix);
 int rpyyarv_is_proc(uintptr_t v);
 
-int rpyyarv_is_class(uintptr_t v);
-
 /* rb_ec_get_errinfo (eval.c) falls back to ec->errinfo; `$!` must go there. */
 uintptr_t rpyyarv_swap_errinfo(uintptr_t v);
 
@@ -326,10 +313,7 @@ uintptr_t rpyyarv_bop_mask(int *count);
 #define RPYYARV_RANGE_EXCL 2
 uintptr_t rpyyarv_range_part(uintptr_t range, int which);
 int rpyyarv_struct_member_index(uintptr_t klass, uintptr_t id);
-uintptr_t rpyyarv_struct_get(uintptr_t obj, int index);
-void rpyyarv_struct_set(uintptr_t obj, int index, uintptr_t value);
 long rpyyarv_struct_arity(uintptr_t klass);
-uintptr_t rpyyarv_struct_alloc(uintptr_t klass);
 uintptr_t rpyyarv_yield_values(int argc, const uintptr_t *argv, int kw,
                                int *state);
 uintptr_t rpyyarv_str_getbyte(uintptr_t str, uintptr_t index);

@@ -5,43 +5,82 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 
 from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP,
                                 _enter_status, _leave_status, _failed)
+from rpyyarv.boot._shim import shim
+
+
+is_array = shim('is_array', 'VALUE v', 'bool', 'RB_TYPE_P(v, T_ARRAY)',
+                reenters=False, gc=False)
+
+is_symbol = shim('is_symbol', 'VALUE v', 'bool', 'SYMBOL_P(v)',
+                 reenters=False, gc=False)
+
+is_fixnum = shim('is_fixnum', 'VALUE v', 'bool', 'FIXNUM_P(v)',
+                 reenters=False, gc=False)
+
+is_string = shim('is_string', 'VALUE v', 'bool', 'RB_TYPE_P(v, T_STRING)',
+                 reenters=False, gc=False)
+
+is_hash = shim('is_hash', 'VALUE v', 'bool', 'RB_TYPE_P(v, T_HASH)',
+               reenters=False, gc=False)
+
+is_nil = shim('is_nil', 'VALUE v', 'bool', 'NIL_P(v)',
+              reenters=False, gc=False)
+
+is_true = shim('is_true', 'VALUE v', 'bool', 'v == Qtrue',
+               reenters=False, gc=False)
+
+is_false = shim('is_false', 'VALUE v', 'bool', 'v == Qfalse',
+                reenters=False, gc=False)
+
+is_class = shim('is_class', 'VALUE v', 'bool', '''
+    if (SPECIAL_CONST_P(v)) return 0;
+    return RB_TYPE_P(v, T_CLASS) || RB_TYPE_P(v, T_MODULE);''',
+                reenters=False, gc=False)
+
+num2long = shim('num2long', 'VALUE v', 'long', '''
+    if (!RB_INTEGER_TYPE_P(v)) return 0;
+    return NUM2LONG(v);''')
+
+# Unprotected: only a class dispatch.py defined, with Object's allocator.
+obj_alloc_fast = shim('obj_alloc_fast', 'VALUE klass', 'VALUE',
+                      'rb_obj_alloc(klass)', marks=True, reenters=False)
+
+struct_get = shim('struct_get', 'VALUE obj, int index', 'VALUE', '''
+    if (SPECIAL_CONST_P(obj) || !RB_TYPE_P(obj, T_STRUCT) ||
+        index < 0 || index >= RSTRUCT_LEN(obj)) return Qundef;
+    return RSTRUCT_GET(obj, index);''', reenters=False, gc=False)
+
+struct_set = shim('struct_set', 'VALUE obj, int index, VALUE v', 'void',
+                  'RSTRUCT_SET(obj, index, v)', reenters=False, gc=False)
+
+# Unprotected: only for a class struct_arity has already blessed.
+struct_alloc = shim('struct_alloc', 'VALUE klass', 'VALUE', '''
+    if (SPECIAL_CONST_P(klass) || !RB_TYPE_P(klass, T_CLASS)
+        || RCLASS_SINGLETON_P(klass) || !RCLASS_INITIALIZED_P(klass))
+        return Qundef;
+    return rb_obj_alloc(klass);''')
+
 
 
 rb_inspect_cstr = _ext('rpyyarv_inspect_cstr', [VALUE], rffi.CCHARP, reenters=True)
 
 
-rb_is_array = _ext('rpyyarv_is_array', [VALUE], rffi.INT,
-                   reenters=False, gc=False)
 
 
-rb_is_symbol = _ext('rpyyarv_is_symbol', [VALUE], rffi.INT,
-                    reenters=False, gc=False)
 
 
-rb_is_fixnum = _ext('rpyyarv_is_fixnum', [VALUE], rffi.INT,
-                    reenters=False, gc=False)
 
 
-rb_is_string = _ext('rpyyarv_is_string', [VALUE], rffi.INT,
-                    reenters=False, gc=False)
 
 
-rb_is_hash = _ext('rpyyarv_is_hash', [VALUE], rffi.INT,
-                  reenters=False, gc=False)
 
 
-rb_is_nil = _ext('rpyyarv_is_nil', [VALUE], rffi.INT, reenters=False, gc=False)
 
 
-rb_is_true = _ext('rpyyarv_is_true', [VALUE], rffi.INT,
-                  reenters=False, gc=False)
 
 
-rb_is_false = _ext('rpyyarv_is_false', [VALUE], rffi.INT,
-                   reenters=False, gc=False)
 
 
-rb_num2long = _ext('rpyyarv_num2long', [VALUE], rffi.LONG, reenters=True)
 
 
 rb_special_consts = _ext('rpyyarv_special_consts',
@@ -58,8 +97,6 @@ rb_obj_alloc = _ext('rpyyarv_obj_alloc', [VALUE, INTP], VALUE, marks=True,
                     reenters=False)
 
 
-rb_obj_alloc_fast = _ext('rpyyarv_obj_alloc_fast', [VALUE], VALUE, marks=True,
-                         reenters=False)
 
 
 rb_alloc_default = _ext('rpyyarv_alloc_default', [VALUE], VALUE, marks=True,
@@ -80,8 +117,6 @@ rb_object_layout = _ext('rpyyarv_object_layout', [rffi.LONGP], lltype.Void,
                         reenters=False, gc=False)
 
 
-rb_is_class = _ext('rpyyarv_is_class', [VALUE], rffi.INT,
-                   reenters=False, gc=False)
 
 
 rb_obj_is_kind_of = _ext('rpyyarv_obj_is_kind_of', [VALUE, VALUE, INTP],
@@ -105,15 +140,10 @@ rb_struct_arity = _ext('rpyyarv_struct_arity', [VALUE], rffi.LONG,
                        reenters=True)
 
 
-rb_struct_alloc_ = _ext('rpyyarv_struct_alloc', [VALUE], VALUE, reenters=True)
 
 
-rb_struct_get = _ext('rpyyarv_struct_get', [VALUE, rffi.INT], VALUE,
-                     reenters=False, gc=False)
 
 
-rb_struct_set = _ext('rpyyarv_struct_set', [VALUE, rffi.INT, VALUE],
-                     lltype.Void, reenters=False, gc=False)
 
 
 NCLASS = 14
@@ -124,42 +154,6 @@ def inspect(v):
     if not p:
         return '<inspect failed>'
     return rffi.charp2str(p)
-
-
-def is_array(v):
-    return rffi.cast(lltype.Signed, rb_is_array(_v(v))) != 0
-
-
-def is_symbol(v):
-    return rffi.cast(lltype.Signed, rb_is_symbol(_v(v))) != 0
-
-
-def is_fixnum(v):
-    return rffi.cast(lltype.Signed, rb_is_fixnum(_v(v))) != 0
-
-
-def is_string(v):
-    return rffi.cast(lltype.Signed, rb_is_string(_v(v))) != 0
-
-
-def is_hash(v):
-    return rffi.cast(lltype.Signed, rb_is_hash(_v(v))) != 0
-
-
-def is_nil(v):
-    return rffi.cast(lltype.Signed, rb_is_nil(_v(v))) != 0
-
-
-def is_true(v):
-    return rffi.cast(lltype.Signed, rb_is_true(_v(v))) != 0
-
-
-def is_false(v):
-    return rffi.cast(lltype.Signed, rb_is_false(_v(v))) != 0
-
-
-def num2long(v):
-    return rffi.cast(lltype.Signed, rb_num2long(_v(v)))
 
 
 def special_consts():
@@ -200,27 +194,9 @@ def struct_member_index(klass, rid):
                      rb_struct_member_index(_v(klass), _v(rid)))
 
 
-def struct_get(obj, index):
-    return rffi.cast(lltype.Signed,
-                     rb_struct_get(_v(obj), rffi.cast(rffi.INT, index)))
-
-
-def struct_set(obj, index, v):
-    rb_struct_set(_v(obj), rffi.cast(rffi.INT, index), _v(v))
-
-
 def struct_arity(klass):
     """Members of a positional Struct class, -1 otherwise; asked once."""
     return rffi.cast(lltype.Signed, rb_struct_arity(_v(klass)))
-
-
-def struct_alloc(klass):
-    """Unprotected: only for a class struct_arity has already blessed."""
-    return rffi.cast(lltype.Signed, rb_struct_alloc_(_v(klass)))
-
-
-def obj_alloc_fast(klass):
-    return rffi.cast(lltype.Signed, rb_obj_alloc_fast(_v(klass)))
 
 
 def alloc_default(klass):
@@ -289,10 +265,6 @@ def shape_add_ivar_slot(before, after, rid):
     if ok == 1:
         return slot
     return -1
-
-
-def is_class(v):
-    return rffi.cast(lltype.Signed, rb_is_class(_v(v))) != 0
 
 
 def obj_is_kind_of(obj, klass):

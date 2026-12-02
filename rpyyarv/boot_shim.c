@@ -980,14 +980,6 @@ rpyyarv_inspect_cstr(uintptr_t obj)
     return rb_string_value_cstr(&a.out);
 }
 
-int rpyyarv_is_array(uintptr_t v)  { return RB_TYPE_P((VALUE)v, T_ARRAY) ? 1 : 0; }
-int rpyyarv_is_symbol(uintptr_t v) { return SYMBOL_P((VALUE)v) ? 1 : 0; }
-int rpyyarv_is_fixnum(uintptr_t v) { return FIXNUM_P((VALUE)v) ? 1 : 0; }
-int rpyyarv_is_string(uintptr_t v) { return RB_TYPE_P((VALUE)v, T_STRING) ? 1 : 0; }
-int rpyyarv_is_hash(uintptr_t v)   { return RB_TYPE_P((VALUE)v, T_HASH) ? 1 : 0; }
-int rpyyarv_is_nil(uintptr_t v)    { return NIL_P((VALUE)v) ? 1 : 0; }
-int rpyyarv_is_true(uintptr_t v)   { return (VALUE)v == Qtrue ? 1 : 0; }
-int rpyyarv_is_false(uintptr_t v)  { return (VALUE)v == Qfalse ? 1 : 0; }
 
 static ID id_method_original_name;
 static ID id_method_original_eq;
@@ -1037,14 +1029,6 @@ rpyyarv_patch_method_equality(void)
     rb_define_method(klass, "==", rpyyarv_method_eq, 1);
     rb_define_method(klass, "eql?", rpyyarv_method_eql, 1);
     rb_define_method(klass, "hash", rpyyarv_method_hash, 0);
-}
-
-long
-rpyyarv_num2long(uintptr_t v)
-{
-    VALUE val = (VALUE)v;
-    if (!RB_INTEGER_TYPE_P(val)) return 0;
-    return NUM2LONG(val);
 }
 
 static void (*gc_mark_hook)(void);
@@ -1537,13 +1521,6 @@ rpyyarv_obj_alloc(uintptr_t klass, int *state)
     VALUE r = rb_protect(obj_alloc_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
-}
-
-/* No rb_protect: only classes dispatch.py defined, with Object's allocator. */
-uintptr_t
-rpyyarv_obj_alloc_fast(uintptr_t klass)
-{
-    return (uintptr_t)rb_obj_alloc((VALUE)klass);
 }
 
 /* Unprotected: Qundef unless every rb_obj_alloc raise is ruled out first. */
@@ -2338,14 +2315,6 @@ rpyyarv_proc_handle(uintptr_t v)
     return -1;
 }
 
-int
-rpyyarv_is_class(uintptr_t v)
-{
-    VALUE val = (VALUE)v;
-    if (SPECIAL_CONST_P(val)) return 0;
-    return (RB_TYPE_P(val, T_CLASS) || RB_TYPE_P(val, T_MODULE)) ? 1 : 0;
-}
-
 void
 rpyyarv_gc_register_mark_object(uintptr_t v)
 {
@@ -2873,21 +2842,6 @@ rpyyarv_struct_member_index(uintptr_t klass, uintptr_t id)
     return FIX2INT(out);
 }
 
-uintptr_t
-rpyyarv_struct_get(uintptr_t obj, int index)
-{
-    VALUE st = (VALUE)obj;
-    if (SPECIAL_CONST_P(st) || !RB_TYPE_P(st, T_STRUCT) ||
-        index < 0 || index >= RSTRUCT_LEN(st)) return (uintptr_t)Qundef;
-    return (uintptr_t)RSTRUCT_GET(st, index);
-}
-
-void
-rpyyarv_struct_set(uintptr_t obj, int index, uintptr_t val)
-{
-    RSTRUCT_SET((VALUE)obj, index, (VALUE)val);
-}
-
 static VALUE
 struct_arity_body(VALUE k)
 {
@@ -2919,17 +2873,6 @@ rpyyarv_struct_arity(uintptr_t klass)
     }
     if (!RB_INTEGER_TYPE_P(n)) return -1;
     return NUM2LONG(n);
-}
-
-/* Unprotected: only for a class rpyyarv_struct_arity has already blessed. */
-uintptr_t
-rpyyarv_struct_alloc(uintptr_t klass)
-{
-    VALUE k = (VALUE)klass;
-    if (SPECIAL_CONST_P(k) || !RB_TYPE_P(k, T_CLASS)
-        || RCLASS_SINGLETON_P(k) || !RCLASS_INITIALIZED_P(k))
-        return (uintptr_t)Qundef;
-    return (uintptr_t)rb_obj_alloc(k);
 }
 
 uintptr_t
