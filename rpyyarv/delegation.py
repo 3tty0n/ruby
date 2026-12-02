@@ -5,9 +5,13 @@ once it is hot. CRuby only knows methods it has evaluated itself, so while
 delegation is on, every file loaded with require_relative is evaluated by
 CRuby too, and a method named with --delegate must be defined in one of
 them. The two runtimes share no state, so such a file may not touch
-globals, instance or class variables, or define classes or constants, and
-only immutable values cross a call, copied: Integers, Floats, Symbols,
-frozen UTF-8 or binary Strings, nil, true, false and main.
+globals, instance or class variables, or define classes or constants.
+Immutable values cross a call by copy: Integers, Floats, Symbols, frozen
+UTF-8 or binary Strings, nil, true, false and main; a String a call returns
+is copied even when unfrozen. Any other object crosses as a proxy that
+sends every call back to the runtime owning it: a W_CRubyProxy here, an
+RPyYARV::Proxy on CRuby. Each side keeps the objects the other holds alive
+until the proxy is collected, so a cycle through both sides leaks.
 The check is static, so a method reached by a name computed at run time,
 as with send(name), escapes it.
 """
@@ -17,13 +21,16 @@ from rpyyarv import optable
 from rpyyarv import symbols
 from rpyyarv.error import RPyYarvError, UnsupportedOperation
 from rpyyarv.iseq import W_CallInfo, W_ISeq
+from rpyyarv.methods import W_CFunc, W_Method
+from rpyyarv.objects.base import W_Root
+from rpyyarv.objects.klass import W_Class, w_object_class
 from rpyyarv.objects.float import W_Float
 from rpyyarv.objects.main import W_Main
 from rpyyarv.objects.string import ENC_BINARY, ENC_UTF8, W_String
 from rpyyarv.objects.symbol import W_Symbol, newsymbol
 from rpyyarv.objects.transparent import (W_Bignum, W_Integer, newbig, newint,
                                          w_false, w_nil, w_true)
-from rpyyarv.rlib import elidable, rbigint
+from rpyyarv.rlib import FinalizerQueue, StackOverflow, elidable, rbigint
 
 # Special constants of a 64-bit CRuby with flonums (special_consts.h),
 # checked against the running libruby by init()
@@ -43,7 +50,13 @@ KIND_SYMBOL = 3
 KIND_STRING_UTF8 = 4
 KIND_STRING_BINARY = 5
 KIND_STRING_OTHER = 6
-KIND_STRING_MUTABLE = 7
+KIND_PROXY = 7
+KIND_UNFROZEN = 0x10
+
+# A callback's status (boot_shim.h)
+CALLBACK_OK = 0
+CALLBACK_NO_METHOD = 1
+CALLBACK_ERROR = 2
 
 STATEFUL = {
     insns.GETGLOBAL: 'a global variable',
@@ -64,7 +77,7 @@ STATEFUL_CALLS = dict.fromkeys([
 
 
 class State(object):
-    _immutable_fields_ = ['main?', 'direct?']
+    _immutable_fields_ = ['main?', 'direct?', 'callbacks?']
 
     def __init__(self):
         self.mids = {}
@@ -74,6 +87,13 @@ class State(object):
         self.direct = False
         self.entries = {}
         self.cruby_iseqs = {}
+        self.mids_by_id = {}
+        # RPyYARV objects that CRuby holds through an RPyYARV::Proxy
+        self.handles_w = []
+        self.free_handles = []
+        # Set by the first RPyYARV::Proxy: from then on CRuby may call back
+        self.callbacks = False
+        self.callback_error = ''
 
 
 class Entry(object):
@@ -126,6 +146,7 @@ def init():
     if main == 0:
         raise RPyYarvError('--delegate needs a 64-bit CRuby with flonums')
     state.main = main
+    boot.install_callback()
 
 
 def check_stateless(w_iseq, path):
@@ -156,6 +177,10 @@ def check_stateless(w_iseq, path):
 
 
 def call(mid, w_recv, args_w, w_block):
+    return cross(mid, w_recv, args_w, w_block, state.direct)
+
+
+def cross(mid, w_recv, args_w, w_block, direct):
     if w_block is not None:
         raise UnsupportedOperation("a delegated call to '%s' cannot pass a "
                                    "block yet" % symbols.name_of(mid))
@@ -168,7 +193,7 @@ def call(mid, w_recv, args_w, w_block):
     a1 = to_value(mid, args_w[1], 1) if argc > 1 else QNIL
     a2 = to_value(mid, args_w[2], 2) if argc > 2 else QNIL
     recv = to_value(mid, w_recv, RECV_SLOT)
-    if state.direct:
+    if direct:
         v = call_direct(mid, recv, argc, a0, a1, a2)
     else:
         v = call_cruby(recv, cruby_id(mid), argc, a0, a1, a2)
@@ -179,9 +204,10 @@ def call(mid, w_recv, args_w, w_block):
     return from_value(mid, v)
 
 
-def to_value(mid, w_value, slot):
+def to_value(mid, w_value, slot, result=False):
     """The VALUE for w_value; one made on CRuby's heap stays in slot until
-    the slot's next use."""
+    the slot's next use. A result, unlike an argument, may be an unfrozen
+    String, copied."""
     if isinstance(w_value, W_Integer):
         if not isinstance(w_value, W_Bignum):
             n = w_value.int_w()
@@ -199,23 +225,29 @@ def to_value(mid, w_value, slot):
     elif isinstance(w_value, W_Symbol):
         return cruby_sym(w_value.mid)
     elif isinstance(w_value, W_String):
-        if not w_value.frozen:
+        if not w_value.frozen and not result:
             raise UnsupportedOperation(
                 "a delegated call to '%s' cannot pass the unfrozen String "
                 "%s; only frozen Strings cross yet"
                 % (symbols.name_of(mid), w_value.repr()))
         return string_arg(slot, w_value.str_w(),
-                          int(w_value.encoding == ENC_BINARY))
+                          int(w_value.encoding == ENC_BINARY),
+                          int(w_value.frozen))
     elif isinstance(w_value, W_Main):
         return state.main
-    raise UnsupportedOperation(
-        "a delegated call to '%s' cannot pass %s; only Integers, Floats, "
-        "Symbols, frozen Strings, nil, true, false and main cross yet"
-        % (symbols.name_of(mid), w_value.repr()))
+    elif isinstance(w_value, W_CRubyProxy):
+        return held(w_value.index)
+    elif isinstance(w_value, W_Class) or isinstance(w_value, W_Method):
+        raise UnsupportedOperation(
+            "a delegated call to '%s' cannot pass %s; classes and methods "
+            "do not cross" % (symbols.name_of(mid), w_value.repr()))
+    state.callbacks = True
+    return proxy_arg(slot, new_handle(w_value))
 
 
 def from_value(mid, v):
-    """Copies v, which CRuby keeps alive until the next delegated call."""
+    """An immutable v copied, an RPyYARV::Proxy's object, or a proxy of any
+    other CRuby object. CRuby keeps v alive until the next delegated call."""
     if v & 1:
         return newint(v >> 1)
     if v == QNIL:
@@ -231,22 +263,122 @@ def from_value(mid, v):
         return newbig(rbigint.fromdecimalstr(integer_str(v)))
     if kind == KIND_SYMBOL:
         return newsymbol(symbols.intern(symbol_name(v)))
+    if kind == KIND_PROXY:
+        w_value = state.handles_w[proxy_handle(v)]
+        assert w_value is not None
+        return w_value
+    frozen = kind & KIND_UNFROZEN == 0
+    kind &= ~KIND_UNFROZEN
     if kind == KIND_STRING_UTF8:
-        return W_String(string_value(v), ENC_UTF8, frozen=True)
+        return W_String(string_value(v), ENC_UTF8, frozen)
     if kind == KIND_STRING_BINARY:
-        return W_String(string_value(v), ENC_BINARY, frozen=True)
+        return W_String(string_value(v), ENC_BINARY, frozen)
     if kind == KIND_STRING_OTHER:
         raise UnsupportedOperation(
             "the delegated call to '%s' returned a String in %s; only UTF-8, "
             "US-ASCII and binary Strings cross yet"
             % (symbols.name_of(mid), encoding_name(v)))
-    if kind == KIND_STRING_MUTABLE:
-        raise UnsupportedOperation(
-            "the delegated call to '%s' returned an unfrozen String; only "
-            "frozen Strings cross yet" % symbols.name_of(mid))
-    raise UnsupportedOperation(
-        "the delegated call to '%s' returned a mutable object, which cannot "
-        "cross yet" % symbols.name_of(mid))
+    w_proxy = W_CRubyProxy(hold(v))
+    cruby_proxies.register_finalizer(w_proxy)
+    return w_proxy
+
+
+def new_handle(w_value):
+    h = dropped_pop()
+    while h >= 0:
+        state.handles_w[h] = None
+        state.free_handles.append(h)
+        h = dropped_pop()
+    if len(state.free_handles) > 0:
+        h = state.free_handles.pop()
+        state.handles_w[h] = w_value
+        return h
+    state.handles_w.append(w_value)
+    return len(state.handles_w) - 1
+
+
+def callback(handle, ident, argc, args):
+    """CRuby's call of ident on the RPyYARV::Proxy of handle, as (status,
+    VALUE); argc -1 asks whether the object has the method. Nothing may
+    raise past here into C."""
+    try:
+        w_recv = state.handles_w[handle]
+        assert w_recv is not None
+        mid = mid_of(ident)
+        w_method = w_recv.lookup_class().find_method(mid)
+        if argc < 0:
+            return CALLBACK_OK, QTRUE if w_method is not None else QFALSE
+        if w_method is None:
+            return CALLBACK_NO_METHOD, QNIL
+        args_w = [from_value(mid, v) for v in args]
+        from rpyyarv import interp
+        w_result = interp.call_method(w_method, w_recv, args_w, None)
+        return CALLBACK_OK, to_value(mid, w_result, 0, result=True)
+    except UnsupportedOperation as e:
+        state.callback_error = e.msg
+    except RPyYarvError as e:
+        state.callback_error = e.msg
+    except StackOverflow:
+        state.callback_error = 'stack level too deep in RPyYARV'
+    return CALLBACK_ERROR, QNIL
+
+
+def mid_of(ident):
+    mid = state.mids_by_id.get(ident, -1)
+    if mid == -1:
+        mid = symbols.intern(symbol_name(id2sym(ident)))
+        state.mids_by_id[ident] = mid
+    return mid
+
+
+class W_CRubyProxy(W_Root):
+    """A CRuby object, sent every call; index is its place in the shim's
+    held Array, freed with this proxy."""
+    _immutable_fields_ = ['index']
+
+    def __init__(self, index):
+        self.index = index
+
+    def getclass(self):
+        return w_cruby_object_class
+
+    def lookup_method(self, mid):
+        return cruby_send(mid)
+
+    def repr(self):
+        return '#<CRuby object>'
+
+
+class W_CRubySend(W_CFunc):
+    def call(self, w_recv, args_w, w_block):
+        return cross(self.mid, w_recv, args_w, w_block, False)
+
+
+w_cruby_object_class = W_Class('CRubyObject', w_object_class)
+_sends = {}
+
+
+@elidable
+def cruby_send(mid):
+    w_send = _sends.get(mid, None)
+    if w_send is None:
+        w_send = W_CRubySend(mid, -1)
+        _sends[mid] = w_send
+    return w_send
+
+
+class CRubyProxies(FinalizerQueue):
+    Class = W_CRubyProxy
+
+    def finalizer_trigger(self):
+        while True:
+            w_proxy = self.next_dead()
+            if w_proxy is None:
+                break
+            release(w_proxy.index)
+
+
+cruby_proxies = CRubyProxies()
 
 
 @elidable
@@ -316,7 +448,8 @@ def cruby_sym(mid):
 
 def call_cruby(recv, ident, argc, a0, a1, a2):
     from rpyyarv import boot
-    return boot.delegate_call(recv, ident, argc, a0, a1, a2)
+    return boot.delegate_call(recv, ident, argc, a0, a1, a2,
+                              state.callbacks)
 
 
 def intern_id(name):
@@ -336,7 +469,8 @@ def direct_compile(recv, ident, argc, a0, a1, a2):
 
 def direct_run(address, recv, ident, argc, a0, a1, a2):
     from rpyyarv import boot
-    return boot.direct_run(address, recv, ident, argc, a0, a1, a2)
+    return boot.direct_run(address, recv, ident, argc, a0, a1, a2,
+                           state.callbacks)
 
 
 def direct_stale():
@@ -354,9 +488,9 @@ def integer_arg(slot, decimal):
     return boot.integer_arg(slot, decimal)
 
 
-def string_arg(slot, s, binary):
+def string_arg(slot, s, binary, frozen):
     from rpyyarv import boot
-    return boot.string_arg(slot, s, binary)
+    return boot.string_arg(slot, s, binary, frozen)
 
 
 def id2sym(ident):
@@ -392,3 +526,33 @@ def symbol_name(v):
 def encoding_name(v):
     from rpyyarv import boot
     return boot.encoding_name(v)
+
+
+def hold(v):
+    from rpyyarv import boot
+    return boot.hold(v)
+
+
+def held(index):
+    from rpyyarv import boot
+    return boot.held(index)
+
+
+def release(index):
+    from rpyyarv import boot
+    boot.release(index)
+
+
+def proxy_arg(slot, handle):
+    from rpyyarv import boot
+    return boot.proxy_arg(slot, handle)
+
+
+def proxy_handle(v):
+    from rpyyarv import boot
+    return boot.proxy_handle(v)
+
+
+def dropped_pop():
+    from rpyyarv import boot
+    return boot.dropped_pop()

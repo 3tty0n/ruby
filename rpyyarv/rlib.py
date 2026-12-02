@@ -13,6 +13,7 @@ try:
     from rpython.rlib.rbigint import rbigint
     from rpython.rlib.rstring import StringBuilder, assert_str0
     from rpython.rlib.rpath import rabspath, rjoin
+    from rpython.rlib.rgc import FinalizerQueue
 
     def float_repr(x):
         return formatd(x, 'r', 0)
@@ -203,6 +204,14 @@ except ImportError:
 
     def check_stack_overflow():
         pass
+
+    class FinalizerQueue(object):
+        # Untranslated, nothing is ever finalized
+        def register_finalizer(self, obj):
+            pass
+
+        def next_dead(self):
+            return None
 
     def set_user_param(driver, text):
         pass

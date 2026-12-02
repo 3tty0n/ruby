@@ -10,6 +10,7 @@ from rpyyarv import loader
 from rpyyarv import symbols
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.iseq import W_ISeq
+from rpyyarv.objects import klass
 from rpyyarv.objects.array import W_Array
 from rpyyarv.objects.float import W_Float
 from rpyyarv.objects.string import ENC_BINARY, ENC_UTF8, W_String
@@ -42,6 +43,13 @@ class Str(object):
         return 'Str(%r, %r, %r)' % (self.text, self.enc, self.frozen)
 
 
+class Proxy(object):
+    """An RPyYARV::Proxy."""
+
+    def __init__(self, handle):
+        self.handle = handle
+
+
 class FakeCRuby(object):
     """Runs a delegated call in Python and records what crossed. A heap
     VALUE lives in self.heap; one made for an argument is freed as soon as
@@ -55,8 +63,13 @@ class FakeCRuby(object):
         self.heap = {}
         self.allocated = 0
         self.slots = {}
+        self.held = []
+        self.dropped = []
 
     def new(self, obj):
+        for v, other in self.heap.items():
+            if other is obj and isinstance(obj, (list, dict, Proxy)):
+                return v
         v = 0x10000 + 8 * self.allocated
         self.allocated += 1
         self.heap[v] = obj
@@ -103,10 +116,60 @@ class FakeCRuby(object):
     def call(self, recv, ident, argc, a0, a1, a2):
         name = self.name_of(ident)
         args = [self.decode(a) for a in (a0, a1, a2)[:argc]]
-        self.calls.append((name, self.decode(recv), args))
+        w_recv = self.decode(recv)
+        self.calls.append((name, w_recv, args))
         if self.result is not None:
             return self.result
-        return self.encode(self.methods[name](*args))
+        if w_recv == 'main':
+            return self.encode(self.methods[name](*args))
+        return self.encode(getattr(self, 'list_' + name)(w_recv, *args))
+
+    def list_size(self, items):
+        return len(items)
+
+    def list_push(self, items, x):
+        items.append(x)
+        return items
+
+    def list_first(self, items):
+        return items[0]
+
+    def send(self, proxy, name, *args):
+        """CRuby calling name on an RPyYARV::Proxy."""
+        status, v = delegation.callback(proxy.handle, self.intern_id(name),
+                                        len(args),
+                                        [self.encode(a) for a in args])
+        if status == delegation.CALLBACK_NO_METHOD:
+            raise NameError(name)
+        if status == delegation.CALLBACK_ERROR:
+            raise RuntimeError(delegation.state.callback_error)
+        return self.decode(v)
+
+    def responds(self, proxy, name):
+        """respond_to_missing? on an RPyYARV::Proxy."""
+        status, v = delegation.callback(proxy.handle, self.intern_id(name),
+                                        -1, [])
+        assert status == delegation.CALLBACK_OK
+        return self.decode(v)
+
+    def hold(self, v):
+        self.held.append(v)
+        return len(self.held) - 1
+
+    def held_value(self, i):
+        return self.held[i]
+
+    def release(self, i):
+        self.held[i] = None
+
+    def proxy_arg(self, slot, handle):
+        return self.pin(slot, self.new(Proxy(handle)))
+
+    def proxy_handle(self, v):
+        return self.heap[v].handle
+
+    def dropped_pop(self):
+        return self.dropped.pop() if self.dropped else -1
 
     def float_arg(self, slot, x):
         return self.pin(slot, self.new(x))
@@ -117,9 +180,9 @@ class FakeCRuby(object):
             return (n << 1) | 1
         return self.pin(slot, self.new(n))
 
-    def string_arg(self, slot, text, binary):
+    def string_arg(self, slot, text, binary, frozen):
         return self.pin(slot, self.new(Str(text, 'BINARY' if binary
-                                           else 'UTF-8')))
+                                           else 'UTF-8', bool(frozen))))
 
     def id2sym(self, ident):
         return 2 * ident + 0x0c00
@@ -132,13 +195,14 @@ class FakeCRuby(object):
             return delegation.KIND_BIGNUM
         if isinstance(obj, Sym):
             return delegation.KIND_SYMBOL
+        if isinstance(obj, Proxy):
+            return delegation.KIND_PROXY
         if isinstance(obj, Str):
-            if not obj.frozen:
-                return delegation.KIND_STRING_MUTABLE
-            return {'UTF-8': delegation.KIND_STRING_UTF8,
+            kind = {'UTF-8': delegation.KIND_STRING_UTF8,
                     'US-ASCII': delegation.KIND_STRING_UTF8,
                     'BINARY': delegation.KIND_STRING_BINARY}.get(
                         obj.enc, delegation.KIND_STRING_OTHER)
+            return kind if obj.frozen else kind | delegation.KIND_UNFROZEN
         return 0
 
     def float_value(self, v):
@@ -152,6 +216,9 @@ class FakeCRuby(object):
 
     def symbol_name(self, v):
         return str(self.decode(v))
+
+    def id2sym_name(self, ident):
+        return self.name_of(ident)
 
     def encoding_name(self, v):
         return self.heap[v].enc
@@ -176,8 +243,14 @@ def cruby(monkeypatch):
     monkeypatch.setattr(delegation, 'intern_id', fake.intern_id)
     for name in ['float_arg', 'integer_arg', 'string_arg', 'id2sym',
                  'value_kind', 'float_value', 'integer_str', 'string_value',
-                 'symbol_name', 'encoding_name']:
+                 'symbol_name', 'encoding_name', 'hold', 'release',
+                 'proxy_arg', 'proxy_handle', 'dropped_pop']:
         monkeypatch.setattr(delegation, name, getattr(fake, name))
+    monkeypatch.setattr(delegation, 'held', fake.held_value)
+    monkeypatch.setattr(delegation.state, 'handles_w', [])
+    monkeypatch.setattr(delegation.state, 'free_handles', [])
+    monkeypatch.setattr(delegation.state, 'mids_by_id', {})
+    monkeypatch.setattr(delegation.state, 'callbacks', False)
     monkeypatch.setattr(delegation, 'error_message',
                         lambda: '#<ZeroDivisionError: divided by 0>')
     return fake
@@ -260,23 +333,27 @@ def test_a_bignum_result_inside_a_word_is_a_fixnum_again(cruby):
 
 
 @pytest.mark.parametrize('w_value', [
-    W_String('x'), W_Array([W_Fixnum(1)])])
-def test_mutable_values_are_refused(cruby, w_value):
+    W_String('x'), klass.w_object_class])
+def test_unfrozen_strings_and_classes_are_refused(cruby, w_value):
     with pytest.raises(UnsupportedOperation) as info:
         delegation.to_value(symbols.intern('fib'), w_value, 0)
     assert info.value.msg.startswith("a delegated call to 'fib' cannot pass")
+    assert not delegation.state.callbacks
 
 
-@pytest.mark.parametrize('obj, msg', [
-    (Str('x', frozen=False), 'returned an unfrozen String; only frozen '
-                             'Strings cross yet'),
-    (Str('x', 'Shift_JIS'), 'returned a String in Shift_JIS; only UTF-8, '
-                            'US-ASCII and binary Strings cross yet'),
-    ([1], 'returned a mutable object, which cannot cross yet')])
-def test_results_that_cannot_cross_are_refused(cruby, obj, msg):
+def test_an_unfrozen_string_result_is_copied_unfrozen(cruby):
+    w_back = delegation.from_value(symbols.intern('fib'),
+                                   cruby.new(Str('x', frozen=False)))
+    assert (w_back.str_w(), w_back.frozen) == ('x', False)
+
+
+def test_a_string_in_another_encoding_is_refused(cruby):
     with pytest.raises(UnsupportedOperation) as info:
-        delegation.from_value(symbols.intern('fib'), cruby.new(obj))
-    assert info.value.msg == "the delegated call to 'fib' " + msg
+        delegation.from_value(symbols.intern('fib'),
+                              cruby.new(Str('x', 'Shift_JIS')))
+    assert info.value.msg == ("the delegated call to 'fib' returned a String "
+                              "in Shift_JIS; only UTF-8, US-ASCII and binary "
+                              "Strings cross yet")
 
 
 def test_every_argument_is_alive_when_the_call_starts(cruby, ruby_program):
@@ -336,10 +413,11 @@ def test_more_than_three_arguments_are_refused(cruby, ruby_program):
 
 def test_a_result_that_cannot_cross_is_refused(cruby, ruby_program):
     delegation.configure('fib')
-    cruby.result = cruby.new([1])
+    cruby.result = cruby.new(Str('x', 'Shift_JIS'))
     expect_refusal(ruby_program, FIB + 'fib(3)',
-                   "the delegated call to 'fib' returned a mutable object, "
-                   "which cannot cross yet")
+                   "the delegated call to 'fib' returned a String in "
+                   "Shift_JIS; only UTF-8, US-ASCII and binary Strings cross "
+                   "yet")
 
 
 def test_an_exception_on_cruby_stops_the_program(cruby, ruby_program):
@@ -490,3 +568,101 @@ def test_direct_without_an_entry_stops(yjit, ruby_program, give, msg):
     yjit.give = give
     expect_refusal(ruby_program, FIB + 'fib(3)', msg)
     assert yjit.cruby.calls == []
+
+
+def test_a_cruby_object_crosses_as_a_proxy_that_sends_back(cruby,
+                                                           ruby_program):
+    delegation.configure('make')
+    items = []
+    cruby.methods['make'] = lambda: items
+    source = ('def make = []\n'
+              'a = make\na.push(1)\na.push(2.5)\nputs a.size\n'
+              'puts a.first')
+    assert ruby_program(source) == '2\n1\n'
+    assert items == [1, 2.5]
+    assert [c[0] for c in cruby.calls] == ['make', 'push', 'push', 'size',
+                                          'first']
+    assert not delegation.state.callbacks
+
+
+def test_a_cruby_proxy_goes_back_as_the_same_object(cruby, ruby_program):
+    delegation.configure('make,size_of')
+    items = [1, 2, 3]
+    cruby.methods['make'] = lambda: items
+    cruby.methods['size_of'] = lambda xs: len(xs) if xs is items else -1
+    source = 'def make = []\ndef size_of(a) = 0\nputs size_of(make)'
+    assert ruby_program(source) == '3\n'
+
+
+def test_a_cruby_proxy_frees_its_place_when_collected(cruby, monkeypatch):
+    w_proxy = delegation.from_value(symbols.intern('make'), cruby.new([1]))
+    assert cruby.held[w_proxy.index] is not None
+    dead = [w_proxy]
+    monkeypatch.setattr(delegation.cruby_proxies, 'next_dead',
+                        lambda: dead.pop() if dead else None)
+    delegation.cruby_proxies.finalizer_trigger()
+    assert cruby.held == [None]
+
+
+def test_an_rpyyarv_object_crosses_as_a_proxy_cruby_calls_back(
+        cruby, ruby_program):
+    delegation.configure('grow')
+    seen = []
+
+    def grow(proxy):
+        seen.append(cruby.send(proxy, 'length'))
+        cruby.send(proxy, 'push', 4.5)
+        seen.append(cruby.responds(proxy, 'push'))
+        return proxy
+
+    cruby.methods['grow'] = grow
+    source = ('def grow(a) = a\n'
+              'a = [1, 2]\nb = grow(a)\nputs a.length\nputs a[2]\n'
+              'puts a.equal?(b)')
+    assert ruby_program(source) == '3\n4.5\ntrue\n'
+    assert seen == [2, True]
+    assert delegation.state.callbacks
+
+
+def test_a_missing_method_in_a_callback_is_a_no_method(cruby, ruby_program):
+    delegation.configure('poke')
+
+    def poke(proxy):
+        assert cruby.responds(proxy, 'nope') is False
+        with pytest.raises(NameError):
+            cruby.send(proxy, 'nope')
+        return 1
+
+    cruby.methods['poke'] = poke
+    assert ruby_program('def poke(a) = a\nputs poke([])') == '1\n'
+
+
+def test_an_error_in_a_callback_does_not_escape_into_c(cruby, ruby_program):
+    delegation.configure('poke')
+
+    def poke(proxy):
+        with pytest.raises(RuntimeError) as info:
+            cruby.send(proxy, '[]', Str('x'))
+        return Str(str(info.value))
+
+    cruby.methods['poke'] = poke
+    out = ruby_program('def poke(a) = a\nputs poke([])')
+    assert out == 'not an integer\n'
+
+
+def test_a_callback_result_string_is_copied_unfrozen(cruby, ruby_program):
+    delegation.configure('show')
+    cruby.methods['show'] = lambda proxy: cruby.send(proxy, 'join', Str(','))
+    out = ruby_program('def show(a) = a\nputs show([1, 2])')
+    assert out == '1,2\n'
+
+
+def test_handles_cruby_dropped_are_reused(cruby):
+    mid = symbols.intern('f')
+    first = W_Array([])
+    v = delegation.to_value(mid, first, 0)
+    assert delegation.state.handles_w == [first]
+    cruby.dropped.append(cruby.proxy_handle(v))
+    second = W_Array([])
+    delegation.to_value(mid, second, 0)
+    assert delegation.state.handles_w == [second]
