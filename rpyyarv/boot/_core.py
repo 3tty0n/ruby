@@ -12,6 +12,7 @@ from rpython.translator.tool.cbuild import ExternalCompilationInfo
 from rpyyarv import host
 from rpyyarv import symbols
 from rpyyarv.error import RubyException
+from rpyyarv.rlib import gc_mark_state
 from rpyyarv.value import Q_NIL
 
 
@@ -131,7 +132,17 @@ def _ext(name, args, result, reenters=True, marks=None, releasegil=False,
         res = fn(*args)
         nocollect[0] -= 1
         return res
-    return func_with_new_name(call, name)
+
+    def call_unmarked(*args):
+        # Compiled as unable to collect: a mark inside must not allocate.
+        prev = gc_mark_state.may_allocate
+        gc_mark_state.may_allocate = False
+        nocollect[0] += 1
+        res = fn(*args)
+        nocollect[0] -= 1
+        gc_mark_state.may_allocate = prev
+        return res
+    return func_with_new_name(call if marks else call_unmarked, name)
 
 
 HANDLE_MARK_HOOK = lltype.Ptr(lltype.FuncType([lltype.Signed], lltype.Void))

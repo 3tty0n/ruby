@@ -193,22 +193,21 @@ def _backtrace():
     # Held: the strings below allocate, and an RPython list is no GC root.
     gcroots.hold(ary)
     try:
-        f = gcroots.state.top
         n = 0
         at = 0
-        while f is not None and n < MAX_BACKTRACE:
+        for f in gcroots.frames():
+            if n >= MAX_BACKTRACE:
+                break
             n += 1
             w_iseq = f.w_iseq
             path = w_iseq.path
             if path == COMPILED_PATH or path == '':
-                f = f.prev_frame
                 continue
             rubycall.ary_store(ary, at, boot.str_new(path))
             rubycall.ary_store(ary, at + 1,
                                value.int2fix(w_iseq.line_for(f.pc)))
             rubycall.ary_store(ary, at + 2, boot.str_new(w_iseq.name))
             at += 3
-            f = f.prev_frame
     finally:
         gcroots.release(ary)
     return ary

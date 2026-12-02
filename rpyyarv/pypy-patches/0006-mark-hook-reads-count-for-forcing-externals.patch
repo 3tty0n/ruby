@@ -1,0 +1,39 @@
+diff --git a/rpython/rlib/jit.py b/rpython/rlib/jit.py
+--- a/rpython/rlib/jit.py
++++ b/rpython/rlib/jit.py
+@@ -1468,3 +1468,14 @@
+         Counters.ncounters = len(names)
+ 
+ Counters._setup()
++
++
++# Embedder functions a forces_virtualizable external re-enters to mark
++# roots: the JIT's read/write analysis counts their reads as the call's,
++# so a store they must see is not left pending across the call.
++gc_mark_hooks = []
++
++
++def register_gc_mark_hook(func):
++    """NOT_RPYTHON"""
++    gc_mark_hooks.append(func)
+diff --git a/rpython/translator/backendopt/writeanalyze.py b/rpython/translator/backendopt/writeanalyze.py
+--- a/rpython/translator/backendopt/writeanalyze.py
++++ b/rpython/translator/backendopt/writeanalyze.py
+@@ -168,6 +168,17 @@
+             return self._gc_load_indexed_result(op)
+         return WriteAnalyzer.analyze_simple_operation(self, op, graphinfo)
+ 
++    def analyze_external_call(self, funcobj, seen=None):
++        result = WriteAnalyzer.analyze_external_call(self, funcobj, seen)
++        if getattr(funcobj, 'forces_virtualizable', False):
++            from rpython.rlib.jit import gc_mark_hooks
++            bk = self.translator.annotator.bookkeeper
++            for function in gc_mark_hooks:
++                for graph in bk.getdesc(function).getgraphs():
++                    result = self.join_two_results(
++                        result, self.analyze_direct_call(graph, seen))
++        return result
++
+     def _gc_load_indexed_result(self, op):
+         base_offset = op.args[3].value
+         effect = self._get_effect_for_offset(base_offset, prefix='read')

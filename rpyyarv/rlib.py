@@ -13,6 +13,8 @@ try:
     from rpython.rlib.jit import gc_mark_state
 except ImportError:
     gc_mark_state = _GCMarkState()
+# Cleared around calls compiled as unable to collect (boot._core._ext).
+gc_mark_state.may_allocate = True
 
 try:
     from rpython.rlib.jit import (

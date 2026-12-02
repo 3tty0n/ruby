@@ -242,15 +242,15 @@ def dump_frames(why):
         return
     from rpyyarv import gcroots
     note('frame chain (%s), innermost first:' % why)
-    f = gcroots.state.top
+    fs = gcroots.frames()
     i = 0
-    while f is not None and i < FRAME_DUMP_MAX:
+    while i < len(fs) and i < FRAME_DUMP_MAX:
+        f = fs[i]
         w = f.w_iseq
         write('  #%d %s at %s:%d\n'
               % (i, w.name, w.path, w.line_for(f.pc)))
-        f = f.prev_frame
         i += 1
-    if f is not None:
+    if i < len(fs):
         note('... more frames below')
 
 

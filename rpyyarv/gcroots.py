@@ -1,5 +1,7 @@
 """RPython objects CRuby's stack scan misses, for the shim's mark hook."""
 
+from rpython.rlib import jit
+
 from rpyyarv import boot
 from rpyyarv import debug
 from rpyyarv.error import errinfos
@@ -11,7 +13,7 @@ from rpyyarv.rlib import (clock_ns, dont_look_inside, gc_mark_state,
 
 class Registry(object):
     def __init__(self):
-        self.top = None         # innermost live Frame
+        self.top = None         # FrameLink of the innermost live Frame
         self.consts = []        # every loaded ISeq's constant pool
         self.pinned = []        # VALUEs built during load, before their pool
         self.classes = []       # classes RPyYARV defined, keys of the registry
@@ -111,14 +113,27 @@ def release(v):
         i -= 1
 
 
-def push_frame(frame):
-    frame.prev_frame = state.top
-    state.top = frame
+class FrameLink(object):
+    """Holds a vref, so an inlined Frame stays virtual (PyPy's topframeref)."""
+    _immutable_fields_ = ['vref', 'prev']
+    # vref_None lets vref() answer None, as a mark peek may.
+    vref = jit.vref_None
+
+    def __init__(self, vref, prev):
+        self.vref = vref
+        self.prev = prev
 
 
-def pop_frame(frame):
-    state.top = frame.prev_frame
-    frame.prev_frame = None
+def frames():
+    """The live Frames, innermost first; forces any still-virtual one."""
+    out = []
+    link = state.top
+    while link is not None:
+        f = link.vref()
+        if f is not None:
+            out.append(f)
+        link = link.prev
+    return out
 
 
 class _MarkTags(object):
@@ -338,10 +353,13 @@ def _mark_all():
     _mark_chain(state.top)
 
 
-def _mark_chain(f):
-    while f is not None:
-        _mark_frame(f)
-        f = f.prev_frame
+def _mark_chain(link):
+    # Marking, vref() rebuilds a virtual Frame as a copy (pypy-patches/0005).
+    while link is not None:
+        f = link.vref()
+        if f is not None:
+            _mark_frame(f)
+        link = link.prev
 
 
 def mark_suspended(f):
@@ -371,6 +389,11 @@ def root_inventory():
                len(state.pinned), len(state.held), len(state.forever),
                len(state.bmethods), cached,
                len(state.class_seen) - len(state.classes)))
+
+
+# What they read is what a GC-starting call reads (pypy-patches/0006).
+jit.register_gc_mark_hook(mark_roots)
+jit.register_gc_mark_hook(mark_handle)
 
 
 def install():

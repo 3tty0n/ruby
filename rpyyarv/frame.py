@@ -46,7 +46,6 @@ class Frame(object):
     block = None
     own_block = None
     defining_frame = None
-    prev_frame = None
     pending_kind = PENDING_NONE
     pending_value = 0
     pending_block = None

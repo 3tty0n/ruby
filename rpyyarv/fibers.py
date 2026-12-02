@@ -1,5 +1,6 @@
 """Every process-global stack is saved and restored at each switch."""
 
+from rpython.rlib import jit
 from rpython.rlib import rgc
 from rpython.rlib import rstack
 from rpython.rlib._stacklet_shadowstack import (STACKLET, alloc_stacklet,
@@ -187,6 +188,10 @@ def mark(key):
             gcroots.mark_suspended(st.top)
     finally:
         threading.leave_callback(acquired)
+
+
+jit.register_gc_mark_hook(mark)
+jit.register_gc_mark_hook(died)
 
 
 def install():
