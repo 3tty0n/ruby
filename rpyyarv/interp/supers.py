@@ -10,7 +10,7 @@ from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.rlib import promote, unroll_safe
 
-from rpyyarv.interp.consts_ids import INITIALIZE, METHOD_MISSING
+from rpyyarv.interp.consts_ids import METHOD_MISSING
 from rpyyarv.interp.args import NO_KEYWORDS, _kw_to_positional
 
 @unroll_safe
@@ -30,11 +30,6 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
                          kw_names=NO_KEYWORDS, w_block=None):
     """super onto a CRuby-owned method: the one after owner on klass's chain."""
     recv = frame.slots[recv_at]
-    if mid == INITIALIZE and len(args) == 0 \
-            and owner == value.core_class(value.C_BASIC_OBJECT) \
-            and helpers.basic_initialize_pristine():
-        _drop(frame, recv_at)
-        return value.Q_NIL
     if w_block is None and not kw_splat and len(kw_names) == 0 \
             and len(args) <= 2 and not helpers.bops.disabled:
         got = dispatch.cruby_attr(dispatch.super_owner(klass, owner, mid), mid)

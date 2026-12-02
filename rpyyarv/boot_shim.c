@@ -694,23 +694,48 @@ struct funcallv_args {
     ID    mid;
     int   argc;
     const VALUE *argv;
-    int   pub;
+    int   flags;
 };
 
+/* rb_funcallv is CALL_FCALL: it reaches private methods, a send must not. */
 static VALUE
 funcallv_body(VALUE argp)
 {
     struct funcallv_args *a = (struct funcallv_args *)argp;
+    int pub = a->flags & RPYYARV_CALL_PUBLIC;
+    if (a->flags & RPYYARV_CALL_KW)
+        return pub ? rb_funcallv_public_kw(a->recv, a->mid, a->argc, a->argv,
+                                           RB_PASS_KEYWORDS)
+                   : rb_funcallv_kw(a->recv, a->mid, a->argc, a->argv,
+                                    RB_PASS_KEYWORDS);
+    if (pub) return rb_funcallv_public(a->recv, a->mid, a->argc, a->argv);
     return rb_funcallv(a->recv, a->mid, a->argc, a->argv);
+}
+
+static uintptr_t
+funcallv_buf(VALUE recv, ID mid, int argc, const VALUE *buf, int flags,
+             int *state)
+{
+    struct funcallv_args a = { recv, mid, argc, buf, flags };
+    VALUE r;
+    if (flags & RPYYARV_CALL_BLOCKING) rpyyarv_gil_release();
+    *state = 0;
+    r = protect_send(funcallv_body, (VALUE)&a, state);
+    absorb_unwind(state);
+    if (flags & RPYYARV_CALL_BLOCKING) {
+        reacquire_rpython_gil();
+        collect_after_ractors();
+    }
+    if (*state) return (uintptr_t)Qnil;
+    return (uintptr_t)r;
 }
 
 uintptr_t
 rpyyarv_funcallv_id(uintptr_t recv, uintptr_t mid, int argc,
-                    const uintptr_t *argv, int *state)
+                    const uintptr_t *argv, int flags, int *state)
 {
     /* On the machine stack: scanned until rb_funcallv copies the args. */
     VALUE buf[RPYYARV_MAX_ARGC];
-    struct funcallv_args a;
     int i;
 
     if (argc < 0 || argc > RPYYARV_MAX_ARGC) {
@@ -718,150 +743,16 @@ rpyyarv_funcallv_id(uintptr_t recv, uintptr_t mid, int argc,
         return (uintptr_t)Qnil;
     }
     for (i = 0; i < argc; i++) buf[i] = (VALUE)argv[i];
-
-    a.recv = (VALUE)recv;
-    a.mid  = (ID)mid;
-    a.argc = argc;
-    a.argv = buf;
-
-    *state = 0;
-    VALUE r = protect_send(funcallv_body, (VALUE)&a, state);
-    absorb_unwind(state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-static VALUE
-funcallv_pub_body(VALUE argp)
-{
-    struct funcallv_args *a = (struct funcallv_args *)argp;
-    if (a->pub) return rb_funcallv_public(a->recv, a->mid, a->argc, a->argv);
-    return rb_funcallv(a->recv, a->mid, a->argc, a->argv);
+    return funcallv_buf((VALUE)recv, (ID)mid, argc, buf, flags, state);
 }
 
 /* argc <= 3 straight from registers: no argv pool on the RPython side. */
 uintptr_t
 rpyyarv_funcall3_id(uintptr_t recv, uintptr_t mid, int argc, uintptr_t a0,
-                    uintptr_t a1, uintptr_t a2, int pub, int *state)
+                    uintptr_t a1, uintptr_t a2, int flags, int *state)
 {
-    VALUE buf[3];
-    struct funcallv_args a;
-    VALUE r;
-    buf[0] = (VALUE)a0;
-    buf[1] = (VALUE)a1;
-    buf[2] = (VALUE)a2;
-    a.recv = (VALUE)recv;
-    a.mid = (ID)mid;
-    a.argc = argc;
-    a.argv = buf;
-    a.pub = pub;
-    *state = 0;
-    r = protect_send(funcallv_pub_body, (VALUE)&a, state);
-    absorb_unwind(state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-uintptr_t
-rpyyarv_funcallv_id_blocking(uintptr_t recv, uintptr_t mid, int argc,
-                             const uintptr_t *argv, int *state)
-{
-    rpyyarv_gil_release();
-    uintptr_t r = rpyyarv_funcallv_id(recv, mid, argc, argv, state);
-    reacquire_rpython_gil();
-    collect_after_ractors();
-    return r;
-}
-
-static VALUE
-funcallv_public_body(VALUE argp)
-{
-    struct funcallv_args *a = (struct funcallv_args *)argp;
-    return rb_funcallv_public(a->recv, a->mid, a->argc, a->argv);
-}
-
-/* rb_funcallv is CALL_FCALL: it reaches private methods, a send must not. */
-uintptr_t
-rpyyarv_funcallv_public_id(uintptr_t recv, uintptr_t mid, int argc,
-                           const uintptr_t *argv, int *state)
-{
-    VALUE buf[RPYYARV_MAX_ARGC];
-    struct funcallv_args a;
-    int i;
-
-    if (argc < 0 || argc > RPYYARV_MAX_ARGC) {
-        *state = -1;
-        return (uintptr_t)Qnil;
-    }
-    for (i = 0; i < argc; i++) buf[i] = (VALUE)argv[i];
-
-    a.recv = (VALUE)recv;
-    a.mid  = (ID)mid;
-    a.argc = argc;
-    a.argv = buf;
-
-    *state = 0;
-    VALUE r = protect_send(funcallv_public_body, (VALUE)&a, state);
-    absorb_unwind(state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-uintptr_t
-rpyyarv_funcallv_public_id_blocking(uintptr_t recv, uintptr_t mid, int argc,
-                                    const uintptr_t *argv, int *state)
-{
-    rpyyarv_gil_release();
-    uintptr_t r = rpyyarv_funcallv_public_id(recv, mid, argc, argv, state);
-    reacquire_rpython_gil();
-    collect_after_ractors();
-    return r;
-}
-
-static VALUE
-funcallv_kw_body(VALUE argp)
-{
-    struct funcallv_args *a = (struct funcallv_args *)argp;
-    if (a->pub)
-        return rb_funcallv_public_kw(a->recv, a->mid, a->argc, a->argv,
-                                     RB_PASS_KEYWORDS);
-    return rb_funcallv_kw(a->recv, a->mid, a->argc, a->argv, RB_PASS_KEYWORDS);
-}
-
-/* RB_PASS_KEYWORDS makes the callee unpack the last Hash as keywords. */
-uintptr_t
-rpyyarv_funcallv_kw_id(uintptr_t recv, uintptr_t mid, int argc,
-                       const uintptr_t *argv, int pub, int *state)
-{
-    VALUE buf[RPYYARV_MAX_ARGC];
-    struct funcallv_args a;
-    int i;
-
-    if (argc < 1 || argc > RPYYARV_MAX_ARGC) {
-        *state = -1;
-        return (uintptr_t)Qnil;
-    }
-    for (i = 0; i < argc; i++) buf[i] = (VALUE)argv[i];
-
-    a.recv = (VALUE)recv;
-    a.mid  = (ID)mid;
-    a.argc = argc;
-    a.argv = buf;
-    a.pub  = pub;
-
-    *state = 0;
-    VALUE r = protect_send(funcallv_kw_body, (VALUE)&a, state);
-    absorb_unwind(state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-uintptr_t
-rpyyarv_funcallv(uintptr_t recv, const char *mid, int argc,
-                 const uintptr_t *argv, int *state)
-{
-    return rpyyarv_funcallv_id(recv, (uintptr_t)rb_intern(mid), argc, argv,
-                               state);
+    VALUE buf[3] = { (VALUE)a0, (VALUE)a1, (VALUE)a2 };
+    return funcallv_buf((VALUE)recv, (ID)mid, argc, buf, flags, state);
 }
 
 uintptr_t
@@ -2757,7 +2648,6 @@ rpyyarv_bop_mask(int *count)
     BOP(rb_cInteger, "to_f");
     BOP(rb_cFloat, "to_f");
     BOP(rb_cSymbol, "name");
-    BOP(rb_cBasicObject, "initialize");
     BOP(rb_cString, "<<");
     BOP(rb_mKernel, "nil?");
     BOP(rb_cBasicObject, "instance_eval");
@@ -2768,9 +2658,6 @@ rpyyarv_bop_mask(int *count)
     BOP(rb_mKernel, "kind_of?");
     BOP(rb_mKernel, "is_a?");
     BOP(rb_cHash, "[]=");
-    BOP(rb_cHash, "key?");
-    BOP(rb_cHash, "has_key?");
-    BOP(rb_cSet, "include?");
     BOP(rb_cString, "===");
     BOP(rb_cString, "start_with?");
     BOP(rb_mKernel, "public_send");

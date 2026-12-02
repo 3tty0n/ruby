@@ -29,17 +29,6 @@ def instance_eval_pristine(mid):
     return _core_op(value.C_BASIC_OBJECT, B_BASIC_INSTANCE_EXEC, INSTANCE_EXEC)
 
 
-def basic_initialize_pristine():
-    """BasicObject#initialize is still rb_obj_dummy_initialize: no arg, nil."""
-    return _cruby_owns(B_BASIC_INITIALIZE)
-
-
-def basic_initialize(klass):
-    return (basic_initialize_pristine()
-            and dispatch.owner_of(klass, INITIALIZE)
-            == value.core_class(value.C_BASIC_OBJECT))
-
-
 def identity_op(recv, mid):
     """vm_opt_equality's second half: mid still resolves to BasicObject's."""
     if bops.disabled:

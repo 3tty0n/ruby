@@ -16,11 +16,12 @@ _shim._c_defs.append('static void *rpyyarv_native_funcs[%d];\n' % _MAX)
 
 
 @not_rpython
-def native(cls, mid, argc, body=None, guard=None, gc=True, variadic=False):
+def native(cls, mid, argc, body=None, guard=None, gc=True, variadic=False,
+           reenters=False):
     """The boot-time C function of cls#mid, or body, under guard.
 
-    body sees recv, a0..; Qundef falls back to a send.  Neither may raise
-    or run Ruby, and the block is never consulted: none is passed.
+    body sees recv, a0..; Qundef falls back to a send.  Neither may raise,
+    nor run Ruby unless reenters, and the block is never consulted.
     Without a body the function itself is called, variadic as (argc, argv,
     self).  Entries may repeat cls#mid for other argcs.  argc < 0 only
     names the definition, for a caller that compares entry numbers.
@@ -43,7 +44,7 @@ def native(cls, mid, argc, body=None, guard=None, gc=True, variadic=False):
         if guard is not None:
             body = 'if (!(%s)) return Qundef;\n    %s' % (guard, body)
         fn = shim('native_%d' % i, ', '.join('VALUE ' + n for n in names),
-                  'VALUE', body, reenters=False, gc=gc)
+                  'VALUE', body, reenters=reenters, gc=gc)
     _entries.append((cls, mid, argc, fn))
     return i
 
@@ -119,7 +120,8 @@ def finish():
     return ns['call']
 
 
-# A Hash key whose #hash and #eql? stay in C (hash.c any_hash, rb_any_cmp).
+# A probe whose #hash stays in C (hash.c any_hash); rb_any_cmp still
+# sends it #eql? (object.c rb_eql), which may run Ruby, so these reenter.
 _KEY = ('(SPECIAL_CONST_P(a0) || RB_TYPE_P(a0, T_SYMBOL) || '
         '(RB_TYPE_P(a0, T_STRING) && RBASIC_CLASS(a0) == rb_cString))')
 # Not frozen and not mid-iteration, where a new key raises (hash.c:1321).
@@ -128,15 +130,15 @@ _WRITABLE = ('!OBJ_FROZEN(recv) && ((RBASIC(recv)->flags >> RHASH_LEV_SHIFT)'
 
 # A miss falls back: the default may be a Proc or a Ruby #default.
 native('rb_cHash', '[]', 1, 'rb_hash_lookup2(recv, a0, Qundef)', guard=_KEY,
-       gc=False)
+       reenters=True)
 native('rb_cHash', '[]=', 2, '''
     rb_hash_aset(recv, a0, a1);
-    return a1;''', guard=_KEY + ' && ' + _WRITABLE)
+    return a1;''', guard=_KEY + ' && ' + _WRITABLE, reenters=True)
 native('rb_cHash', 'delete', 1, 'rb_hash_delete(recv, a0)',
-       guard=_KEY + ' && !OBJ_FROZEN(recv)', gc=False)
+       guard=_KEY + ' && !OBJ_FROZEN(recv)', reenters=True)
 native('rb_cHash', 'key?', 1,
        'rb_hash_lookup2(recv, a0, Qundef) == Qundef ? Qfalse : Qtrue',
-       guard=_KEY, gc=False)
+       guard=_KEY, reenters=True)
 native('rb_cHash', 'empty?', 0, gc=False)
 # rb_obj_dup minus the initialize_copy send, when that is the core one.
 native('rb_mKernel', 'dup', 0, '''
@@ -175,10 +177,12 @@ native('rb_singleton_class(rb_const_get(rb_cObject, rb_intern("Fiber")))',
        'current', 0)
 native('rb_cBasicObject', 'initialize', 0, '(void)recv, Qnil', gc=False)
 native('rb_cBasicObject', '==', 1, 'recv == a0 ? Qtrue : Qfalse', gc=False)
-native('rb_mKernel', 'freeze', 0, 'rb_obj_freeze(recv)',
-       guard='!SPECIAL_CONST_P(recv)')
+native('rb_mKernel', 'freeze', 0,
+       'SPECIAL_CONST_P(recv) ? recv : rb_obj_freeze(recv)')
 native('rb_cSet', 'include?', 1, 'rb_set_lookup(recv, a0) ? Qtrue : Qfalse',
-       guard=_KEY, gc=False)
+       guard=_KEY, reenters=True)
+# Not frozen, chilled (it warns) or STR_TMPLOCK-ed (FL_USER7): no raise.
+_MUTABLE = '!FL_ANY_RAW(recv, FL_FREEZE | FL_USER7 | STR_CHILLED)'
 native('rb_cString', 'getbyte', 1, '''
     long i = FIX2LONG(a0), len = RSTRING_LEN(recv);
     if (i < 0) i += len;
@@ -192,8 +196,7 @@ native('rb_cString', 'setbyte', 2, '''
     rb_str_modify(recv);
     RSTRING_PTR(recv)[i] = (char)(FIX2LONG(a1) & 0xff);
     ENC_CODERANGE_CLEAR(recv);
-    return a1;''', guard='FIXNUM_P(a0) && FIXNUM_P(a1) && '
-       '!OBJ_FROZEN(recv) && !CHILLED_STRING_P(recv)')
+    return a1;''', guard='FIXNUM_P(a0) && FIXNUM_P(a1) && ' + _MUTABLE)
 # Only between encodings of one unit width, so no broken-string raise.
 native('rb_cString', 'force_encoding', 1, '''
     int idx = rb_to_encoding_index(a0), old = ENCODING_GET(recv);
@@ -207,8 +210,7 @@ native('rb_cString', 'force_encoding', 1, '''
     if (!(ENC_CODERANGE(recv) == ENC_CODERANGE_7BIT && rb_enc_asciicompat(enc)))
         ENC_CODERANGE_CLEAR(recv);
     return recv;''',
-       guard='!FL_ANY_RAW(recv, FL_FREEZE | FL_USER7 | STR_CHILLED) && '
-       'rb_obj_is_kind_of(a0, rb_cEncoding)')
+       guard=_MUTABLE + ' && rb_obj_is_kind_of(a0, rb_cEncoding)')
 native('rb_cModule', '===', 1, gc=False)
 native('rb_cArray', 'none?', 0, '''
     long i;
@@ -233,8 +235,7 @@ native('rb_cArray', 'join', 1, _JOIN % ('ENCODING_GET(a0)', 'a0'),
 native('rb_cInteger', '>=', 1, guard='FIXNUM_P(a0) || RB_BIGNUM_TYPE_P(a0)',
        gc=False)
 _SAME_ENC = 'RB_TYPE_P(a0, T_STRING) && ENCODING_GET(recv) == ENCODING_GET(a0)'
-native('rb_cString', '<<', 1, guard='!OBJ_FROZEN(recv) && '
-       '!CHILLED_STRING_P(recv) && ' + _SAME_ENC)
+native('rb_cString', '<<', 1, guard=_MUTABLE + ' && ' + _SAME_ENC)
 native('rb_cString', 'chomp', 1, guard=_SAME_ENC, variadic=True)
 # Clocks that clock_gettime(2) always has, so no Errno raise.
 native('rb_singleton_class(rb_mProcess)', 'clock_gettime', 1,

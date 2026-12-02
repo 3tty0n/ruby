@@ -39,27 +39,16 @@ uintptr_t rpyyarv_toregexp(int opt, int n, const uintptr_t *parts,
 /* Largest argc rpyyarv_funcallv* copies onto the machine stack. */
 #define RPYYARV_MAX_ARGC 256
 
+#define RPYYARV_CALL_PUBLIC   1
+#define RPYYARV_CALL_KW       2  /* the last argument, a Hash, is keywords */
+#define RPYYARV_CALL_BLOCKING 4  /* the RPython GIL is released around it */
+
 /* rb_funcallv under rb_protect; argv is copied to the machine stack first. */
 uintptr_t rpyyarv_funcallv_id(uintptr_t recv, uintptr_t mid, int argc,
-                              const uintptr_t *argv, int *state);
+                              const uintptr_t *argv, int flags, int *state);
 uintptr_t rpyyarv_funcall3_id(uintptr_t recv, uintptr_t mid, int argc,
                               uintptr_t a0, uintptr_t a1, uintptr_t a2,
-                              int pub, int *state);
-uintptr_t rpyyarv_funcallv_id_blocking(uintptr_t recv, uintptr_t mid, int argc,
-                                       const uintptr_t *argv, int *state);
-uintptr_t rpyyarv_funcallv(uintptr_t recv, const char *mid, int argc,
-                           const uintptr_t *argv, int *state);
-
-uintptr_t rpyyarv_funcallv_public_id(uintptr_t recv, uintptr_t mid, int argc,
-                                     const uintptr_t *argv, int *state);
-uintptr_t rpyyarv_funcallv_public_id_blocking(uintptr_t recv, uintptr_t mid,
-                                              int argc,
-                                              const uintptr_t *argv,
-                                              int *state);
-
-/* The last argument must be a Hash; it reaches the callee as keywords. */
-uintptr_t rpyyarv_funcallv_kw_id(uintptr_t recv, uintptr_t mid, int argc,
-                                 const uintptr_t *argv, int pub, int *state);
+                              int flags, int *state);
 
 /* The toplevel `main`, pinned on first use. */
 uintptr_t rpyyarv_top_self(void);

@@ -34,34 +34,16 @@ kw_hash_dup = shim('kw_hash_dup', 'VALUE v', 'VALUE', '''
 rb_call0 = _ext('rpyyarv_call0', [VALUE, rffi.CCHARP, INTP], VALUE, reenters=True)
 
 
+# flags: boot_shim.h RPYYARV_CALL_{PUBLIC,KW,BLOCKING}.
+CALL_PUBLIC, CALL_KW, CALL_BLOCKING = 1, 2, 4
 rb_funcallv_id = _ext('rpyyarv_funcallv_id',
-                      [VALUE, VALUE, rffi.INT, VALUEP, INTP], VALUE, reenters=True)
-
-
-rb_funcallv_id_blocking = _ext(
-    'rpyyarv_funcallv_id_blocking',
-    [VALUE, VALUE, rffi.INT, VALUEP, INTP], VALUE, reenters=True)
+                      [VALUE, VALUE, rffi.INT, VALUEP, rffi.INT, INTP], VALUE,
+                      reenters=True)
 
 
 rb_funcall3_id = _ext('rpyyarv_funcall3_id',
                       [VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE, rffi.INT,
                        INTP], VALUE, reenters=True)
-
-rb_funcallv_public_id = _ext('rpyyarv_funcallv_public_id',
-                             [VALUE, VALUE, rffi.INT, VALUEP, INTP], VALUE,
-                             reenters=True)
-
-
-rb_funcallv_public_id_blocking = _ext(
-    'rpyyarv_funcallv_public_id_blocking',
-    [VALUE, VALUE, rffi.INT, VALUEP, INTP], VALUE, reenters=True,
-    releasegil=False)
-
-
-rb_funcallv_kw_id = _ext('rpyyarv_funcallv_kw_id',
-                         [VALUE, VALUE, rffi.INT, VALUEP, rffi.INT, INTP],
-                         VALUE, reenters=True)
-
 
 rb_set_block_callback = _ext('rpyyarv_set_block_callback', [BLOCK_HOOK],
                              lltype.Void, reenters=False)
@@ -157,6 +139,20 @@ def call0(recv, mid):
 
 def funcallv(recv, rid, args, mid, public_only=False, blocking=False):
     """public_only picks rb_funcallv_public, which honours visibility."""
+    flags = CALL_PUBLIC if public_only else 0
+    return _funcallv(recv, rid, args, mid,
+                     flags | (CALL_BLOCKING if blocking else 0))
+
+
+def funcallv_kw(recv, rid, args, mid, public_only=False):
+    """args[-1] must be a Hash; it reaches the callee as keywords."""
+    if len(args) < 1:
+        raise RubyError(symbols.name_of(mid))
+    return _funcallv(recv, rid, args, mid,
+                     CALL_KW | (CALL_PUBLIC if public_only else 0))
+
+
+def _funcallv(recv, rid, args, mid, flags):
     argc = len(args)
     if argc > MAX_ARGC:
         raise RubyError(symbols.name_of(mid))
@@ -166,8 +162,17 @@ def funcallv(recv, rid, args, mid, public_only=False, blocking=False):
     while i < argc:
         argv[i] = rffi.cast(VALUE, args[i])
         i += 1
-    return _funcallv_argv(nesting, argv, recv, rid, argc, mid, public_only,
-                          blocking)
+    state = _enter_status_at(nesting)
+    v = rb_funcallv_id(rffi.cast(VALUE, recv), rffi.cast(VALUE, rid),
+                       rffi.cast(rffi.INT, argc), argv,
+                       rffi.cast(rffi.INT, flags), state)
+    code = _leave_status_code_at(nesting, state)
+    _leave_argv_at(nesting, argv)
+    if code == FOREIGN_TAG:
+        raise ForeignJump()
+    if code != 0:
+        _failed_mid(mid)
+    return rffi.cast(lltype.Signed, v)
 
 
 def funcalln(recv, rid, a0, a1, a2, argc, mid, public_only=False):
@@ -178,61 +183,13 @@ def funcalln(recv, rid, a0, a1, a2, argc, mid, public_only=False):
         rffi.cast(VALUE, recv), rffi.cast(VALUE, rid),
         rffi.cast(rffi.INT, argc), rffi.cast(VALUE, a0),
         rffi.cast(VALUE, a1), rffi.cast(VALUE, a2),
-        rffi.cast(rffi.INT, 1 if public_only else 0), state)
+        rffi.cast(rffi.INT, CALL_PUBLIC if public_only else 0), state)
     code = _leave_status_code_at(nesting, state)
     if code == FOREIGN_TAG:
         raise ForeignJump()
     if code != 0:
         _failed_mid(mid)
     return rffi.cast(lltype.Signed, v)
-
-
-def _funcallv_argv(nesting, argv, recv, rid, argc, mid, public_only, blocking):
-    state = _enter_status_at(nesting)
-    if public_only:
-        fn = (rb_funcallv_public_id_blocking if blocking
-              else rb_funcallv_public_id)
-        v = fn(
-            rffi.cast(VALUE, recv), rffi.cast(VALUE, rid),
-            rffi.cast(rffi.INT, argc), argv, state)
-    else:
-        fn = rb_funcallv_id_blocking if blocking else rb_funcallv_id
-        v = fn(
-            rffi.cast(VALUE, recv), rffi.cast(VALUE, rid),
-            rffi.cast(rffi.INT, argc), argv, state)
-    code = _leave_status_code_at(nesting, state)
-    ret = rffi.cast(lltype.Signed, v)
-    _leave_argv_at(nesting, argv)
-    if code == FOREIGN_TAG:
-        raise ForeignJump()
-    if code != 0:
-        _failed_mid(mid)
-    return ret
-
-
-def funcallv_kw(recv, rid, args, mid, public_only=False):
-    """args[-1] must be a Hash; it reaches the callee as keywords."""
-    argc = len(args)
-    if argc > MAX_ARGC or argc < 1:
-        raise RubyError(symbols.name_of(mid))
-    argv = _enter_argv(argc)
-    i = 0
-    while i < argc:
-        argv[i] = rffi.cast(VALUE, args[i])
-        i += 1
-    state = _enter_status()
-    v = rb_funcallv_kw_id(
-        rffi.cast(VALUE, recv), rffi.cast(VALUE, rid),
-        rffi.cast(rffi.INT, argc), argv,
-        rffi.cast(rffi.INT, 1 if public_only else 0), state)
-    code = _leave_status_code(state)
-    ret = rffi.cast(lltype.Signed, v)
-    _leave_argv(argv)
-    if code == FOREIGN_TAG:
-        raise ForeignJump()
-    if code != 0:
-        _failed_mid(mid)
-    return ret
 
 
 def call_with_proc(recv, rid, args, proc, mid, kw=False):

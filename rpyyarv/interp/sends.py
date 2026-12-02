@@ -412,12 +412,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             and _attr_name(frame.slots[recv_at + 1]) != '':
         # CRuby's send never learns RPyYARV's module_function pragma.
         return _define_bmethod_modfunc(frame, mid, recv, recv_at, w_block)
-    if mid == INITIALIZE and argc == 0 and entry is None and w_block is None \
-            and helpers.basic_initialize(klass):
-        # rb_obj_dummy_initialize: no argument, no effect, nil (object.c:118).
-        _drop(frame, recv_at)
-        debug.count_native()
-        return value.Q_NIL
     if mid == BLOCK_GIVEN and fcall and argc == 0:
         # rb_funcallv would give rb_f_block_given_p a CRuby caller (vm.c:1862).
         _drop(frame, recv_at)
