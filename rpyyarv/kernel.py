@@ -357,34 +357,49 @@ class W_BlockGiven(W_FrameFunc):
 
 class W_RequireRelative(W_FrameFunc):
     def call_from(self, frame, iseq, args_w):
-        from rpyyarv import interp
-        from rpyyarv.frame import Frame
         base = iseq.path
         w_feature = args_w[0]
         if base == '':
             raise UnsupportedOperation('cannot infer basepath')
         feature = path_string(w_feature)
         assert_str0(feature)
-        path = rabspath(rjoin(dirname_of(base), feature))
-        if path.endswith('.so') or path.endswith('.o'):
+        return require_path(rabspath(rjoin(dirname_of(base), feature)))
+
+
+def require_path(path):
+    from rpyyarv import interp
+    from rpyyarv.frame import Frame
+    if path.endswith('.so') or path.endswith('.o'):
+        raise UnsupportedOperation(
+            'requiring an extension library is not supported')
+    key = path if path.endswith('.rb') else path + '.rb'
+    if key in loaded_features:
+        return w_false
+    try:
+        os.stat(key)
+    except OSError:
+        raise UnsupportedOperation('cannot load such file -- %s' % path)
+    loaded_features[key] = True
+    w_iseq = load_file(key)
+    top = Frame(w_iseq)
+    try:
+        interp.execute(w_iseq, top)
+    except interp.BlockReturn as e:
+        if e.home is not top:
+            raise
+    return w_true
+
+
+class W_Require(W_CFunc):
+    def call(self, w_recv, args_w, w_block):
+        feature = path_string(args_w[0])
+        assert_str0(feature)
+        if not (feature.startswith('/') or feature.startswith('./') or
+                feature.startswith('../')):
             raise UnsupportedOperation(
-                'require_relative of an extension library is not supported')
-        key = path if path.endswith('.rb') else path + '.rb'
-        if key in loaded_features:
-            return w_false
-        try:
-            os.stat(key)
-        except OSError:
-            raise UnsupportedOperation('cannot load such file -- %s' % path)
-        loaded_features[key] = True
-        w_iseq = load_file(key)
-        top = Frame(w_iseq)
-        try:
-            interp.execute(w_iseq, top)
-        except interp.BlockReturn as e:
-            if e.home is not top:
-                raise
-        return w_true
+                'require of %s searches $LOAD_PATH, which is not supported '
+                'yet' % feature)
+        return require_path(rabspath(feature))
 
 
 def install(w_class):
@@ -404,6 +419,8 @@ def install(w_class):
     w_class.add_method(loop_id, W_Loop(loop_id, 0, True))
     given_id = symbols.intern('block_given?')
     w_class.add_method(given_id, W_BlockGiven(given_id, 0, True))
+    mid = symbols.intern('require')
+    w_class.add_method(mid, W_Require(mid, 1, True))
     require_id = symbols.intern('require_relative')
     w_class.add_method(require_id, W_RequireRelative(require_id, 1, True))
     now_id = symbols.intern('bench_now_ns')

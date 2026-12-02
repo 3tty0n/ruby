@@ -19,6 +19,7 @@ from rpyyarv.objects.klass import (W_Class, w_array_class, w_class_class,
                                    w_true_class)
 from rpyyarv.objects import array as arraylib
 from rpyyarv.objects import enumerator as enumeratorlib
+from rpyyarv.objects import env as envlib
 from rpyyarv.objects import exception as exceptionlib
 from rpyyarv.objects import file as filelib
 from rpyyarv.objects import float as floatlib
@@ -109,6 +110,8 @@ mathmodule.install(w_math_module)
 processmodule.install(w_process_module)
 filelib.install(w_file_class)
 exceptionlib.install(w_exception_class)
+exceptionlib.install_raise(w_object_class)
+envlib.install()
 
 for _w_class in (w_object_class, w_class_class, w_numeric_class,
                  w_integer_class, w_float_class, w_string_class,

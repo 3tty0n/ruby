@@ -962,6 +962,14 @@ CRUBY_CASES = [
     ('hash_fetch', 'h = {a: 1, "b" => 2, 3 => 4}\n'
                    'p h.fetch(:a), h.fetch("b"), h.fetch(3), h.fetch(:z, 9)\n'
                    'p h.fetch(:z) { |k| k }, p, p(1, 2)\n'),
+    ('expand_path', 'puts File.expand_path("/a/b/../c/./d/")\n'
+                    'puts File.expand_path("x", "/tmp/y")\n'
+                    'puts File.expand_path("../x", "/tmp/y")\n'
+                    'puts File.expand_path("/"), File.expand_path("a//b", "/r")\n'
+                    'puts File.expand_path("q", "r") == File.expand_path("r/q")\n'),
+    ('env', 'puts ENV["NOPE_RPYYARV"] == nil, ENV.fetch("NOPE_RPYYARV", 1)\n'
+            'puts ENV.key?("NOPE_RPYYARV"), ENV["PATH"] == ENV.fetch("PATH")\n'
+            'puts ENV.fetch("NOPE_RPYYARV") { |k| k }\n'),
 ]
 
 # bench_clock.rb needs RPyYARV's bench_now_ns, which CRuby does not have.
