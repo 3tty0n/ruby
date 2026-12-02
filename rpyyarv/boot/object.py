@@ -99,10 +99,6 @@ rb_obj_alloc = _ext('rpyyarv_obj_alloc', [VALUE, INTP], VALUE, marks=True,
 
 
 
-rb_alloc_default = _ext('rpyyarv_alloc_default', [VALUE], VALUE, marks=True,
-                        reenters=False)
-
-
 rb_shape_iv_index = _ext('rpyyarv_shape_iv_index', # no reenters: see rb_intern_
                          [rffi.UINT, VALUE, INTP], rffi.INT,
                          reenters=False, gc=False)
@@ -197,11 +193,6 @@ def struct_member_index(klass, rid):
 def struct_arity(klass):
     """Members of a positional Struct class, -1 otherwise; asked once."""
     return rffi.cast(lltype.Signed, rb_struct_arity(_v(klass)))
-
-
-def alloc_default(klass):
-    """Unprotected: Qundef unless the shim knows the alloc cannot raise."""
-    return rffi.cast(lltype.Signed, rb_alloc_default(_v(klass)))
 
 
 def obj_alloc(klass):

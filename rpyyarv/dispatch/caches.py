@@ -457,7 +457,7 @@ def struct_member_index(klass, mid):
 
 
 ATTR_NONE = -1
-# Below this, NATIVE_BASE - (entry * 2 + private): a boot.native entry.
+# Below this, NATIVE_BASE - (entry * 4 + 1 if private, 2 if protected).
 NATIVE_BASE = -4
 
 
@@ -481,7 +481,7 @@ def _fill_cruby_attr(klass, mid):
     else:
         n = native.index(klass, rubycall.rid(mid))
         if n != 0:
-            got = NATIVE_BASE - ((n - 1) * 2 if n > 0 else (-n - 1) * 2 + 1)
+            got = NATIVE_BASE - (n - 1)
     gcroots.register_class(klass)
     owners.atab[(klass, mid)] = got
     _note_key(owners.by_mid, mid, klass)

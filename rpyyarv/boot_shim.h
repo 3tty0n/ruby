@@ -120,7 +120,6 @@ uintptr_t rpyyarv_ss_eos_p(uintptr_t v);
 uintptr_t rpyyarv_ss_matched_size(uintptr_t v);
 uintptr_t rpyyarv_ss_skip(uintptr_t v, uintptr_t re, int *state);
 uintptr_t rpyyarv_str_byteslice2(uintptr_t str, uintptr_t begv, uintptr_t lenv);
-uintptr_t rpyyarv_str_force_encoding_fast(uintptr_t str, uintptr_t enc);
 uintptr_t rpyyarv_unpack1_double(uintptr_t str, uintptr_t fmt, uintptr_t offv);
 uintptr_t rpyyarv_pack_double_into(uintptr_t ary, uintptr_t fmt, uintptr_t buf);
 
@@ -200,7 +199,6 @@ uintptr_t rpyyarv_call_super_method(uintptr_t m, uintptr_t recv, int argc,
 void rpyyarv_float_layout(int *out);
 
 uintptr_t rpyyarv_obj_alloc(uintptr_t klass, int *state);
-uintptr_t rpyyarv_alloc_default(uintptr_t klass);
 /* shape_iv_index: 1 found, 0 absent, -1 no fast path, allocating nothing. */
 /* Write barrier alone for a raw-word ivar store; wb_direct vouches for it. */
 void rpyyarv_obj_written(uintptr_t a, uintptr_t b);
@@ -310,9 +308,6 @@ int rpyyarv_struct_member_index(uintptr_t klass, uintptr_t id);
 long rpyyarv_struct_arity(uintptr_t klass);
 uintptr_t rpyyarv_yield_values(int argc, const uintptr_t *argv, int kw,
                                int *state);
-uintptr_t rpyyarv_str_getbyte(uintptr_t str, uintptr_t index);
-uintptr_t rpyyarv_str_setbyte(uintptr_t str, uintptr_t index, uintptr_t value);
-
 /* As load.c's search_required, public API only; *path_out on REQ_RB. */
 #define RPYYARV_REQ_LOADED   0  /* $LOADED_FEATURES already has it */
 #define RPYYARV_REQ_RB       1  /* a .rb file RPyYARV may compile itself */

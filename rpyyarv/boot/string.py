@@ -140,10 +140,6 @@ rb_str_byteslice2 = _ext('rpyyarv_str_byteslice2', [VALUE, VALUE, VALUE],
                          VALUE, reenters=False)
 
 
-rb_str_force_encoding_fast = _ext('rpyyarv_str_force_encoding_fast',
-                                  [VALUE, VALUE], VALUE, reenters=True)
-
-
 rb_unpack1_double = _ext('rpyyarv_unpack1_double', [VALUE, VALUE, VALUE],
                          VALUE, reenters=True)
 
@@ -160,14 +156,6 @@ rb_sprintf_ = _ext('rpyyarv_sprintf', [rffi.INT, VALUEP, VALUE, INTP], VALUE,
 
 rb_cgi_escape_html = _ext('rpyyarv_cgi_escape_html', [VALUE], VALUE,
                           reenters=False)
-
-
-rb_str_getbyte = _ext('rpyyarv_str_getbyte', [VALUE, VALUE], VALUE,
-                      reenters=False, gc=False)
-
-
-rb_str_setbyte = _ext('rpyyarv_str_setbyte', [VALUE, VALUE, VALUE], VALUE,
-                      reenters=True)
 
 
 rb_str_append = _ext('rpyyarv_str_append', [VALUE, VALUE], VALUE,
@@ -207,18 +195,9 @@ def str_new(s):
         return rffi.cast(lltype.Signed, rb_str_new(c_s, len(s)))
 
 
-def str_getbyte(string, index):
-    return rffi.cast(lltype.Signed, rb_str_getbyte(_v(string), _v(index)))
-
-
 def str_append(string, other):
     """String#<< of String onto String; Qundef when only rb_str_concat can."""
     return rffi.cast(lltype.Signed, rb_str_append(_v(string), _v(other)))
-
-
-def str_setbyte(string, index, v):
-    return rffi.cast(lltype.Signed,
-                     rb_str_setbyte(_v(string), _v(index), _v(v)))
 
 
 def str_char_at(string, idx):
@@ -326,11 +305,6 @@ def cgi_escape_html(s):
 def str_byteslice2(s, beg, length):
     return rffi.cast(lltype.Signed,
                      rb_str_byteslice2(_v(s), _v(beg), _v(length)))
-
-
-def str_force_encoding_fast(s, enc):
-    """Unprotected: Qundef unless the shim knows it cannot raise."""
-    return rffi.cast(lltype.Signed, rb_str_force_encoding_fast(_v(s), _v(enc)))
 
 
 def unpack1_double(s, fmt, offset):

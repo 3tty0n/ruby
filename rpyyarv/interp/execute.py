@@ -20,7 +20,7 @@ from rpyyarv.iseq import NO_BLOCK_ISEQ
 from rpyyarv.rlib import (JitDriver, clock_ns, dont_look_inside,
                           set_user_param)
 
-from rpyyarv.interp.consts_ids import BANG, TO_S, BINDING, ALLOCATE, DUP, EACH_SLICE, EACH_WITH_INDEX, EVAL, FORCE_ENCODING, GETBYTE, MATCH, SEND, SEND2, SETBYTE, STEP, SUCC, UNPACK1
+from rpyyarv.interp.consts_ids import BANG, TO_S, BINDING, DUP, EACH_SLICE, EACH_WITH_INDEX, EVAL, MATCH, SEND, SEND2, STEP, SUCC, UNPACK1
 from rpyyarv.interp.cref import _cref_of
 from rpyyarv.boot import native as natives
 
@@ -122,10 +122,6 @@ def install():
         value.core_class(value.C_OBJECT), EVAL)
     send_owners.binding = dispatch.owner_of(
         value.core_class(value.C_OBJECT), BINDING)
-    send_owners.string_getbyte = dispatch.owner_of(
-        value.core_class(value.C_STRING), GETBYTE)
-    send_owners.string_setbyte = dispatch.owner_of(
-        value.core_class(value.C_STRING), SETBYTE)
     send_owners.array_each_slice = dispatch.owner_of(
         value.core_class(value.C_ARRAY), EACH_SLICE)
     send_owners.array_each_with_index = dispatch.owner_of(
@@ -140,10 +136,6 @@ def install():
         value.core_class(value.C_OBJECT), symbols.intern('Method'))
     method_classes.unbound = dispatch.const_get(
         value.core_class(value.C_OBJECT), symbols.intern('UnboundMethod'))
-    send_owners.class_allocate = dispatch.owner_of(
-        value.core_class(value.C_CLASS), ALLOCATE)
-    send_owners.string_force_encoding = dispatch.owner_of(
-        value.core_class(value.C_STRING), FORCE_ENCODING)
     send_owners.string_unpack1 = dispatch.owner_of(
         value.core_class(value.C_STRING), UNPACK1)
     send_owners.array_pack = dispatch.owner_of(

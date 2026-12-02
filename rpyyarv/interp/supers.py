@@ -39,7 +39,7 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
             and len(args) <= 2 and not helpers.bops.disabled:
         got = dispatch.cruby_attr(dispatch.super_owner(klass, owner, mid), mid)
         if got <= dispatch.NATIVE_BASE:
-            v = natives.call((dispatch.NATIVE_BASE - got) >> 1, recv,
+            v = natives.call((dispatch.NATIVE_BASE - got) >> 2, recv,
                              len(args), args[0] if len(args) > 0 else 0,
                              args[1] if len(args) > 1 else 0)
             if v != value.Q_UNDEF:

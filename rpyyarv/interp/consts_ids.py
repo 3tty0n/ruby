@@ -104,18 +104,6 @@ SUCC = symbols.intern('succ')
 BUFFER = symbols.intern('buffer')
 
 
-GETBYTE = symbols.intern('getbyte')
-
-
-SETBYTE = symbols.intern('setbyte')
-
-
-ALLOCATE = symbols.intern('allocate')
-
-
-FORCE_ENCODING = symbols.intern('force_encoding')
-
-
 UNPACK1 = symbols.intern('unpack1')
 
 
@@ -142,9 +130,6 @@ SEND2 = symbols.intern('__send__')
 
 
 PUBLIC_SEND = symbols.intern('public_send')
-
-
-FREEZE = symbols.intern('freeze')
 
 
 TO_SYM = symbols.intern('to_sym')

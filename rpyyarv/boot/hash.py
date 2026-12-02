@@ -34,13 +34,6 @@ hash_lookup = shim('hash_lookup', 'VALUE hash_v, VALUE key', 'VALUE',
 hash_aref_value = shim('hash_aref_v', 'VALUE hash_v, VALUE key', 'VALUE',
                        'rb_hash_aref(hash_v, key)', protect='Hash#[]')
 
-# Qundef for anything but a direct core Set; #hash may be Ruby, so protected.
-set_include = shim('set_include', 'VALUE set_v, VALUE elt', 'VALUE', '''
-    if (SPECIAL_CONST_P(set_v) || rb_class_of(set_v) != rb_cSet)
-        return Qundef;
-    return rb_set_lookup(set_v, elt) ? Qtrue : Qfalse;''',
-                   protect='Set#include?')
-
 rb_hash_pairs = _ext('rpyyarv_hash_pairs', [VALUE, INTP], VALUE,
                      reenters=True)
 

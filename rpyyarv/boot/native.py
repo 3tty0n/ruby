@@ -16,21 +16,28 @@ _shim._c_defs.append('static void *rpyyarv_native_funcs[%d];\n' % _MAX)
 
 
 @not_rpython
-def native(cls, mid, argc, body=None, guard=None, gc=True):
+def native(cls, mid, argc, body=None, guard=None, gc=True, variadic=False):
     """The boot-time C function of cls#mid, or body, under guard.
 
     body sees recv, a0..; Qundef falls back to a send.  Neither may raise
     or run Ruby, and the block is never consulted: none is passed.
-    argc < 0 only names the definition for is_native().
+    Without a body the function itself is called, variadic as (argc, argv,
+    self).  Entries may repeat cls#mid for other argcs.  argc < 0 only
+    names the definition, for a caller that compares entry numbers.
     """
     i = len(_entries)
     assert i < _MAX
     fn = None
     if argc >= 0:
         names = ['recv'] + ['a%d' % k for k in range(argc)]
-        if body is None:
-            body = 'return ((VALUE (*)(%s))rpyyarv_native_funcs[%d])(%s);' % (
-                ', '.join(['VALUE'] * len(names)), i, ', '.join(names))
+        f = 'rpyyarv_native_funcs[%d]' % i
+        if body is None and variadic:
+            body = ('const VALUE argv[] = {%s};\n    return ((VALUE (*)(int, '
+                    'const VALUE *, VALUE))%s)(%d, argv, recv);'
+                    % (', '.join(names[1:]), f, argc))
+        elif body is None:
+            body = 'return ((VALUE (*)(%s))%s)(%s);' % (
+                ', '.join(['VALUE'] * len(names)), f, ', '.join(names))
         elif ';' not in body:
             body = 'return %s;' % body
         if guard is not None:
@@ -58,7 +65,8 @@ rpyyarv_natives_init(void)
     }
 }
 
-/* i + 1 when klass resolves mid to entry i's function, negated if private. */
+/* i * 4 + 1 when klass resolves mid to entry i's function; + 1 if
+   private, + 2 if protected; 0 for none. */
 long
 rpyyarv_native_index(uintptr_t klass_v, uintptr_t mid_v)
 {
@@ -75,9 +83,8 @@ rpyyarv_native_index(uintptr_t klass_v, uintptr_t mid_v)
     if (!def || def->type != VM_METHOD_TYPE_CFUNC) return 0;
     for (i = 0; i < %(n)d; i++) {
         if (rpyyarv_native_funcs[i] != (void *)def->body.cfunc.func) continue;
-        if (rb_method_boundp(klass, mid, 3)) return i + 1;
-        if (!rb_method_boundp(klass, mid, 1)) return -(i + 1);
-        return 0;
+        if (rb_method_boundp(klass, mid, 3)) return i * 4 + 1;
+        return i * 4 + (rb_method_boundp(klass, mid, 1) ? 3 : 2);
     }
     return 0;
 }
@@ -97,14 +104,16 @@ def finish():
         'long rpyyarv_native_index(uintptr_t klass, uintptr_t mid);')
     lines = ['def call(i, recv, argc, a0, a1):']
     ns = {'Q_UNDEF': Q_UNDEF}
+    first = {}
     for i, (cls, mid, argc, fn) in enumerate(_entries):
         if fn is None:
             continue
         ns['f%d' % i] = fn
+        # The matcher only ever names the first entry of a method.
+        head = first.setdefault((cls, mid), i)
         args = ', '.join(['recv', 'a0', 'a1'][:argc + 1])
-        lines.append('    if i == %d:' % i)
-        lines.append('        return f%d(%s) if argc == %d else Q_UNDEF'
-                     % (i, args, argc))
+        lines.append('    if i == %d and argc == %d:' % (head, argc))
+        lines.append('        return f%d(%s)' % (i, args))
     lines.append('    return Q_UNDEF')
     exec('\n'.join(lines) + '\n', ns)
     return ns['call']
@@ -166,6 +175,76 @@ native('rb_singleton_class(rb_const_get(rb_cObject, rb_intern("Fiber")))',
        'current', 0)
 native('rb_cBasicObject', 'initialize', 0, '(void)recv, Qnil', gc=False)
 native('rb_cBasicObject', '==', 1, 'recv == a0 ? Qtrue : Qfalse', gc=False)
+native('rb_mKernel', 'freeze', 0, 'rb_obj_freeze(recv)',
+       guard='!SPECIAL_CONST_P(recv)')
+native('rb_cSet', 'include?', 1, 'rb_set_lookup(recv, a0) ? Qtrue : Qfalse',
+       guard=_KEY, gc=False)
+native('rb_cString', 'getbyte', 1, '''
+    long i = FIX2LONG(a0), len = RSTRING_LEN(recv);
+    if (i < 0) i += len;
+    if (i < 0 || i >= len) return Qnil;
+    return INT2FIX((unsigned char)RSTRING_PTR(recv)[i]);''',
+       guard='FIXNUM_P(a0)', gc=False)
+native('rb_cString', 'setbyte', 2, '''
+    long i = FIX2LONG(a0), len = RSTRING_LEN(recv);
+    if (i < 0) i += len;
+    if (i < 0 || i >= len) return Qundef;
+    rb_str_modify(recv);
+    RSTRING_PTR(recv)[i] = (char)(FIX2LONG(a1) & 0xff);
+    ENC_CODERANGE_CLEAR(recv);
+    return a1;''', guard='FIXNUM_P(a0) && FIXNUM_P(a1) && '
+       '!OBJ_FROZEN(recv) && !CHILLED_STRING_P(recv)')
+# Only between encodings of one unit width, so no broken-string raise.
+native('rb_cString', 'force_encoding', 1, '''
+    int idx = rb_to_encoding_index(a0), old = ENCODING_GET(recv);
+    rb_encoding *enc;
+    if (idx < 0) return Qundef;
+    if (idx == old) return recv;
+    enc = rb_enc_from_index(idx);
+    if (!enc || rb_enc_mbminlen(enc) != rb_enc_mbminlen(rb_enc_from_index(old)))
+        return Qundef;
+    rb_enc_associate_index(recv, idx);
+    if (!(ENC_CODERANGE(recv) == ENC_CODERANGE_7BIT && rb_enc_asciicompat(enc)))
+        ENC_CODERANGE_CLEAR(recv);
+    return recv;''',
+       guard='!FL_ANY_RAW(recv, FL_FREEZE | FL_USER7 | STR_CHILLED) && '
+       'rb_obj_is_kind_of(a0, rb_cEncoding)')
+native('rb_cModule', '===', 1, gc=False)
+native('rb_cArray', 'none?', 0, '''
+    long i;
+    for (i = 0; i < RARRAY_LEN(recv); i++)
+        if (RTEST(RARRAY_AREF(recv, i))) return Qfalse;
+    return Qtrue;''', gc=False)
+# All Strings of one encoding: no to_s, no $, warning, no encoding raise.
+_JOIN = '''
+    long i;
+    int enc = %s;
+    for (i = 0; i < RARRAY_LEN(recv); i++) {
+        VALUE e = RARRAY_AREF(recv, i);
+        if (!RB_TYPE_P(e, T_STRING)) return Qundef;
+        if (enc < 0) enc = ENCODING_GET(e);
+        if (ENCODING_GET(e) != enc) return Qundef;
+    }
+    return rb_ary_join(recv, %s);'''
+native('rb_cArray', 'join', 0, _JOIN % ('-1', 'Qnil'),
+       guard='NIL_P(rb_output_fs)')
+native('rb_cArray', 'join', 1, _JOIN % ('ENCODING_GET(a0)', 'a0'),
+       guard='RB_TYPE_P(a0, T_STRING)')
+native('rb_cInteger', '>=', 1, guard='FIXNUM_P(a0) || RB_BIGNUM_TYPE_P(a0)',
+       gc=False)
+_SAME_ENC = 'RB_TYPE_P(a0, T_STRING) && ENCODING_GET(recv) == ENCODING_GET(a0)'
+native('rb_cString', '<<', 1, guard='!OBJ_FROZEN(recv) && '
+       '!CHILLED_STRING_P(recv) && ' + _SAME_ENC)
+native('rb_cString', 'chomp', 1, guard=_SAME_ENC, variadic=True)
+# Clocks that clock_gettime(2) always has, so no Errno raise.
+native('rb_singleton_class(rb_mProcess)', 'clock_gettime', 1,
+       guard='a0 == INT2FIX(CLOCK_MONOTONIC) || a0 == INT2FIX(CLOCK_REALTIME)',
+       variadic=True)
+# rb_obj_alloc raises for none of these: a plain class with Object's alloc.
+native('rb_cClass', 'allocate', 0, 'rb_obj_alloc(recv)',
+       guard='RB_TYPE_P(recv, T_CLASS) && !RCLASS_SINGLETON_P(recv) && '
+       'RCLASS_INITIALIZED_P(recv) && '
+       'rb_get_alloc_func(recv) == rb_get_alloc_func(rb_cObject)')
 
 call = finish()
 init = _ext('rpyyarv_natives_init', [], lltype.Void)
@@ -173,6 +252,6 @@ _index = _ext('rpyyarv_native_index', [VALUE, VALUE], rffi.LONG)
 
 
 def index(klass, rid):
-    """Entry i + 1 for klass#rid, -(i + 1) when private, 0 for none."""
+    """Entry * 4 + 1, + 1 if private, + 2 if protected; 0 for none."""
     return rffi.cast(lltype.Signed, _index(rffi.cast(VALUE, klass),
                                            rffi.cast(VALUE, rid)))

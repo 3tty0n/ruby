@@ -180,7 +180,7 @@ def _opt_new_alloc(klass):
     meta = promote(value.class_of(klass))
     # String.new is Class#new for every class but String's own fast path.
     if dispatch.cruby_attr(meta, NEW) == \
-            dispatch.NATIVE_BASE - natives.STR_S_NEW * 2:
+            dispatch.NATIVE_BASE - natives.STR_S_NEW * 4:
         if klass == value.core_class(value.C_STRING) \
                 or dispatch.is_known_class(klass):
             return dispatch.alloc(klass)

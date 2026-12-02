@@ -14,7 +14,7 @@ from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
 from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, raw_word, unroll_safe, we_are_jitted
 
-from rpyyarv.interp.consts_ids import ABS, ALIAS_METHOD, ALLOCATE, ARITY, ATTR_ACCESSOR, ATTR_READER, ATTR_WRITER, BACKTRACE_PRIM, BINDING, BLOCK_GIVEN, BUFFER, CALLEE_UNDERSCORE, CGI_CONST, CLASS_EVAL, CORE_ALIAS, CORE_GVAR_ALIAS, CORE_LAMBDA, CORE_UNDEF, DEFINE, DEFINE_METHOD, DEFINE_SINGLETON_METHOD, DIR_UNDERSCORE, EACH_SLICE, EACH_WITH_INDEX, ENC_FIND, EVAL, FIRST, FORCE_ENCODING, FREEZE, GETBYTE, HASH_COERCE, HASH_MERGE_BANG_KWD, HASH_MERGE_BANG_PTR, HASH_MERGE_KWD, HASH_MERGE_PTR, HASH_PAIRS_PRIM, INDEX, INITIALIZE, INSTANCE_EVAL, INSTANCE_EXEC, ITSELF, KERNEL_PROC, LAMBDA_P, LAST, MATCH, METHOD_MISSING, METHOD_UNDERSCORE, MODULE_EVAL, MODULE_FUNCTION, NEGATIVE_P, NEW, OFFSET, ORD, OWNER, PARAMETERS, PRIVATE, PRIVATE_CLASS_METHOD, PROTECTED, PUBLIC, PUBLIC_SEND, R1_COLLECT_PRIM, R1_STATS_PRIM, REMOVE_METHOD, REQUIRE_PRIM, REVERSE_EACH, RUBY2_KEYWORDS, SEND, SEND2, SETBYTE, SLICE, SOURCE_LOCATION, STEP, TO_A, TO_I, TO_INT, TO_SYM, UNDEF_METHOD, UNPACK1
+from rpyyarv.interp.consts_ids import ABS, ALIAS_METHOD, ARITY, ATTR_ACCESSOR, ATTR_READER, ATTR_WRITER, BACKTRACE_PRIM, BINDING, BLOCK_GIVEN, BUFFER, CALLEE_UNDERSCORE, CGI_CONST, CLASS_EVAL, CORE_ALIAS, CORE_GVAR_ALIAS, CORE_LAMBDA, CORE_UNDEF, DEFINE, DEFINE_METHOD, DEFINE_SINGLETON_METHOD, DIR_UNDERSCORE, EACH_SLICE, EACH_WITH_INDEX, ENC_FIND, EVAL, FIRST, HASH_COERCE, HASH_MERGE_BANG_KWD, HASH_MERGE_BANG_PTR, HASH_MERGE_KWD, HASH_MERGE_PTR, HASH_PAIRS_PRIM, INDEX, INITIALIZE, INSTANCE_EVAL, INSTANCE_EXEC, ITSELF, KERNEL_PROC, LAMBDA_P, LAST, MATCH, METHOD_MISSING, METHOD_UNDERSCORE, MODULE_EVAL, MODULE_FUNCTION, NEGATIVE_P, NEW, OFFSET, ORD, OWNER, PARAMETERS, PRIVATE, PRIVATE_CLASS_METHOD, PROTECTED, PUBLIC, PUBLIC_SEND, R1_COLLECT_PRIM, R1_STATS_PRIM, REMOVE_METHOD, REQUIRE_PRIM, REVERSE_EACH, RUBY2_KEYWORDS, SEND, SEND2, SLICE, SOURCE_LOCATION, STEP, TO_A, TO_I, TO_INT, TO_SYM, UNDEF_METHOD, UNPACK1
 from rpyyarv.interp.args import NO_KEYWORDS, _arity_error, _kw_to_positional, _refuse_iseq, setup_params
 
 
@@ -23,10 +23,6 @@ def zero_arg_native(recv, klass, mid):
     """argc 0 core methods, Q_UNDEF when none matches; &:sym shares this."""
     if helpers.bops.disabled:
         return value.Q_UNDEF
-    # Kernel#freeze is rb_obj_freeze: a C call, not a send back through it.
-    if mid == FREEZE and dispatch.owner_of(klass, FREEZE) == \
-            send_owners.kernel:
-        return boot.obj_freeze(recv)
     # Symbol#to_sym and Array#to_a answer with the receiver itself.
     if mid == TO_SYM and klass == value.core_class(value.C_SYMBOL) \
             and dispatch.owner_of(klass, TO_SYM) == klass:
@@ -214,21 +210,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             _drop(frame, recv_at)
             debug.count_native()
             return v
-    if not helpers.bops.disabled and mid == GETBYTE and argc == 1 and \
-            dispatch.owner_of(klass, GETBYTE) == send_owners.string_getbyte:
-        v = boot.str_getbyte(recv, frame.slots[recv_at + 1])
-        if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
-    if not helpers.bops.disabled and mid == SETBYTE and argc == 2 and \
-            dispatch.owner_of(klass, SETBYTE) == send_owners.string_setbyte:
-        v = boot.str_setbyte(recv, frame.slots[recv_at + 1],
-                             frame.slots[recv_at + 2])
-        if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
     if not helpers.bops.disabled and mid == SLICE and argc == 2 and \
             entry is None and value.is_plain_array(recv) and \
             dispatch.owner_of(klass, SLICE) == value.core_class(value.C_ARRAY):
@@ -240,27 +221,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
                 ibeg += value.ary_len(recv)
             v = value.Q_NIL if ibeg < 0 else \
                 boot.ary_subseq(recv, ibeg, value.fix2int(length))
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
-    if not helpers.bops.disabled and entry is None and argc == 0 \
-            and w_block is None and mid == ALLOCATE \
-            and not value.is_immediate(recv) \
-            and send_owners.class_allocate != 0 \
-            and dispatch.owner_of(klass, ALLOCATE) == \
-            send_owners.class_allocate:
-        v = boot.alloc_default(recv)
-        if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
-    if not helpers.bops.disabled and entry is None and argc == 1 \
-            and w_block is None and mid == FORCE_ENCODING \
-            and send_owners.string_force_encoding != 0 \
-            and dispatch.owner_of(klass, FORCE_ENCODING) == \
-            send_owners.string_force_encoding:
-        v = boot.str_force_encoding_fast(recv, frame.slots[recv_at + 1])
-        if v != value.Q_UNDEF:
             _drop(frame, recv_at)
             debug.count_native()
             return v
@@ -775,29 +735,22 @@ method_classes = _MethodClasses()
 
 class _SendOwners(object):
     # Quasi-immutable: install() writes it once, before any Ruby code runs.
-    _immutable_fields_ = ['kernel?', 'basic?', 'string_getbyte?',
-                          'string_setbyte?', 'array_each_slice?',
-                          'array_each_with_index?', 'integer_step?', 'struct_class?',
-                          'data_class?',
-                          'comparable?', 'class_allocate?',
-                          'string_force_encoding?', 'string_unpack1?',
-                          'array_pack?']
+    _immutable_fields_ = ['kernel?', 'basic?', 'array_each_slice?',
+                          'array_each_with_index?', 'integer_step?',
+                          'struct_class?', 'data_class?', 'comparable?',
+                          'string_unpack1?', 'array_pack?']
 
     def __init__(self):
         self.kernel = 0
         self.basic = 0
         self.eval = 0
         self.binding = 0
-        self.string_getbyte = 0
-        self.string_setbyte = 0
         self.array_each_slice = 0
         self.array_each_with_index = 0
         self.integer_step = 0
         self.struct_class = 0
         self.data_class = 0
         self.comparable = 0
-        self.class_allocate = 0
-        self.string_force_encoding = 0
         self.string_unpack1 = 0
         self.array_pack = 0
 
@@ -907,18 +860,13 @@ def _native_binop(recv, arg, mid):
         return helpers.kind_of(recv, arg, mid)
     if mid == helpers.INSTANCE_OF_P:
         return helpers.instance_of(recv, arg)
-    if mid == helpers.KEY_P or mid == helpers.HAS_KEY_P:
-        return helpers.hash_key_p(recv, arg, mid)
     if mid == helpers.INCLUDE_P or mid == helpers.COVER_P \
             or mid == helpers.MEMBER_P or mid == helpers.EQQ:
         v = helpers.range_include(recv, arg, mid)
         if v != value.Q_UNDEF:
             return v
     if mid == helpers.INCLUDE_P:
-        v = helpers.str_include(recv, arg)
-        if v != value.Q_UNDEF:
-            return v
-        return helpers.set_include(recv, arg)
+        return helpers.str_include(recv, arg)
     if mid == helpers.START_WITH_P:
         return helpers.str_start_with(recv, arg)
     if mid == helpers.XOR:
@@ -989,7 +937,11 @@ def _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, fcall):
         n = dispatch.NATIVE_BASE - got
         if n & 1 and not fcall:
             return value.Q_UNDEF
-        v = natives.call(n >> 1, recv, argc,
+        if n & 2 and not fcall and dispatch.kind_of(
+                promote(value.class_of(frame.self_val)),
+                dispatch.owner_of(klass, mid)) != 1:
+            return value.Q_UNDEF
+        v = natives.call(n >> 2, recv, argc,
                          frame.slots[recv_at + 1] if argc > 0 else 0,
                          frame.slots[recv_at + 2] if argc > 1 else 0)
         if v != value.Q_UNDEF:

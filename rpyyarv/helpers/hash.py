@@ -2,11 +2,10 @@
 from __future__ import absolute_import
 
 from rpyyarv import boot
-from rpyyarv import dispatch
 from rpyyarv import value
-from rpyyarv.rlib import promote, raw_word
+from rpyyarv.rlib import raw_word
 from rpyyarv.helpers.core import *
-from rpyyarv.helpers.core import _core_op, _cruby_owns, _owned_by_core
+from rpyyarv.helpers.core import _core_op, _owned_by_core
 
 
 def _hash_key_cannot_reenter(key):
@@ -29,19 +28,6 @@ def hash_aref(recv, key):
     return boot.hash_aref_value(recv, key)
 
 
-def hash_key_p(recv, key, mid):
-    """Hash#key? through Hash#[]'s lookup: absence is the Qundef of a miss."""
-    if value.is_immediate(recv) \
-            or raw_word(recv, value.KLASS_WORD) != value.core_class(value.C_HASH):
-        return value.Q_UNDEF
-    bit = B_HASH_KEY if mid == KEY_P else B_HASH_HAS_KEY
-    if not _core_op(value.C_HASH, bit, mid):
-        return value.Q_UNDEF
-    if _hash_key_cannot_reenter(key):
-        return value.newbool(boot.hash_lookup_fast(recv, key) != value.Q_UNDEF)
-    return value.newbool(boot.hash_lookup(recv, key) != value.Q_UNDEF)
-
-
 def hash_aset(recv, key, val):
     """Hash#[]= in one protected call; the frozen check raises inside it."""
     if value.is_immediate(recv) \
@@ -55,15 +41,6 @@ def hash_aset(recv, key, val):
         return val
     boot.hash_aset(recv, key, val)
     return val
-
-
-def set_include(recv, elt):
-    """Set#include? on a direct core Set; the guard is only redefinition."""
-    if value.is_immediate(recv) or not _cruby_owns(B_SET_INCLUDE):
-        return value.Q_UNDEF
-    if dispatch.lookup(promote(value.class_of(recv)), INCLUDE_P) is not None:
-        return value.Q_UNDEF
-    return boot.set_include(recv, elt)
 
 
 def hash_keys(recv):

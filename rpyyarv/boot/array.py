@@ -55,10 +55,6 @@ ary_hash_freeze = shim('ary_hash_freeze', 'VALUE v', 'VALUE', '''
     if (!RB_TYPE_P(v, T_ARRAY) && !RB_TYPE_P(v, T_HASH)) return Qundef;
     return rb_obj_freeze(v);''', reenters=False)
 
-# reenters: freezing a plain object can evict its ivars, so it allocates.
-obj_freeze = shim('obj_freeze', 'VALUE v', 'VALUE', '''
-    if (SPECIAL_CONST_P(v)) return v;
-    return rb_obj_freeze(v);''')
 
 # to_ary when the object has one, otherwise a one-element Array.
 ary_to_ary = shim('ary_to_ary', 'VALUE obj', 'VALUE', 'rb_ary_to_ary(obj)',

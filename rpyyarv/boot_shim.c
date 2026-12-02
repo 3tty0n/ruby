@@ -1557,19 +1557,6 @@ rpyyarv_obj_alloc(uintptr_t klass, int *state)
     return (uintptr_t)r;
 }
 
-/* Unprotected: Qundef unless every rb_obj_alloc raise is ruled out first. */
-uintptr_t
-rpyyarv_alloc_default(uintptr_t klass)
-{
-    static rb_alloc_func_t object_alloc;
-    VALUE k = (VALUE)klass;
-    if (!object_alloc) object_alloc = rb_get_alloc_func(rb_cObject);
-    if (!RB_TYPE_P(k, T_CLASS) || RCLASS_SINGLETON_P(k)
-        || !RCLASS_INITIALIZED_P(k) || rb_get_alloc_func(k) != object_alloc)
-        return (uintptr_t)Qundef;
-    return (uintptr_t)rb_obj_alloc(k);
-}
-
 /* A corrupt shape tree would otherwise spin here forever. */
 #define RPYYARV_SHAPE_MAX_DEPTH 256
 
@@ -2874,21 +2861,6 @@ rpyyarv_struct_arity(uintptr_t klass)
     return NUM2LONG(n);
 }
 
-uintptr_t
-rpyyarv_str_getbyte(uintptr_t str, uintptr_t index)
-{
-    VALUE s = (VALUE)str;
-    VALUE i = (VALUE)index;
-    long offset;
-    long len;
-    if (!RB_TYPE_P(s, T_STRING) || !RB_FIXNUM_P(i)) return (uintptr_t)Qundef;
-    offset = FIX2LONG(i);
-    len = RSTRING_LEN(s);
-    if (offset < 0) offset += len;
-    if (offset < 0 || offset >= len) return (uintptr_t)Qnil;
-    return (uintptr_t)INT2FIX((unsigned char)RSTRING_PTR(s)[offset]);
-}
-
 static VALUE
 class_le_body(VALUE argp)
 {
@@ -2932,26 +2904,6 @@ rpyyarv_str_append(uintptr_t str, uintptr_t other)
     /* Same encoding: rb_str_buf_append would negotiate one and can raise. */
     if (ENCODING_GET(s) != ENCODING_GET(o)) return (uintptr_t)Qundef;
     return (uintptr_t)rb_str_buf_append(s, o);
-}
-
-uintptr_t
-rpyyarv_str_setbyte(uintptr_t str, uintptr_t index, uintptr_t value)
-{
-    VALUE s = (VALUE)str;
-    VALUE i = (VALUE)index;
-    VALUE v = (VALUE)value;
-    long offset;
-    long len;
-    if (!RB_TYPE_P(s, T_STRING) || !RB_FIXNUM_P(i) || !RB_FIXNUM_P(v) ||
-        RB_OBJ_FROZEN_RAW(s)) return (uintptr_t)Qundef;
-    offset = FIX2LONG(i);
-    len = RSTRING_LEN(s);
-    if (offset < 0) offset += len;
-    if (offset < 0 || offset >= len) return (uintptr_t)Qundef;
-    rb_str_modify(s);
-    RSTRING_PTR(s)[offset] = (char)(FIX2LONG(v) & 0xff);
-    ENC_CODERANGE_CLEAR(s);
-    return (uintptr_t)v;
 }
 
 uintptr_t
@@ -3401,32 +3353,6 @@ rpyyarv_str_byteslice2(uintptr_t str, uintptr_t begv, uintptr_t lenv)
     if (beg < 0 || beg > n) return (uintptr_t)Qnil;
     if (len > n - beg) len = n - beg;
     return (uintptr_t)rb_str_subseq(s, beg, len);
-}
-
-/* Unprotected: Qundef unless mask and encoding raises are ruled out. */
-uintptr_t
-rpyyarv_str_force_encoding_fast(uintptr_t str, uintptr_t enc)
-{
-    VALUE s = (VALUE)str, e = (VALUE)enc;
-    rb_encoding *encoding;
-    int idx, oldidx;
-    if (!RB_TYPE_P(s, T_STRING)
-        || FL_ANY_RAW(s, FL_FREEZE | FL_USER7 | STR_CHILLED)
-        || !rb_obj_is_kind_of(e, rb_cEncoding))
-        return (uintptr_t)Qundef;
-    idx = rb_to_encoding_index(e);
-    if (idx < 0) return (uintptr_t)Qundef;
-    oldidx = ENCODING_GET(s);
-    if (oldidx == idx) return (uintptr_t)s;
-    encoding = rb_enc_from_index(idx);
-    if (!encoding
-        || rb_enc_mbminlen(encoding) != rb_enc_mbminlen(rb_enc_from_index(oldidx)))
-        return (uintptr_t)Qundef;
-    rb_enc_associate_index(s, idx);
-    if (ENC_CODERANGE(s) == ENC_CODERANGE_7BIT && rb_enc_asciicompat(encoding))
-        return (uintptr_t)s;
-    ENC_CODERANGE_CLEAR(s);
-    return (uintptr_t)s;
 }
 
 /* unpack1("E") only: Qundef unless 8 bytes fit; host assumed little-endian. */
