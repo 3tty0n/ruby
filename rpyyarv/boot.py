@@ -102,6 +102,13 @@ rb_intern = rffi.llexternal('rpyyarv_intern', [rffi.CCHARP], VALUE,
 rb_delegate_call = rffi.llexternal(
     'rpyyarv_call', [VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE], VALUE,
     compilation_info=eci, releasegil=False)
+rb_direct_compile = _ext('rpyyarv_direct_compile',
+                         [VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE], VALUE)
+rb_direct_run = rffi.llexternal(
+    'rpyyarv_direct_run',
+    [VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE], VALUE,
+    compilation_info=eci, releasegil=False)
+rb_direct_stale = _ext('rpyyarv_direct_stale', [], rffi.INT)
 
 
 class RubyError(Exception):
@@ -269,3 +276,21 @@ def delegation_error():
     if not p:
         return '<inspect failed>'
     return rffi.charp2str(p)
+
+
+def direct_compile(recv, mid, argc, a0, a1, a2):
+    return rffi.cast(lltype.Signed, rb_direct_compile(
+        rffi.cast(VALUE, recv), rffi.cast(VALUE, mid),
+        rffi.cast(rffi.INT, argc), rffi.cast(VALUE, a0),
+        rffi.cast(VALUE, a1), rffi.cast(VALUE, a2)))
+
+
+def direct_run(entry, recv, mid, argc, a0, a1, a2):
+    return rffi.cast(lltype.Signed, rb_direct_run(
+        rffi.cast(VALUE, entry), rffi.cast(VALUE, recv),
+        rffi.cast(VALUE, mid), rffi.cast(rffi.INT, argc),
+        rffi.cast(VALUE, a0), rffi.cast(VALUE, a1), rffi.cast(VALUE, a2)))
+
+
+def direct_stale():
+    return rffi.cast(lltype.Signed, rb_direct_stale()) != 0

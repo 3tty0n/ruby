@@ -290,3 +290,95 @@ rpyyarv_delegation_error(void)
     if (NIL_P(delegation_error)) return "a non-local jump";
     return rpyyarv_inspect_cstr((uintptr_t)delegation_error);
 }
+
+/* Exported by the patched vm.c for --delegate-direct */
+void *rb_rpyyarv_yjit_compile(VALUE recv, ID mid, int argc, const VALUE *argv,
+                              int *unsupported);
+VALUE rb_rpyyarv_yjit_run(void *entry, VALUE recv, ID mid, int argc,
+                          const VALUE *argv);
+
+struct direct_args {
+    struct call_args call;
+    void *entry;
+    int unsupported;
+};
+
+static int direct_stale = 0;
+static int direct_raised = 0;
+
+static VALUE
+direct_compile_body(VALUE argp)
+{
+    struct direct_args *a = (struct direct_args *)argp;
+    a->entry = rb_rpyyarv_yjit_compile(a->call.recv, a->call.mid,
+                                       a->call.argc, a->call.argv,
+                                       &a->unsupported);
+    return Qnil;
+}
+
+static VALUE
+direct_run_body(VALUE argp)
+{
+    struct direct_args *a = (struct direct_args *)argp;
+    return rb_rpyyarv_yjit_run(a->entry, a->call.recv, a->call.mid,
+                               a->call.argc, a->call.argv);
+}
+
+static VALUE
+direct_protect(VALUE (*body)(VALUE), struct direct_args *a,
+               uintptr_t recv, uintptr_t mid, int argc,
+               uintptr_t a0, uintptr_t a1, uintptr_t a2)
+{
+    int state = 0;
+    direct_raised = 0;
+    a->call.recv = (VALUE)recv;
+    a->call.mid = (ID)mid;
+    a->call.argc = argc;
+    a->call.argv[0] = (VALUE)a0;
+    a->call.argv[1] = (VALUE)a1;
+    a->call.argv[2] = (VALUE)a2;
+    VALUE r = rb_protect(body, (VALUE)a, &state);
+    if (state) {
+        VALUE err = rb_errinfo();
+        delegation_error = RB_TYPE_P(err, T_OBJECT) ? err : Qnil;
+        rb_set_errinfo(Qnil);
+        direct_raised = 1;
+        return Qundef;
+    }
+    return r;
+}
+
+uintptr_t
+rpyyarv_direct_compile(uintptr_t recv, uintptr_t mid, int argc,
+                       uintptr_t a0, uintptr_t a1, uintptr_t a2)
+{
+    struct direct_args a;
+    a.entry = NULL;
+    a.unsupported = 0;
+    if (RB_UNDEF_P(direct_protect(direct_compile_body, &a, recv, mid, argc,
+                               a0, a1, a2)))
+        return 1;
+    if (a.unsupported)
+        return 2;
+    return (uintptr_t)a.entry;
+}
+
+uintptr_t
+rpyyarv_direct_run(uintptr_t entry, uintptr_t recv, uintptr_t mid, int argc,
+                   uintptr_t a0, uintptr_t a1, uintptr_t a2)
+{
+    struct direct_args a;
+    a.entry = (void *)entry;
+    direct_stale = 0;
+    VALUE r = direct_protect(direct_run_body, &a, recv, mid, argc, a0, a1, a2);
+    /* rb_rpyyarv_yjit_run returns Qundef itself only for a stale entry */
+    if (RB_UNDEF_P(r) && !direct_raised)
+        direct_stale = 1;
+    return (uintptr_t)r;
+}
+
+int
+rpyyarv_direct_stale(void)
+{
+    return direct_stale;
+}

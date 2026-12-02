@@ -85,6 +85,19 @@ uintptr_t rpyyarv_call(uintptr_t recv, uintptr_t mid, int argc,
                        uintptr_t a0, uintptr_t a1, uintptr_t a2);
 const char *rpyyarv_delegation_error(void);
 
+/* --delegate-direct, through hooks only the patched vm.c exports.
+   rpyyarv_direct_compile returns the YJIT entry of recv.mid, compiling it
+   now, 0 when YJIT gives none, 1 on raise, or 2 when recv.mid is not
+   defined in Ruby or forwards its arguments with (...). rpyyarv_direct_run
+   runs recv.mid through that entry and returns Qundef on raise or, with
+   rpyyarv_direct_stale() set, when the entry is no longer the method's. */
+uintptr_t rpyyarv_direct_compile(uintptr_t recv, uintptr_t mid, int argc,
+                                 uintptr_t a0, uintptr_t a1, uintptr_t a2);
+uintptr_t rpyyarv_direct_run(uintptr_t entry, uintptr_t recv, uintptr_t mid,
+                             int argc, uintptr_t a0, uintptr_t a1,
+                             uintptr_t a2);
+int rpyyarv_direct_stale(void);
+
 #ifdef __cplusplus
 }
 #endif

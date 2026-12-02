@@ -47,6 +47,11 @@ SIGNATURES = {
     "rpyyarv_call": ([VALUE, VALUE, ctypes.c_int, VALUE, VALUE, VALUE],
                      VALUE),
     "rpyyarv_delegation_error": ([], ctypes.c_char_p),
+    "rpyyarv_direct_compile": ([VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
+                                VALUE], VALUE),
+    "rpyyarv_direct_run": ([VALUE, VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
+                            VALUE], VALUE),
+    "rpyyarv_direct_stale": ([], ctypes.c_int),
 }
 
 
@@ -271,3 +276,50 @@ def test_a_delegated_call_runs_on_cruby(booted, tmpdir):
     assert call("boom", fix(0)) == delegation.QUNDEF
     assert b"ZeroDivisionError" in lib.rpyyarv_delegation_error()
     assert call("add3", fix(-1), fix(0), fix(0)) == fix(-1)
+
+
+def test_a_registered_yjit_entry_runs_directly(booted, tmpdir):
+    """--delegate-direct on a real CRuby: needs the patched vm.c."""
+    from rpyyarv import delegation
+    lib, call0, _, _ = booted
+    main = lib.rpyyarv_delegation_init(
+        delegation.QFALSE, delegation.QNIL, delegation.QTRUE,
+        delegation.QUNDEF)
+    state = ctypes.c_int(0)
+
+    def evaluate(name, source):
+        path = tmpdir.join(name)
+        path.write(source)
+        call0(lib.rpyyarv_compile_file(str(path).encode(),
+                                       ctypes.byref(state)), "eval")
+
+    evaluate("direct.rb", "RubyVM::YJIT.enable\n"
+                          "def mul3(a, b, c) = a * b * c\n"
+                          "def fwd(...) = mul3(...)\n")
+    mid = lib.rpyyarv_intern(b"mul3")
+    nil = delegation.QNIL
+
+    def fix(n):
+        return ((n << 1) | 1) & (2 ** 64 - 1)
+
+    entry = lib.rpyyarv_direct_compile(main, mid, 3, fix(2), fix(3), fix(7))
+    assert entry > 1
+    assert lib.rpyyarv_direct_compile(main, mid, 3, fix(1), fix(1),
+                                      fix(1)) == entry
+    assert lib.rpyyarv_direct_run(entry, main, mid, 3, fix(2), fix(3),
+                                  fix(7)) == fix(42)
+    assert not lib.rpyyarv_direct_stale()
+
+    assert lib.rpyyarv_direct_compile(main, mid, 2, fix(1), fix(1), nil) == 1
+    assert b"ArgumentError" in lib.rpyyarv_delegation_error()
+    assert lib.rpyyarv_direct_compile(main, lib.rpyyarv_intern(b"fwd"), 3,
+                                      fix(2), fix(3), fix(7)) == 2
+
+    evaluate("redefine.rb", "def mul3(a, b, c) = a + b + c\n")
+    assert lib.rpyyarv_direct_run(entry, main, mid, 3, fix(2), fix(3),
+                                  fix(7)) == delegation.QUNDEF
+    assert lib.rpyyarv_direct_stale()
+    fresh = lib.rpyyarv_direct_compile(main, mid, 3, fix(2), fix(3), fix(7))
+    assert fresh > 1 and fresh != entry
+    assert lib.rpyyarv_direct_run(fresh, main, mid, 3, fix(2), fix(3),
+                                  fix(7)) == fix(12)

@@ -5128,3 +5128,122 @@ rb_vm_empty_cc_for_super(void)
 }
 
 #include "vm_call_iseq_optimized.inc" /* required from vm_insnhelper.c */
+
+#if USE_YJIT && !(defined(__wasm__) && !defined(__EMSCRIPTEN__))
+/*
+ * Experimental hooks for RPyYARV's --delegate-direct: compile a method with
+ * YJIT at once and hand its entry to the caller, then run that entry
+ * directly instead of through jit_exec(). Both push recv.mid(*argv) the way
+ * vm_call0_body() does, since YJIT compiles for and runs on that frame.
+ */
+static const rb_callable_method_entry_t *
+rpyyarv_iseq_cme(VALUE recv, ID mid, int argc)
+{
+    const rb_callable_method_entry_t *cme =
+        rb_callable_method_entry(CLASS_OF(recv), mid);
+    if (!cme || cme->def->type != VM_METHOD_TYPE_ISEQ || argc > VM_ARGC_STACK_MAX
+            /* vm_call_iseq_setup() only asserts against forwarding (...) */
+            || ISEQ_BODY(def_iseq_ptr(cme->def))->param.flags.forwardable)
+        return NULL;
+    return cme;
+}
+
+static void
+rpyyarv_push_frame(rb_execution_context_t *ec, struct rb_calling_info *calling,
+                   const VALUE *argv)
+{
+    rb_control_frame_t *reg_cfp = ec->cfp;
+    int i;
+
+    CHECK_VM_STACK_OVERFLOW(reg_cfp, calling->argc + 1);
+    *reg_cfp->sp++ = calling->recv;
+    for (i = 0; i < calling->argc; i++) {
+        *reg_cfp->sp++ = argv[i];
+    }
+    vm_call_iseq_setup(ec, reg_cfp, calling);
+}
+
+/* vm_exec() with the given entry in place of jit_exec() */
+static VALUE
+rpyyarv_exec_entry(rb_execution_context_t *ec, rb_jit_func_t entry)
+{
+    VALUE result = Qundef;
+    enum ruby_tag_type state;
+
+    EC_PUSH_TAG(ec);
+    _tag.retval = Qnil;
+    if ((state = EC_EXEC_TAG()) == TAG_NONE) {
+        if (UNDEF_P(result = entry(ec, ec->cfp))) {
+            result = vm_exec_core(ec);
+        }
+        result = vm_exec_loop(ec, TAG_NONE, &_tag, result);
+    }
+    else {
+        result = vm_exec_loop(ec, state, &_tag, ec->errinfo);
+    }
+    EC_POP_TAG();
+    return result;
+}
+
+#define RPYYARV_CALLING(calling, cc, recv, mid, argc) \
+    struct rb_calling_info calling = { \
+        .cd = &(struct rb_call_data) { \
+            .ci = &VM_CI_ON_STACK(mid, 0, argc, NULL), \
+            .cc = NULL, \
+        }, \
+        .cc = &cc, \
+        .block_handler = VM_BLOCK_HANDLER_NONE, \
+        .recv = recv, \
+        .argc = argc, \
+        .kw_splat = 0, \
+    }
+
+RUBY_SYMBOL_EXPORT_BEGIN
+
+/* The YJIT entry of recv.mid, compiled now if it has none (the frame is
+   pushed for YJIT to read and popped unrun), or NULL, with *unsupported set
+   when recv.mid is not a method these hooks can run. */
+void *
+rb_rpyyarv_yjit_compile(VALUE recv, ID mid, int argc, const VALUE *argv,
+                        int *unsupported)
+{
+    rb_execution_context_t *ec = GET_EC();
+    const rb_callable_method_entry_t *cme = rpyyarv_iseq_cme(recv, mid, argc);
+    const rb_iseq_t *iseq;
+    void *entry;
+
+    *unsupported = rb_yjit_enabled_p && !cme;
+    if (!rb_yjit_enabled_p || !cme) return NULL;
+    const struct rb_callcache cc = VM_CC_ON_STACK(Qundef, vm_call_general, {{ 0 }}, cme);
+    RPYYARV_CALLING(calling, cc, recv, mid, argc);
+    rpyyarv_push_frame(ec, &calling, argv);
+    iseq = ec->cfp->iseq;
+    if (ISEQ_BODY(iseq)->jit_entry == NULL) {
+        rb_yjit_compile_iseq(iseq, ec, false);
+    }
+    entry = (void *)ISEQ_BODY(iseq)->jit_entry;
+    rb_vm_pop_frame(ec);
+    return entry;
+}
+
+/* recv.mid(*argv) run through entry, or Qundef without running when entry
+   is no longer the method's YJIT entry (invalidated, code GC, redefined). */
+VALUE
+rb_rpyyarv_yjit_run(void *entry, VALUE recv, ID mid, int argc, const VALUE *argv)
+{
+    rb_execution_context_t *ec = GET_EC();
+    const rb_callable_method_entry_t *cme = rpyyarv_iseq_cme(recv, mid, argc);
+
+    if (!cme || entry == NULL
+            || (void *)ISEQ_BODY(def_iseq_ptr(cme->def))->jit_entry != entry) {
+        return Qundef;
+    }
+    const struct rb_callcache cc = VM_CC_ON_STACK(Qundef, vm_call_general, {{ 0 }}, cme);
+    RPYYARV_CALLING(calling, cc, recv, mid, argc);
+    rpyyarv_push_frame(ec, &calling, argv);
+    VM_ENV_FLAGS_SET(ec->cfp->ep, VM_FRAME_FLAG_FINISH);
+    return rpyyarv_exec_entry(ec, (rb_jit_func_t)entry);
+}
+
+RUBY_SYMBOL_EXPORT_END
+#endif
