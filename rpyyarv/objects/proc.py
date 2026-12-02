@@ -17,7 +17,7 @@ class W_Proc(W_Root):
         return w_proc_class
 
     def repr(self):
-        return '<W_Proc %s>' % self.w_block.w_iseq.name
+        return '<W_Proc %s>' % self.w_block.repr()
 
 
 def block_proc(w_block):
@@ -54,7 +54,7 @@ class W_MakeProc(W_CFunc):
         if w_block is None:
             raise UnsupportedOperation(
                 'tried to create Proc object without a block')
-        if w_block.w_proc is not None:
+        if w_block.w_proc is not None or w_block.w_iseq is None:
             if self.is_lambda:
                 raise UnsupportedOperation(
                     'the lambda method requires a literal block')

@@ -227,6 +227,8 @@ def _run_method(iseq, frame, pc):
 @unroll_safe
 def call_block(w_block, args_w):
     w_iseq = w_block.w_iseq
+    if w_iseq is None:
+        return delegation.call_cruby_block(w_block, args_w)
     if not w_iseq.simple_params:
         raise UnsupportedOperation(
             "block '%s' has parameters RPyYARV does not support" % w_iseq.name)

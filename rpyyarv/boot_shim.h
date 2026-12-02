@@ -85,6 +85,12 @@ uintptr_t rpyyarv_call(uintptr_t recv, uintptr_t mid, int argc,
                        uintptr_t a0, uintptr_t a1, uintptr_t a2);
 const char *rpyyarv_delegation_error(void);
 
+/* rpyyarv_call passing block: nil, a CRuby Proc, or an RPyYARV::Proxy of an
+   RPyYARV Proc, whose block calls back */
+uintptr_t rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
+                                  uintptr_t a0, uintptr_t a1, uintptr_t a2,
+                                  uintptr_t block);
+
 /* --delegate-direct, through hooks only the patched vm.c exports.
    rpyyarv_direct_compile returns the YJIT entry of recv.mid, compiling it
    now, 0 when YJIT gives none, 1 on raise, or 2 when recv.mid is not
@@ -102,7 +108,8 @@ int rpyyarv_direct_stale(void);
    VALUE for argument slot 0..2, or 3 for the receiver, and keeps it alive
    until the slot is reused; the result of the last call is kept the same
    way, and rpyyarv_integer_cstr's buffer until its next call. */
-#define RPYYARV_SLOTS 4
+#define RPYYARV_SLOTS 5
+#define RPYYARV_BLOCK_SLOT 4
 uintptr_t rpyyarv_float_arg(int slot, double x);
 uintptr_t rpyyarv_integer_arg(int slot, const char *decimal);
 uintptr_t rpyyarv_string_arg(int slot, const char *ptr, long len, int binary,
@@ -139,8 +146,9 @@ uintptr_t rpyyarv_proxy_arg(int slot, long handle);
 long rpyyarv_proxy_handle(uintptr_t v);
 long rpyyarv_dropped_pop(void);
 
-/* A call on a proxy runs callback(handle, mid, argc, argv, &status) in
-   RPyYARV, with argc -1 asking whether the object has mid. A status other
+/* A call on a proxy runs callback(handle, mid, argc, argv, block, &status)
+   in RPyYARV, block being nil or the call's block as a Proc, and argc -1
+   asking whether the object has mid. A status other
    than OK raises in CRuby, after RPyYARV has returned; RPyYARV gives the
    message of ERROR with rpyyarv_set_callback_error. */
 enum {
@@ -149,7 +157,8 @@ enum {
     RPYYARV_CALLBACK_ERROR
 };
 typedef uintptr_t (*rpyyarv_callback_t)(long handle, uintptr_t mid, int argc,
-                                        uintptr_t *argv, int *status);
+                                        uintptr_t *argv, uintptr_t block,
+                                        int *status);
 void rpyyarv_set_callback(rpyyarv_callback_t f);
 void rpyyarv_set_callback_error(const char *msg);
 

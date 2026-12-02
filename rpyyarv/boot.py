@@ -146,8 +146,12 @@ rb_reentrant_direct_run = rffi.llexternal(
     'rpyyarv_direct_run',
     [VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE], VALUE,
     compilation_info=eci, releasegil=False, random_effects_on_gcobjs=True)
+rb_call_with_block = rffi.llexternal(
+    'rpyyarv_call_with_block',
+    [VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE, VALUE], VALUE,
+    compilation_info=eci, releasegil=False, random_effects_on_gcobjs=True)
 CALLBACK = rffi.CCallback(
-    [rffi.LONG, VALUE, rffi.INT, rffi.CArrayPtr(VALUE), INTP], VALUE)
+    [rffi.LONG, VALUE, rffi.INT, rffi.CArrayPtr(VALUE), VALUE, INTP], VALUE)
 rb_set_callback = _ext('rpyyarv_set_callback', [CALLBACK], lltype.Void)
 
 
@@ -316,6 +320,13 @@ def delegate_call(recv, mid, argc, a0, a1, a2, reentrant=False):
         rffi.cast(VALUE, a1), rffi.cast(VALUE, a2)))
 
 
+def call_with_block(recv, mid, argc, a0, a1, a2, block):
+    return rffi.cast(lltype.Signed, rb_call_with_block(
+        rffi.cast(VALUE, recv), rffi.cast(VALUE, mid),
+        rffi.cast(rffi.INT, argc), rffi.cast(VALUE, a0),
+        rffi.cast(VALUE, a1), rffi.cast(VALUE, a2), rffi.cast(VALUE, block)))
+
+
 def delegation_error():
     p = rb_delegation_error()
     if not p:
@@ -419,7 +430,7 @@ def dropped_pop():
     return rffi.cast(lltype.Signed, rb_dropped_pop())
 
 
-def _callback(handle, mid, argc, argv, status):
+def _callback(handle, mid, argc, argv, block, status):
     from rpyyarv import delegation
     n = rffi.cast(lltype.Signed, argc)
     args = []
@@ -428,7 +439,8 @@ def _callback(handle, mid, argc, argv, status):
         args.append(rffi.cast(lltype.Signed, argv[i]))
         i += 1
     code, v = delegation.callback(rffi.cast(lltype.Signed, handle),
-                                  rffi.cast(lltype.Signed, mid), n, args)
+                                  rffi.cast(lltype.Signed, mid), n, args,
+                                  rffi.cast(lltype.Signed, block))
     if code == delegation.CALLBACK_ERROR:
         with rffi.scoped_str2charp(delegation.state.callback_error) as msg:
             rb_set_callback_error(msg)

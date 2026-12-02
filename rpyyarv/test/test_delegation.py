@@ -113,16 +113,33 @@ class FakeCRuby(object):
     def name_of(self, ident):
         return [n for n, i in self.names.items() if i == ident][0]
 
-    def call(self, recv, ident, argc, a0, a1, a2):
+    def call(self, recv, ident, argc, a0, a1, a2, block=None):
         name = self.name_of(ident)
         args = [self.decode(a) for a in (a0, a1, a2)[:argc]]
+        if block is not None:
+            args.append(block)
         w_recv = self.decode(recv)
         self.calls.append((name, w_recv, args))
         if self.result is not None:
             return self.result
-        if w_recv == 'main':
+        if w_recv == 'main' or name in self.methods:
             return self.encode(self.methods[name](*args))
+        if callable(w_recv) and name == 'call':
+            return self.encode(w_recv(*args))
         return self.encode(getattr(self, 'list_' + name)(w_recv, *args))
+
+    def call_with_block(self, recv, ident, argc, a0, a1, a2, block):
+        """A CRuby block is a Python callable; an RPyYARV one calls back."""
+        blk = self.decode(block)
+        if isinstance(blk, Proxy):
+            proxy = blk
+            blk = lambda *args: self.send(proxy, 'call', *args)
+        return self.call(recv, ident, argc, a0, a1, a2, blk)
+
+    def list_each(self, items, blk):
+        for x in items:
+            blk(x)
+        return items
 
     def list_size(self, items):
         return len(items)
@@ -134,11 +151,14 @@ class FakeCRuby(object):
     def list_first(self, items):
         return items[0]
 
-    def send(self, proxy, name, *args):
-        """CRuby calling name on an RPyYARV::Proxy."""
-        status, v = delegation.callback(proxy.handle, self.intern_id(name),
-                                        len(args),
-                                        [self.encode(a) for a in args])
+    def send(self, proxy, name, *args, **kw):
+        """CRuby calling name on an RPyYARV::Proxy, with block= a Python
+        callable as a CRuby block."""
+        block = kw.get('block')
+        status, v = delegation.callback(
+            proxy.handle, self.intern_id(name), len(args),
+            [self.encode(a) for a in args],
+            delegation.QNIL if block is None else self.new(block))
         if status == delegation.CALLBACK_NO_METHOD:
             raise NameError(name)
         if status == delegation.CALLBACK_ERROR:
@@ -148,7 +168,7 @@ class FakeCRuby(object):
     def responds(self, proxy, name):
         """respond_to_missing? on an RPyYARV::Proxy."""
         status, v = delegation.callback(proxy.handle, self.intern_id(name),
-                                        -1, [])
+                                        -1, [], delegation.QNIL)
         assert status == delegation.CALLBACK_OK
         return self.decode(v)
 
@@ -244,7 +264,8 @@ def cruby(monkeypatch):
     for name in ['float_arg', 'integer_arg', 'string_arg', 'id2sym',
                  'value_kind', 'float_value', 'integer_str', 'string_value',
                  'symbol_name', 'encoding_name', 'hold', 'release',
-                 'proxy_arg', 'proxy_handle', 'dropped_pop']:
+                 'proxy_arg', 'proxy_handle', 'dropped_pop',
+                 'call_with_block']:
         monkeypatch.setattr(delegation, name, getattr(fake, name))
     monkeypatch.setattr(delegation, 'held', fake.held_value)
     monkeypatch.setattr(delegation.state, 'handles_w', [])
@@ -396,12 +417,6 @@ def test_an_unfrozen_string_argument_is_refused(cruby, ruby_program):
                    "a delegated call to 'fib' cannot pass the unfrozen String "
                    "\"a\"; only frozen Strings cross yet")
     assert cruby.calls == []
-
-
-def test_a_block_is_refused(cruby, ruby_program):
-    delegation.configure('fib')
-    expect_refusal(ruby_program, FIB + 'fib(3) { 1 }',
-                   "a delegated call to 'fib' cannot pass a block yet")
 
 
 def test_more_than_three_arguments_are_refused(cruby, ruby_program):
@@ -666,3 +681,60 @@ def test_handles_cruby_dropped_are_reused(cruby):
     second = W_Array([])
     delegation.to_value(mid, second, 0)
     assert delegation.state.handles_w == [second]
+
+
+def test_an_rpyyarv_block_crosses_as_a_proc_that_calls_back(cruby,
+                                                            ruby_program):
+    delegation.configure('twice')
+    cruby.methods['twice'] = lambda blk: blk(1) + blk(2)
+    source = 'def twice = yield(1) + yield(2)\nputs twice { |x| x * 10 }'
+    assert ruby_program(source) == '30\n'
+
+
+def test_a_block_goes_to_a_method_of_a_cruby_object(cruby, ruby_program):
+    delegation.configure('make')
+    cruby.methods['make'] = lambda: [1, 2, 3]
+    source = 'def make = []\ns = 0\nmake.each { |x| s += x }\nputs s'
+    assert ruby_program(source) == '6\n'
+
+
+def test_a_cruby_block_runs_in_rpyyarv_and_calls_back(cruby, ruby_program):
+    delegation.configure('doubled')
+    cruby.methods['doubled'] = lambda proxy: cruby.send(
+        proxy, 'map', block=lambda x: x * 2)
+    source = 'def doubled(a) = a\nputs doubled([1, 2]).inspect'
+    assert ruby_program(source) == '[2, 4]\n'
+
+
+def test_a_cruby_block_given_back_to_cruby_is_its_own_proc(cruby,
+                                                          ruby_program):
+    delegation.configure('forward,make')
+    procs = []
+
+    def forward(proxy):
+        blk = lambda x: x + 1
+        procs.append(blk)
+        return cruby.send(proxy, 'run', block=blk)
+
+    def make():
+        return [5]
+
+    cruby.methods['forward'] = forward
+    cruby.methods['make'] = make
+    seen = []
+    cruby.list_each = lambda items, blk: seen.append(blk) or items
+    source = ('def forward(o) = o\ndef make = []\n'
+              'class Runner\n  def run(&b) = make.each(&b)\nend\n'
+              'forward(Runner.new)')
+    ruby_program(source)
+    assert seen == procs
+
+
+def test_a_block_under_direct_takes_the_call_with_block(cruby, ruby_program,
+                                                        monkeypatch):
+    delegation.configure_direct('twice')
+    monkeypatch.setattr(delegation.state, 'entries', {})
+    monkeypatch.setattr(delegation, 'direct_compile', lambda *a: 1 / 0)
+    cruby.methods['twice'] = lambda blk: blk(1) + blk(2)
+    source = 'def twice = yield(1) + yield(2)\nputs twice { |x| x }'
+    assert ruby_program(source) == '3\n'

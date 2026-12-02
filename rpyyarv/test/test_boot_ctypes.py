@@ -47,6 +47,8 @@ SIGNATURES = {
     "rpyyarv_call": ([VALUE, VALUE, ctypes.c_int, VALUE, VALUE, VALUE],
                      VALUE),
     "rpyyarv_delegation_error": ([], ctypes.c_char_p),
+    "rpyyarv_call_with_block": ([VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
+                                 VALUE, VALUE], VALUE),
     "rpyyarv_direct_compile": ([VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
                                 VALUE], VALUE),
     "rpyyarv_direct_run": ([VALUE, VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
@@ -408,7 +410,7 @@ def test_immutable_values_cross_by_value_under_gc_stress(booted, tmpdir):
 
 
 CALLBACK = ctypes.CFUNCTYPE(VALUE, ctypes.c_long, VALUE, ctypes.c_int,
-                            ctypes.POINTER(VALUE), INTP)
+                            ctypes.POINTER(VALUE), VALUE, INTP)
 
 
 def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
@@ -425,10 +427,16 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
     def fix(n):
         return ((n << 1) | 1) & (2 ** 64 - 1)
 
-    def callback(handle, mid, argc, argv, status):
+    def callback(handle, mid, argc, argv, block, status):
         name = sym(lib, lib.rpyyarv_id2sym(mid))
         args = [argv[i] for i in range(argc)]
         seen.append((handle, name, argc, args))
+        if name == "call":
+            return fix(sum(a >> 1 for a in args) * 100)
+        if name == "with_block":
+            v = lib.rpyyarv_call(block, lib.rpyyarv_intern(b"call"), 1,
+                                 fix(4), nil, nil)
+            return v
         if argc < 0:
             return delegation.QTRUE if name == "size" else delegation.QFALSE
         if name == "size":
@@ -452,7 +460,9 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
                "def boom(o) = (o.boom; :no) rescue $!.message.to_sym\n"
                "def same(o) = o\n"
                "def make = [1, 2]\n"
-               "def gc = GC.start\n")
+               "def gc = GC.start\n"
+               "def twice = yield(1) + yield(2)\n"
+               "def give(o) = o.with_block { |x| x * 3 }\n")
     state = ctypes.c_int(0)
     call0(lib.rpyyarv_compile_file(str(defs).encode(), ctypes.byref(state)),
           "eval")
@@ -481,6 +491,13 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
     assert back == p and lib.rpyyarv_proxy_handle(back) == 7
     assert lib.rpyyarv_value_kind(back) == delegation.KIND_PROXY
     assert lib.rpyyarv_proxy_handle(main) == -1
+
+    twice = lib.rpyyarv_intern(b"twice")
+    v = lib.rpyyarv_call_with_block(main, twice, 0, nil, nil, nil,
+                                    lib.rpyyarv_proxy_arg(4, 6))
+    assert v == fix(300), lib.rpyyarv_delegation_error()
+    assert seen[-1][:3] == (6, "call", 1)
+    assert call("give", lib.rpyyarv_proxy_arg(0, 2)) == fix(12)
 
     i = lib.rpyyarv_hold(call("make"))
     lib.rpyyarv_proxy_arg(0, 8)

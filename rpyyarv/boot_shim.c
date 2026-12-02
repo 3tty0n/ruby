@@ -273,21 +273,48 @@ struct call_args {
     ID mid;
     int argc;
     VALUE argv[3];
+    VALUE block;
 };
 
+static VALUE proxy_block_body(RB_BLOCK_CALL_FUNC_ARGLIST(arg, proxy));
+
+static VALUE
+proc_block_body(RB_BLOCK_CALL_FUNC_ARGLIST(arg, proc))
+{
+    (void)arg;
+    return rb_proc_call_with_block(proc, argc, argv, blockarg);
+}
+
+/* rb_block_call, unlike rb_funcall_with_block, may call a private method */
 static VALUE
 call_body(VALUE argp)
 {
     struct call_args *a = (struct call_args *)argp;
-    return rb_funcallv(a->recv, a->mid, a->argc, a->argv);
+    if (NIL_P(a->block))
+        return rb_funcallv(a->recv, a->mid, a->argc, a->argv);
+    if (rpyyarv_proxy_handle((uintptr_t)a->block) >= 0)
+        return rb_block_call(a->recv, a->mid, a->argc, a->argv,
+                             proxy_block_body, a->block);
+    return rb_block_call(a->recv, a->mid, a->argc, a->argv, proc_block_body,
+                         a->block);
 }
 
 uintptr_t
 rpyyarv_call(uintptr_t recv, uintptr_t mid, int argc,
              uintptr_t a0, uintptr_t a1, uintptr_t a2)
 {
+    return rpyyarv_call_with_block(recv, mid, argc, a0, a1, a2,
+                                   (uintptr_t)Qnil);
+}
+
+uintptr_t
+rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
+                        uintptr_t a0, uintptr_t a1, uintptr_t a2,
+                        uintptr_t block)
+{
     struct call_args a;
     int state = 0;
+    a.block = (VALUE)block;
     a.recv = (VALUE)recv;
     a.mid = (ID)mid;
     a.argc = argc;
@@ -359,6 +386,7 @@ direct_protect(VALUE (*body)(VALUE), struct direct_args *a,
     a->call.argv[0] = (VALUE)a0;
     a->call.argv[1] = (VALUE)a1;
     a->call.argv[2] = (VALUE)a2;
+    a->call.block = Qnil;
     VALUE r = rb_protect(body, (VALUE)a, &state);
     if (state) {
         VALUE err = rb_errinfo();
@@ -595,12 +623,12 @@ rpyyarv_set_callback_error(const char *msg)
 }
 
 static VALUE
-proxy_call(VALUE self, ID mid, int argc, const VALUE *argv)
+proxy_call(VALUE self, ID mid, int argc, const VALUE *argv, VALUE block)
 {
     int status = RPYYARV_CALLBACK_OK;
     VALUE r = (VALUE)callback(rpyyarv_proxy_handle((uintptr_t)self),
                               (uintptr_t)mid, argc, (uintptr_t *)argv,
-                              &status);
+                              (uintptr_t)block, &status);
     if (status == RPYYARV_CALLBACK_NO_METHOD)
         rb_raise(rb_eNoMethodError, "undefined method '%s' for an RPyYARV "
                  "object", rb_id2name(mid));
@@ -615,7 +643,16 @@ proxy_method_missing(int argc, VALUE *argv, VALUE self)
 {
     if (argc < 1 || !RB_SYMBOL_P(argv[0]))
         rb_raise(rb_eArgError, "no method name given");
-    return proxy_call(self, SYM2ID(argv[0]), argc - 1, argv + 1);
+    VALUE block = rb_block_given_p() ? rb_block_proc() : Qnil;
+    return proxy_call(self, SYM2ID(argv[0]), argc - 1, argv + 1, block);
+}
+
+/* The Proc that stands for an RPyYARV block calls it through its proxy */
+static VALUE
+proxy_block_body(RB_BLOCK_CALL_FUNC_ARGLIST(arg, proxy))
+{
+    (void)arg;
+    return proxy_call(proxy, rb_intern("call"), argc, argv, blockarg);
 }
 
 /* argc -1 asks whether RPyYARV's object has the method */
@@ -623,7 +660,7 @@ static VALUE
 proxy_respond_to_missing(VALUE self, VALUE name, VALUE priv)
 {
     (void)priv;
-    return proxy_call(self, rb_sym2id(name), -1, NULL);
+    return proxy_call(self, rb_sym2id(name), -1, NULL, Qnil);
 }
 
 static void

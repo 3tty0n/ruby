@@ -10,7 +10,8 @@ Immutable values cross a call by copy: Integers, Floats, Symbols, frozen
 UTF-8 or binary Strings, nil, true, false and main; a String a call returns
 is copied even when unfrozen. Any other object crosses as a proxy that
 sends every call back to the runtime owning it: a W_CRubyProxy here, an
-RPyYARV::Proxy on CRuby. Each side keeps the objects the other holds alive
+RPyYARV::Proxy on CRuby. A block crosses the same way, as its Proc, and
+a block from CRuby is a W_CRubyBlock here. Each side keeps the objects the other holds alive
 until the proxy is collected, so a cycle through both sides leaks.
 The check is static, so a method reached by a name computed at run time,
 as with send(name), escapes it.
@@ -20,12 +21,13 @@ from rpyyarv import insns
 from rpyyarv import optable
 from rpyyarv import symbols
 from rpyyarv.error import RPyYarvError, UnsupportedOperation
-from rpyyarv.iseq import W_CallInfo, W_ISeq
+from rpyyarv.iseq import W_Block, W_CallInfo, W_ISeq
 from rpyyarv.methods import W_CFunc, W_Method
 from rpyyarv.objects.base import W_Root
 from rpyyarv.objects.klass import W_Class, w_object_class
 from rpyyarv.objects.float import W_Float
 from rpyyarv.objects.main import W_Main
+from rpyyarv.objects.proc import block_proc
 from rpyyarv.objects.string import ENC_BINARY, ENC_UTF8, W_String
 from rpyyarv.objects.symbol import W_Symbol, newsymbol
 from rpyyarv.objects.transparent import (W_Bignum, W_Integer, newbig, newint,
@@ -42,6 +44,7 @@ FIXNUM_MAX = (1 << 62) - 1
 FIXNUM_MIN = -(1 << 62)
 MAX_ARGS = 3
 RECV_SLOT = 3
+BLOCK_SLOT = 4
 
 # What rpyyarv_value_kind() says a VALUE is (boot_shim.h)
 KIND_FLOAT = 1
@@ -181,9 +184,6 @@ def call(mid, w_recv, args_w, w_block):
 
 
 def cross(mid, w_recv, args_w, w_block, direct):
-    if w_block is not None:
-        raise UnsupportedOperation("a delegated call to '%s' cannot pass a "
-                                   "block yet" % symbols.name_of(mid))
     argc = len(args_w)
     if argc > MAX_ARGS:
         raise UnsupportedOperation(
@@ -193,7 +193,11 @@ def cross(mid, w_recv, args_w, w_block, direct):
     a1 = to_value(mid, args_w[1], 1) if argc > 1 else QNIL
     a2 = to_value(mid, args_w[2], 2) if argc > 2 else QNIL
     recv = to_value(mid, w_recv, RECV_SLOT)
-    if direct:
+    if w_block is not None:
+        # YJIT's entries run without a block, so this takes rb_funcall's way
+        v = call_with_block(recv, cruby_id(mid), argc, a0, a1, a2,
+                            block_value(mid, w_block))
+    elif direct:
         v = call_direct(mid, recv, argc, a0, a1, a2)
     else:
         v = call_cruby(recv, cruby_id(mid), argc, a0, a1, a2)
@@ -283,6 +287,18 @@ def from_value(mid, v):
     return w_proxy
 
 
+def block_value(mid, w_block):
+    """A CRuby block's own Proc, or a proxy of an RPyYARV block's Proc."""
+    if isinstance(w_block, W_CRubyBlock):
+        return held(w_block.w_proc_proxy.index)
+    return to_value(mid, block_proc(w_block), BLOCK_SLOT)
+
+
+def call_cruby_block(w_block, args_w):
+    assert isinstance(w_block, W_CRubyBlock)
+    return cross(CALL, w_block.w_proc_proxy, args_w, None, False)
+
+
 def new_handle(w_value):
     h = dropped_pop()
     while h >= 0:
@@ -297,10 +313,11 @@ def new_handle(w_value):
     return len(state.handles_w) - 1
 
 
-def callback(handle, ident, argc, args):
+def callback(handle, ident, argc, args, block):
     """CRuby's call of ident on the RPyYARV::Proxy of handle, as (status,
-    VALUE); argc -1 asks whether the object has the method. Nothing may
-    raise past here into C."""
+    VALUE); argc -1 asks whether the object has the method, and block is
+    nil or the call's block as a CRuby Proc. Nothing may raise past here
+    into C."""
     try:
         w_recv = state.handles_w[handle]
         assert w_recv is not None
@@ -311,8 +328,13 @@ def callback(handle, ident, argc, args):
         if w_method is None:
             return CALLBACK_NO_METHOD, QNIL
         args_w = [from_value(mid, v) for v in args]
+        w_block = None
+        if block != QNIL:
+            w_proc = from_value(mid, block)
+            assert isinstance(w_proc, W_CRubyProxy)
+            w_block = W_CRubyBlock(w_proc)
         from rpyyarv import interp
-        w_result = interp.call_method(w_method, w_recv, args_w, None)
+        w_result = interp.call_method(w_method, w_recv, args_w, w_block)
         return CALLBACK_OK, to_value(mid, w_result, 0, result=True)
     except UnsupportedOperation as e:
         state.callback_error = e.msg
@@ -347,6 +369,21 @@ class W_CRubyProxy(W_Root):
 
     def repr(self):
         return '#<CRuby object>'
+
+
+class W_CRubyBlock(W_Block):
+    """A block given on CRuby, called through its Proc; it has no ISeq."""
+    _immutable_fields_ = ['w_proc_proxy']
+
+    def __init__(self, w_proc_proxy):
+        W_Block.__init__(self, None, None, None)
+        self.w_proc_proxy = w_proc_proxy
+
+    def repr(self):
+        return '<CRuby block>'
+
+
+CALL = symbols.intern('call')
 
 
 class W_CRubySend(W_CFunc):
@@ -556,3 +593,8 @@ def proxy_handle(v):
 def dropped_pop():
     from rpyyarv import boot
     return boot.dropped_pop()
+
+
+def call_with_block(recv, ident, argc, a0, a1, a2, block):
+    from rpyyarv import boot
+    return boot.call_with_block(recv, ident, argc, a0, a1, a2, block)
