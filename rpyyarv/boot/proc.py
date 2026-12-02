@@ -13,6 +13,22 @@ from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
                                 _enter_argv_at, _leave_argv_at,
                                 _failed, _failed_mid, RubyError,
                                 ForeignJump, FOREIGN_TAG)
+from rpyyarv.boot._shim import shim
+
+
+is_proc = shim('is_proc', 'VALUE v', 'bool', 'rb_obj_is_proc(v) == Qtrue',
+               reenters=False, gc=False)
+
+# RHASH_PASS_AS_KEYWORDS: a ruby2_keywords-forwarded Hash.
+kw_hash_p = shim('kw_hash_p', 'VALUE v', 'bool',
+                 'RB_TYPE_P(v, T_HASH) && (RBASIC(v)->flags & '
+                 'RHASH_PASS_AS_KEYWORDS)', reenters=False, gc=False)
+
+# A flagged copy, as Hash.ruby2_keywords_hash makes; the input is unharmed.
+kw_hash_dup = shim('kw_hash_dup', 'VALUE v', 'VALUE', '''
+    VALUE dup = rb_hash_dup(v);
+    FL_SET(dup, RHASH_PASS_AS_KEYWORDS);
+    return dup;''', protect='kw_hash_dup')
 
 
 rb_call0 = _ext('rpyyarv_call0', [VALUE, rffi.CCHARP, INTP], VALUE, reenters=True)
@@ -78,10 +94,6 @@ rb_dead_handle_count = _ext('rpyyarv_dead_handle_count', [], rffi.LONG,
                             reenters=False, gc=False)
 
 
-rb_is_proc = _ext('rpyyarv_is_proc', [VALUE], rffi.INT,
-                  reenters=False, gc=False)
-
-
 rb_block_sentinel = _ext('rpyyarv_block_sentinel', [], VALUE, reenters=True)
 
 
@@ -119,14 +131,6 @@ def yield_values(args, kw):
     if state == YIELD_RAISE:
         _failed('yield')
     return rffi.cast(lltype.Signed, v), state
-
-
-rb_kw_hash_p = _ext('rpyyarv_kw_hash_p', [VALUE], rffi.INT,
-                    reenters=False, gc=False)
-
-
-rb_kw_hash_dup = _ext('rpyyarv_kw_hash_dup', [VALUE, INTP], VALUE,
-                      reenters=True)
 
 
 rb_call_super = _ext('rpyyarv_call_super',
@@ -371,21 +375,6 @@ def proc_handle(v):
     return rffi.cast(lltype.Signed, rb_proc_handle(_v(v)))
 
 
-def kw_hash_p(v):
-    """RHASH_PASS_AS_KEYWORDS: a ruby2_keywords-forwarded Hash."""
-    return rffi.cast(lltype.Signed, rb_kw_hash_p(_v(v))) != 0
-
-
-def kw_hash_dup(v):
-    """A flagged copy, as Hash.ruby2_keywords_hash makes."""
-    state = _enter_status()
-    r = rb_kw_hash_dup(_v(v), state)
-    failed = _leave_status(state)
-    if failed:
-        _failed('kw_hash_dup')
-    return rffi.cast(lltype.Signed, r)
-
-
 def proc_new(handle):
     """A Proc whose call re-enters RPyYARV through the block callback."""
     state = _enter_status()
@@ -403,7 +392,3 @@ def pop_dead_handle():
 
 def dead_handle_count():
     return rffi.cast(lltype.Signed, rb_dead_handle_count())
-
-
-def is_proc(v):
-    return rffi.cast(lltype.Signed, rb_is_proc(_v(v))) != 0

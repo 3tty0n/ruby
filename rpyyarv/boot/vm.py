@@ -9,6 +9,22 @@ from rpyyarv.boot._core import (_ext, _v, VALUE, VOIDP, INTP, _ARCH,
                                 CONST_HOOK, METHOD_HOOK, FIBER_SAVE_HOOK,
                                 FIBER_ARRIVE_HOOK, FIBER_BORN_HOOK,
                                 FIBER_KEY_HOOK, THREAD_HOOK)
+from rpyyarv.boot._shim import shim
+
+ractor_class_p = shim('ractor_class_p', 'VALUE v', 'bool', 'v == rb_cRactor',
+                      reenters=False, gc=False)
+
+ractor_p = shim('ractor_p', 'VALUE v', 'bool',
+                'rb_obj_is_kind_of(v, rb_cRactor)',
+                reenters=False, gc=False)
+
+vm_core = shim('vm_core', '', 'VALUE', 'rb_mRubyVMFrozenCore')
+
+# 4.0's core#hash_merge_ptr merges in place; f01bf185f6 made it copy.
+vmcore_merge_ptr_in_place = shim('vmcore_merge_ptr_in_place', '', 'bool', '''
+    VALUE args[3] = { rb_hash_new(), ID2SYM(rb_intern("k")), Qnil };
+    return rb_funcallv(rb_mRubyVMFrozenCore, rb_intern("core#hash_merge_ptr"),
+                       3, args) == args[0];''')
 
 
 rb_set_thread_callbacks = _ext('rpyyarv_set_thread_callbacks',
@@ -19,14 +35,6 @@ reenters=False)
 
 rb_activate_threads = _ext('rpyyarv_activate_threads', [], lltype.Void,
                            reenters=True)
-
-
-rb_ractor_class_p = _ext('rpyyarv_ractor_class_p', [VALUE], rffi.INT,
-                         reenters=False, gc=False)
-
-
-rb_ractor_p = _ext('rpyyarv_ractor_p', [VALUE], rffi.INT,
-                   reenters=False, gc=False)
 
 
 rb_ractor_callback_p = _ext('rpyyarv_ractor_callback_p', [], rffi.INT,
@@ -104,13 +112,6 @@ rb_set_method_hook = _ext('rpyyarv_set_method_hook', [METHOD_HOOK],
                           lltype.Void, reenters=False)
 
 
-rb_vm_core = _ext('rpyyarv_vm_core', [], VALUE, reenters=True)
-
-
-rb_vmcore_merge_ptr_in_place = _ext('rpyyarv_vmcore_merge_ptr_in_place', [],
-                                    rffi.INT, reenters=True)
-
-
 rb_set_block_unwind = _ext('rpyyarv_set_block_unwind', [], lltype.Void,
                            reenters=False)
 
@@ -172,14 +173,6 @@ def current_receiver():
     return rffi.cast(lltype.Signed, rb_current_receiver())
 
 
-def vm_core():
-    return rffi.cast(lltype.Signed, rb_vm_core())
-
-
-def vmcore_merge_ptr_in_place():
-    return rffi.cast(lltype.Signed, rb_vmcore_merge_ptr_in_place()) != 0
-
-
 def set_block_unwind():
     """Tell the shim the block it is running left early; see boot_shim.h."""
     rb_set_block_unwind()
@@ -201,14 +194,6 @@ def set_thread_callbacks(enter, leave, acquire, release):
 
 def activate_threads():
     rb_activate_threads()
-
-
-def ractor_class_p(v):
-    return rffi.cast(lltype.Signed, rb_ractor_class_p(_v(v))) != 0
-
-
-def ractor_p(v):
-    return rffi.cast(lltype.Signed, rb_ractor_p(_v(v))) != 0
 
 
 def ractor_callback_p():

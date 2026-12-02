@@ -18,8 +18,6 @@ void rpyyarv_set_thread_callbacks(void (*enter)(void), void (*leave)(void),
                                   void (*acquire)(void),
                                   void (*release)(void));
 void rpyyarv_activate_threads(void);
-int rpyyarv_ractor_class_p(uintptr_t value);
-int rpyyarv_ractor_p(uintptr_t value);
 int rpyyarv_ractor_callback_p(void);
 int rpyyarv_native_ractors_p(void);
 void rpyyarv_native_ractors_poll(uintptr_t waited);
@@ -269,13 +267,8 @@ long rpyyarv_pop_dead_handle(void);
 long rpyyarv_dead_handle_count(void);
 uintptr_t rpyyarv_block_sentinel(void);
 long rpyyarv_proc_handle(uintptr_t v);
-int rpyyarv_kw_hash_p(uintptr_t h);
-uintptr_t rpyyarv_kw_hash_dup(uintptr_t h, int *state);
-
 uintptr_t rpyyarv_hash_pairs(uintptr_t hash, int *state);
 uintptr_t rpyyarv_str_start_with(uintptr_t str, uintptr_t prefix);
-int rpyyarv_is_proc(uintptr_t v);
-
 /* rb_ec_get_errinfo (eval.c) falls back to ec->errinfo; `$!` must go there. */
 uintptr_t rpyyarv_swap_errinfo(uintptr_t v);
 
@@ -290,10 +283,6 @@ uintptr_t rpyyarv_splat_array(uintptr_t ary, int flag, int *state);
 /* vm_concat_array (to == 0) and vm_concat_to_array (to != 0). */
 uintptr_t rpyyarv_concat_array(uintptr_t ary1, uintptr_t ary2, int to,
                                int *state);
-
-/* rb_mRubyVMFrozenCore, the receiver putspecialobject 1 pushes. */
-uintptr_t rpyyarv_vm_core(void);
-int rpyyarv_vmcore_merge_ptr_in_place(void);
 
 /* Pin a VALUE for the process lifetime; used for the classes RPyYARV made. */
 void rpyyarv_gc_register_mark_object(uintptr_t v);

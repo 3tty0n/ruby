@@ -323,18 +323,6 @@ rpyyarv_activate_threads(void)
 }
 
 int
-rpyyarv_ractor_class_p(uintptr_t value)
-{
-    return (VALUE)value == rb_cRactor;
-}
-
-int
-rpyyarv_ractor_p(uintptr_t value)
-{
-    return rb_obj_is_kind_of((VALUE)value, rb_cRactor) ? 1 : 0;
-}
-
-int
 rpyyarv_ractor_callback_p(void)
 {
     return rpyyarv_ractor_callback_depth > 0;
@@ -1902,31 +1890,6 @@ rpyyarv_block_sentinel(void)
     return (uintptr_t)sentinel_self();
 }
 
-int
-rpyyarv_kw_hash_p(uintptr_t h)
-{
-    return (RB_TYPE_P((VALUE)h, T_HASH) &&
-            (RBASIC((VALUE)h)->flags & RHASH_PASS_AS_KEYWORDS)) ? 1 : 0;
-}
-
-static VALUE
-kw_hash_dup_body(VALUE h)
-{
-    VALUE dup = rb_hash_dup(h);
-    FL_SET(dup, RHASH_PASS_AS_KEYWORDS);
-    return dup;
-}
-
-/* A flagged copy, as Hash.ruby2_keywords_hash makes; the input is unharmed. */
-uintptr_t
-rpyyarv_kw_hash_dup(uintptr_t h, int *state)
-{
-    *state = 0;
-    VALUE r = rb_protect(kw_hash_dup_body, (VALUE)h, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
 static VALUE
 block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
 {
@@ -2295,12 +2258,6 @@ rpyyarv_proc_new(long handle, int *state)
     return (uintptr_t)r;
 }
 
-int
-rpyyarv_is_proc(uintptr_t v)
-{
-    return rb_obj_is_proc((VALUE)v) == Qtrue ? 1 : 0;
-}
-
 /* The handle a live handle-proc stands for, from the proc itself; -1 else. */
 long
 rpyyarv_proc_handle(uintptr_t v)
@@ -2576,22 +2533,6 @@ rpyyarv_concat_array(uintptr_t ary1, uintptr_t ary2, int to, int *state)
 
 /* FrozenCore has no constant (vm.c:4274); only the exported variable. */
 extern VALUE rb_mRubyVMFrozenCore;
-
-uintptr_t
-rpyyarv_vm_core(void)
-{
-    return (uintptr_t)rb_mRubyVMFrozenCore;
-}
-
-/* 4.0's core#hash_merge_ptr merges into its argument; f01bf185f6 made it
-   copy and moved the in-place merge to core#hash_merge_bang_ptr. */
-int
-rpyyarv_vmcore_merge_ptr_in_place(void)
-{
-    VALUE args[3] = { rb_hash_new(), ID2SYM(rb_intern("k")), Qnil };
-    return rb_funcallv(rb_mRubyVMFrozenCore, rb_intern("core#hash_merge_ptr"),
-                       3, args) == args[0];
-}
 
 struct arity_args {
     int given;
