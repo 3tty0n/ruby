@@ -62,6 +62,7 @@ CALLBACK_OK = 0
 CALLBACK_NO_METHOD = 1
 CALLBACK_ERROR = 2
 CALLBACK_RAISE = 3
+CALLBACK_JUMP = 4
 
 # Outside a class body, where both runtimes would run them
 STATEFUL = {
@@ -265,15 +266,19 @@ class CRubyError(UnsupportedOperation):
         self.w_exc = w_exc
 
 
+class CRubyJump(UnsupportedOperation):
+    """A break, return or throw on CRuby that passes through RPyYARV to a
+    CRuby frame below it."""
+
+
 def raise_from_cruby(mid):
     token = error_token()
     if token >= 0 and token in state.pending:
         raise state.pending.pop(token)
     v = delegation_exception()
     if v == QNIL:
-        raise UnsupportedOperation("the delegated call to '%s' made a "
-                                   "non-local jump on CRuby"
-                                   % symbols.name_of(mid))
+        raise CRubyJump("the delegated call to '%s' made a non-local jump "
+                        "on CRuby" % symbols.name_of(mid))
     w_exc = from_value(mid, v)
     raise CRubyError("the delegated call to '%s' raised %s on CRuby"
                      % (symbols.name_of(mid), error_message()), w_exc)
@@ -418,6 +423,8 @@ def callback(handle, ident, argc, args, block):
         from rpyyarv import interp
         w_result = interp.call_method(w_method, w_recv, args_w, w_block)
         return CALLBACK_OK, to_value(mid, w_result, 0, result=True)
+    except CRubyJump:
+        return CALLBACK_JUMP, QNIL
     except CRubyError as e:
         return CALLBACK_RAISE, held(e.w_exc.index)
     except RPyYarvError as e:

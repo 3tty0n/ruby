@@ -158,14 +158,16 @@ long rpyyarv_dropped_pop(void);
    in RPyYARV, block being nil or the call's block as a Proc, and argc -1
    asking whether the object has mid. A status other
    than OK raises in CRuby, after RPyYARV has returned: RAISE raises the
-   returned exception, ERROR an RPyYARV::Error with the message
+   returned exception, JUMP resumes the break, return or throw
+   a call RPyYARV made stopped, ERROR an RPyYARV::Error with the message
    rpyyarv_set_callback_error gave and the returned Fixnum as @token, by
    which RPyYARV knows its own error when it comes back. */
 enum {
     RPYYARV_CALLBACK_OK,
     RPYYARV_CALLBACK_NO_METHOD,
     RPYYARV_CALLBACK_ERROR,
-    RPYYARV_CALLBACK_RAISE
+    RPYYARV_CALLBACK_RAISE,
+    RPYYARV_CALLBACK_JUMP
 };
 typedef uintptr_t (*rpyyarv_callback_t)(long handle, uintptr_t mid, int argc,
                                         uintptr_t *argv, uintptr_t block,

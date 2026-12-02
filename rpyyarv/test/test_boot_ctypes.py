@@ -441,6 +441,12 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
             v = lib.rpyyarv_call(block, lib.rpyyarv_intern(b"call"), 1,
                                  fix(4), nil, nil)
             return v
+        if name == "each_jump":
+            v = lib.rpyyarv_call(block, lib.rpyyarv_intern(b"call"), 1,
+                                 fix(4), nil, nil)
+            if v == delegation.QUNDEF:
+                status[0] = delegation.CALLBACK_JUMP
+            return v
         if argc < 0:
             return delegation.QTRUE if name == "size" else delegation.QFALSE
         if name == "size":
@@ -474,7 +480,9 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
                "LIMIT = 5\n"
                "def leak(o) = o.boom\n"
                "def mkerr = KeyError.new('k')\n"
-               "def catch_it(o) = (o.reraise; :no) rescue $!\n")
+               "def catch_it(o) = (o.reraise; :no) rescue $!\n"
+               "def first(o) = o.each_jump { |x| return x * 2 }\n"
+               "def brk(o) = o.each_jump { |x| break x + 1 }\n")
     state = ctypes.c_int(0)
     call0(lib.rpyyarv_compile_file(str(defs).encode(), ctypes.byref(state)),
           "eval")
@@ -510,6 +518,8 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
     assert v == fix(300), lib.rpyyarv_delegation_error()
     assert seen[-1][:3] == (6, "call", 1)
     assert call("give", lib.rpyyarv_proxy_arg(0, 2)) == fix(12)
+    assert call("first", lib.rpyyarv_proxy_arg(0, 2)) == fix(8)
+    assert call("brk", lib.rpyyarv_proxy_arg(0, 2)) == fix(5)
 
     box = lib.rpyyarv_const_get(nil, lib.rpyyarv_intern(b"Box"))
     obj = lib.rpyyarv_call(box, lib.rpyyarv_intern(b"new"), 0, nil, nil, nil)

@@ -216,6 +216,18 @@ rpyyarv_compile_file(const char *path, int *state)
 }
 
 static VALUE delegation_error = Qnil;
+static int delegation_jump;
+
+static void
+note_error(int state)
+{
+    VALUE err = rb_errinfo();
+    /* break, return and throw leave an internal object here, which
+       proxy_call's rb_jump_tag needs, so it stays */
+    delegation_error = RB_TYPE_P(err, T_OBJECT) ? err : Qnil;
+    delegation_jump = NIL_P(delegation_error) ? state : 0;
+    if (!delegation_jump) rb_set_errinfo(Qnil);
+}
 /* Heap VALUEs made for the next call's receiver and arguments, its result,
    and a String read back; registered so no GC frees them in between. */
 static VALUE delegation_slots[RPYYARV_SLOTS];
@@ -325,10 +337,7 @@ rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
     a.argv[2] = (VALUE)a2;
     VALUE r = rb_protect(call_body, (VALUE)&a, &state);
     if (state) {
-        VALUE err = rb_errinfo();
-        /* break and throw leave an internal object here, not an exception */
-        delegation_error = RB_TYPE_P(err, T_OBJECT) ? err : Qnil;
-        rb_set_errinfo(Qnil);
+        note_error(state);
         return (uintptr_t)Qundef;
     }
     delegation_result = r;
@@ -391,9 +400,7 @@ direct_protect(VALUE (*body)(VALUE), struct direct_args *a,
     a->call.block = Qnil;
     VALUE r = rb_protect(body, (VALUE)a, &state);
     if (state) {
-        VALUE err = rb_errinfo();
-        delegation_error = RB_TYPE_P(err, T_OBJECT) ? err : Qnil;
-        rb_set_errinfo(Qnil);
+        note_error(state);
         direct_raised = 1;
         return Qundef;
     }
@@ -636,6 +643,8 @@ proxy_call(VALUE self, ID mid, int argc, const VALUE *argv, VALUE block)
                  "object", rb_id2name(mid));
     if (status == RPYYARV_CALLBACK_RAISE)
         rb_exc_raise(r);
+    if (status == RPYYARV_CALLBACK_JUMP)
+        rb_jump_tag(delegation_jump);
     if (status != RPYYARV_CALLBACK_OK) {
         VALUE exc = rb_exc_new_cstr(error_class, callback_error ?
                                     callback_error : "RPyYARV failed");
