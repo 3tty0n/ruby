@@ -772,6 +772,17 @@ def test_a_cruby_block_runs_in_rpyyarv_and_calls_back(cruby, ruby_program):
     assert ruby_program(source) == '[2, 4]\n'
 
 
+def test_proc_of_a_cruby_block_is_the_block_s_proc(cruby, ruby_program,
+                                                   monkeypatch):
+    monkeypatch.setattr(delegation, 'owns', lambda w_iseq: False)
+    delegation.configure('drive')
+    cruby.methods['drive'] = lambda proxy: cruby.send(
+        proxy, 'm', block=lambda x: x * 7)
+    source = ('def drive(o) = o\nclass R\n  def m(&b) = proc(&b).call(3)\n'
+              'end\nputs drive(R.new)')
+    assert ruby_program(source) == '21\n'
+
+
 def test_a_cruby_block_given_back_to_cruby_is_its_own_proc(
         cruby, ruby_program, monkeypatch):
     monkeypatch.setattr(delegation, 'owns', lambda w_iseq: False)

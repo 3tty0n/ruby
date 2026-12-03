@@ -58,7 +58,7 @@ class W_MakeProc(W_CFunc):
             if self.is_lambda:
                 raise UnsupportedOperation(
                     'the lambda method requires a literal block')
-            return w_block.w_proc
+            return block_proc(w_block)
         return block_proc(W_Block(w_block.w_iseq, w_block.w_self,
                                   w_block.outer, self.is_lambda))
 
