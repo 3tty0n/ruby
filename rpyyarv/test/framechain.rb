@@ -2,14 +2,26 @@
 # held by nothing but the frame chain, must survive marking and compaction.
 
 N = 3000
+$bt_size = {}
+$mode = nil
 
 def gc_now(i)
   return if i % 25 != 0
   i % 100 == 0 ? GC.compact : GC.start
 end
 
+# caller forces the frame chain from the innermost inlined frame.
+def check_caller(i)
+  return if i % 50 != 7
+  bt = caller
+  n = ($bt_size[$mode] ||= bt.size)
+  raise "caller #{bt.size} != #{n}" unless bt.size == n
+  raise "no mid1 in caller" unless bt.any? { |l| l.include?("mid1") }
+end
+
 def leaf(i, s)
   gc_now(i)
+  check_caller(i)
   s.size
 end
 
@@ -46,6 +58,7 @@ def rec(d, i)
 end
 
 def run(m)
+  $mode = m
   total = 0
   outer = "outer-#{m}"
   N.times do |i|
@@ -59,6 +72,7 @@ puts run(:flat)
 puts run(:rec)
 
 # Suspended fibers: their frames are marked only through their own chains.
+$mode = :fiber
 fibers = (0...8).map do |j|
   Fiber.new do
     loc = "fiber-#{j}"
