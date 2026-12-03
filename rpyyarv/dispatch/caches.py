@@ -340,9 +340,7 @@ def _fill_owner(klass, mid):
 
 @not_in_trace
 def _fill_untraced(klass, mid):
-    """Gone from the trace, which only keeps the answer the fill unlocks.
-    A host GC here would miss the tracer's unsynced VALUEs, so only a
-    fill that cannot allocate (rid already interned) runs."""
+    """Unsynced vable here: only a fill that cannot reach a host GC runs."""
     if rubycall.rid_known(mid):
         _fill_owner(klass, mid)
 
