@@ -137,6 +137,11 @@ class W_IsFinite(W_CFunc):
         return newbool(not (math.isinf(x) or math.isnan(x)))
 
 
+class W_IsNan(W_CFunc):
+    def call(self, w_recv, args_w, w_block):
+        return newbool(math.isnan(_floatval(w_recv)))
+
+
 class W_IsInfinite(W_CFunc):
     def call(self, w_recv, args_w, w_block):
         x = _floatval(w_recv)
@@ -176,7 +181,8 @@ def install(w_class):
                       ('magnitude', W_Abs),
                       ('-@', W_Neg), ('zero?', W_IsZero),
                       ('negative?', W_IsNegative), ('positive?', W_IsPositive),
-                      ('finite?', W_IsFinite), ('infinite?', W_IsInfinite)]:
+                      ('finite?', W_IsFinite), ('infinite?', W_IsInfinite),
+                      ('nan?', W_IsNan)]:
         mid = symbols.intern(name)
         w_class.add_method(mid, cls(mid, 0))
     pow_id = symbols.intern('**')

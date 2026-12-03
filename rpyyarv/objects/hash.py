@@ -84,6 +84,29 @@ class W_HashAref(W_CFunc):
         return w_recv.values_w[i]
 
 
+class W_HashFetch(W_CFunc):
+    def call(self, w_recv, args_w, w_block):
+        from rpyyarv import interp
+        from rpyyarv.objects.array import arity_error
+        assert isinstance(w_recv, W_Hash)
+        if len(args_w) < 1 or len(args_w) > 2:
+            raise arity_error('fetch', len(args_w), '1..2')
+        w_key = args_w[0]
+        i = lookup(w_recv, w_key)
+        if i >= 0:
+            return w_recv.values_w[i]
+        if w_block is not None:
+            return interp.call_block(w_block, [w_key])
+        if len(args_w) == 2:
+            return args_w[1]
+        w_str = interp.send(w_key, INSPECT, [])
+        desc = w_str.str_w() if isinstance(w_str, W_String) else w_key.repr()
+        raise UnsupportedOperation('key not found: %s (KeyError)' % desc)
+
+
+INSPECT = symbols.intern('inspect')
+
+
 class W_HashAset(W_CFunc):
     def call(self, w_recv, args_w, w_block):
         assert isinstance(w_recv, W_Hash)
@@ -199,6 +222,7 @@ class W_HashEqual(W_CFunc):
 
 def install(w_class):
     for name, cls, arity in [('[]', W_HashAref, 1), ('[]=', W_HashAset, 2),
+                             ('fetch', W_HashFetch, -1),
                              ('size', W_HashSize, 0),
                              ('length', W_HashSize, 0),
                              ('keys', W_HashKeys, 0),

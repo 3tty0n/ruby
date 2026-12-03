@@ -24,6 +24,7 @@ SIGNATURES = {
     "rpyyarv_cleanup": ([ctypes.c_int], ctypes.c_int),
     "rpyyarv_iseqw_new": ([ctypes.c_void_p], VALUE),
     "rpyyarv_call0": ([VALUE, ctypes.c_char_p, INTP], VALUE),
+    "rpyyarv_require": ([ctypes.c_char_p], ctypes.c_int),
     "rpyyarv_cstr": ([VALUE], ctypes.c_char_p),
     "rpyyarv_inspect_cstr": ([VALUE], ctypes.c_char_p),
     "rpyyarv_ary_len": ([VALUE], ctypes.c_long),
@@ -47,11 +48,36 @@ SIGNATURES = {
     "rpyyarv_call": ([VALUE, VALUE, ctypes.c_int, VALUE, VALUE, VALUE],
                      VALUE),
     "rpyyarv_delegation_error": ([], ctypes.c_char_p),
+    "rpyyarv_const_get": ([VALUE, VALUE], VALUE),
+    "rpyyarv_delegation_exception": ([], VALUE),
+    "rpyyarv_error_token": ([], ctypes.c_long),
+    "rpyyarv_call_with_block": ([VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
+                                 VALUE, VALUE], VALUE),
     "rpyyarv_direct_compile": ([VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
                                 VALUE], VALUE),
     "rpyyarv_direct_run": ([VALUE, VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
                             VALUE], VALUE),
     "rpyyarv_direct_stale": ([], ctypes.c_int),
+    "rpyyarv_float_arg": ([ctypes.c_int, ctypes.c_double], VALUE),
+    "rpyyarv_integer_arg": ([ctypes.c_int, ctypes.c_char_p], VALUE),
+    "rpyyarv_string_arg": ([ctypes.c_int, ctypes.c_char_p, ctypes.c_long,
+                            ctypes.c_int, ctypes.c_int], VALUE),
+    "rpyyarv_id2sym": ([VALUE], VALUE),
+    "rpyyarv_value_kind": ([VALUE], ctypes.c_int),
+    "rpyyarv_float_value": ([VALUE], ctypes.c_double),
+    "rpyyarv_integer_cstr": ([VALUE], ctypes.c_char_p),
+    "rpyyarv_string_len": ([VALUE], ctypes.c_long),
+    "rpyyarv_string_ptr": ([VALUE], ctypes.c_void_p),
+    "rpyyarv_encoding_name": ([VALUE], ctypes.c_char_p),
+    "rpyyarv_hold": ([VALUE], ctypes.c_long),
+    "rpyyarv_held": ([ctypes.c_long], VALUE),
+    "rpyyarv_release": ([ctypes.c_long], None),
+    "rpyyarv_proxy_arg": ([ctypes.c_int, ctypes.c_long, VALUE], VALUE),
+    "rpyyarv_proxy_class_new": ([], VALUE),
+    "rpyyarv_proxy_handle": ([VALUE], ctypes.c_long),
+    "rpyyarv_dropped_pop": ([], ctypes.c_long),
+    "rpyyarv_set_callback": ([ctypes.c_void_p], None),
+    "rpyyarv_set_callback_error": ([ctypes.c_char_p], None),
 }
 
 
@@ -323,3 +349,246 @@ def test_a_registered_yjit_entry_runs_directly(booted, tmpdir):
     assert fresh > 1 and fresh != entry
     assert lib.rpyyarv_direct_run(fresh, main, mid, 3, fix(2), fix(3),
                                   fix(7)) == fix(12)
+
+
+def test_immutable_values_cross_by_value_under_gc_stress(booted, tmpdir):
+    """Each argument made on CRuby's heap must survive the GC that making
+    the next one may run, and the result the GC that reading it may run."""
+    from rpyyarv import delegation
+    lib, call0, _, _ = booted
+    main = lib.rpyyarv_delegation_init(
+        delegation.QFALSE, delegation.QNIL, delegation.QTRUE,
+        delegation.QUNDEF)
+    defs = tmpdir.join("values.rb")
+    defs.write("def stress(on) = GC.stress = on\n"
+               "def describe(f, i, s) = "
+               "\"#{f} #{i} #{s} #{s.encoding} #{s.frozen?}\".freeze\n"
+               "def echo(x) = x\n"
+               "def fresh = +'a'\n")
+    state = ctypes.c_int(0)
+    call0(lib.rpyyarv_compile_file(str(defs).encode(), ctypes.byref(state)),
+          "eval")
+    nil = delegation.QNIL
+
+    def call(name, *args):
+        padded = list(args) + [nil] * (3 - len(args))
+        v = lib.rpyyarv_call(main, lib.rpyyarv_intern(name.encode()),
+                             len(args), *padded)
+        assert v != delegation.QUNDEF, lib.rpyyarv_delegation_error()
+        return v
+
+    def text(v):
+        return ctypes.string_at(lib.rpyyarv_string_ptr(v),
+                                lib.rpyyarv_string_len(v))
+
+    call("stress", delegation.QTRUE)
+    try:
+        f = lib.rpyyarv_float_arg(0, 1e300)
+        i = lib.rpyyarv_integer_arg(1, str(2 ** 70).encode())
+        s = lib.rpyyarv_string_arg(2, b"h\xc3\xa9", 3, 0, 1)
+        v = call("describe", f, i, s)
+        assert lib.rpyyarv_value_kind(v) == delegation.KIND_STRING_UTF8
+        assert text(v) == ("1.0e+300 %d h\xc3\xa9 UTF-8 true"
+                           % 2 ** 70).encode("latin-1")
+
+        v = call("echo", lib.rpyyarv_float_arg(0, 0.1))
+        assert lib.rpyyarv_value_kind(v) == delegation.KIND_FLOAT
+        assert lib.rpyyarv_float_value(v) == 0.1
+        v = call("echo", lib.rpyyarv_float_arg(0, 1e300))
+        assert lib.rpyyarv_float_value(v) == 1e300
+        v = call("echo", lib.rpyyarv_integer_arg(0, str(-2 ** 80).encode()))
+        assert lib.rpyyarv_value_kind(v) == delegation.KIND_BIGNUM
+        assert lib.rpyyarv_integer_cstr(v) == str(-2 ** 80).encode()
+        assert lib.rpyyarv_integer_arg(0, b"42") == 85
+        v = call("echo", lib.rpyyarv_string_arg(0, b"\xff", 1, 1, 1))
+        assert lib.rpyyarv_value_kind(v) == delegation.KIND_STRING_BINARY
+        assert text(v) == b"\xff"
+        v = call("echo", lib.rpyyarv_id2sym(lib.rpyyarv_intern(b"abc")))
+        assert lib.rpyyarv_value_kind(v) == delegation.KIND_SYMBOL
+        assert sym(lib, v) == "abc"
+        v = call("fresh")
+        assert lib.rpyyarv_value_kind(v) == (delegation.KIND_STRING_UTF8 |
+                                             delegation.KIND_UNFROZEN)
+        assert lib.rpyyarv_value_kind(main) == 0
+    finally:
+        call("stress", delegation.QFALSE)
+
+
+CALLBACK = ctypes.CFUNCTYPE(VALUE, ctypes.c_long, VALUE, ctypes.c_int,
+                            ctypes.POINTER(VALUE), VALUE, INTP)
+
+
+def test_require_leaves_a_file_cruby_loaded_alone(booted, tmpdir):
+    lib, call0, _, _ = booted
+    tmpdir.join("a.rb").write("require_relative 'b'\n")
+    tmpdir.join("b.rb").write("$rpyyarv_b = ($rpyyarv_b || 0) + 1\n"
+                              "def b_count = $rpyyarv_b\n")
+    assert lib.rpyyarv_require(str(tmpdir.join("a.rb")).encode()) == 0
+    assert lib.rpyyarv_require(str(tmpdir.join("b.rb")).encode()) == 0
+    assert lib.rpyyarv_require(b"/nonexistent/rpyyarv.rb") != 0
+    main = call0(lib.rpyyarv_compile_file(
+        str(tmpdir.join("a.rb")).encode(), ctypes.byref(ctypes.c_int(0))),
+        "eval")
+    v = lib.rpyyarv_call(main, lib.rpyyarv_intern(b"b_count"), 0, 4, 4, 4)
+    assert v == 3
+
+
+def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
+    """An RPyYARV::Proxy sends calls to the callback; a CRuby object held
+    by index survives GC until released."""
+    from rpyyarv import delegation
+    lib, call0, _, _ = booted
+    main = lib.rpyyarv_delegation_init(
+        delegation.QFALSE, delegation.QNIL, delegation.QTRUE,
+        delegation.QUNDEF)
+    nil = delegation.QNIL
+    seen = []
+    raised = []
+
+    def fix(n):
+        return ((n << 1) | 1) & (2 ** 64 - 1)
+
+    def callback(handle, mid, argc, argv, block, status):
+        name = sym(lib, lib.rpyyarv_id2sym(mid))
+        args = [argv[i] for i in range(argc)]
+        seen.append((handle, name, argc, args))
+        if name == "call":
+            return fix(sum(a >> 1 for a in args) * 100)
+        if name == "with_block":
+            v = lib.rpyyarv_call(block, lib.rpyyarv_intern(b"call"), 1,
+                                 fix(4), nil, nil)
+            return v
+        if name == "each_jump":
+            v = lib.rpyyarv_call(block, lib.rpyyarv_intern(b"call"), 1,
+                                 fix(4), nil, nil)
+            if v == delegation.QUNDEF:
+                status[0] = delegation.CALLBACK_JUMP
+            return v
+        if argc < 0:
+            return delegation.QTRUE if name == "size" else delegation.QFALSE
+        if name == "size":
+            return fix(handle * 10)
+        if name == "boom":
+            lib.rpyyarv_set_callback_error(b"RPyYARV says no")
+            status[0] = delegation.CALLBACK_ERROR
+            return fix(17)
+        if name == "reraise":
+            status[0] = delegation.CALLBACK_RAISE
+            return raised[0]
+        status[0] = delegation.CALLBACK_NO_METHOD
+        return nil
+
+    c_callback = CALLBACK(callback)
+    lib.rpyyarv_set_callback(ctypes.cast(c_callback, ctypes.c_void_p))
+    defs = tmpdir.join("proxies.rb")
+    defs.write("def size_of(o) = o.size\n"
+               "def plus(o, n) = o.size + n\n"
+               "def asks(o) = [Kernel.instance_method(:respond_to?)"
+               ".bind_call(o, :size), Kernel.instance_method(:respond_to?)"
+               ".bind_call(o, :nope)]\n"
+               "def missing(o) = (o.nope; :no) rescue $!.class.name.to_sym\n"
+               "def boom(o) = (o.boom; :no) rescue $!.message.to_sym\n"
+               "def same(o) = o\n"
+               "def make = [1, 2]\n"
+               "def gc = GC.start\n"
+               "def twice = yield(1) + yield(2)\n"
+               "def give(o) = o.with_block { |x| x * 3 }\n"
+               "class Box\n  def initialize = @v = 6\n  def v = @v\nend\n"
+               "LIMIT = 5\n"
+               "def leak(o) = o.boom\n"
+               "def mkerr = KeyError.new('k')\n"
+               "def catch_it(o) = (o.reraise; :no) rescue $!\n"
+               "def first(o) = o.each_jump { |x| return x * 2 }\n"
+               "def brk(o) = o.each_jump { |x| break x + 1 }\n"
+               "def learned(o) = Kernel.instance_method(:class).bind_call(o)"
+               ".instance_methods(false)\n"
+               "def resp(o, m) = Kernel.instance_method(:respond_to?)"
+               ".bind_call(o, m)\n")
+    state = ctypes.c_int(0)
+    call0(lib.rpyyarv_compile_file(str(defs).encode(), ctypes.byref(state)),
+          "eval")
+
+    def call(name, *args):
+        padded = list(args) + [nil] * (3 - len(args))
+        v = lib.rpyyarv_call(main, lib.rpyyarv_intern(name.encode()),
+                             len(args), *padded)
+        assert v != delegation.QUNDEF, lib.rpyyarv_delegation_error()
+        return v
+
+    while lib.rpyyarv_dropped_pop() >= 0:
+        pass
+    assert call("size_of", lib.rpyyarv_proxy_arg(0, 4, 0)) == fix(40)
+    assert seen[-1] == (4, "size", 0, [])
+    assert call("plus", lib.rpyyarv_proxy_arg(0, 2, 0), fix(1)) == fix(21)
+    asks = call("asks", lib.rpyyarv_proxy_arg(0, 3, 0))
+    assert [lib.rpyyarv_ary_entry(asks, i) for i in (0, 1)] == [
+        delegation.QTRUE, delegation.QFALSE]
+    assert sym(lib, call("missing", lib.rpyyarv_proxy_arg(0, 3, 0))) == \
+        "NoMethodError"
+    assert sym(lib, call("boom", lib.rpyyarv_proxy_arg(0, 3, 0))) == \
+        "RPyYARV says no"
+    p = lib.rpyyarv_proxy_arg(0, 7, 0)
+    back = call("same", p)
+    assert back == p and lib.rpyyarv_proxy_handle(back) == 7
+    assert lib.rpyyarv_value_kind(back) == delegation.KIND_PROXY
+    assert lib.rpyyarv_proxy_handle(main) == -1
+
+    twice = lib.rpyyarv_intern(b"twice")
+    v = lib.rpyyarv_call_with_block(main, twice, 0, nil, nil, nil,
+                                    lib.rpyyarv_proxy_arg(4, 6, 0))
+    assert v == fix(300), lib.rpyyarv_delegation_error()
+    assert seen[-1][:3] == (6, "call", 1)
+    assert call("give", lib.rpyyarv_proxy_arg(0, 2, 0)) == fix(12)
+    assert call("first", lib.rpyyarv_proxy_arg(0, 2, 0)) == fix(8)
+    assert call("brk", lib.rpyyarv_proxy_arg(0, 2, 0)) == fix(5)
+
+    box = lib.rpyyarv_const_get(nil, lib.rpyyarv_intern(b"Box"))
+    obj = lib.rpyyarv_call(box, lib.rpyyarv_intern(b"new"), 0, nil, nil, nil)
+    assert lib.rpyyarv_call(obj, lib.rpyyarv_intern(b"v"), 0, nil, nil,
+                            nil) == fix(6)
+    assert lib.rpyyarv_const_get(nil, lib.rpyyarv_intern(b"LIMIT")) == fix(5)
+    assert lib.rpyyarv_const_get(nil, lib.rpyyarv_intern(b"Nope")) == \
+        delegation.QUNDEF
+    assert b"NameError" in lib.rpyyarv_delegation_error()
+
+    leak = lib.rpyyarv_call(main, lib.rpyyarv_intern(b"leak"), 1,
+                            lib.rpyyarv_proxy_arg(0, 1, 0), nil, nil)
+    assert leak == delegation.QUNDEF
+    assert lib.rpyyarv_error_token() == 17
+    assert b"RPyYARV::Error" in lib.rpyyarv_delegation_error()
+    raised.append(lib.rpyyarv_held(lib.rpyyarv_hold(call("mkerr"))))
+    assert call("catch_it", lib.rpyyarv_proxy_arg(0, 1, 0)) == raised[0]
+    assert lib.rpyyarv_call(main, lib.rpyyarv_intern(b"size_of"), 1, nil,
+                            nil, nil) == delegation.QUNDEF
+    assert lib.rpyyarv_error_token() == -1
+    assert b"NoMethodError" in lib.rpyyarv_inspect_cstr(
+        lib.rpyyarv_delegation_exception())
+
+    klass = lib.rpyyarv_hold(lib.rpyyarv_proxy_class_new())
+    q = lib.rpyyarv_proxy_arg(0, 5, lib.rpyyarv_held(klass))
+    calls = len(seen)
+    assert call("size_of", q) == fix(50)
+    assert call("size_of", q) == fix(50)
+    assert sym(lib, call("missing", q)) == "NoMethodError"
+    learned = call("learned", q)
+    assert lib.rpyyarv_ary_len(learned) == 1
+    assert sym(lib, lib.rpyyarv_ary_entry(learned, 0)) == "size"
+    assert call("resp", q, lib.rpyyarv_id2sym(lib.rpyyarv_intern(b"size"))) \
+        == delegation.QTRUE
+    assert [s[1] for s in seen[calls:]] == ["size", "size", "nope"]
+
+    i = lib.rpyyarv_hold(call("make"))
+    lib.rpyyarv_proxy_arg(0, 8, 0)
+    for slot in range(4):
+        lib.rpyyarv_float_arg(slot, 1e300)
+    call("gc")
+    call("gc")
+    dropped = []
+    h = lib.rpyyarv_dropped_pop()
+    while h >= 0:
+        dropped.append(h)
+        h = lib.rpyyarv_dropped_pop()
+    assert 8 in dropped
+    assert call("size_of", lib.rpyyarv_held(i)) == fix(2)
+    lib.rpyyarv_release(i)
+    assert lib.rpyyarv_hold(fix(5)) == i

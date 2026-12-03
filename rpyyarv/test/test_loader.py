@@ -951,6 +951,27 @@ CRUBY_CASES = [
                   'puts 0.0 ** -inf\nputs 10.0 ** 400\nputs((-10.0) ** 401)\n'
                   'puts((-10.0) ** 400)\nputs 1.0 ** nan\nputs nan ** 0\n'
                   'puts 2.0 ** inf\nputs((-inf) ** 3)\nputs 10.0 ** -400\n'),
+    ('spaceship', 'p 3 <=> 4, 4 <=> 4.0, 2.5 <=> 1, (0.0 / 0) <=> 1\n'
+                  'p 1 <=> "a", (2 ** 70) <=> 1, 1 <=> 2 ** 70\n'),
+    ('array_sum', 'p [1, 2, 3].sum, [1, 2.5, 3].sum, [0.1, 0.2, 0.3].sum\n'
+                  'p [1, 2].sum(0.5), ([0.1] * 10).sum, [].sum(7)\n'
+                  'p [1, 2].sum { |x| x * 10 }, [3.0, 1e100, -1e100].sum\n'
+                  'p [1, 2.0, 3].sum, [2 ** 62, 2 ** 62].sum\n'
+                  'puts ["a", "b"].sum(""), [[1], [2]].sum([]).size\n'
+                  'p [1.0, 1.0 / 0, -1.0 / 0].sum.nan?\n'),
+    ('hash_fetch', 'h = {a: 1, "b" => 2, 3 => 4}\n'
+                   'p h.fetch(:a), h.fetch("b"), h.fetch(3), h.fetch(:z, 9)\n'
+                   'p h.fetch(:z) { |k| k }, p, p(1, 2)\n'),
+    ('expand_path', 'puts File.expand_path("/a/b/../c/./d/")\n'
+                    'puts File.expand_path("x", "/tmp/y")\n'
+                    'puts File.expand_path("../x", "/tmp/y")\n'
+                    'puts File.expand_path("/"), File.expand_path("a//b", "/r")\n'
+                    'puts File.expand_path("q", "r") == File.expand_path("r/q")\n'),
+    ('env', 'puts ENV["NOPE_RPYYARV"] == nil, ENV.fetch("NOPE_RPYYARV", 1)\n'
+            'puts ENV.key?("NOPE_RPYYARV"), ENV["PATH"] == ENV.fetch("PATH")\n'
+            'puts ENV.fetch("NOPE_RPYYARV") { |k| k }\n'),
+    ('string_freeze', 's = +"ab"\nputs s.frozen?\nt = s.freeze\n'
+                      'puts s.frozen?, t.equal?(s), "lit".frozen?\n'),
 ]
 
 # bench_clock.rb needs RPyYARV's bench_now_ns, which CRuby does not have.

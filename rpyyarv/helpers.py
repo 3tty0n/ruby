@@ -354,6 +354,17 @@ def w_ge(w_a, w_b):
     return newbool(w_a.int_w() >= w_b.int_w())
 
 
+def num_cmp(w_a, w_b):
+    """-1, 0 or 1, or UNORDERED for NaN."""
+    if _floats(w_a, w_b):
+        return _float_cmp(w_a, w_b)
+    if _bigs(w_a, w_b):
+        return _big_cmp(w_a, w_b)
+    a = w_a.int_w()
+    b = w_b.int_w()
+    return -1 if a < b else (1 if a > b else 0)
+
+
 def w_eq(w_a, w_b):
     if _floats(w_a, w_b):
         return newbool(_float_cmp(w_a, w_b) == 0)
