@@ -1,0 +1,40 @@
+diff --git a/rpython/jit/metainterp/counter.py b/rpython/jit/metainterp/counter.py
+--- a/rpython/jit/metainterp/counter.py
++++ b/rpython/jit/metainterp/counter.py
+@@ -113,7 +113,10 @@
+                 glob.step += 1
+                 if glob.step == 32:
+                     glob.step = 0
+-                    self.decay_all_counters()
++                    # inlined: nothing else calls the method any more
++                    pypy__decay_jit_counters(
++                        rffi.cast(rffi.CCHARP, self.timetable),
++                        self.decay_by_mult, self.size)
+             if not hasattr(translator, '_jit2gc'):
+                 translator._jit2gc = {}
+             translator._jit2gc['invoke_after_minor_collection'] = (
+@@ -268,12 +271,6 @@
+         # counters that didn't reach their maximum.  Thus if a counter
+         # is incremented very slowly, it will never reach the maximum.
+         # This avoids altogether the JIT compilation of rare paths.
+-        # We also call this function when any maximum bound is reached,
+-        # to avoid sudden bursts of JIT-compilation (the next one will
+-        # not reach the maximum bound immmediately after).  This is
+-        # important in corner cases where we would suddenly compile more
+-        # than one loop because all counters reach the bound at the same
+-        # time, but where compiling all but the first one is pointless.
+         p = rffi.cast(rffi.CCHARP, self.timetable)
+         pypy__decay_jit_counters(p, self.decay_by_mult, self.size)
+ 
+diff --git a/rpython/jit/metainterp/warmstate.py b/rpython/jit/metainterp/warmstate.py
+--- a/rpython/jit/metainterp/warmstate.py
++++ b/rpython/jit/metainterp/warmstate.py
+@@ -424,7 +424,7 @@
+             from rpython.jit.metainterp.pyjitpl import MetaInterp
+             if not confirm_enter_jit(*args):
+                 return
+-            jitcounter.decay_all_counters()
++            # no decay here: steady compiling would starve every warm counter
+             if rstack.stack_almost_full():
+                 return
+             greenargs = args[:num_green_args]
