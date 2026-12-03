@@ -52,7 +52,7 @@ class FiberState(object):
         self.ss = alloc_stacklet()
         self.cap = 0                # bytes s_sscopy can hold, minus the header
         self.dead = False
-        self.top = None             # gcroots' innermost frame
+        self.top = jit.vref_None    # gcroots' innermost frame
         # Past SHIM_DEPTH every shim cell is freshly malloced.
         # ponytail: raw_malloc per boundary call; give FiberState a pool if hot.
         self.status_depth = boot.SHIM_DEPTH
@@ -103,7 +103,7 @@ def _save(st):
 
 def _restore(st):
     gcroots.state.top = st.top
-    st.top = None
+    st.top = jit.vref_None
     boot.set_nesting_depths(st.status_depth, st.argv_depth)
     boot.set_foreign_depth(st.foreign_depth)
     requires.files.stack = st.files
@@ -156,7 +156,7 @@ def born(key, stack_base, stack_size):
     _anchor_stack(stack_base, stack_size)
     _reap()
     st = _state_for(key)
-    st.top = None
+    st.top = jit.vref_None
     st.status_depth = boot.SHIM_DEPTH
     st.argv_depth = boot.SHIM_DEPTH
     st.foreign_depth = 0
@@ -174,7 +174,7 @@ def died(key):
     if st.dead:
         return
     st.dead = True
-    st.top = None
+    st.top = jit.vref_None
     registry.dead += 1
 
 
@@ -184,7 +184,7 @@ def mark(key):
     acquired = threading.enter_callback()
     try:
         st = registry.states.get(key, None)
-        if st is not None and st.top is not None:
+        if st is not None:
             gcroots.mark_suspended(st.top)
     finally:
         threading.leave_callback(acquired)

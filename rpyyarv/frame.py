@@ -1,3 +1,5 @@
+from rpython.rlib import jit
+
 from rpyyarv import value
 from rpyyarv.rlib import hint
 
@@ -41,6 +43,9 @@ class Frame(object):
 
     # Generation that last marked this frame; block chains revisit frames.
     marked_gen = 0
+
+    # The caller's vref while this frame runs (gcroots.push).
+    f_backref = jit.vref_None
 
     # Almost every frame is a plain method call; zero-init covers all of it.
     block = None

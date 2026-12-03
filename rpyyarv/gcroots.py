@@ -13,7 +13,7 @@ from rpyyarv.rlib import (clock_ns, dont_look_inside, gc_mark_state,
 
 class Registry(object):
     def __init__(self):
-        self.top = None         # FrameLink of the innermost live Frame
+        self.top = jit.vref_None    # vref of the innermost live Frame
         self.consts = []        # every loaded ISeq's constant pool
         self.pinned = []        # VALUEs built during load, before their pool
         self.classes = []       # classes RPyYARV defined, keys of the registry
@@ -122,26 +122,28 @@ def _release_below(v):
         i -= 1
 
 
-class FrameLink(object):
-    """Holds a vref, so an inlined Frame stays virtual (PyPy's topframeref)."""
-    _immutable_fields_ = ['vref', 'prev']
-    # vref_None lets vref() answer None, as a mark peek may.
-    vref = jit.vref_None
+def push(frame):
+    """PyPy's topframeref: a flush escapes one vref, the Frames stay virtual."""
+    frame.f_backref = state.top
+    ref = jit.virtual_ref(frame)
+    state.top = ref
+    return ref
 
-    def __init__(self, vref, prev):
-        self.vref = vref
-        self.prev = prev
+
+def pop(frame, ref):
+    state.top = frame.f_backref
+    # A Proc's defining frame must not keep its callers alive.
+    frame.f_backref = jit.vref_None
+    jit.virtual_ref_finish(ref, frame)
 
 
 def frames():
     """The live Frames, innermost first; forces any still-virtual one."""
     out = []
-    link = state.top
-    while link is not None:
-        f = link.vref()
-        if f is not None:
-            out.append(f)
-        link = link.prev
+    f = state.top()
+    while f is not None:
+        out.append(f)
+        f = f.f_backref()
     return out
 
 
@@ -362,22 +364,21 @@ def _mark_all():
     _mark_chain(state.top)
 
 
-def _mark_chain(link):
+def _mark_chain(ref):
     # Marking, vref() rebuilds a virtual Frame as a copy (pypy-patches/0005).
-    while link is not None:
-        f = link.vref()
-        if f is not None:
-            _mark_frame(f)
-        link = link.prev
+    f = ref()
+    while f is not None:
+        _mark_frame(f)
+        f = f.f_backref()
 
 
-def mark_suspended(f):
+def mark_suspended(ref):
     """A new generation: an incremental remark must see stores since pass 1."""
     prev = gc_mark_state.marking
     gc_mark_state.generation += 1
     gc_mark_state.marking = True
     try:
-        _mark_chain(f)
+        _mark_chain(ref)
     finally:
         gc_mark_state.marking = prev
 

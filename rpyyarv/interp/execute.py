@@ -10,7 +10,6 @@ from rpyyarv import helpers
 from rpyyarv import insns
 from rpyyarv import optable
 import os
-from rpython.rlib import jit
 from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import value
@@ -219,13 +218,11 @@ def execute(iseq, frame, pc=0):
     if iseq.catches_return:
         return _execute_returnable(iseq, frame, pc)
     if len(iseq.catches) == 0:
-        link = gcroots.FrameLink(jit.virtual_ref(frame), gcroots.state.top)
-        gcroots.state.top = link
+        ref = gcroots.push(frame)
         try:
             return _execute(iseq, frame, pc)
         finally:
-            gcroots.state.top = link.prev
-            jit.virtual_ref_finish(link.vref, frame)
+            gcroots.pop(frame, ref)
     return _execute_guarded(iseq, frame, pc)
 
 
@@ -234,14 +231,11 @@ def _execute_returnable(iseq, frame, pc):
     try:
         try:
             if len(iseq.catches) == 0:
-                link = gcroots.FrameLink(jit.virtual_ref(frame),
-                                         gcroots.state.top)
-                gcroots.state.top = link
+                ref = gcroots.push(frame)
                 try:
                     return _execute(iseq, frame, pc)
                 finally:
-                    gcroots.state.top = link.prev
-                    jit.virtual_ref_finish(link.vref, frame)
+                    gcroots.pop(frame, ref)
             return _execute_guarded(iseq, frame, pc)
         except block_mod.BlockReturn, e:
             if e.frame is not frame:
@@ -253,8 +247,7 @@ def _execute_returnable(iseq, frame, pc):
 
 def _execute_guarded(iseq, frame, pc):
     # No loop: it would stop the tracer inlining this and abort the trace.
-    link = gcroots.FrameLink(jit.virtual_ref(frame), gcroots.state.top)
-    gcroots.state.top = link
+    ref = gcroots.push(frame)
     try:
         try:
             return _execute(iseq, frame, pc)
@@ -270,8 +263,7 @@ def _execute_guarded(iseq, frame, pc):
             throw = Throw(PENDING_FOREIGN, value.Q_NIL)
         return _execute_unwinding(iseq, frame, throw)
     finally:
-        gcroots.state.top = link.prev
-        jit.virtual_ref_finish(link.vref, frame)
+        gcroots.pop(frame, ref)
 
 
 def _execute_unwinding(iseq, frame, throw):
