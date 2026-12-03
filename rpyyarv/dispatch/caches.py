@@ -10,7 +10,7 @@ from rpyyarv import gcroots
 from rpyyarv import symbols
 from rpyyarv import rubycall
 from rpyyarv import threading
-from rpyyarv.rlib import elidable, dont_look_inside
+from rpyyarv.rlib import elidable, dont_look_inside, not_in_trace
 from rpyyarv.dispatch.core import (lookup, registry, MethodEntry, Version,
                                    bump_name, name_version,
                                    bump_class, bump_singleton, class_version, class_cell,
@@ -336,6 +336,15 @@ def _fill_owner(klass, mid):
     owners.tab[(klass, mid)] = owner
     _note_key(owners.by_mid, mid, klass)
     return owner
+
+
+@not_in_trace
+def _fill_untraced(klass, mid):
+    """Gone from the trace, which only keeps the answer the fill unlocks.
+    A host GC here would miss the tracer's unsynced VALUEs, so only a
+    fill that cannot allocate (rid already interned) runs."""
+    if rubycall.rid_known(mid):
+        _fill_owner(klass, mid)
 
 
 def owner_of(klass, mid):

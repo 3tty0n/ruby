@@ -85,6 +85,11 @@ def rid(mid):
     return _resolve_rid(mid)
 
 
+def rid_known(mid):
+    """rid() would answer without interning, so without a host allocation."""
+    return mid < len(state.rids) and state.rids[mid] != 0
+
+
 def _resolve_rid(mid):
     r = boot.intern(symbols.name_of(mid))
     while len(state.rids) <= mid:

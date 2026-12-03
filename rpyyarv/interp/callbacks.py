@@ -163,14 +163,15 @@ def _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
     mid = rubycall.NO_MID
     owner = boot.as_signed(owner_v)
     if from_def is not None:
-        mid = rubycall.mid_of_rid(boot.as_signed(rid))
-        if mid == rubycall.NO_MID:
-            # Interned so the identity check below never flies blind.
-            mid = rubycall.intern_rid(boot.as_signed(rid))
-        if mid != from_def.mid:
+        # rids and mids are filled in step: mid_of_rid's verdict, unprobed.
+        if rubycall.rid(from_def.mid) != boot.as_signed(rid):
             # A recycled def address: the name disagrees, the map lies.
             from_def = None
+            if rubycall.mid_of_rid(boot.as_signed(rid)) == rubycall.NO_MID:
+                # Interned so the lookup below never flies blind.
+                rubycall.intern_rid(boot.as_signed(rid))
         elif owner == value.Q_NIL or owner == 0 or owner == from_def.owner:
+            mid = from_def.mid
             entry = from_def
         # Same name, other owner: a copied def is legit, a recycled address
         # is not. The owner lookup below decides; from_def stays the net.
@@ -354,6 +355,13 @@ def _call_with_block(recv, mid, args, w_block, kw=False):
 
 def _check_block_error():
     """Raises what a callback could not raise through libruby's frames."""
+    # Loop-free, so a trace keeps the common nothing-parked case inline.
+    if len(blocks.exc) == 0 and blocks.jump is None and blocks.error is None:
+        return
+    _raise_block_error()
+
+
+def _raise_block_error():
     # CRuby already raised these; only their GC root is still ours to drop.
     while len(blocks.exc) > 0:
         gcroots.release(blocks.exc.pop())

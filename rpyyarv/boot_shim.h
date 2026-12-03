@@ -190,7 +190,6 @@ void rpyyarv_float_layout(int *out);
 uintptr_t rpyyarv_obj_alloc(uintptr_t klass, int *state);
 /* shape_iv_index: 1 found, 0 absent, -1 no fast path, allocating nothing. */
 /* Write barrier alone for a raw-word ivar store; wb_direct vouches for it. */
-void rpyyarv_obj_written(uintptr_t a, uintptr_t b);
 int rpyyarv_wb_direct(void);
 
 #define RPYYARV_LAYOUT_N 12

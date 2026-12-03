@@ -37,13 +37,21 @@ blocks = _Blocks()
 
 def _alloc_handle(w_block):
     # Slots come back only when their GC owner died, so stored blocks live.
+    last = -1
     while True:
         h = boot.pop_dead_handle()
         if h < 0:
             break
-        _release_handle(h)
+        if _release_handle(h):
+            last = h
     # The sentinel, not the live receiver: a real rebind must never collide.
     here = boot.block_sentinel()
+    if last >= 0:
+        # Just freed, so its cards are dirty already; no next-fit scan.
+        blocks.nfree -= 1
+        blocks.table[last] = w_block
+        blocks.selves[last] = here
+        return last
     if blocks.nfree > 0:
         n = len(blocks.table)
         h = blocks.cursor
@@ -62,7 +70,7 @@ def _alloc_handle(w_block):
 def _release_handle(h):
     w_block = blocks.table[h]
     if w_block is None:
-        return
+        return False
     if w_block.proc_handle == h:
         # The Proc died; a later escape must build a fresh one.
         w_block.proc_value = 0
@@ -70,6 +78,7 @@ def _release_handle(h):
     blocks.table[h] = None
     blocks.selves[h] = 0
     blocks.nfree += 1
+    return True
 
 
 @dont_look_inside

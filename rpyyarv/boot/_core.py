@@ -232,9 +232,16 @@ def release_thread_state():
     _nesting_tls.set(None)
 
 
+def _current_nesting():
+    # Quasi-immutable until the first Ractor: a trace folds this to _nesting.
+    if not _nesting_tls._activated:
+        return _nesting
+    return _thread_nesting()
+
+
 # Per thread, fixed until the thread dies: a trace reads it once per loop.
 @jit.loop_invariant
-def _current_nesting():
+def _thread_nesting():
     nesting = _nesting_tls.get()
     if nesting is None:
         nesting = _Nesting()

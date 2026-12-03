@@ -59,7 +59,8 @@ rb_gc_register = _ext('rpyyarv_gc_register_mark_object', [VALUE], lltype.Void, r
 
 
 # No reenters: sets bits in preallocated bitmaps, reaching no mark callback.
-rb_obj_written = _ext('rpyyarv_obj_written', [VALUE, VALUE], lltype.Void,
+# Called with a heap b only, so RB_OBJ_WRITTEN's immediate test is done.
+rb_obj_written = _ext('rb_gc_writebarrier', [VALUE, VALUE], lltype.Void,
                       reenters=False, gc=False)
 
 

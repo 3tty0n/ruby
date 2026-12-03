@@ -104,6 +104,15 @@ def pin_forever(v):
 
 
 def release(v):
+    # Loop-free top hit, so a trace pairs it with hold() inline.
+    held = state.held
+    if len(held) > 0 and held[-1] == v:
+        held.pop()
+        return
+    _release_below(v)
+
+
+def _release_below(v):
     # Backwards: hold/release nest, so the match is at or near the top.
     i = len(state.held) - 1
     while i >= 0:

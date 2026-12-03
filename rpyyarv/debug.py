@@ -75,14 +75,19 @@ def count_foreign(mid):
         coverage.by_name[name] = coverage.by_name.get(name, 0) + 1
 
 
-@dont_look_inside
 def count_foreign_site(mid, recv, arg, kind=''):
     """count_foreign, plus receiver and argument classes, named at report."""
+    # Small enough to inline, so a send with coverage off makes no call.
     if coverage.enabled:
-        count_foreign(mid)
-        key = (mid, value.class_of(recv),
-               0 if arg == value.Q_UNDEF else value.class_of(arg), kind)
-        coverage.by_site[key] = coverage.by_site.get(key, 0) + 1
+        _count_foreign_site(mid, recv, arg, kind)
+
+
+@dont_look_inside
+def _count_foreign_site(mid, recv, arg, kind):
+    count_foreign(mid)
+    key = (mid, value.class_of(recv),
+           0 if arg == value.Q_UNDEF else value.class_of(arg), kind)
+    coverage.by_site[key] = coverage.by_site.get(key, 0) + 1
 
 
 @dont_look_inside

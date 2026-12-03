@@ -180,7 +180,7 @@ _FLT_AS_INT = [B_INT_PLUS, B_INT_MINUS, B_INT_MULT, B_INT_DIV, B_INT_LT,
 
 class _Bops(object):
     # Quasi-immutable: refresh() invalidates the guard a fast path folded in.
-    _immutable_fields_ = ['mask?']
+    _immutable_fields_ = ['mask?', 'disabled?']
 
     def __init__(self):
         # Every bit set until refresh(): no fast path before CRuby is asked.

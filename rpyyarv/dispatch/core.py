@@ -364,13 +364,6 @@ def _lookup(klass, mid, version, nversion, cversion):
     return entry
 
 
-@dont_look_inside
-def _lookup_filled(klass, mid):
-    """Opaque on purpose: a trace must not reuse the pending answer."""
-    return _lookup(klass, mid, registry.version, name_version(mid),
-                   class_version(klass))
-
-
 def lookup(klass, mid):
     """supers skips iclasses, so CRuby is asked who owns mid."""
     # Off-trace only: resolved() answers PENDING until the fill runs, so its
@@ -385,8 +378,14 @@ def lookup(klass, mid):
     entry = _lookup(klass, mid, registry.version, name_version(mid),
                     class_version(klass))
     if entry is OWNER_PENDING:
+        # Keys are constant on a trace, so the re-ask runs at trace time.
+        _fill_untraced(klass, mid)
+        entry = _lookup(klass, mid, registry.version, name_version(mid),
+                        class_version(klass))
+    if entry is OWNER_PENDING:
         _fill_owner(klass, mid)
-        entry = _lookup_filled(klass, mid)
+        entry = _lookup(klass, mid, registry.version, name_version(mid),
+                        class_version(klass))
         if entry is OWNER_PENDING:
             return None
     if not jitted:
@@ -457,6 +456,6 @@ def owns_identity(klass, mid):
 from rpyyarv.dispatch.caches import (LOOKUP_MISS, LOOKUP_PENDING, keep_resolved,
                                      resolved, core_resolved, keep_core,
                                      invalidate_for, heirless, invalidate_owners, owner_of, owners,
-                                     _fill_owner, OWNER_UNKNOWN)
+                                     _fill_owner, _fill_untraced, OWNER_UNKNOWN)
 from rpyyarv.dispatch.trampoline import (flush_trampoline_cache,
                                          _install_trampoline, _record_ancestry)

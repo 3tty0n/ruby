@@ -1463,13 +1463,6 @@ rpyyarv_shape_iv_index(unsigned int shape_id, uintptr_t id, int *index)
     return 0;
 }
 
-/* Barrier half only: gc/default/default.c:6085 sets bits, allocating none. */
-void
-rpyyarv_obj_written(uintptr_t a, uintptr_t b)
-{
-    RB_OBJ_WRITTEN((VALUE)a, Qundef, (VALUE)b);
-}
-
 /* False when rb_gc_writebarrier is a modular-GC pointer, not that barrier. */
 int
 rpyyarv_wb_direct(void)
