@@ -5,7 +5,8 @@ from rpyyarv import boot
 from rpyyarv import gcroots
 from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
-from rpyyarv.rlib import elidable, dont_look_inside, raw_word, we_are_jitted
+from rpyyarv.rlib import (elidable, dont_look_inside, isconstant, raw_word,
+                          we_are_jitted)
 
 
 # Cycle guard: a superclass chain longer than this is a corrupt map.
@@ -375,6 +376,8 @@ def lookup(klass, mid):
     # Off-trace only: resolved() answers PENDING until the fill runs, so its
     # answer changes for one version and a trace must not memoize it.
     jitted = we_are_jitted()
+    if jitted and not (isconstant(klass) and isconstant(mid)):
+        return lookup_opaque(klass, mid)
     if not jitted:
         got = resolved(klass, mid, registry.version, name_version(mid))
         if got is not LOOKUP_PENDING:
@@ -389,6 +392,12 @@ def lookup(klass, mid):
     if not jitted:
         keep_resolved(klass, mid, entry)
     return entry
+
+
+@dont_look_inside
+def lookup_opaque(klass, mid):
+    """A red key cannot fold the elidable walk; the cache answers instead."""
+    return lookup(klass, mid)
 
 
 @elidable

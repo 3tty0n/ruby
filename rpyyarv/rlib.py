@@ -19,7 +19,7 @@ gc_mark_state.may_allocate = True
 try:
     from rpython.rlib.jit import (
         JitDriver, elidable, promote, unroll_safe, dont_look_inside, hint,
-        set_user_param, we_are_jitted)
+        isconstant, set_user_param, we_are_jitted)
     from rpython.rlib.objectmodel import always_inline
     from rpython.rlib.longlong2float import float2longlong, longlong2float
     from rpython.rlib.rarithmetic import LONG_BIT, intmask, ovfcheck, r_uint
@@ -149,6 +149,9 @@ except ImportError:
         return func
 
     def we_are_jitted():
+        return False
+
+    def isconstant(x):
         return False
 
     def hint(x, **kwds):
