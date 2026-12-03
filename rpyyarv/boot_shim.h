@@ -151,7 +151,8 @@ const char *rpyyarv_encoding_name(uintptr_t v);
 long rpyyarv_hold(uintptr_t v);
 uintptr_t rpyyarv_held(long i);
 void rpyyarv_release(long i);
-uintptr_t rpyyarv_proxy_arg(int slot, long handle);
+uintptr_t rpyyarv_proxy_class_new(void);
+uintptr_t rpyyarv_proxy_arg(int slot, long handle, uintptr_t klass);
 long rpyyarv_proxy_handle(uintptr_t v);
 long rpyyarv_dropped_pop(void);
 

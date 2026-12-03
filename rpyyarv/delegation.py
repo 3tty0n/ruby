@@ -105,6 +105,7 @@ class State(object):
         # Calls out to CRuby and back in, for --debug summary
         self.calls_out = 0
         self.calls_in = 0
+        self.proxy_classes = {}
 
 
 class Entry(object):
@@ -342,7 +343,17 @@ def to_value(mid, w_value, slot, result=False):
             "a delegated call to '%s' cannot pass %s; classes and methods "
             "do not cross" % (symbols.name_of(mid), w_value.repr()))
     state.callbacks = True
-    return proxy_arg(slot, new_handle(w_value))
+    return proxy_arg(slot, new_handle(w_value),
+                     proxy_class_of(w_value.lookup_class()))
+
+
+def proxy_class_of(w_class):
+    """The held CRuby subclass of RPyYARV::Proxy for w_class's objects."""
+    index = state.proxy_classes.get(w_class, -1)
+    if index < 0:
+        index = hold(proxy_class_new())
+        state.proxy_classes[w_class] = index
+    return held(index)
 
 
 def from_value(mid, v):
@@ -685,9 +696,14 @@ def release(index):
     boot.release(index)
 
 
-def proxy_arg(slot, handle):
+def proxy_arg(slot, handle, klass):
     from rpyyarv import boot
-    return boot.proxy_arg(slot, handle)
+    return boot.proxy_arg(slot, handle, klass)
+
+
+def proxy_class_new():
+    from rpyyarv import boot
+    return boot.proxy_class_new()
 
 
 def proxy_handle(v):

@@ -72,7 +72,8 @@ SIGNATURES = {
     "rpyyarv_hold": ([VALUE], ctypes.c_long),
     "rpyyarv_held": ([ctypes.c_long], VALUE),
     "rpyyarv_release": ([ctypes.c_long], None),
-    "rpyyarv_proxy_arg": ([ctypes.c_int, ctypes.c_long], VALUE),
+    "rpyyarv_proxy_arg": ([ctypes.c_int, ctypes.c_long, VALUE], VALUE),
+    "rpyyarv_proxy_class_new": ([], VALUE),
     "rpyyarv_proxy_handle": ([VALUE], ctypes.c_long),
     "rpyyarv_dropped_pop": ([], ctypes.c_long),
     "rpyyarv_set_callback": ([ctypes.c_void_p], None),
@@ -498,7 +499,11 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
                "def mkerr = KeyError.new('k')\n"
                "def catch_it(o) = (o.reraise; :no) rescue $!\n"
                "def first(o) = o.each_jump { |x| return x * 2 }\n"
-               "def brk(o) = o.each_jump { |x| break x + 1 }\n")
+               "def brk(o) = o.each_jump { |x| break x + 1 }\n"
+               "def learned(o) = Kernel.instance_method(:class).bind_call(o)"
+               ".instance_methods(false)\n"
+               "def resp(o, m) = Kernel.instance_method(:respond_to?)"
+               ".bind_call(o, m)\n")
     state = ctypes.c_int(0)
     call0(lib.rpyyarv_compile_file(str(defs).encode(), ctypes.byref(state)),
           "eval")
@@ -512,17 +517,17 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
 
     while lib.rpyyarv_dropped_pop() >= 0:
         pass
-    assert call("size_of", lib.rpyyarv_proxy_arg(0, 4)) == fix(40)
+    assert call("size_of", lib.rpyyarv_proxy_arg(0, 4, 0)) == fix(40)
     assert seen[-1] == (4, "size", 0, [])
-    assert call("plus", lib.rpyyarv_proxy_arg(0, 2), fix(1)) == fix(21)
-    asks = call("asks", lib.rpyyarv_proxy_arg(0, 3))
+    assert call("plus", lib.rpyyarv_proxy_arg(0, 2, 0), fix(1)) == fix(21)
+    asks = call("asks", lib.rpyyarv_proxy_arg(0, 3, 0))
     assert [lib.rpyyarv_ary_entry(asks, i) for i in (0, 1)] == [
         delegation.QTRUE, delegation.QFALSE]
-    assert sym(lib, call("missing", lib.rpyyarv_proxy_arg(0, 3))) == \
+    assert sym(lib, call("missing", lib.rpyyarv_proxy_arg(0, 3, 0))) == \
         "NoMethodError"
-    assert sym(lib, call("boom", lib.rpyyarv_proxy_arg(0, 3))) == \
+    assert sym(lib, call("boom", lib.rpyyarv_proxy_arg(0, 3, 0))) == \
         "RPyYARV says no"
-    p = lib.rpyyarv_proxy_arg(0, 7)
+    p = lib.rpyyarv_proxy_arg(0, 7, 0)
     back = call("same", p)
     assert back == p and lib.rpyyarv_proxy_handle(back) == 7
     assert lib.rpyyarv_value_kind(back) == delegation.KIND_PROXY
@@ -530,12 +535,12 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
 
     twice = lib.rpyyarv_intern(b"twice")
     v = lib.rpyyarv_call_with_block(main, twice, 0, nil, nil, nil,
-                                    lib.rpyyarv_proxy_arg(4, 6))
+                                    lib.rpyyarv_proxy_arg(4, 6, 0))
     assert v == fix(300), lib.rpyyarv_delegation_error()
     assert seen[-1][:3] == (6, "call", 1)
-    assert call("give", lib.rpyyarv_proxy_arg(0, 2)) == fix(12)
-    assert call("first", lib.rpyyarv_proxy_arg(0, 2)) == fix(8)
-    assert call("brk", lib.rpyyarv_proxy_arg(0, 2)) == fix(5)
+    assert call("give", lib.rpyyarv_proxy_arg(0, 2, 0)) == fix(12)
+    assert call("first", lib.rpyyarv_proxy_arg(0, 2, 0)) == fix(8)
+    assert call("brk", lib.rpyyarv_proxy_arg(0, 2, 0)) == fix(5)
 
     box = lib.rpyyarv_const_get(nil, lib.rpyyarv_intern(b"Box"))
     obj = lib.rpyyarv_call(box, lib.rpyyarv_intern(b"new"), 0, nil, nil, nil)
@@ -547,20 +552,33 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
     assert b"NameError" in lib.rpyyarv_delegation_error()
 
     leak = lib.rpyyarv_call(main, lib.rpyyarv_intern(b"leak"), 1,
-                            lib.rpyyarv_proxy_arg(0, 1), nil, nil)
+                            lib.rpyyarv_proxy_arg(0, 1, 0), nil, nil)
     assert leak == delegation.QUNDEF
     assert lib.rpyyarv_error_token() == 17
     assert b"RPyYARV::Error" in lib.rpyyarv_delegation_error()
     raised.append(lib.rpyyarv_held(lib.rpyyarv_hold(call("mkerr"))))
-    assert call("catch_it", lib.rpyyarv_proxy_arg(0, 1)) == raised[0]
+    assert call("catch_it", lib.rpyyarv_proxy_arg(0, 1, 0)) == raised[0]
     assert lib.rpyyarv_call(main, lib.rpyyarv_intern(b"size_of"), 1, nil,
                             nil, nil) == delegation.QUNDEF
     assert lib.rpyyarv_error_token() == -1
     assert b"NoMethodError" in lib.rpyyarv_inspect_cstr(
         lib.rpyyarv_delegation_exception())
 
+    klass = lib.rpyyarv_hold(lib.rpyyarv_proxy_class_new())
+    q = lib.rpyyarv_proxy_arg(0, 5, lib.rpyyarv_held(klass))
+    calls = len(seen)
+    assert call("size_of", q) == fix(50)
+    assert call("size_of", q) == fix(50)
+    assert sym(lib, call("missing", q)) == "NoMethodError"
+    learned = call("learned", q)
+    assert lib.rpyyarv_ary_len(learned) == 1
+    assert sym(lib, lib.rpyyarv_ary_entry(learned, 0)) == "size"
+    assert call("resp", q, lib.rpyyarv_id2sym(lib.rpyyarv_intern(b"size"))) \
+        == delegation.QTRUE
+    assert [s[1] for s in seen[calls:]] == ["size", "size", "nope"]
+
     i = lib.rpyyarv_hold(call("make"))
-    lib.rpyyarv_proxy_arg(0, 8)
+    lib.rpyyarv_proxy_arg(0, 8, 0)
     for slot in range(4):
         lib.rpyyarv_float_arg(slot, 1e300)
     call("gc")

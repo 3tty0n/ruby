@@ -137,7 +137,9 @@ rb_const_get = _ext('rpyyarv_const_get', [VALUE, VALUE], VALUE)
 rb_hold = _value_ext('rpyyarv_hold', [VALUE], rffi.LONG)
 rb_held = _value_ext('rpyyarv_held', [rffi.LONG], VALUE)
 rb_release = _value_ext('rpyyarv_release', [rffi.LONG], lltype.Void)
-rb_proxy_arg = _value_ext('rpyyarv_proxy_arg', [rffi.INT, rffi.LONG], VALUE)
+rb_proxy_arg = _value_ext('rpyyarv_proxy_arg', [rffi.INT, rffi.LONG, VALUE],
+                          VALUE)
+rb_proxy_class_new = _value_ext('rpyyarv_proxy_class_new', [], VALUE)
 rb_proxy_handle = _value_ext('rpyyarv_proxy_handle', [VALUE], rffi.LONG)
 rb_dropped_pop = _value_ext('rpyyarv_dropped_pop', [], rffi.LONG)
 rb_set_callback_error = _value_ext('rpyyarv_set_callback_error',
@@ -429,9 +431,14 @@ def release(i):
     rb_release(i)
 
 
-def proxy_arg(slot, handle):
+def proxy_arg(slot, handle, klass):
     return rffi.cast(lltype.Signed, rb_proxy_arg(rffi.cast(rffi.INT, slot),
-                                                 handle))
+                                                 handle,
+                                                 rffi.cast(VALUE, klass)))
+
+
+def proxy_class_new():
+    return rffi.cast(lltype.Signed, rb_proxy_class_new())
 
 
 def proxy_handle(v):

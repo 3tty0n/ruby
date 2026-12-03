@@ -254,6 +254,7 @@ static VALUE delegation_scratch = Qnil;
 
 static VALUE held = Qnil;
 static VALUE proxy_class = Qnil;
+static ID id_call;
 static VALUE error_class = Qnil;
 static void define_proxy_class(void);
 
@@ -609,11 +610,20 @@ static const rb_data_type_t proxy_type = {
     0, 0, RUBY_TYPED_FREE_IMMEDIATELY | RUBY_TYPED_WB_PROTECTED
 };
 
+/* A subclass of RPyYARV::Proxy for one RPyYARV class, on which the methods
+   CRuby has called get defined, so later calls skip method_missing */
 uintptr_t
-rpyyarv_proxy_arg(int slot, long handle)
+rpyyarv_proxy_class_new(void)
+{
+    return (uintptr_t)rb_class_new(proxy_class);
+}
+
+uintptr_t
+rpyyarv_proxy_arg(int slot, long handle, uintptr_t klass)
 {
     VALUE proxy = rb_data_typed_object_wrap(
-        proxy_class, (void *)(intptr_t)(handle + 1), &proxy_type);
+        klass ? (VALUE)klass : proxy_class, (void *)(intptr_t)(handle + 1),
+        &proxy_type);
     return (uintptr_t)(delegation_slots[slot] = proxy);
 }
 
@@ -649,13 +659,21 @@ rpyyarv_set_callback_error(const char *msg)
     callback_error = strdup(msg);
 }
 
+static VALUE proxy_direct(int argc, VALUE *argv, VALUE self);
+
 static VALUE
-proxy_call(VALUE self, ID mid, int argc, const VALUE *argv, VALUE block)
+proxy_call(VALUE self, ID mid, int argc, const VALUE *argv, VALUE block,
+           int learn)
 {
     int status = RPYYARV_CALLBACK_OK;
     VALUE r = (VALUE)callback(rpyyarv_proxy_handle((uintptr_t)self),
                               (uintptr_t)mid, argc, (uintptr_t *)argv,
                               (uintptr_t)block, &status);
+    if (learn && status != RPYYARV_CALLBACK_NO_METHOD) {
+        VALUE klass = rb_obj_class(self);
+        if (klass != proxy_class)
+            rb_define_method_id(klass, mid, proxy_direct, -1);
+    }
     if (status == RPYYARV_CALLBACK_NO_METHOD)
         rb_raise(rb_eNoMethodError, "undefined method '%s' for an RPyYARV "
                  "object", rb_id2name(mid));
@@ -678,7 +696,14 @@ proxy_method_missing(int argc, VALUE *argv, VALUE self)
     if (argc < 1 || !RB_SYMBOL_P(argv[0]))
         rb_raise(rb_eArgError, "no method name given");
     VALUE block = rb_block_given_p() ? rb_block_proc() : Qnil;
-    return proxy_call(self, SYM2ID(argv[0]), argc - 1, argv + 1, block);
+    return proxy_call(self, SYM2ID(argv[0]), argc - 1, argv + 1, block, 1);
+}
+
+static VALUE
+proxy_direct(int argc, VALUE *argv, VALUE self)
+{
+    VALUE block = rb_block_given_p() ? rb_block_proc() : Qnil;
+    return proxy_call(self, rb_frame_callee(), argc, argv, block, 0);
 }
 
 /* The Proc that stands for an RPyYARV block calls it through its proxy */
@@ -686,7 +711,7 @@ static VALUE
 proxy_block_body(RB_BLOCK_CALL_FUNC_ARGLIST(arg, proxy))
 {
     (void)arg;
-    return proxy_call(proxy, rb_intern("call"), argc, argv, blockarg);
+    return proxy_call(proxy, id_call, argc, argv, blockarg, 0);
 }
 
 /* argc -1 asks whether RPyYARV's object has the method */
@@ -694,7 +719,7 @@ static VALUE
 proxy_respond_to_missing(VALUE self, VALUE name, VALUE priv)
 {
     (void)priv;
-    return proxy_call(self, rb_sym2id(name), -1, NULL, Qnil);
+    return proxy_call(self, rb_sym2id(name), -1, NULL, Qnil, 0);
 }
 
 static void
@@ -704,6 +729,7 @@ define_proxy_class(void)
     VALUE mod = rb_define_module("RPyYARV");
     error_class = rb_define_class_under(mod, "Error", rb_eStandardError);
     proxy_class = rb_define_class_under(mod, "Proxy", rb_cBasicObject);
+    id_call = rb_intern("call");
     rb_undef_alloc_func(proxy_class);
     rb_define_private_method(proxy_class, "method_missing",
                              proxy_method_missing, -1);

@@ -225,8 +225,11 @@ class FakeCRuby(object):
     def release(self, i):
         self.held[i] = None
 
-    def proxy_arg(self, slot, handle):
+    def proxy_arg(self, slot, handle, klass):
         return self.pin(slot, self.new(Proxy(handle)))
+
+    def proxy_class_new(self):
+        return self.new(object())
 
     def proxy_handle(self, v):
         return self.heap[v].handle
@@ -307,13 +310,15 @@ def cruby(monkeypatch):
     for name in ['float_arg', 'integer_arg', 'string_arg', 'id2sym',
                  'value_kind', 'float_value', 'integer_str', 'string_value',
                  'symbol_name', 'encoding_name', 'hold', 'release',
-                 'proxy_arg', 'proxy_handle', 'dropped_pop',
+                 'proxy_arg', 'proxy_class_new', 'proxy_handle',
+                 'dropped_pop',
                  'call_with_block', 'const_get', 'delegation_exception',
                  'error_token']:
         monkeypatch.setattr(delegation, name, getattr(fake, name))
     monkeypatch.setattr(delegation, 'held', fake.held_value)
     monkeypatch.setattr(delegation.state, 'handles_w', [])
     monkeypatch.setattr(delegation.state, 'free_handles', [])
+    monkeypatch.setattr(delegation.state, 'proxy_classes', {})
     monkeypatch.setattr(delegation.state, 'mids_by_id', {})
     monkeypatch.setattr(delegation.state, 'callbacks', False)
     monkeypatch.setattr(delegation.state, 'direct', False)
