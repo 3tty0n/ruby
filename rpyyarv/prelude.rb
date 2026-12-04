@@ -201,8 +201,8 @@ class Array
     false
   end
 
-  def count(*args)
-    if args.length == 0
+  def count(obj = (no_obj = true; nil))
+    if no_obj
       return length unless block_given?
       n = 0
       i = 0
@@ -212,7 +212,6 @@ class Array
       end
       n
     else
-      obj = args[0]
       n = 0
       i = 0
       while i < self.length
@@ -223,9 +222,8 @@ class Array
     end
   end
 
-  def any?(*args)
-    if args.length == 1
-      pat = args[0]
+  def any?(pat = (no_pat = true; nil))
+    unless no_pat
       i = 0
       while i < self.length
         return true if pat === self[i]
@@ -248,9 +246,8 @@ class Array
     false
   end
 
-  def all?(*args)
-    if args.length == 1
-      pat = args[0]
+  def all?(pat = (no_pat = true; nil))
+    unless no_pat
       i = 0
       while i < self.length
         return false unless pat === self[i]
@@ -281,9 +278,17 @@ class Hash
     return to_enum(:each) unless block_given?
     ps = __rpyyarv_hash_pairs__(self)
     i = 0
-    while i < ps.length
-      yield [ps[i], ps[i + 1]]
-      i = i + 2
+    # rb_block_pair_yield_optimizable: |k, v| takes the pair unpacked.
+    if __rpyyarv_pair_yield__
+      while i < ps.length
+        yield ps[i], ps[i + 1]
+        i = i + 2
+      end
+    else
+      while i < ps.length
+        yield [ps[i], ps[i + 1]]
+        i = i + 2
+      end
     end
     self
   end
@@ -345,15 +350,11 @@ class Hash
   alias_method :update, :merge!
 
   # fetch never consults the default; key? then [] only touches stored pairs.
-  def fetch(*args)
-    n = args.length
-    if n == 0 || n > 2
-      raise ArgumentError, "wrong number of arguments (given #{n}, expected 1..2)"
-    end
-    k = args[0]
+  # An optional, not *args: a rest Array per call is what the C one avoids.
+  def fetch(k, default = (no_default = true; nil))
     return self[k] if key?(k)
     return yield(k) if block_given?
-    return args[1] if n == 2
+    return default unless no_default
     raise KeyError.new("key not found: #{k.inspect}", receiver: self, key: k)
   end
 end

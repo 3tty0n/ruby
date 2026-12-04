@@ -58,6 +58,9 @@ BACKTRACE_PRIM = symbols.intern('__rpyyarv_backtrace__')
 HASH_PAIRS_PRIM = symbols.intern('__rpyyarv_hash_pairs__')
 
 
+PAIR_YIELD_PRIM = symbols.intern('__rpyyarv_pair_yield__')
+
+
 REQUIRE_PRIM = symbols.intern('__rpyyarv_require__')
 
 
