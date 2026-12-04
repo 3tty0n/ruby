@@ -1631,11 +1631,21 @@ static rpyyarv_block_fn block_callback;
 
 static void block_escaped(VALUE procval);
 
+/* Handle Procs whose call returned unescaped; a later call reuses one. */
+#define PROC_POOL_MAX 32
+static VALUE proc_pool[PROC_POOL_MAX];
+static int n_proc_pool;
+
 void
 rpyyarv_set_block_callback(rpyyarv_block_fn fn)
 {
+    static int rooted;
+    int i;
     block_callback = fn;
     rb_rpyyarv_set_escape_hook(fn ? block_escaped : NULL);
+    for (i = 0; !rooted && i < PROC_POOL_MAX; i++)
+        rb_gc_register_address(&proc_pool[i]);
+    rooted = 1;
 }
 
 /* Kept alive by the ifunc (imemo.c marks ifunc->data); dfree queues it. */
@@ -1883,7 +1893,9 @@ struct blockcall_args {
     void *native_cref;
     /* RB_PASS_KEYWORDS when the last argument is a keyword Hash. */
     int   kw_splat;
+    int   ractor_new;
     VALUE owner;
+    VALUE proc;
 };
 
 static VALUE
@@ -1896,13 +1908,24 @@ call_with_block_body(VALUE argp)
         return rb_rpyyarv_call_with_proc_kw(a->recv, a->mid, a->argc,
                                             a->argv, proc, a->kw_splat);
     }
-    VALUE owner = TypedData_Wrap_Struct(0, &handle_owner_type,
-                                        (void *)(uintptr_t)(a->handle + 1));
-    a->owner = owner;
-    /* FCALL like rb_block_call, but the block self is the rebind sentinel. */
-    return rb_rpyyarv_block_call_kw(a->recv, a->mid, a->argc, a->argv,
-                                    block_yielder, owner, a->kw_splat,
-                                    sentinel_self());
+    if (n_proc_pool && !a->ractor_new) {
+        a->proc = proc_pool[--n_proc_pool];
+        proc_pool[n_proc_pool] = Qfalse;
+        a->owner = rb_rpyyarv_ifunc_data(a->proc,
+                                         (rb_block_call_func_t)block_yielder);
+        RTYPEDDATA_DATA(a->owner) = (void *)(uintptr_t)(a->handle + 1);
+        rb_rpyyarv_proc_rebind(a->proc);
+    }
+    else {
+        a->owner = TypedData_Wrap_Struct(0, &handle_owner_type,
+                                         (void *)(uintptr_t)(a->handle + 1));
+        /* The block self is the rebind sentinel. */
+        a->proc = rb_rpyyarv_proc_new(block_yielder, a->owner,
+                                      sentinel_self());
+    }
+    /* FCALL like rb_block_call. */
+    return rb_rpyyarv_call_with_proc_kw(a->recv, a->mid, a->argc, a->argv,
+                                        a->proc, a->kw_splat);
 }
 
 struct proccall_args {
@@ -1985,9 +2008,11 @@ rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
     a.native_cref = native_cref;
     a.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
     a.owner = 0;
+    a.proc = 0;
 
     int ractor_new = (VALUE)recv == rb_cRactor &&
                      (ID)mid == rb_intern("new");
+    a.ractor_new = ractor_new;
     if (ractor_new && native_iseq) prepare_native_ractors();
     if (ractor_new && !native_iseq) prepare_ractor_block(handle);
     *state = 0;
@@ -1998,6 +2023,8 @@ rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
     if (a.owner && !ractor_new && !FL_TEST_RAW(a.owner, OWNER_ESCAPED)) {
         handle_owner_dfree(RTYPEDDATA_DATA(a.owner));
         RTYPEDDATA_DATA(a.owner) = NULL;
+        if (a.proc && n_proc_pool < PROC_POOL_MAX)
+            proc_pool[n_proc_pool++] = a.proc;
     }
     absorb_unwind(state);
     if (*state) return (uintptr_t)Qnil;

@@ -1598,6 +1598,36 @@ rb_rpyyarv_proc_from_iseq(const void *iseq_ptr, const void *cref_ptr)
         rb_vm_make_proc(GET_EC(), &captured, rb_cProc), Qundef);
 }
 
+// Re-point an ifunc Proc at ec->cfp as rb_rpyyarv_proc_new would build it.
+void
+rb_rpyyarv_proc_rebind(VALUE procval)
+{
+    const rb_execution_context_t *ec = GET_EC();
+    rb_control_frame_t *cfp = ec->cfp;
+    rb_proc_t *proc;
+    GetProcPtr(procval, proc);
+    struct rb_captured_block *captured =
+        (struct rb_captured_block *)&proc->block.as.captured;
+    struct vm_ifunc *ifunc = (struct vm_ifunc *)captured->code.ifunc;
+
+    ifunc->svar_lep = rb_vm_svar_lep(ec, cfp);
+    if (!VM_ENV_ESCAPED_P(cfp->ep)) vm_make_env_object(ec, cfp);
+    captured->ep = cfp->ep;
+    RB_OBJ_WRITTEN(procval, Qundef, VM_ENV_ENVVAL(cfp->ep));
+    if (ifunc->svar_lep) {
+        VALUE ep0 = ifunc->svar_lep[0];
+        if (RB_TYPE_P(ep0, T_IMEMO) && imemo_type_p(ep0, imemo_env)) {
+            ifunc->svar_lep = (VALUE *)((const rb_env_t *)ep0)->ep;
+        }
+        else if (!(ep0 & VM_ENV_FLAG_ESCAPED)) {
+            ifunc->svar_lep = NULL;
+        }
+    }
+    if (ifunc->svar_lep) {
+        RB_OBJ_WRITTEN((VALUE)ifunc, Qundef, VM_ENV_ENVVAL(ifunc->svar_lep));
+    }
+}
+
 void *
 rb_rpyyarv_cref_new(const void *outer_ptr, VALUE klass, int by_eval)
 {
