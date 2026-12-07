@@ -271,18 +271,15 @@ def cross_argv(mid, w_recv, args_w, w_block, direct):
         raise UnsupportedOperation(
             "a delegated call to '%s' passes %d arguments; at most %d can "
             "cross yet" % (symbols.name_of(mid), argc, MAX_ARGC))
-    if direct and w_block is None:
-        raise UnsupportedOperation(
-            "--delegate-direct cannot pass the %d arguments of a call to "
-            "'%s' yet; at most %d can cross"
-            % (argc, symbols.name_of(mid), MAX_ARGS))
     for i in range(argc):
         set_arg(i, to_value(mid, args_w[i], ARGV_SLOT + i))
     recv = receiver(mid, w_recv)
-    block = QNIL
     if w_block is not None:
-        block = block_value(mid, w_block)
-    v = callv(recv, cruby_id(mid), argc, block)
+        v = callv(recv, cruby_id(mid), argc, block_value(mid, w_block))
+    elif direct:
+        v = call_direct(mid, recv, argc, QNIL, QNIL, QNIL)
+    else:
+        v = callv(recv, cruby_id(mid), argc, QNIL)
     if v == QUNDEF:
         raise_from_cruby(mid)
     return from_value(mid, v)
@@ -657,11 +654,15 @@ def error_message():
 
 def direct_compile(recv, ident, argc, a0, a1, a2):
     from rpyyarv import boot
+    if argc > MAX_ARGS:
+        return boot.direct_compilev(recv, ident, argc)
     return boot.direct_compile(recv, ident, argc, a0, a1, a2)
 
 
 def direct_run(address, recv, ident, argc, a0, a1, a2):
     from rpyyarv import boot
+    if argc > MAX_ARGS:
+        return boot.direct_runv(address, recv, ident, argc, state.callbacks)
     return boot.direct_run(address, recv, ident, argc, a0, a1, a2,
                            state.callbacks)
 

@@ -61,6 +61,10 @@ SIGNATURES = {
     "rpyyarv_direct_run": ([VALUE, VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
                             VALUE], VALUE),
     "rpyyarv_direct_stale": ([], ctypes.c_int),
+    "rpyyarv_direct_compilev": ([VALUE, VALUE, ctypes.c_int,
+                                 ctypes.POINTER(VALUE)], VALUE),
+    "rpyyarv_direct_runv": ([VALUE, VALUE, VALUE, ctypes.c_int,
+                             ctypes.POINTER(VALUE)], VALUE),
     "rpyyarv_float_arg": ([ctypes.c_int, ctypes.c_double], VALUE),
     "rpyyarv_integer_arg": ([ctypes.c_int, ctypes.c_char_p], VALUE),
     "rpyyarv_string_arg": ([ctypes.c_int, ctypes.c_char_p, ctypes.c_long,
@@ -663,3 +667,43 @@ def test_many_arguments_cross_through_the_argv_slots(booted, tmpdir):
     for i in range(1, 5):
         lib.rpyyarv_proxy_arg(ARGV_SLOT + i, i, lib.rpyyarv_held(klass))
     assert text(callv("format", 5)) == b"p1 p2 p3 p4"
+
+
+def test_a_yjit_entry_runs_with_argv_that_a_callback_overwrites(booted,
+                                                                tmpdir):
+    from rpyyarv import delegation
+    lib, call0, _, _ = booted
+    main = lib.rpyyarv_delegation_init(
+        delegation.QFALSE, delegation.QNIL, delegation.QTRUE,
+        delegation.QUNDEF)
+    argv = lib.rpyyarv_argv()
+
+    def fix(n):
+        return ((n << 1) | 1) & (2 ** 64 - 1)
+
+    def to_s(handle, mid, argc, args, block, status):
+        for i in range(8):
+            argv[i] = fix(-1)
+        return lib.rpyyarv_string_arg(0, b"p%d" % handle, 2, 0, 1)
+
+    c_callback = CALLBACK(to_s)
+    lib.rpyyarv_set_callback(ctypes.cast(c_callback, ctypes.c_void_p))
+    defs = tmpdir.join("directv.rb")
+    defs.write("RubyVM::YJIT.enable\n"
+               "def show(p, a, b, c) = format('%s %d', p, a + b + c).freeze\n")
+    state = ctypes.c_int(0)
+    call0(lib.rpyyarv_compile_file(str(defs).encode(), ctypes.byref(state)),
+          "eval")
+    mid = lib.rpyyarv_intern(b"show")
+
+    klass = lib.rpyyarv_hold(lib.rpyyarv_proxy_class_new())
+    lib.rpyyarv_proxy_arg(ARGV_SLOT, 7, lib.rpyyarv_held(klass))
+    for i in range(1, 4):
+        argv[i] = fix(i)
+    entry = lib.rpyyarv_direct_compilev(main, mid, 4, argv)
+    assert entry > 1
+    v = lib.rpyyarv_direct_runv(entry, main, mid, 4, argv)
+    assert v != delegation.QUNDEF, lib.rpyyarv_delegation_error()
+    assert ctypes.string_at(lib.rpyyarv_string_ptr(v),
+                            lib.rpyyarv_string_len(v)) == b"p7 6"
+    assert lib.rpyyarv_direct_compilev(main, mid, 3, argv) == 1

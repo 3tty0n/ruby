@@ -635,6 +635,8 @@ class FakeYJIT(object):
         self.stale = address != self.current[self.cruby.name_of(ident)]
         if self.stale:
             return delegation.QUNDEF
+        if argc > delegation.MAX_ARGS:
+            return self.cruby.callv(recv, ident, argc, delegation.QNIL)
         return self.cruby.call(recv, ident, argc, a0, a1, a2)
 
 
@@ -676,12 +678,14 @@ def test_direct_registers_again_when_cruby_drops_the_entry(yjit,
     assert len(yjit.cruby.calls) == 3
 
 
-def test_direct_refuses_more_than_three_arguments_yet(yjit, ruby_program):
+def test_direct_runs_more_than_three_arguments_from_the_argv_slots(
+        yjit, ruby_program):
     delegation.configure_direct('four')
-    expect_refusal(ruby_program, 'def four(a, b, c, d) = a\nfour(1, 2, 3, 4)',
-                   "--delegate-direct cannot pass the 4 arguments of a call "
-                   "to 'four' yet; at most 3 can cross")
-    assert yjit.compiled == []
+    yjit.cruby.methods['four'] = lambda a, b, c, d: a * b * c * d
+    source = 'def four(a, b, c, d) = a * b * c * d\nputs four(1.5, 2, 3, 4)'
+    assert ruby_program(source) == '36.0\n'
+    assert yjit.compiled == ['four']
+    assert yjit.cruby.calls == [('four', 'main', [1.5, 2, 3, 4])]
 
 
 @pytest.mark.parametrize('give, msg', [

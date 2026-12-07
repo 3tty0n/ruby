@@ -111,12 +111,18 @@ uintptr_t rpyyarv_callv(uintptr_t recv, uintptr_t mid, int argc,
    now, 0 when YJIT gives none, 1 on raise, or 2 when recv.mid is not
    defined in Ruby or forwards its arguments with (...). rpyyarv_direct_run
    runs recv.mid through that entry and returns Qundef on raise or, with
-   rpyyarv_direct_stale() set, when the entry is no longer the method's. */
+   rpyyarv_direct_stale() set, when the entry is no longer the method's.
+   Unlike rpyyarv_callv, the *v forms need not copy argv: the hooks push it
+   onto CRuby's VM stack before anything runs. */
 uintptr_t rpyyarv_direct_compile(uintptr_t recv, uintptr_t mid, int argc,
                                  uintptr_t a0, uintptr_t a1, uintptr_t a2);
 uintptr_t rpyyarv_direct_run(uintptr_t entry, uintptr_t recv, uintptr_t mid,
                              int argc, uintptr_t a0, uintptr_t a1,
                              uintptr_t a2);
+uintptr_t rpyyarv_direct_compilev(uintptr_t recv, uintptr_t mid, int argc,
+                                  uintptr_t *argv);
+uintptr_t rpyyarv_direct_runv(uintptr_t entry, uintptr_t recv,
+                              uintptr_t mid, int argc, uintptr_t *argv);
 int rpyyarv_direct_stale(void);
 
 /* --delegate copies immutable values by value. A *_arg function makes the

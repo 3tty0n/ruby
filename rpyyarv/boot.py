@@ -112,6 +112,13 @@ rb_direct_run = rffi.llexternal(
     'rpyyarv_direct_run',
     [VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE], VALUE,
     compilation_info=eci, releasegil=False)
+rb_direct_compilev = _ext(
+    'rpyyarv_direct_compilev',
+    [VALUE, VALUE, rffi.INT, rffi.CArrayPtr(VALUE)], VALUE)
+rb_direct_runv = rffi.llexternal(
+    'rpyyarv_direct_runv',
+    [VALUE, VALUE, VALUE, rffi.INT, rffi.CArrayPtr(VALUE)], VALUE,
+    compilation_info=eci, releasegil=False)
 rb_direct_stale = _ext('rpyyarv_direct_stale', [], rffi.INT)
 
 
@@ -156,6 +163,10 @@ rb_reentrant_call = rffi.llexternal(
 rb_reentrant_direct_run = rffi.llexternal(
     'rpyyarv_direct_run',
     [VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE], VALUE,
+    compilation_info=eci, releasegil=False, random_effects_on_gcobjs=True)
+rb_reentrant_direct_runv = rffi.llexternal(
+    'rpyyarv_direct_runv',
+    [VALUE, VALUE, VALUE, rffi.INT, rffi.CArrayPtr(VALUE)], VALUE,
     compilation_info=eci, releasegil=False, random_effects_on_gcobjs=True)
 rb_reentrant_callv = rffi.llexternal(
     'rpyyarv_callv', [VALUE, VALUE, rffi.INT, rffi.CArrayPtr(VALUE), VALUE],
@@ -389,6 +400,22 @@ def direct_run(entry, recv, mid, argc, a0, a1, a2, reentrant=False):
         rffi.cast(VALUE, entry), rffi.cast(VALUE, recv),
         rffi.cast(VALUE, mid), rffi.cast(rffi.INT, argc),
         rffi.cast(VALUE, a0), rffi.cast(VALUE, a1), rffi.cast(VALUE, a2)))
+
+
+def direct_compilev(recv, mid, argc):
+    return rffi.cast(lltype.Signed, rb_direct_compilev(
+        rffi.cast(VALUE, recv), rffi.cast(VALUE, mid),
+        rffi.cast(rffi.INT, argc), rb_argv()))
+
+
+def direct_runv(entry, recv, mid, argc, reentrant=False):
+    if reentrant:
+        return rffi.cast(lltype.Signed, rb_reentrant_direct_runv(
+            rffi.cast(VALUE, entry), rffi.cast(VALUE, recv),
+            rffi.cast(VALUE, mid), rffi.cast(rffi.INT, argc), rb_argv()))
+    return rffi.cast(lltype.Signed, rb_direct_runv(
+        rffi.cast(VALUE, entry), rffi.cast(VALUE, recv),
+        rffi.cast(VALUE, mid), rffi.cast(rffi.INT, argc), rb_argv()))
 
 
 def direct_stale():

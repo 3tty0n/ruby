@@ -426,11 +426,9 @@ direct_run_body(VALUE argp)
 
 static VALUE
 direct_protect(VALUE (*body)(VALUE), struct direct_args *a,
-               uintptr_t recv, uintptr_t mid, int argc,
-               uintptr_t a0, uintptr_t a1, uintptr_t a2)
+               uintptr_t recv, uintptr_t mid, int argc, const VALUE *argv)
 {
     int state = 0;
-    VALUE argv[3] = { (VALUE)a0, (VALUE)a1, (VALUE)a2 };
     direct_raised = 0;
     a->call.recv = (VALUE)recv;
     a->call.mid = (ID)mid;
@@ -447,14 +445,14 @@ direct_protect(VALUE (*body)(VALUE), struct direct_args *a,
 }
 
 uintptr_t
-rpyyarv_direct_compile(uintptr_t recv, uintptr_t mid, int argc,
-                       uintptr_t a0, uintptr_t a1, uintptr_t a2)
+rpyyarv_direct_compilev(uintptr_t recv, uintptr_t mid, int argc,
+                        uintptr_t *argv)
 {
     struct direct_args a;
     a.entry = NULL;
     a.unsupported = 0;
     if (RB_UNDEF_P(direct_protect(direct_compile_body, &a, recv, mid, argc,
-                               a0, a1, a2)))
+                                  (const VALUE *)argv)))
         return 1;
     if (a.unsupported)
         return 2;
@@ -462,19 +460,36 @@ rpyyarv_direct_compile(uintptr_t recv, uintptr_t mid, int argc,
 }
 
 uintptr_t
-rpyyarv_direct_run(uintptr_t entry, uintptr_t recv, uintptr_t mid, int argc,
-                   uintptr_t a0, uintptr_t a1, uintptr_t a2)
+rpyyarv_direct_compile(uintptr_t recv, uintptr_t mid, int argc,
+                       uintptr_t a0, uintptr_t a1, uintptr_t a2)
+{
+    uintptr_t argv[3] = { a0, a1, a2 };
+    return rpyyarv_direct_compilev(recv, mid, argc, argv);
+}
+
+uintptr_t
+rpyyarv_direct_runv(uintptr_t entry, uintptr_t recv, uintptr_t mid,
+                    int argc, uintptr_t *argv)
 {
     struct direct_args a;
     a.entry = (void *)entry;
     direct_stale = 0;
-    VALUE r = direct_protect(direct_run_body, &a, recv, mid, argc, a0, a1, a2);
+    VALUE r = direct_protect(direct_run_body, &a, recv, mid, argc,
+                             (const VALUE *)argv);
     /* rb_rpyyarv_yjit_run returns Qundef itself only for a stale entry */
     if (RB_UNDEF_P(r) && !direct_raised)
         direct_stale = 1;
     else if (!RB_UNDEF_P(r))
         delegation_result = r;
     return (uintptr_t)r;
+}
+
+uintptr_t
+rpyyarv_direct_run(uintptr_t entry, uintptr_t recv, uintptr_t mid, int argc,
+                   uintptr_t a0, uintptr_t a1, uintptr_t a2)
+{
+    uintptr_t argv[3] = { a0, a1, a2 };
+    return rpyyarv_direct_runv(entry, recv, mid, argc, argv);
 }
 
 int
