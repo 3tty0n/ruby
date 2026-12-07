@@ -33,7 +33,8 @@ from rpyyarv.objects.string import ENC_BINARY, ENC_UTF8, W_String
 from rpyyarv.objects.symbol import W_Symbol, newsymbol
 from rpyyarv.objects.transparent import (W_Bignum, W_Integer, newbig, newint,
                                          w_false, w_nil, w_true)
-from rpyyarv.rlib import FinalizerQueue, StackOverflow, elidable, rbigint
+from rpyyarv.rlib import (FinalizerQueue, StackOverflow, elidable, rbigint,
+                          unroll_safe)
 
 # Special constants of a 64-bit CRuby with flonums (special_consts.h),
 # checked against the running libruby by init()
@@ -46,6 +47,9 @@ FIXNUM_MIN = -(1 << 62)
 MAX_ARGS = 3
 RECV_SLOT = 3
 BLOCK_SLOT = 4
+# RPYYARV_ARGV_SLOT and RPYYARV_MAX_ARGC (boot_shim.h)
+ARGV_SLOT = 5
+MAX_ARGC = 128
 
 # What rpyyarv_value_kind() says a VALUE is (boot_shim.h)
 KIND_FLOAT = 1
@@ -242,17 +246,11 @@ def cross(mid, w_recv, args_w, w_block, direct):
     state.calls_out += 1
     argc = len(args_w)
     if argc > MAX_ARGS:
-        raise UnsupportedOperation(
-            "a delegated call to '%s' passes %d arguments; at most %d can "
-            "cross yet" % (symbols.name_of(mid), argc, MAX_ARGS))
+        return cross_argv(mid, w_recv, args_w, w_block, direct)
     a0 = to_value(mid, args_w[0], 0) if argc > 0 else QNIL
     a1 = to_value(mid, args_w[1], 1) if argc > 1 else QNIL
     a2 = to_value(mid, args_w[2], 2) if argc > 2 else QNIL
-    if by_proxy(w_recv):
-        # a BasicObject proxy cannot reach Object's methods; main runs them
-        recv = state.main
-    else:
-        recv = to_value(mid, w_recv, RECV_SLOT)
+    recv = receiver(mid, w_recv)
     if w_block is not None:
         # YJIT's entries run without a block, so this takes rb_funcall's way
         v = call_with_block(recv, cruby_id(mid), argc, a0, a1, a2,
@@ -264,6 +262,37 @@ def cross(mid, w_recv, args_w, w_block, direct):
     if v == QUNDEF:
         raise_from_cruby(mid)
     return from_value(mid, v)
+
+
+@unroll_safe
+def cross_argv(mid, w_recv, args_w, w_block, direct):
+    argc = len(args_w)
+    if argc > MAX_ARGC:
+        raise UnsupportedOperation(
+            "a delegated call to '%s' passes %d arguments; at most %d can "
+            "cross yet" % (symbols.name_of(mid), argc, MAX_ARGC))
+    if direct and w_block is None:
+        raise UnsupportedOperation(
+            "--delegate-direct cannot pass the %d arguments of a call to "
+            "'%s' yet; at most %d can cross"
+            % (argc, symbols.name_of(mid), MAX_ARGS))
+    for i in range(argc):
+        set_arg(i, to_value(mid, args_w[i], ARGV_SLOT + i))
+    recv = receiver(mid, w_recv)
+    block = QNIL
+    if w_block is not None:
+        block = block_value(mid, w_block)
+    v = callv(recv, cruby_id(mid), argc, block)
+    if v == QUNDEF:
+        raise_from_cruby(mid)
+    return from_value(mid, v)
+
+
+def receiver(mid, w_recv):
+    if by_proxy(w_recv):
+        # a BasicObject proxy cannot reach Object's methods; main runs them
+        return state.main
+    return to_value(mid, w_recv, RECV_SLOT)
 
 
 class CRubyError(UnsupportedOperation):
@@ -603,6 +632,17 @@ def call_cruby(recv, ident, argc, a0, a1, a2):
     from rpyyarv import boot
     return boot.delegate_call(recv, ident, argc, a0, a1, a2,
                               state.callbacks)
+
+
+def set_arg(i, v):
+    from rpyyarv import boot
+    boot.set_arg(i, v)
+
+
+def callv(recv, ident, argc, block):
+    from rpyyarv import boot
+    return boot.callv(recv, ident, argc, block,
+                      state.callbacks or block != QNIL)
 
 
 def intern_id(name):

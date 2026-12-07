@@ -103,6 +103,9 @@ rb_intern = rffi.llexternal('rpyyarv_intern', [rffi.CCHARP], VALUE,
 rb_delegate_call = rffi.llexternal(
     'rpyyarv_call', [VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE], VALUE,
     compilation_info=eci, releasegil=False)
+rb_callv = rffi.llexternal(
+    'rpyyarv_callv', [VALUE, VALUE, rffi.INT, rffi.CArrayPtr(VALUE), VALUE],
+    VALUE, compilation_info=eci, releasegil=False)
 rb_direct_compile = _ext('rpyyarv_direct_compile',
                          [VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE], VALUE)
 rb_direct_run = rffi.llexternal(
@@ -139,6 +142,7 @@ rb_held = _value_ext('rpyyarv_held', [rffi.LONG], VALUE)
 rb_release = _value_ext('rpyyarv_release', [rffi.LONG], lltype.Void)
 rb_proxy_arg = _value_ext('rpyyarv_proxy_arg', [rffi.INT, rffi.LONG, VALUE],
                           VALUE)
+rb_argv = _value_ext('rpyyarv_argv', [], rffi.CArrayPtr(VALUE))
 rb_proxy_class_new = _value_ext('rpyyarv_proxy_class_new', [], VALUE)
 rb_proxy_handle = _value_ext('rpyyarv_proxy_handle', [VALUE], rffi.LONG)
 rb_dropped_pop = _value_ext('rpyyarv_dropped_pop', [], rffi.LONG)
@@ -153,6 +157,10 @@ rb_reentrant_direct_run = rffi.llexternal(
     'rpyyarv_direct_run',
     [VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE], VALUE,
     compilation_info=eci, releasegil=False, random_effects_on_gcobjs=True)
+rb_reentrant_callv = rffi.llexternal(
+    'rpyyarv_callv', [VALUE, VALUE, rffi.INT, rffi.CArrayPtr(VALUE), VALUE],
+    VALUE, compilation_info=eci, releasegil=False,
+    random_effects_on_gcobjs=True)
 rb_call_with_block = rffi.llexternal(
     'rpyyarv_call_with_block',
     [VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE, VALUE], VALUE,
@@ -339,6 +347,21 @@ def call_with_block(recv, mid, argc, a0, a1, a2, block):
         rffi.cast(VALUE, recv), rffi.cast(VALUE, mid),
         rffi.cast(rffi.INT, argc), rffi.cast(VALUE, a0),
         rffi.cast(VALUE, a1), rffi.cast(VALUE, a2), rffi.cast(VALUE, block)))
+
+
+def set_arg(i, v):
+    rb_argv()[i] = rffi.cast(VALUE, v)
+
+
+def callv(recv, mid, argc, block, reentrant=False):
+    """recv.mid on CRuby with the argc arguments set_arg laid out."""
+    if reentrant:
+        return rffi.cast(lltype.Signed, rb_reentrant_callv(
+            rffi.cast(VALUE, recv), rffi.cast(VALUE, mid),
+            rffi.cast(rffi.INT, argc), rb_argv(), rffi.cast(VALUE, block)))
+    return rffi.cast(lltype.Signed, rb_callv(
+        rffi.cast(VALUE, recv), rffi.cast(VALUE, mid),
+        rffi.cast(rffi.INT, argc), rb_argv(), rffi.cast(VALUE, block)))
 
 
 def delegation_error():

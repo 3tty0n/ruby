@@ -82,6 +82,7 @@ class FakeCRuby(object):
         self.constants = {}
         self.error = None
         self.dropped = []
+        self.argv = {}
 
     def new(self, obj):
         for v, other in self.heap.items():
@@ -131,8 +132,11 @@ class FakeCRuby(object):
         return [n for n, i in self.names.items() if i == ident][0]
 
     def call(self, recv, ident, argc, a0, a1, a2, block=None):
+        return self.call_values(recv, ident, [a0, a1, a2][:argc], block)
+
+    def call_values(self, recv, ident, values, block=None):
         name = self.name_of(ident)
-        args = [self.decode(a) for a in (a0, a1, a2)[:argc]]
+        args = [self.decode(a) for a in values]
         if block is not None:
             args.append(block)
         w_recv = self.decode(recv)
@@ -163,12 +167,25 @@ class FakeCRuby(object):
         return self.error.token
 
     def call_with_block(self, recv, ident, argc, a0, a1, a2, block):
+        return self.call(recv, ident, argc, a0, a1, a2,
+                         self.python_block(block))
+
+    def python_block(self, block):
         """A CRuby block is a Python callable; an RPyYARV one calls back."""
         blk = self.decode(block)
         if isinstance(blk, Proxy):
             proxy = blk
             blk = lambda *args: self.send(proxy, 'call', *args)
-        return self.call(recv, ident, argc, a0, a1, a2, blk)
+        return blk
+
+    def set_arg(self, i, v):
+        self.argv[i] = v
+
+    def callv(self, recv, ident, argc, block):
+        values = [self.argv[i] for i in range(argc)]
+        if block == delegation.QNIL:
+            return self.call_values(recv, ident, values)
+        return self.call_values(recv, ident, values, self.python_block(block))
 
     def const_get(self, cbase, ident):
         if cbase != delegation.QNIL:
@@ -313,7 +330,7 @@ def cruby(monkeypatch):
                  'proxy_arg', 'proxy_class_new', 'proxy_handle',
                  'dropped_pop',
                  'call_with_block', 'const_get', 'delegation_exception',
-                 'error_token']:
+                 'error_token', 'set_arg', 'callv']:
         monkeypatch.setattr(delegation, name, getattr(fake, name))
     monkeypatch.setattr(delegation, 'held', fake.held_value)
     monkeypatch.setattr(delegation.state, 'handles_w', [])
@@ -479,11 +496,33 @@ def test_an_unfrozen_string_argument_is_refused(cruby, ruby_program):
     assert cruby.calls == []
 
 
-def test_more_than_three_arguments_are_refused(cruby, ruby_program):
+def test_more_than_three_arguments_cross_through_the_argv_slots(
+        cruby, ruby_program):
+    delegation.configure('five')
+    cruby.methods['five'] = lambda a, b, c, d, e: a + b + c + d + e
+    source = ('def five(a, b, c, d, e) = a + b + c + d + e\n'
+              'puts five(1.5, 2.5, 3.0, 4, 2 ** 70)')
+    assert ruby_program(source) == '%r\n' % (11.0 + 2 ** 70)
+    assert cruby.calls == [('five', 'main', [1.5, 2.5, 3.0, 4, 2 ** 70])]
+
+
+def test_a_block_crosses_with_more_than_three_arguments(cruby, ruby_program):
     delegation.configure('four')
-    expect_refusal(ruby_program, 'def four(a, b, c, d) = a\nfour(1, 2, 3, 4)',
-                   "a delegated call to 'four' passes 4 arguments; at most 3 "
-                   "can cross yet")
+    cruby.methods['four'] = lambda a, b, c, d, blk: blk(a + b + c + d)
+    source = ('def four(a, b, c, d) = yield(a + b + c + d)\n'
+              'puts four(1, 2, 3, 4) { |x| x * 10 }')
+    assert ruby_program(source) == '100\n'
+
+
+def test_more_than_128_arguments_are_refused(cruby, ruby_program):
+    delegation.configure('many')
+    cruby.methods['many'] = lambda *xs: len(xs)
+    call = 'many(%s)' % ', '.join(['1'] * 128)
+    assert ruby_program('def many(*xs) = xs.size\nputs ' + call) == '128\n'
+    expect_refusal(ruby_program, 'def many(*xs) = xs.size\n' +
+                   call.replace('(', '(1, '),
+                   "a delegated call to 'many' passes 129 arguments; at most "
+                   "128 can cross yet")
 
 
 def test_a_result_that_cannot_cross_is_refused(cruby, ruby_program):
@@ -635,6 +674,14 @@ def test_direct_registers_again_when_cruby_drops_the_entry(yjit,
     assert ruby_program(source) == '55\n144\n'
     assert yjit.compiled == ['fib', 'fib']
     assert len(yjit.cruby.calls) == 3
+
+
+def test_direct_refuses_more_than_three_arguments_yet(yjit, ruby_program):
+    delegation.configure_direct('four')
+    expect_refusal(ruby_program, 'def four(a, b, c, d) = a\nfour(1, 2, 3, 4)',
+                   "--delegate-direct cannot pass the 4 arguments of a call "
+                   "to 'four' yet; at most 3 can cross")
+    assert yjit.compiled == []
 
 
 @pytest.mark.parametrize('give, msg', [
