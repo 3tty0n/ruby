@@ -100,6 +100,12 @@ uintptr_t rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
                                   uintptr_t a0, uintptr_t a1, uintptr_t a2,
                                   uintptr_t block);
 
+/* argv is copied first: a C method reads the argv it is given, and a
+   callback it makes may reuse the slots rpyyarv_argv() points at. */
+uintptr_t *rpyyarv_argv(void);
+uintptr_t rpyyarv_callv(uintptr_t recv, uintptr_t mid, int argc,
+                        uintptr_t *argv, uintptr_t block);
+
 /* --delegate-direct, through hooks only the patched vm.c exports.
    rpyyarv_direct_compile returns the YJIT entry of recv.mid, compiling it
    now, 0 when YJIT gives none, 1 on raise, or 2 when recv.mid is not
@@ -117,7 +123,9 @@ int rpyyarv_direct_stale(void);
    VALUE for argument slot 0..2, or 3 for the receiver, and keeps it alive
    until the slot is reused; the result of the last call is kept the same
    way, and rpyyarv_integer_cstr's buffer until its next call. */
-#define RPYYARV_SLOTS 5
+#define RPYYARV_MAX_ARGC 128    /* VM_ARGC_STACK_MAX */
+#define RPYYARV_ARGV_SLOT 5
+#define RPYYARV_SLOTS (RPYYARV_ARGV_SLOT + RPYYARV_MAX_ARGC)
 #define RPYYARV_BLOCK_SLOT 4
 uintptr_t rpyyarv_float_arg(int slot, double x);
 uintptr_t rpyyarv_integer_arg(int slot, const char *decimal);

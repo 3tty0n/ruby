@@ -53,6 +53,9 @@ SIGNATURES = {
     "rpyyarv_error_token": ([], ctypes.c_long),
     "rpyyarv_call_with_block": ([VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
                                  VALUE, VALUE], VALUE),
+    "rpyyarv_argv": ([], ctypes.POINTER(VALUE)),
+    "rpyyarv_callv": ([VALUE, VALUE, ctypes.c_int, ctypes.POINTER(VALUE),
+                       VALUE], VALUE),
     "rpyyarv_direct_compile": ([VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
                                 VALUE], VALUE),
     "rpyyarv_direct_run": ([VALUE, VALUE, VALUE, ctypes.c_int, VALUE, VALUE,
@@ -416,6 +419,9 @@ def test_immutable_values_cross_by_value_under_gc_stress(booted, tmpdir):
 
 CALLBACK = ctypes.CFUNCTYPE(VALUE, ctypes.c_long, VALUE, ctypes.c_int,
                             ctypes.POINTER(VALUE), VALUE, INTP)
+# RPYYARV_ARGV_SLOT and RPYYARV_MAX_ARGC (boot_shim.h)
+ARGV_SLOT = 5
+MAX_ARGC = 128
 
 
 def test_require_leaves_a_file_cruby_loaded_alone(booted, tmpdir):
@@ -592,3 +598,68 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
     assert call("size_of", lib.rpyyarv_held(i)) == fix(2)
     lib.rpyyarv_release(i)
     assert lib.rpyyarv_hold(fix(5)) == i
+
+def test_many_arguments_cross_through_the_argv_slots(booted, tmpdir):
+    """A C method keeps its own argv while a callback reuses the slots."""
+    from rpyyarv import delegation
+    lib, call0, _, _ = booted
+    main = lib.rpyyarv_delegation_init(
+        delegation.QFALSE, delegation.QNIL, delegation.QTRUE,
+        delegation.QUNDEF)
+    nil = delegation.QNIL
+    argv = lib.rpyyarv_argv()
+
+    def fix(n):
+        return ((n << 1) | 1) & (2 ** 64 - 1)
+
+    def callv(name, n, block=nil):
+        v = lib.rpyyarv_callv(main, lib.rpyyarv_intern(name.encode()), n,
+                              argv, block)
+        assert v != delegation.QUNDEF, lib.rpyyarv_delegation_error()
+        return v
+
+    def text(v):
+        return ctypes.string_at(lib.rpyyarv_string_ptr(v),
+                                lib.rpyyarv_string_len(v))
+
+    def to_s(handle, mid, argc, args, block, status):
+        for i in range(8):
+            argv[i] = fix(-1)
+        return lib.rpyyarv_string_arg(0, b"p%d" % handle, 2, 0, 1)
+
+    c_callback = CALLBACK(to_s)
+    lib.rpyyarv_set_callback(ctypes.cast(c_callback, ctypes.c_void_p))
+    defs = tmpdir.join("many.rb")
+    defs.write("def stress(on) = GC.stress = on\n"
+               "def six(a, b, c, d, e, f) = "
+               "[a, b, c, d, e, f].map(&:inspect).join(' ').freeze\n"
+               "def total(*xs) = xs.sum\n")
+    state = ctypes.c_int(0)
+    call0(lib.rpyyarv_compile_file(str(defs).encode(), ctypes.byref(state)),
+          "eval")
+
+    lib.rpyyarv_call(main, lib.rpyyarv_intern(b"stress"), 1,
+                     delegation.QTRUE, nil, nil)
+    try:
+        argv[0] = fix(1)
+        lib.rpyyarv_float_arg(ARGV_SLOT + 1, 1e300)
+        lib.rpyyarv_integer_arg(ARGV_SLOT + 2, str(2 ** 70).encode())
+        lib.rpyyarv_string_arg(ARGV_SLOT + 3, b"h\xc3\xa9", 3, 0, 1)
+        argv[4] = nil
+        lib.rpyyarv_float_arg(ARGV_SLOT + 5, 2.5)
+        assert text(callv("six", 6)) == (
+            b'1 1.0e+300 ' + str(2 ** 70).encode() + b' "h\xc3\xa9" nil 2.5')
+    finally:
+        lib.rpyyarv_call(main, lib.rpyyarv_intern(b"stress"), 1,
+                         delegation.QFALSE, nil, nil)
+
+    for i in range(MAX_ARGC):
+        argv[i] = fix(i)
+    total = sum(range(MAX_ARGC))
+    assert callv("total", MAX_ARGC) == fix(total)
+
+    klass = lib.rpyyarv_hold(lib.rpyyarv_proxy_class_new())
+    argv[0] = lib.rpyyarv_string_arg(ARGV_SLOT, b"%s %s %s %s", 11, 0, 1)
+    for i in range(1, 5):
+        lib.rpyyarv_proxy_arg(ARGV_SLOT + i, i, lib.rpyyarv_held(klass))
+    assert text(callv("format", 5)) == b"p1 p2 p3 p4"

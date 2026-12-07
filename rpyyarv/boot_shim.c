@@ -305,7 +305,7 @@ struct call_args {
     VALUE recv;
     ID mid;
     int argc;
-    VALUE argv[3];
+    const VALUE *argv;
     VALUE block;
 };
 
@@ -340,10 +340,9 @@ rpyyarv_call(uintptr_t recv, uintptr_t mid, int argc,
                                    (uintptr_t)Qnil);
 }
 
-uintptr_t
-rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
-                        uintptr_t a0, uintptr_t a1, uintptr_t a2,
-                        uintptr_t block)
+static uintptr_t
+protect_call(uintptr_t recv, uintptr_t mid, int argc, const VALUE *argv,
+             uintptr_t block)
 {
     struct call_args a;
     int state = 0;
@@ -351,9 +350,7 @@ rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
     a.recv = (VALUE)recv;
     a.mid = (ID)mid;
     a.argc = argc;
-    a.argv[0] = (VALUE)a0;
-    a.argv[1] = (VALUE)a1;
-    a.argv[2] = (VALUE)a2;
+    a.argv = argv;
     VALUE r = rb_protect(call_body, (VALUE)&a, &state);
     if (state) {
         note_error(state);
@@ -361,6 +358,30 @@ rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
     }
     delegation_result = r;
     return (uintptr_t)r;
+}
+
+uintptr_t
+rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
+                        uintptr_t a0, uintptr_t a1, uintptr_t a2,
+                        uintptr_t block)
+{
+    VALUE argv[3] = { (VALUE)a0, (VALUE)a1, (VALUE)a2 };
+    return protect_call(recv, mid, argc, argv, block);
+}
+
+uintptr_t *
+rpyyarv_argv(void)
+{
+    return (uintptr_t *)&delegation_slots[RPYYARV_ARGV_SLOT];
+}
+
+uintptr_t
+rpyyarv_callv(uintptr_t recv, uintptr_t mid, int argc, uintptr_t *argv,
+              uintptr_t block)
+{
+    VALUE buf[RPYYARV_MAX_ARGC];
+    memcpy(buf, argv, argc * sizeof(VALUE));
+    return protect_call(recv, mid, argc, buf, block);
 }
 
 const char *
@@ -409,13 +430,12 @@ direct_protect(VALUE (*body)(VALUE), struct direct_args *a,
                uintptr_t a0, uintptr_t a1, uintptr_t a2)
 {
     int state = 0;
+    VALUE argv[3] = { (VALUE)a0, (VALUE)a1, (VALUE)a2 };
     direct_raised = 0;
     a->call.recv = (VALUE)recv;
     a->call.mid = (ID)mid;
     a->call.argc = argc;
-    a->call.argv[0] = (VALUE)a0;
-    a->call.argv[1] = (VALUE)a1;
-    a->call.argv[2] = (VALUE)a2;
+    a->call.argv = argv;
     a->call.block = Qnil;
     VALUE r = rb_protect(body, (VALUE)a, &state);
     if (state) {
