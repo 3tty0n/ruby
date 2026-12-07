@@ -31,6 +31,7 @@ int rpyyarv_cleanup(int status);
 
 /* Zero-arg method call guarded by rb_protect. *state is non-zero on raise. */
 uintptr_t rpyyarv_call0(uintptr_t recv, const char *mid, int *state);
+int rpyyarv_require(const char *path);
 
 /* rb_iseq_t is incomplete here, so the ISeq crosses the FFI as void *. */
 uintptr_t rpyyarv_iseqw_new(void *iseq);
@@ -84,6 +85,20 @@ uintptr_t rpyyarv_intern(const char *name);
 uintptr_t rpyyarv_call(uintptr_t recv, uintptr_t mid, int argc,
                        uintptr_t a0, uintptr_t a1, uintptr_t a2);
 const char *rpyyarv_delegation_error(void);
+/* The exception the last call raised, nil for a non-local jump, and the
+   @token of an RPyYARV::Error, else -1 */
+uintptr_t rpyyarv_delegation_exception(void);
+long rpyyarv_error_token(void);
+
+/* The constant id directly under cbase, Object when cbase is nil, guarded
+   by rb_protect like rpyyarv_call. */
+uintptr_t rpyyarv_const_get(uintptr_t cbase, uintptr_t id);
+
+/* rpyyarv_call passing block: nil, a CRuby Proc, or an RPyYARV::Proxy of an
+   RPyYARV Proc, whose block calls back */
+uintptr_t rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
+                                  uintptr_t a0, uintptr_t a1, uintptr_t a2,
+                                  uintptr_t block);
 
 /* --delegate-direct, through hooks only the patched vm.c exports.
    rpyyarv_direct_compile returns the YJIT entry of recv.mid, compiling it
@@ -97,6 +112,70 @@ uintptr_t rpyyarv_direct_run(uintptr_t entry, uintptr_t recv, uintptr_t mid,
                              int argc, uintptr_t a0, uintptr_t a1,
                              uintptr_t a2);
 int rpyyarv_direct_stale(void);
+
+/* --delegate copies immutable values by value. A *_arg function makes the
+   VALUE for argument slot 0..2, or 3 for the receiver, and keeps it alive
+   until the slot is reused; the result of the last call is kept the same
+   way, and rpyyarv_integer_cstr's buffer until its next call. */
+#define RPYYARV_SLOTS 5
+#define RPYYARV_BLOCK_SLOT 4
+uintptr_t rpyyarv_float_arg(int slot, double x);
+uintptr_t rpyyarv_integer_arg(int slot, const char *decimal);
+uintptr_t rpyyarv_string_arg(int slot, const char *ptr, long len, int binary,
+                             int frozen);
+uintptr_t rpyyarv_id2sym(uintptr_t id);
+
+enum {
+    RPYYARV_KIND_OTHER,
+    RPYYARV_KIND_FLOAT,
+    RPYYARV_KIND_BIGNUM,
+    RPYYARV_KIND_SYMBOL,
+    RPYYARV_KIND_STRING_UTF8,
+    RPYYARV_KIND_STRING_BINARY,
+    RPYYARV_KIND_STRING_OTHER,
+    RPYYARV_KIND_PROXY,
+    RPYYARV_KIND_UNFROZEN = 0x10    /* or'd into a String's kind */
+};
+int rpyyarv_value_kind(uintptr_t v);
+double rpyyarv_float_value(uintptr_t v);
+const char *rpyyarv_integer_cstr(uintptr_t v);
+long rpyyarv_string_len(uintptr_t v);
+const char *rpyyarv_string_ptr(uintptr_t v);
+const char *rpyyarv_encoding_name(uintptr_t v);
+
+/* Mutable objects cross as proxies. RPyYARV holds a CRuby object by an
+   index into a registered Array: rpyyarv_hold makes one, rpyyarv_release
+   frees it. CRuby holds an RPyYARV object as an RPyYARV::Proxy wrapping a
+   handle into RPyYARV's own table; once CRuby's GC frees the proxy,
+   rpyyarv_dropped_pop returns its handle, or -1 when there is none. */
+long rpyyarv_hold(uintptr_t v);
+uintptr_t rpyyarv_held(long i);
+void rpyyarv_release(long i);
+uintptr_t rpyyarv_proxy_class_new(void);
+uintptr_t rpyyarv_proxy_arg(int slot, long handle, uintptr_t klass);
+long rpyyarv_proxy_handle(uintptr_t v);
+long rpyyarv_dropped_pop(void);
+
+/* A call on a proxy runs callback(handle, mid, argc, argv, block, &status)
+   in RPyYARV, block being nil or the call's block as a Proc, and argc -1
+   asking whether the object has mid. A status other
+   than OK raises in CRuby, after RPyYARV has returned: RAISE raises the
+   returned exception, JUMP resumes the break, return or throw
+   a call RPyYARV made stopped, ERROR an RPyYARV::Error with the message
+   rpyyarv_set_callback_error gave and the returned Fixnum as @token, by
+   which RPyYARV knows its own error when it comes back. */
+enum {
+    RPYYARV_CALLBACK_OK,
+    RPYYARV_CALLBACK_NO_METHOD,
+    RPYYARV_CALLBACK_ERROR,
+    RPYYARV_CALLBACK_RAISE,
+    RPYYARV_CALLBACK_JUMP
+};
+typedef uintptr_t (*rpyyarv_callback_t)(long handle, uintptr_t mid, int argc,
+                                        uintptr_t *argv, uintptr_t block,
+                                        int *status);
+void rpyyarv_set_callback(rpyyarv_callback_t f);
+void rpyyarv_set_callback_error(const char *msg);
 
 #ifdef __cplusplus
 }

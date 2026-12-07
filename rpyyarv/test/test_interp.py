@@ -6,7 +6,7 @@ from rpyyarv import insns
 from rpyyarv import interp
 from rpyyarv import loader
 from rpyyarv import symbols
-from rpyyarv.error import UnsupportedOperation
+from rpyyarv.error import RubyRaise, UnsupportedOperation
 from rpyyarv.frame import Frame
 from rpyyarv.iseq import W_CallInfo, NO_BLOCK_ISEQ
 from rpyyarv.methods import W_CFunc, W_ISeqMethod
@@ -1608,7 +1608,7 @@ def test_require_relative_loads_each_file_once_as_cruby_does(
 @pytest.mark.parametrize('source, msg', [
     ('require_relative("nothere")\n', 'cannot load such file -- %s/nothere'),
     ('require_relative("x.so")\n',
-     'require_relative of an extension library is not supported'),
+     'requiring an extension library is not supported'),
     ('require_relative(1)\n', 'no implicit conversion of Integer into String'),
     ('require_relative("a\\0")\n', 'path name contains null byte'),
     ('send(:require_relative, "a")\n',
@@ -1618,6 +1618,41 @@ def test_require_relative_is_refused_where_cruby_raises_or_unsupported(
     main = _write_files(tmpdir, [('main.rb', source), ('a.rb', '')])
     expect_unsupported(loader.load_dump(compile_rb(main)), None,
                        msg.replace('%s', str(tmpdir)))
+
+
+def test_require_loads_absolute_and_dot_paths_once(tmpdir, ruby, compile_rb,
+                                                  load_rb, out, monkeypatch):
+    main = _write_files(tmpdir, [
+        ('main.rb', 'puts require(File.expand_path("a", "%s"))\n'
+                    'puts require("%s/a.rb")\n'
+                    'puts require("./sub/b")\nputs A, B\n'
+                    % (tmpdir, tmpdir)),
+        ('a.rb', 'A = 1\nputs "in a"\n'),
+        ('sub/b.rb', 'B = 2\n')])
+    monkeypatch.chdir(tmpdir)
+    run_dump(compile_rb(main))
+    assert out.text == support.run_ruby_file(main, ruby)
+
+
+def test_require_refuses_a_load_path_search(compile_source):
+    expect_unsupported(loader.load_dump(compile_source('require "set"\n')),
+                       None, 'require of set searches $LOAD_PATH, which is '
+                       'not supported yet')
+
+
+@pytest.mark.parametrize('source, msg', [
+    ('raise "boom"\n', 'boom (RuntimeError)'),
+    ('fail "boom"\n', 'boom (RuntimeError)'),
+    ('raise StandardError, "bad"\n', 'bad (StandardError)'),
+    ('raise StandardError\n', 'StandardError (StandardError)')])
+def test_raise_stops_the_program_with_cruby_s_message(source, msg,
+                                                      compile_source):
+    try:
+        run_dump(compile_source(source))
+    except RubyRaise as e:
+        assert e.msg == msg
+    else:
+        raise AssertionError('expected RubyRaise')
 
 
 def test_require_relative_without_a_file_cannot_infer_basepath(

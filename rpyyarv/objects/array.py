@@ -1,3 +1,5 @@
+import math
+
 from rpyyarv import symbols
 from rpyyarv.error import UnsupportedOperation 
 from rpyyarv.methods import W_CFunc
@@ -598,7 +600,89 @@ class W_Inject(W_CFunc):
         return w_acc
 
 
+PLUS = symbols.intern('+')
+NAN = float('nan')
+
+
+def _kahan_babuska(f, c, x):
+    """CRuby's compensated step of Array#sum, as the new (f, c)."""
+    if math.isnan(f):
+        return f, c
+    if math.isnan(x):
+        return x, c
+    if math.isinf(x):
+        if math.isinf(f) and (x < 0) != (f < 0):
+            return NAN, c
+        return x, c
+    if math.isinf(f):
+        return f, c
+    t = f + x
+    if abs(f) >= abs(x):
+        c += (f - t) + x
+    else:
+        c += (x - t) + f
+    return t, c
+
+
+class W_Sum(W_CFunc):
+    def call(self, w_recv, args_w, w_block):
+        from rpyyarv import helpers, interp
+        from rpyyarv.objects.float import W_Float
+        assert isinstance(w_recv, W_Array)
+        if len(args_w) > 1:
+            raise arity_error('sum', len(args_w), '0..1')
+        w_init = args_w[0] if args_w else newint(0)
+        n = w_recv.length()
+        if n == 0:
+            return w_init
+        init_float = isinstance(w_init, W_Float)
+        w_acc = newint(0) if init_float else w_init
+        i = 0
+        w_item = None
+        if isinstance(w_acc, W_Integer):
+            while i < n:
+                w_item = _sum_item(w_recv, i, w_block)
+                i += 1
+                if not isinstance(w_item, W_Integer):
+                    break
+                w_acc = helpers.w_add(w_acc, w_item)
+                w_item = None
+            if w_item is None:
+                if init_float:
+                    return helpers.w_add(w_init, w_acc)
+                return w_acc
+            if init_float or isinstance(w_item, W_Float):
+                f = w_acc.float_w()
+                c = 0.0
+                if init_float:
+                    f, c = _kahan_babuska(f, c, w_init.float_w())
+                while True:
+                    if not helpers.is_number(w_item):
+                        w_acc = W_Float(f)
+                        break
+                    f, c = _kahan_babuska(f, c, w_item.float_w())
+                    if i == n:
+                        return W_Float(f + c)
+                    w_item = _sum_item(w_recv, i, w_block)
+                    i += 1
+            w_acc = interp.send(w_acc, PLUS, [w_item])
+        while i < n:
+            w_acc = interp.send(w_acc, PLUS, [_sum_item(w_recv, i, w_block)])
+            i += 1
+        return w_acc
+
+
+def _sum_item(w_ary, i, w_block):
+    from rpyyarv import interp
+    w_item = w_ary.getitem(i)
+    if w_block is not None:
+        w_item = interp.call_block(w_block, [w_item])
+    return w_item
+
+
 def install(w_class):
+    mid = symbols.intern('sum')
+    w_class.add_method(mid, W_Sum(mid, -1))
     mid = symbols.intern('inject')
     w_class.add_method(mid, W_Inject(mid, 1))  # arity=1: initial value required for now
     aref_id = symbols.intern('[]')

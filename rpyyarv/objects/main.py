@@ -19,6 +19,7 @@ from rpyyarv.objects.klass import (W_Class, w_array_class, w_class_class,
                                    w_true_class)
 from rpyyarv.objects import array as arraylib
 from rpyyarv.objects import enumerator as enumeratorlib
+from rpyyarv.objects import env as envlib
 from rpyyarv.objects import exception as exceptionlib
 from rpyyarv.objects import file as filelib
 from rpyyarv.objects import float as floatlib
@@ -76,8 +77,9 @@ for _w_class in (w_integer_class, w_float_class, w_nil_class, w_true_class,
                  w_false_class, w_string_class, w_symbol_class, w_hash_class,
                  w_range_class, w_regexp_class, w_module_class):
     kernel.install_to_s(_w_class)
+# ponytail: Symbol's repr misses the quotes of names like :"a b"
 for _w_class in (w_integer_class, w_float_class, w_nil_class, w_true_class,
-                 w_false_class):
+                 w_false_class, w_symbol_class):
     kernel.install_inspect(_w_class)
 kernel.install_identity_eq(w_symbol_class)
 for _w_class in (w_object_class, w_nil_class, w_true_class, w_false_class):
@@ -108,6 +110,8 @@ mathmodule.install(w_math_module)
 processmodule.install(w_process_module)
 filelib.install(w_file_class)
 exceptionlib.install(w_exception_class)
+exceptionlib.install_raise(w_object_class)
+envlib.install()
 
 for _w_class in (w_object_class, w_class_class, w_numeric_class,
                  w_integer_class, w_float_class, w_string_class,

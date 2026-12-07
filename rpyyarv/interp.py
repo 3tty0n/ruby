@@ -227,6 +227,8 @@ def _run_method(iseq, frame, pc):
 @unroll_safe
 def call_block(w_block, args_w):
     w_iseq = w_block.w_iseq
+    if w_iseq is None:
+        return delegation.call_cruby_block(w_block, args_w)
     if not w_iseq.simple_params:
         raise UnsupportedOperation(
             "block '%s' has parameters RPyYARV does not support" % w_iseq.name)
@@ -436,6 +438,11 @@ def _const(cref, w_path):
         i = 1
     while i < len(w_path.mids):
         mid = w_path.mids[i]
+        if isinstance(w_scope, delegation.W_CRubyProxy):
+            # ponytail: read from CRuby each time; cache if it shows up hot
+            w_scope = delegation.cruby_constant(w_scope, mid)
+            i += 1
+            continue
         if not isinstance(w_scope, W_Class):
             raise UnsupportedOperation('%s is not a class/module'
                                        % w_scope.repr())
@@ -909,9 +916,15 @@ def execute(iseq, frame, pc=0):
             flags = code[pc + 2]
             pc += 3
             w_super = frame.pop()
-            w_class = _define_class(frame.pop(), mid, w_super, flags)
-            frame.push(execute(w_body, Frame(w_body, w_class, None, None,
-                                             Cref(w_class, frame.cref))))
+            w_cbase = frame.pop()
+            if delegation.owns(iseq):
+                # CRuby runs the body; the class lives there
+                delegation.define_class(w_cbase, mid)
+                frame.push(w_nil)
+            else:
+                w_class = _define_class(w_cbase, mid, w_super, flags)
+                frame.push(execute(w_body, Frame(w_body, w_class, None, None,
+                                                 Cref(w_class, frame.cref))))
         elif opcode == insns.DEFINEMETHOD:
             mid = code[pc]
             w_body = iseq.consts[code[pc + 1]]
@@ -1026,6 +1039,8 @@ def execute(iseq, frame, pc=0):
             if not isinstance(w_cbase, W_Class):
                 raise UnsupportedOperation('%s is not a class/module'
                                            % w_cbase.repr())
+            if delegation.owns(iseq):
+                w_value = delegation.cruby_constant(w_cbase, mid)
             w_cbase.set_const(mid, w_value)
         elif opcode == insns.THROW:
             state = code[pc]
@@ -1049,4 +1064,6 @@ def run(iseq):
             raise
         w_ret = e.w_value
     debug.summary()
+    if debug.on(debug.SUMMARY) and delegation.enabled():
+        debug.write(delegation.summary())
     return w_ret

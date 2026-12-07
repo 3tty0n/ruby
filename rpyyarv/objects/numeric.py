@@ -36,6 +36,22 @@ class W_NumEqual(W_CFunc):
         return newbool(interp.send(w_other, EQ, [w_recv]).is_true())
 
 
+class W_NumCmp(W_CFunc):
+    def call(self, w_recv, args_w, w_block):
+        from rpyyarv import helpers
+        w_other = args_w[0]
+        if not helpers.is_number(w_other):
+            if w_other.lookup_class().find_method(COERCE) is not None:
+                raise UnsupportedOperation(
+                    '<=> with %s through coerce is not supported yet'
+                    % w_other.getclass().name)
+            return w_nil
+        c = helpers.num_cmp(w_recv, w_other)
+        if c == helpers.UNORDERED:
+            return w_nil
+        return newint(c)
+
+
 EQ = symbols.intern('==')
 COERCE = symbols.intern('coerce')
 
@@ -278,3 +294,5 @@ def install_operators(w_class):
     for name in ['==', '===']:
         mid = symbols.intern(name)
         w_class.add_method(mid, W_NumEqual(mid, 1))
+    cmp_id = symbols.intern('<=>')
+    w_class.add_method(cmp_id, W_NumCmp(cmp_id, 1))

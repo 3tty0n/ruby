@@ -102,6 +102,16 @@ class W_Block(W_Root):
         return '<W_Block %s>' % self.w_iseq.name
 
 
+class W_CRubyOnlyISeq(W_ISeq):
+    """A body in a file CRuby evaluates that RPyYARV cannot load; only
+    CRuby may run it."""
+    _immutable_fields_ = ['reason']
+
+    def __init__(self, name, reason):
+        W_ISeq.__init__(self, name, [], [], 0, 0)
+        self.reason = reason
+
+
 class W_ConstPath(W_Root):
     _immutable_fields_ = ['mids[*]', 'absolute']
 
