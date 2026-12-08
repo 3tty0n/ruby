@@ -4,6 +4,7 @@
 import os
 import sys
 
+from rpython.rlib.jit import elidable
 from rpython.rtyper.lltypesystem import lltype, rffi
 from rpython.translator.tool.cbuild import ExternalCompilationInfo
 
@@ -360,8 +361,13 @@ def call_with_block(recv, mid, argc, a0, a1, a2, block):
         rffi.cast(VALUE, a1), rffi.cast(VALUE, a2), rffi.cast(VALUE, block)))
 
 
+@elidable
+def argv_slots():
+    return rb_argv()
+
+
 def set_arg(i, v):
-    rb_argv()[i] = rffi.cast(VALUE, v)
+    argv_slots()[i] = rffi.cast(VALUE, v)
 
 
 def callv(recv, mid, argc, block, reentrant=False):
@@ -369,10 +375,10 @@ def callv(recv, mid, argc, block, reentrant=False):
     if reentrant:
         return rffi.cast(lltype.Signed, rb_reentrant_callv(
             rffi.cast(VALUE, recv), rffi.cast(VALUE, mid),
-            rffi.cast(rffi.INT, argc), rb_argv(), rffi.cast(VALUE, block)))
+            rffi.cast(rffi.INT, argc), argv_slots(), rffi.cast(VALUE, block)))
     return rffi.cast(lltype.Signed, rb_callv(
         rffi.cast(VALUE, recv), rffi.cast(VALUE, mid),
-        rffi.cast(rffi.INT, argc), rb_argv(), rffi.cast(VALUE, block)))
+        rffi.cast(rffi.INT, argc), argv_slots(), rffi.cast(VALUE, block)))
 
 
 def delegation_error():
@@ -405,17 +411,17 @@ def direct_run(entry, recv, mid, argc, a0, a1, a2, reentrant=False):
 def direct_compilev(recv, mid, argc):
     return rffi.cast(lltype.Signed, rb_direct_compilev(
         rffi.cast(VALUE, recv), rffi.cast(VALUE, mid),
-        rffi.cast(rffi.INT, argc), rb_argv()))
+        rffi.cast(rffi.INT, argc), argv_slots()))
 
 
 def direct_runv(entry, recv, mid, argc, reentrant=False):
     if reentrant:
         return rffi.cast(lltype.Signed, rb_reentrant_direct_runv(
             rffi.cast(VALUE, entry), rffi.cast(VALUE, recv),
-            rffi.cast(VALUE, mid), rffi.cast(rffi.INT, argc), rb_argv()))
+            rffi.cast(VALUE, mid), rffi.cast(rffi.INT, argc), argv_slots()))
     return rffi.cast(lltype.Signed, rb_direct_runv(
         rffi.cast(VALUE, entry), rffi.cast(VALUE, recv),
-        rffi.cast(VALUE, mid), rffi.cast(rffi.INT, argc), rb_argv()))
+        rffi.cast(VALUE, mid), rffi.cast(rffi.INT, argc), argv_slots()))
 
 
 def direct_stale():
