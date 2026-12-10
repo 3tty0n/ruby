@@ -368,7 +368,8 @@ def to_value(mid, w_value, slot, result=False):
         raise UnsupportedOperation(
             "a delegated call to '%s' cannot pass %s; classes and methods "
             "do not cross" % (symbols.name_of(mid), w_value.repr()))
-    state.callbacks = True
+    if not state.callbacks:
+        state.callbacks = True
     return proxy_arg(slot, new_handle(w_value),
                      proxy_class_of(w_value.lookup_class()))
 
