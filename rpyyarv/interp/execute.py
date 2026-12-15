@@ -18,7 +18,7 @@ from rpyyarv.error import RubyException, UnsupportedOperation
 from rpyyarv.frame import Frame, PENDING_BREAK, PENDING_FOREIGN, PENDING_NEXT, PENDING_RAISE, PENDING_RETURN
 from rpyyarv.iseq import NO_BLOCK_ISEQ
 from rpyyarv.rlib import (JitDriver, clock_ns, dont_look_inside,
-                          set_user_param)
+                          set_user_param, we_are_jitted)
 
 from rpyyarv.interp.consts_ids import BANG, TO_S, BINDING, DUP, EACH_SLICE, EACH_WITH_INDEX, EVAL, MATCH, SEND, SEND2, STEP, SUCC, UNPACK1
 from rpyyarv.interp.cref import _cref_of
@@ -289,6 +289,8 @@ def _execute(iseq, frame, pc):
         jitdriver.jit_merge_point(iseq=iseq, pc=pc, frame=frame)
         # Only an unwinding exception reads this; the store is free in a trace.
         frame.pc = pc
+        if we_are_jitted():
+            frame.trim_resume_stack(iseq.stack_max)
         # Rebound each iteration: hoisting leaves a live non-green, non-red var.
         code = iseq.code
         opcode = code[pc]

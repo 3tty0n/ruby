@@ -82,6 +82,26 @@ class Frame(object):
         # The running MethodEntry, which invokesuper resumes above.
         self.entry = entry
 
+    @jit.unroll_safe
+    def trim_resume_stack(self, stack_max):
+        """Tell a new trace that the unused operand slots are dead.
+
+        The portal starts with a red sp and red boxes for the entire
+        virtualizable array. Give the unused suffix the same constant as
+        pop() before guards snapshot it. Active operands below sp and
+        locals at or above stack_max must survive every side exit.
+        """
+        if jit.isconstant(self.sp) or jit.current_trace_length() < 0:
+            return
+        # Do not unroll large argument lists into the trace preamble.
+        if stack_max > 32:
+            return
+        i = jit.promote(self.sp)
+        assert i >= 0
+        while i < stack_max:
+            self.slots[i] = 0
+            i += 1
+
     def local_get(self, idx):
         s = self.shared
         if s is not None:
