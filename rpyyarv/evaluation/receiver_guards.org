@@ -1,0 +1,105 @@
+#+TITLE: Reuse of receiver guards in a runtime-preserving tracer
+
+* Scope
+
+CRuby VALUEs appear as machine integers to the optimizer. The heap
+optimizer understands RPython fields, but ordinary raw loads can alias,
+be volatile, or change in host code. In the original optimized loop,
+length, size and element access on one array read the class four times.
+The element access checks for both a Hash and an Array. The length
+and element operations also read the flags separately.
+
+Patch 0010 adds an opt-in raw array hint to RPython. Only header_word
+in rlib.py uses the hint. The ordinary raw access path is unchanged.
+The heap pass remembers the last eligible load per constant index in
+the trace being optimized. It substitutes the earlier value only for
+the same descriptor and the same receiver SSA value after forwarding.
+The optimizer can then reuse guards on the result across bytecodes.
+An intervening receiver at the same index displaces that fact.
+
+The contract requires nonvolatile memory stable during straight-line
+execution under the runtime lock. An emitted call can change host
+state even with no recorded GC heap writes. Calls, raw writes through
+any alias, allocations and optimizer flushes discard the facts.
+A host call returning to the same receiver needs a fresh guard.
+No class is treated as permanently fixed. RPython GC field and array
+stores are disjoint from the opted-in foreign memory. No Ruby pointer
+is retained in a runtime cache and no CRuby changes are required.
+
+* Checks
+
+The new optimizer tests cover a repeated class guard, different
+receiver values, ordinary unmarked memory, an aliasing write and a
+call with no GC writes. Run the pinned PyPy checkout's pytest.py on
+rpython/jit/metainterp/optimizeopt/test/test_optimizeopt.py.
+411 passed and 7 were expected failures. test_constfold_all failed on
+INT_ROR (opcode 42) in executor.py. A separate checkout copy with
+0010 reversed reproduced this failure.
+
+The Ruby test test/receiver_guards.rb runs the first loop with two
+different receivers. Its second loop calls a host-owned method
+which grows an array, then later overrides length and [] on its
+singleton class. The reads after both mutations must change.
+
+* Timing
+
+Base is a0a8a10e7f. The default RPyYARV translations have host YJIT
+disabled. The standalone engine (y) uses --disable-gems --yjit.
+[[file:receiver_guards.csv]] follows [[file:reuse.org]] for ruby-bench revision,
+warmup, GC.stat, perf and RSS. One fresh process per engine and
+workload in order base, y, final. Workloads ran concurrently on fixed
+CPUs. Builds and tests overlapped parts of the run. The single pass
+cannot separate small timing shifts from contention or run order.
+
+* Trace and probe
+
+Final is 2c20372537. Run test/receiver_guards.rb with
+PYPYLOG=jit-log-opt:/tmp/receiver.log. In the first optimized loop
+(read_header@14), count getarrayitem_raw_i operations at indices
+0 and 1 on the two arrays. Both copies of the loop body appear in
+the log. The counts include the initial loads.
+
+| Metric | Base | Final |
+|--------+------+-------|
+| Class reads | 12 | 4 |
+| Flag reads | 12 | 4 |
+| Loop operations | 318 | 249 |
+
+The first array now needs one class read and one flags read per
+body across length, size and []. Element loads remain independent.
+The second loop, which calls CRuby between reads, went from 307 to
+271 operations and still observes the mutation.
+
+Run [[file:receiver_guards.rb]] alternating process order on CPU 26 with
+24 processes per translation. Each warms up for 20000 iterations
+and measures 5000000 with a checked sum. Median wall time fell
+from 49.35 ms to 37.05 ms (24.9%). This probe deliberately reads
+headers repeatedly and is not representative of whole applications.
+
+The separate host_calls.rb control (24 alternating runs per translation
+on CPU 26) measured 58.28 to 56.76 ms for keywords, 49.05 to 49.25 ms
+for a splat, 38.23 to 36.73 ms for three positional arguments and
+48.41 to 47.01 ms for four. The three-argument path remains slower
+than the 34.17 ms observed before the callback guard experiment.
+
+* Applications
+
+| Workload | Base ms | Final ms | YJIT ms | Final/base | Final/YJIT | Final MiB | YJIT MiB |
+|-
+| railsbench | 2307.75 | 2302.21 | 1282.94 | 0.998 | 1.794 | 693.5 | 134.8 |
+| lobsters | 1282.41 | 1251.27 | 730.55 | 0.976 | 1.713 | 1070.8 | 346.3 |
+| shipit | 2008.97 | 1981.54 | 929.71 | 0.986 | 2.131 | 824.9 | 182.8 |
+| rubocop | 324.66 | 314.74 | 102.55 | 0.969 | 3.069 | 751.9 | 133.6 |
+| hexapdf | 3052.96 | 3098.76 | 1237.15 | 1.015 | 2.505 | 985.3 | 349.4 |
+| ruby-lsp | 157.12 | 156.70 | 101.60 | 0.997 | 1.542 | 243.2 | 79.4 |
+| erubi-rails | 1131.60 | 1155.31 | 607.93 | 1.021 | 1.900 | 348.3 | 104.3 |
+| psych-load | 1665.93 | 1672.67 | 1343.65 | 1.004 | 1.245 | 110.5 | 61.4 |
+
+Across workloads the geometric mean ratios relative to base were
+0.9957 for time, 0.9815 for peak RSS and 1.0014 for host allocations.
+Relative to standalone YJIT these were 1.9188, 3.4691 and 1.1497.
+The application results do not establish a general speedup. Whole
+process tracing summed across workloads went from 79.69 to 80.82 s
+and backend time from 25.45 to 24.52 s. Compiled bridge counts
+(41747 and 41771) barely changed. Fewer operations within traces
+did not eliminate the cost of building many paths.
