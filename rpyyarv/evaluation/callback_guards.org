@@ -1,0 +1,105 @@
+#+TITLE: Reusing the normal-return assumption across host calls
+
+* Scope
+
+The baseline is 4d07831a2c. In a send that returns through the host,
+RPyYARV must propagate any exit parked by a callback. A callback can
+retain a Ruby exception until the host marks it, request a non-local
+jump, or report an interpreter error. A host invocation can reenter
+the interpreter even when the original send has no explicit block.
+
+The old trace loaded a list length and two pointers after each send.
+The new trace depends on one fact about the runtime. Until the first
+park, no callback has ever left an exit to process. The callback writes
+a quasi-immutable flag on its first park. RPython patches invalidation
+guards in dependent traces, including the return path of a call
+currently in progress. The guard position matters even if there is no
+machine instruction at that position on the normal path.
+
+The flag is process-wide and monotonic. Once set, future traces load
+one mutable pending pointer after each host call. A preallocated record
+holds all three payloads and preserves their original priority. The
+pointer stays live if an error remains after a jump. This limits the
+cost of repeated exits and avoids allocating a record on stack overflow.
+The first exit can invalidate unrelated hot loops that depended on the
+same assumption. If exit handling occurs during startup, steady state
+only benefits from the single pointer check.
+
+The technique applies when all producers of an exceptional outcome
+pass through a common runtime hook. It does not authorize caching raw
+receiver classes, fields or method bodies across arbitrary host code.
+This change leaves those checks and Ruby GC ownership unchanged.
+
+* Measurement
+
+[[file:callback_guards.csv]] follows [[file:reuse.org]] with the same ruby-bench
+revision, engines, perf settings and warmup. Each engine ran once per
+workload on each of two CPU sets. The first set ran base, y, final.
+Rows with second_ ran y, base, final on CPUs offset by 30. Workloads
+ran concurrently, with other builds and tests overlapping. The two
+passes of final ran consecutively. Both passes put final last.
+This limits interpretation of small time differences.
+
+* Invalidation probe
+
+Run test/callback_guards.rb with PYPYLOG=jit-log-opt:/tmp/guards.log
+on both translations. The test first warms normal_returns, then parks
+a break in a separate loop and repeats normal_returns in the same
+process. It checks results through repeated jumps, non-local returns,
+exceptions, nested calls and GC.compact.
+
+| normal_returns@10 | Loop operations | Exit state loads per call |
+|-------------------+-----------------+---------------------------|
+| Base              |             245 |                         3 |
+| Before first exit |             231 |                         0 |
+| After first exit  |             235 |                         1 |
+
+Each loop contains two calln sites. In the first optimized loop,
+guard_not_invalidated follows guard_not_forced and guard_no_exception
+at the host return. In the recompiled loop each site reads inst_pending
+and guards it for null. The measurements are static operations in the
+optimized trace. They do not measure the proportion of application
+execution that takes each path.
+
+* Short calls
+
+Run evaluation/host_calls.rb in 24 fresh processes per translation,
+alternating order. Repeat with the opposite starting order on CPU 24
+after CPU 26. Medians in ms for 200000 calls after 20000 warmups.
+
+| Arguments | Base 26 | Final 26 | Base 24 | Final 24 |
+|-----------+---------+----------+---------+----------|
+| Two positional and one keyword | 57.24 | 58.31 | 57.06 | 58.13 |
+| Splat of three | 47.90 | 49.04 | 47.87 | 49.02 |
+| Three positional | 34.17 | 38.23 | 34.15 | 38.18 |
+| Four positional | 47.66 | 48.41 | 47.64 | 48.24 |
+
+All four cases regressed on both CPUs. In particular the bridge
+containing calln for three positional arguments shrank from 158
+operations to 151, yet elapsed time rose by about 12%. No inst_pending
+load appeared in this probe. This regression is present even before
+the one-time fallback. Operation counts alone cannot explain the cost.
+
+* Applications
+
+Geometric means over the two sets of process medians and peak RSS.
+Ratios compare elapsed time. The final translation is 7a9c46085e.
+
+| Workload | Base ms | Final ms | YJIT ms | Final/base | Final/YJIT | Final MiB | YJIT MiB |
+|-
+| railsbench | 2335.35 | 2325.39 | 1418.38 | 0.996 | 1.639 | 696.1 | 132.1 |
+| lobsters | 1322.07 | 1257.79 | 676.86 | 0.951 | 1.858 | 1063.1 | 348.6 |
+| shipit | 2004.29 | 2139.19 | 921.74 | 1.067 | 2.321 | 831.9 | 183.5 |
+| rubocop | 335.59 | 330.94 | 158.06 | 0.986 | 2.094 | 759.7 | 133.3 |
+| hexapdf | 3265.98 | 3339.43 | 1254.59 | 1.022 | 2.662 | 1144.3 | 314.0 |
+| ruby-lsp | 156.04 | 161.88 | 101.68 | 1.037 | 1.592 | 265.1 | 80.3 |
+| erubi-rails | 1169.73 | 1135.37 | 613.38 | 0.971 | 1.851 | 349.8 | 104.5 |
+| psych-load | 1655.15 | 1679.20 | 1304.99 | 1.015 | 1.287 | 110.6 | 61.6 |
+
+The final/base geometric mean time ratio was 1.0244 on the first CPU
+set and 0.9861 on the second. Combined ratios were 1.0051 for time
+and 1.0135 for peak RSS. This does not demonstrate an application
+speedup. Lobsters improved in both passes while psych-load slowed in
+both. The final/YJIT ratio was 1.8698 for time and 3.6283 for RSS.
+The RuboCop YJIT medians were 230.85 and 108.22 ms. Both observations
+are included. The corresponding final/YJIT ratios were 1.43 and 3.06.
