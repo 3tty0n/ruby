@@ -212,7 +212,7 @@ class Loader(object):
             starts.append(pc)
             pc += 1 + optable.NUM_OPERANDS[op]
 
-        self.check_vmcore(opcodes, operands, raw)
+        self.check_host_receivers(opcodes, operands, raw)
 
         labels = {}
         for name in raw.labels:
@@ -316,13 +316,17 @@ class Loader(object):
                     'core#hash_coerce',
                     'lambda']
 
-    def check_vmcore(self, opcodes, operands, raw):
-        """FrozenCore's consumer send (vm.c:4274) must be an implemented one."""
+    def check_host_receivers(self, opcodes, operands, raw):
+        """Find sends whose receiver requires host execution at load time."""
         for i in range(len(opcodes)):
-            if opcodes[i] != insns.PUTSPECIALOBJECT:
-                continue
-            if self.int_of(operands[i][0], opcodes[i], raw, 'object type') != \
-                    optable.SPECIAL_OBJECT_VMCORE:
+            op = opcodes[i]
+            thread = op == insns.OPT_GETCONSTANT_PATH
+            if thread:
+                path = operands[i][0].items
+                if not path or path[-1].strval != 'Thread':
+                    continue
+            elif op != insns.PUTSPECIALOBJECT or self.int_of(
+                    operands[i][0], op, raw, 'object type') != optable.SPECIAL_OBJECT_VMCORE:
                 continue
             # Walk the stack depth to the send whose receiver this push is;
             # anything inconclusive defers to the runtime's receiver guard.
@@ -336,7 +340,13 @@ class Loader(object):
                     if ci.flag & optable.CALL_FLAG_ARGS_BLOCKARG:
                         pops += 1
                     if depth == pops:
-                        if ci.strval not in self.VMCORE_SENDS:
+                        # Workers need a real closure including self, cref
+                        # and captured locals. Keep its defining unit on host.
+                        if thread:
+                            if ci.strval in ('new', 'start', 'fork'):
+                                raise UnsupportedOperation(
+                                    'thread creation needs a host closure')
+                        elif ci.strval not in self.VMCORE_SENDS:
                             raise UnsupportedOperation(
                                 "RubyVM::FrozenCore#%s is not supported"
                                 % ci.strval)

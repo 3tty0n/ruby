@@ -139,6 +139,10 @@ def run_once(argv, script, env, timeout)
   if text.include?("running under CRuby instead")
     return [nil, "DELEGATED", info.merge("delegated" => first_delegation(text))]
   end
+  # A detached worker can die without changing the process exit status.
+  if err.include?("rpyyarv runs Ruby on the main thread only (ThreadError)")
+    return [nil, "FAIL", info.merge("why" => "RPyYARV worker ThreadError")]
+  end
   unless status.success?
     # The head too: an RPython traceback prints before the memory map.
     return [nil, status.exitstatus == 142 ? "TIMEOUT" : "FAIL",
