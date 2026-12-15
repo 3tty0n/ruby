@@ -36,6 +36,36 @@ def mixed(n)
   sum
 end
 
+def multiple(n)
+  sum = 0
+  i = 0
+  while i < n
+    pair = [i, i + 1]
+    other = pair
+    a = pair.first
+    b = other.last
+    sum += a + b
+    i += 1
+  end
+  sum
+end
+
+def measures(n)
+  sum = 0
+  i = 0
+  while i < n
+    text = "é猫"
+    a = text.size
+    b = text.length
+    hash = {a: 1}
+    c = hash.size
+    d = hash.length
+    sum += a + b + c + d
+    i += 1
+  end
+  sum
+end
+
 def stored(n)
   sink = [nil]
   sum = 0
@@ -53,8 +83,10 @@ def run(n)
   when "direct" then direct(n)
   when "local" then local(n)
   when "mixed" then mixed(n)
+  when "multiple" then multiple(n)
+  when "measures" then measures(n)
   when "stored" then stored(n)
-  else raise "expected direct, local, mixed or stored"
+  else raise "expected direct, local, mixed, multiple, measures or stored"
   end
 end
 
@@ -64,6 +96,11 @@ start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 sum = run(1_000_000)
 elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
 after = GC.stat(:total_allocated_objects)
-expected = ARGV[0] == "mixed" ? 5_000_000 : 500_000_500_000
+expected = case ARGV[0]
+           when "mixed" then 5_000_000
+           when "multiple" then 1_000_000_000_000
+           when "measures" then 6_000_000
+           else 500_000_500_000
+           end
 raise unless sum == expected
 p after - before, elapsed * 1000

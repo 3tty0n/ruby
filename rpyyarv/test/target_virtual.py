@@ -2,7 +2,8 @@
 from __future__ import print_function
 
 from rpyyarv.rlib import JitDriver, dont_look_inside
-from rpyyarv.virtual import make_virtual_sequence, make_template_consumer
+from rpyyarv.virtual import (make_virtual_sequence, make_template_consumer,
+                             make_read_executor, ReadPlan, ReadStep)
 
 
 class VectorHeap(object):
@@ -113,6 +114,49 @@ def restore_vector(handle, mode):
 consume_template = make_template_consumer(read_vector, restore_vector, -1)
 
 
+class PlanFrame(Frame):
+    def __init__(self):
+        self.slots = [7, 9]
+        self.sp = 2
+        self.locals = [11, 12, 13]
+
+    def local_get(self, i):
+        return self.locals[i]
+
+    def local_set(self, i, word):
+        self.locals[i] = word
+
+    def pop(self):
+        self.sp -= 1
+        self.slots[self.sp] = 0
+
+    def push(self, word):
+        self.slots[self.sp] = word
+        self.sp += 1
+
+
+def project_item(frame, limit, pc, vector):
+    if pc >= limit:
+        return -1
+    return vector.at(frame, pc)
+
+
+execute_reads = make_read_executor(project_item, -1, 0)
+
+
+def check_plan():
+    frame = PlanFrame()
+    source = Vector.from_stack(0, 2)
+    plan = ReadPlan(0, 2, [0, 1], [ReadStep(0, -1, 2), ReadStep(1, -1, -1)])
+    # A miss after a successful read must not publish the staged store.
+    assert not execute_reads(plan, frame, 1, source, 0)
+    assert frame.sp == 2 and frame.slots == [7, 9]
+    assert frame.locals == [11, 12, 13]
+    assert execute_reads(plan, frame, 2, source, 0)
+    assert frame.locals == [0, 0, 7]
+    assert frame.sp == 1 and frame.slots == [9, 0]
+
+
 def check_materialization():
     frame = Frame()
     for count in range(6):
@@ -137,6 +181,7 @@ def check_materialization():
 
 
 def entry_point(argv):
+    check_plan()
     check_materialization()
     n = 20000
     for borrow in [False, True]:

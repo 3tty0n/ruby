@@ -2,7 +2,7 @@
 
 The factory runs at translation time. A descriptor borrows slots from the
 current frame or a constant template. Neither the slots nor an interior
-pointer are retained. The caller consumes it once before changing the source.
+pointer are retained. Finish all guarded reads before changing the source.
 """
 from __future__ import absolute_import
 
@@ -95,3 +95,56 @@ def make_template_consumer(read, restore, miss):
         return restore(template, mode), False
 
     return consume
+
+
+class ReadStep(object):
+    """A guarded projection or a pass-through local, with an optional store."""
+    _immutable_fields_ = ['pc', 'local', 'dest']
+
+    def __init__(self, pc, local, dest):
+        self.pc = pc
+        self.local = local
+        self.dest = dest
+
+
+class ReadPlan(object):
+    _immutable_fields_ = ['start', 'end', 'aliases[*]', 'steps[*]']
+
+    def __init__(self, start, end, aliases, steps):
+        self.start = start
+        self.end = end
+        self.aliases = aliases
+        self.steps = steps
+
+
+def make_read_executor(project, miss, cleared):
+    """Stage pure reads before committing any stack or local changes.
+
+    The source stays rooted until the last guard. A failed plan leaves the
+    original producer state available for one ordinary materialization.
+    """
+    @unroll_safe
+    def execute(plan, frame, code_owner, source, drop_to):
+        results = [0] * len(plan.steps)
+        for i in range(len(plan.steps)):
+            step = plan.steps[i]
+            if step.local >= 0:
+                result = frame.local_get(step.local)
+            else:
+                result = project(frame, code_owner, step.pc, source)
+                if result == miss:
+                    return False
+            results[i] = result
+        while frame.sp > drop_to:
+            frame.pop()
+        for slot in plan.aliases:
+            frame.local_set(slot, cleared)
+        for i in range(len(plan.steps)):
+            dest = plan.steps[i].dest
+            if dest >= 0:
+                frame.local_set(dest, results[i])
+            else:
+                frame.push(results[i])
+        return True
+
+    return execute

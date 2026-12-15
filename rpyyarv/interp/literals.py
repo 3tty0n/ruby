@@ -10,7 +10,7 @@ from rpyyarv import boot, debug, dispatch, gcroots, helpers, insns, optable
 from rpyyarv import rubycall, translation, value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.host import arrays
-from rpyyarv.virtual import make_virtual_sequence, make_template_consumer
+from rpyyarv.virtual import make_virtual_sequence, make_template_consumer, make_read_executor
 from rpyyarv.rlib import we_are_jitted
 from rpyyarv.interp.consts_ids import BUFFER, FIRST, LAST
 from rpyyarv.interp.stackops import _drop
@@ -25,27 +25,14 @@ def _can_fuse():
     return translation.VIRTUAL_LITERALS and we_are_jitted() and not debug.state.enabled
 
 
-def _consumer_pc(iseq, pc):
-    """Look through a store and its sole read without changing the frame."""
-    code = iseq.code
-    if code[pc] == insns.SETLOCAL:
-        slot = code[pc + 1]
-        if slot < len(iseq.sole_reads):
-            read = iseq.sole_reads[slot]
-            if read == pc + 2 or (read == pc + 4 and code[pc + 2] == insns.GETLOCAL
-                                 and code[pc + 3] <= optable.LOCAL_SLOT_MASK):
-                return read + 2
-    return pc
-
-
-def _commit_read(frame, iseq, pc, consumer, result):
-    # Guards have succeeded. Replay the independent operand (e.g. sum in
-    # sum += pair.last) below the scalar result. No proxy enters a VALUE slot.
-    if consumer != pc:
-        frame.local_set(iseq.code[pc + 1], value.Q_NIL)
-        if consumer == pc + 6:
-            frame.push(frame.local_get(iseq.code[pc + 3]))
-    frame.push(result)
+def _plan_at(iseq, pc):
+    if iseq.code[pc] == insns.SETLOCAL:
+        slot = iseq.code[pc + 1]
+        if slot < len(iseq.read_plans):
+            plan = iseq.read_plans[slot]
+            if plan is not None and plan.start == pc:
+                return plan
+    return None
 
 
 def _measure_mid(op):
@@ -64,21 +51,32 @@ def _restore_hash(template, mode):
     return rubycall.hash_resurrect(template)
 
 
-_string_template = make_template_consumer(helpers.string_measure, boot.str_resurrect,
-                                          value.Q_UNDEF)
-_hash_template = make_template_consumer(helpers.hash_measure, _restore_hash,
-                                        value.Q_UNDEF)
+def _template_reader(measure, restore):
+    consume = make_template_consumer(measure, restore, value.Q_UNDEF)
+
+    def project(frame, iseq, pc, source):
+        return measure(source, _measure_mid(iseq.code[pc]))
+
+    execute = make_read_executor(project, value.Q_UNDEF, value.Q_NIL)
+
+    def read(frame, iseq, pc, template, mode):
+        plan = _plan_at(iseq, pc)
+        if plan is not None and execute(plan, frame, iseq, template, frame.sp):
+            return plan.end
+        result, consumed = consume(template, mode, _measure_mid(iseq.code[pc]))
+        frame.push(result)
+        return pc + int(consumed)
+
+    return read
+
+
+_read_hash = _template_reader(helpers.hash_measure, _restore_hash)
+_read_string = _template_reader(helpers.string_measure, boot.str_resurrect)
 
 
 def put_hash(frame, iseq, pc, template):
     if _can_fuse():
-        consumer = _consumer_pc(iseq, pc)
-        result, consumed = _hash_template(template, 0, _measure_mid(iseq.code[consumer]))
-        if consumed:
-            _commit_read(frame, iseq, pc, consumer, result)
-            return consumer + 1
-        frame.push(result)
-        return pc
+        return _read_hash(frame, iseq, pc, template, 0)
     frame.push(_restore_hash(template, 0))
     return pc
 
@@ -88,16 +86,9 @@ def put_string(frame, iseq, pc, opcode):
     pc += 1
     chilled = int(opcode == insns.PUTCHILLEDSTRING)
     if _can_fuse():
-        op = iseq.code[pc]
-        if _borrow_string(frame, op, literal):
+        if _borrow_string(frame, iseq.code[pc], literal):
             return pc + 1
-        consumer = _consumer_pc(iseq, pc)
-        result, consumed = _string_template(literal, chilled, _measure_mid(iseq.code[consumer]))
-        if consumed:
-            _commit_read(frame, iseq, pc, consumer, result)
-            return consumer + 1
-        frame.push(result)
-        return pc
+        return _read_string(frame, iseq, pc, literal, chilled)
     frame.push(boot.str_resurrect(literal, chilled))
     return pc
 
@@ -148,15 +139,23 @@ def dup_array(frame, iseq, pc):
 
 
 def _consume_array(frame, iseq, pc, proxy):
-    consumer = _consumer_pc(iseq, pc)
-    result, next_pc = _try_array_read(frame, iseq, consumer, proxy)
+    plan = _plan_at(iseq, pc)
+    start = proxy.start if proxy.start >= 0 else frame.sp
+    if plan is not None and _read_array(plan, frame, iseq, proxy, start):
+        return plan.end
+    result, next_pc = _try_array_read(frame, iseq, pc, proxy)
     if result == value.Q_UNDEF:
         result = proxy.materialize(frame)
-        consumer = next_pc = pc
-    if proxy.start >= 0:
-        _drop(frame, proxy.start)
-    _commit_read(frame, iseq, pc, consumer, result)
+    _drop(frame, start)
+    frame.push(result)
     return next_pc
+
+
+def _project_array(frame, iseq, pc, proxy):
+    return _try_array_read(frame, iseq, pc, proxy)[0]
+
+
+_read_array = make_read_executor(_project_array, value.Q_UNDEF, value.Q_NIL)
 
 
 def _try_array_read(frame, iseq, pc, proxy):
