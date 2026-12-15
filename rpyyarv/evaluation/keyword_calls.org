@@ -1,0 +1,78 @@
+#+TITLE: Specializing the host call boundary
+
+Compare 5f118780ee with 3fd21382f4, using default RPyYARV translation
+and normal require interception. Host YJIT and coverage are off.
+Both use the same host object model. The separate fix for coverage
+reporting is outside this comparison.
+
+* Mechanism
+
+=make_stack_call= is bound a second time with keyword entry points.
+The keyword hash is still a real host hash. Once populated, it replaces
+the first named keyword in the caller's stack. This lets two positional
+words plus the hash cross the same scalar ABI as a plain three-word
+call. A block or a longer argument sequence still needs a list.
+The policy and cleanup helpers are inlined during translation so the
+backend sees whether a vector is present and which flags are constant.
+
+Run [[file:host_calls.rb]] with PYPYLOG=jit-log-opt:/tmp/calls.log to inspect
+the optimized trace separately from timing. In the two recorded copies
+of the keyword path, the new_array followed by call_kw disappeared.
+Both now invoke call_kw_words with three scalar arguments. The other
+two new_array operations in the probe remain. Counts are static sites
+in the log, not dynamic allocation totals.
+
+* Paired probe
+
+Same [[file:host_calls.org]] workload and checksums. Alternate process order
+on CPU 26 across 24 fresh processes per build. Each process warms up
+for 20000 calls per shape then measures 200000 more. Median ms follow.
+
+| Arguments | Base | Final |
+|-----------+------+-------|
+| two positional and one keyword | 73.62 | 61.32 |
+| three from a splat | 48.51 | 48.17 |
+| three positional | 35.24 | 34.02 |
+| four positional | 46.56 | 45.94 |
+
+The keyword path took 16.7% less time. These measurements combine
+stack packing and translation-time specialization. The individual
+contributions have not been isolated.
+
+* ruby-bench
+
+[[file:keyword_calls.csv]] follows the [[file:host_calls.org]] protocol including
+fixed RuboCop warmup. Each row is one process. Different workloads
+ran concurrently and builds overlapped part of the measurements.
+Elapsed time is the median of measured iterations. Peak RSS includes
+warmup and perf. Tracing and backend seconds are whole-process totals.
+
+Rows prefixed rev_ repeat the comparison in reverse order. The
+repeats ran in smaller concurrent groups. Use the geometric mean of
+final/base and rev_final/rev_base to summarize the two observations
+per workload. With only two process pairs, interpret this as a check
+on sensitivity to ordering, not a confidence interval.
+
+* Coverage and compaction
+
+With RPYYARV_COVERAGE=1 and RPYYARV_GC_STRESS=compact the baseline
+could crash in rb_inspect during final report formatting after the
+host had moved a refinement module. The site and invalidation maps
+retained class addresses that the host collector had no reason to
+preserve. d6f49b3358 registers each distinct class seen by those maps
+as a root for the lifetime of a coverage run. Coverage can therefore
+retain extra objects. Timed runs keep it disabled.
+
+Run make coveragecompactcheck in rpyyarv. The same case passed three
+times on each translated engine with coverage and forced compaction.
+Repeating the 24-process probe against this build gave 73.48 ms on
+base and 60.80 ms after for the keyword case.
+
+* Application results
+
+Across both orders and eight applications the time ratio was 1.0095
+and the peak RSS ratio was 0.9914. This does not establish a general
+speedup. The largest time increases were erubi-rails (+5.8%) and
+RuboCop (+5.3%). The former ranged from +1.3% to +10.4% and the
+latter from +0.3% to +10.7%. HexaPDF averaged -2.8% but changed
+direction between orders. Railsbench was within 0.3% in both runs.
