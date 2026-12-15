@@ -149,7 +149,8 @@ def entry_point(argv):
             debug.report()
             return interp.run_in_cruby()
         debug.record_file(program.path, result.total, result.supported, '')
-        requires.install(program.path)
+        if translation.TRACE_REQUIRES:
+            requires.install(program.path)
         interp.run(result.w_iseq)
         debug.report()
     except RubyException, e:
