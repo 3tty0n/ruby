@@ -18,7 +18,7 @@ from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, unr
 
 from rpyyarv.interp.consts_ids import (ARRAY_ENTRY_PRIM, ARRAY_LENGTH_PRIM,
                                        BSEARCH_SIGN_PRIM)
-from rpyyarv.interp.consts_ids import ABS, ALIAS_METHOD, ARITY, ATTR_ACCESSOR, ATTR_READER, ATTR_WRITER, BACKTRACE_PRIM, BINDING, BLOCK_GIVEN, BUFFER, CALLEE_UNDERSCORE, CGI_CONST, CLASS_EVAL, CORE_ALIAS, CORE_GVAR_ALIAS, CORE_LAMBDA, CORE_UNDEF, DEFINE, DEFINE_METHOD, DEFINE_SINGLETON_METHOD, DIR_UNDERSCORE, EACH_SLICE, EACH_WITH_INDEX, ENC_FIND, EVAL, FIRST, HASH_COERCE, HASH_MERGE_BANG_KWD, HASH_MERGE_BANG_PTR, HASH_MERGE_KWD, HASH_MERGE_PTR, HASH_PAIRS_PRIM, INDEX, INITIALIZE, INSTANCE_EVAL, INSTANCE_EXEC, ITSELF, KERNEL_PROC, LAMBDA_P, LAST, MATCH, METHOD_MISSING, METHOD_UNDERSCORE, MODULE_EVAL, MODULE_FUNCTION, NEGATIVE_P, NEW, OFFSET, ORD, OWNER, PAIR_YIELD_PRIM, PARAMETERS, PRIVATE, PRIVATE_CLASS_METHOD, PROTECTED, PUBLIC, PUBLIC_SEND, R1_COLLECT_PRIM, R1_STATS_PRIM, REMOVE_METHOD, REQUIRE_PRIM, REVERSE_EACH, RUBY2_KEYWORDS, SEND, SEND2, SLICE, SOURCE_LOCATION, STEP, TO_A, TO_I, TO_INT, TO_SYM, UNDEF_METHOD, UNPACK1
+from rpyyarv.interp.consts_ids import ABS, ALIAS_METHOD, ARITY, ATTR_ACCESSOR, ATTR_READER, ATTR_WRITER, BACKTRACE_PRIM, BINDING, BLOCK_EACH_ONLY_PRIM, BLOCK_GIVEN, BLOCK_ONLY_PRIM, BUFFER, CALLEE_UNDERSCORE, CGI_CONST, CLASS_EVAL, CORE_ALIAS, CORE_GVAR_ALIAS, CORE_LAMBDA, CORE_UNDEF, DEFINE, DEFINE_METHOD, DEFINE_SINGLETON_METHOD, DIR_UNDERSCORE, EACH_SLICE, EACH_WITH_INDEX, ENC_FIND, EVAL, FIRST, HASH_COERCE, HASH_MERGE_BANG_KWD, HASH_MERGE_BANG_PTR, HASH_MERGE_KWD, HASH_MERGE_PTR, HASH_PAIRS_PRIM, INDEX, INITIALIZE, INSTANCE_EVAL, INSTANCE_EXEC, ITSELF, KERNEL_PROC, LAMBDA_P, LAST, MATCH, METHOD_MISSING, METHOD_UNDERSCORE, MODULE_EVAL, MODULE_FUNCTION, NEGATIVE_P, NEW, OFFSET, ORD, OWNER, PAIR_YIELD_PRIM, PARAMETERS, PRIVATE, PRIVATE_CLASS_METHOD, PROTECTED, PUBLIC, PUBLIC_SEND, R1_COLLECT_PRIM, R1_STATS_PRIM, REMOVE_METHOD, REQUIRE_PRIM, REVERSE_EACH, RUBY2_KEYWORDS, SEND, SEND2, SLICE, SOURCE_LOCATION, STEP, TO_A, TO_I, TO_INT, TO_SYM, UNDEF_METHOD, UNPACK1
 from rpyyarv.interp.args import NO_KEYWORDS, _arity_error, _kw_to_positional, _refuse_iseq, setup_params
 
 
@@ -136,6 +136,9 @@ def invoke(frame, w_ci, w_block=None):
         mid = target
         fcall = not public
     entry = dispatch.site_lookup(w_ci, klass, mid)
+    if entry is not None and dispatch.skips_send(entry, klass,
+                                                 w_block is not None):
+        entry = None
     if _protected_ok(frame, entry, fcall):
         fcall = True
     if entry is not None and (fcall or not (entry.private or entry.prot)):
@@ -467,6 +470,13 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         _drop(frame, recv_at)
         debug.count_native()
         return v
+    if (mid == BLOCK_ONLY_PRIM or mid == BLOCK_EACH_ONLY_PRIM) \
+            and fcall and argc == 0:
+        # prelude.rb only: every def after this answers sends with a block.
+        frame.block_only_pragma = dispatch.BLOCK_ONLY \
+            if mid == BLOCK_ONLY_PRIM else dispatch.BLOCK_EACH_ONLY
+        _drop(frame, recv_at)
+        return value.Q_NIL
     if mid == PAIR_YIELD_PRIM and fcall and argc == 0:
         # rb_block_pair_yield_optimizable: a literal block of 2+ lead params.
         _drop(frame, recv_at)
@@ -1305,6 +1315,9 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
         mid = target
         fcall = not public
     entry = dispatch.site_lookup(w_ci, klass, mid)
+    if entry is not None and dispatch.skips_send(entry, klass,
+                                                 w_block is not None):
+        entry = None
     if _protected_ok(frame, entry, fcall):
         fcall = True
     if entry is not None and (fcall or not (entry.private or entry.prot)):
@@ -1458,6 +1471,8 @@ def _opt_send(frame, mid, argc):
     recv = frame.slots[recv_at]
     klass = promote(value.class_of(recv))
     entry = dispatch.lookup(klass, mid)
+    if entry is not None and dispatch.skips_send(entry, klass, False):
+        entry = None
     if entry is not None and not entry.private:
         if entry.kind != dispatch.KIND_ISEQ:
             return _attr_send(frame, entry, recv, recv_at, argc)

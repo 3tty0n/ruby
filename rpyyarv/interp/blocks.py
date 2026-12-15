@@ -360,6 +360,8 @@ def _sym_send(recv, mid, args):
     """&:sym is a public send; one RPyYARV owns need not cross to CRuby."""
     klass = promote(value.class_of(recv))
     entry = dispatch.lookup(klass, mid)
+    if entry is not None and dispatch.skips_send(entry, klass, False):
+        entry = None
     if entry is None:
         # The same core fast paths a written-out send takes.
         v = value.Q_UNDEF

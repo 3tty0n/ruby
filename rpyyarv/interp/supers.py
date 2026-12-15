@@ -142,6 +142,9 @@ def invoke_super(frame, w_ci, w_block=None, has_block=False):
     target = None
     if owner != value.Q_NIL:
         target = dispatch.lookup_owned(owner, entry.mid)
+        if target is not None and dispatch.skips_send(target, klass,
+                                                      blk is not None):
+            target = None
     if target is None and owner == value.Q_NIL:
         # vm_call_method_missing: a missing super falls back to it.
         kw_splat = w_ci.kw_splat

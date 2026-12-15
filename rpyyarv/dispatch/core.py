@@ -3,9 +3,10 @@ from __future__ import absolute_import
 
 from rpyyarv import boot
 from rpyyarv import gcroots
+from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
-from rpyyarv.rlib import (elidable, dont_look_inside, isconstant,
+from rpyyarv.rlib import (elidable, dont_look_inside, isconstant, promote,
                           we_are_jitted)
 
 
@@ -135,11 +136,12 @@ KIND_UNDEF = 4
 
 class MethodEntry(object):
     _immutable_fields_ = ['w_iseq', 'private?', 'prot?', 'owner', 'mid',
-                          'cref', 'kind', 'ivar', 'lexical', 'w_block']
+                          'cref', 'kind', 'ivar', 'lexical', 'w_block',
+                          'block_only']
 
     def __init__(self, w_iseq, private, owner=0, mid=0, cref=0,
                  kind=KIND_ISEQ, ivar=0, lexical=None, w_block=None,
-                 prot=False):
+                 prot=False, block_only=0):
         self.w_iseq = w_iseq
         self.kind = kind
         # For an accessor kind, the rpyyarv symbol id of the `@name` it reads.
@@ -157,7 +159,16 @@ class MethodEntry(object):
         self.mid = mid
         # KIND_BMETHOD only: the define_method block run as the method body.
         self.w_block = w_block
+        # A prelude method for the block arm alone: a send without a block
+        # skips this entry, so CRuby's own method answers it. BLOCK_EACH_ONLY
+        # also leaves a receiver whose #each is CRuby's to CRuby's method,
+        # which beats this one's trip through a host block per element.
+        self.block_only = block_only
 
+
+BLOCK_ONLY = 1
+BLOCK_EACH_ONLY = 2
+EACH_MID = symbols.intern('each')
 
 # Never reaches a caller of lookup: the owner table has no answer yet.
 OWNER_PENDING = MethodEntry(None, False)
@@ -230,12 +241,12 @@ def _table_for(klass):
 
 
 def define(klass, mid, w_iseq, private, cref=0, lexical=None,
-           orig_mid=0, orig_owner=0, prot=False):
+           orig_mid=0, orig_owner=0, prot=False, block_only=0):
     # An alias keeps its source's mid and owner, so super resumes as CRuby's.
     entry = MethodEntry(w_iseq, private,
                         orig_owner if orig_owner != 0 else klass,
                         orig_mid if orig_mid != 0 else mid,
-                        cref, KIND_ISEQ, 0, lexical, None, prot)
+                        cref, KIND_ISEQ, 0, lexical, None, prot, block_only)
     _table_for(klass)[mid] = entry
     flush_trampoline_cache()
     invalidate_for(mid, heirless(klass))
@@ -482,6 +493,23 @@ def lookup_core(klass, mid):
                          class_version(klass))
     keep_core(klass, mid, entry)
     return entry
+
+
+def skips_send(entry, klass, has_block):
+    """A block-only entry that leaves this send to CRuby's own method."""
+    if entry.block_only == 0:
+        return False
+    if not has_block:
+        return True
+    if entry.block_only != BLOCK_EACH_ONLY:
+        return False
+    # A send path two receiver classes share leaves klass unpromoted; the
+    # guard lets the #each lookup fold instead of staying a residual call.
+    each = lookup(promote(klass), EACH_MID)
+    # CRuby's own #each, or the prelude's Hash#each: that one walks a
+    # snapshot, where CRuby's Enumerable methods see the live table under
+    # its iteration lock ("can't add a new key", updates of later values).
+    return each is None or each.owner == value.core_class(value.C_HASH)
 
 
 def owns_identity(klass, mid):

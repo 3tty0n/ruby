@@ -29,7 +29,8 @@ def define_method(frame, mid, w_iseq):
     else:
         node = _materialize(node)
         dispatch.define(node.klass, mid, w_iseq, frame.private_pragma,
-                        node.klass, node, 0, 0, frame.protected_pragma)
+                        node.klass, node, 0, 0, frame.protected_pragma,
+                        frame.block_only_pragma)
 
 
 @unroll_safe
@@ -393,11 +394,14 @@ def _core_method(frame, mid, recv, recv_at, argc):
     # included, so an inherited method has to stay an RPyYARV entry too.
     entry = dispatch.lookup(cbase, old)
     dispatch.undefine(cbase, name)
-    if entry is not None and entry.kind == dispatch.KIND_ISEQ:
+    # A block-only entry stays one only inside the prelude: elsewhere its
+    # alias is CRuby's own method, which a call from C reaches without us.
+    if entry is not None and entry.kind == dispatch.KIND_ISEQ \
+            and (not entry.block_only or frame.block_only_pragma):
         # An RPyYARV method: define installs CRuby's resolving trampoline.
         dispatch.define(cbase, name, entry.w_iseq, entry.private,
                         entry.cref, entry.lexical, entry.mid, entry.owner,
-                        entry.prot)
+                        entry.prot, entry.block_only)
         _drop(frame, recv_at)
         return value.Q_NIL
     args = [cbase, frame.slots[recv_at + 2], frame.slots[recv_at + 3]]
@@ -435,10 +439,13 @@ def _alias_method(frame, recv, recv_at):
         entry = dispatch.lookup(recv, old)
         if entry is not None:
             dispatch.undefine(recv, name)
-            if entry.kind == dispatch.KIND_ISEQ:
+            # As _alias above: a block-only alias is ours only in the prelude.
+            if entry.kind == dispatch.KIND_ISEQ \
+                    and (not entry.block_only or frame.block_only_pragma):
                 dispatch.define(recv, name, entry.w_iseq, entry.private,
                                 entry.cref, entry.lexical,
-                                entry.mid, entry.owner, entry.prot)
+                                entry.mid, entry.owner, entry.prot,
+                                entry.block_only)
                 _drop(frame, recv_at)
                 return new_v
     args = [frame.slots[recv_at + 1], frame.slots[recv_at + 2]]

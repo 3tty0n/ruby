@@ -38,6 +38,9 @@ class Frame(object):
     private_pragma = False
     # A bare `protected`: every def that follows is protected, not public.
     protected_pragma = False
+    # Bare __rpyyarv_block_only__ (prelude.rb): later defs answer only a send
+    # that carries a block; without one CRuby's own method answers.
+    block_only_pragma = 0
 
     # Set leaving execute(); `return` to a dead frame is a LocalJumpError.
     dead = False

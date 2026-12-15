@@ -65,6 +65,12 @@ HASH_PAIRS_PRIM = symbols.intern('__rpyyarv_hash_pairs__')
 PAIR_YIELD_PRIM = symbols.intern('__rpyyarv_pair_yield__')
 
 
+BLOCK_ONLY_PRIM = symbols.intern('__rpyyarv_block_only__')
+
+
+BLOCK_EACH_ONLY_PRIM = symbols.intern('__rpyyarv_block_each_only__')
+
+
 REQUIRE_PRIM = symbols.intern('__rpyyarv_require__')
 
 
