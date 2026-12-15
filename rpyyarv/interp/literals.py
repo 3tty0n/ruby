@@ -11,7 +11,7 @@ from rpyyarv import rubycall, translation, value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.host import arrays
 from rpyyarv.virtual import make_virtual_sequence, make_template_consumer, make_read_executor
-from rpyyarv.rlib import we_are_jitted
+from rpyyarv.rlib import ovfcheck, we_are_jitted
 from rpyyarv.interp.consts_ids import BUFFER, FIRST, LAST
 from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp.sends import _opt_send, send_owners
@@ -51,13 +51,34 @@ def _restore_hash(template, mode):
     return rubycall.hash_resurrect(template)
 
 
+def _scalar(iseq, pc, a, b):
+    """Evaluate only pure, non-allocating instructions before commit."""
+    op = iseq.code[pc]
+    if op == insns.PUTOBJECT:
+        return iseq.consts[iseq.code[pc + 1]]
+    # Unlike normal arithmetic, promotion to a heap number must be
+    # deferred until the original bytecode runs with the frame restored.
+    if op == insns.OPT_PLUS and helpers._fix2(a, b, helpers.B_INT_PLUS):
+        n = value.fix2int(a) + value.fix2int(b)
+    elif op == insns.OPT_MINUS and helpers._fix2(a, b, helpers.B_INT_MINUS):
+        n = value.fix2int(a) - value.fix2int(b)
+    elif op == insns.OPT_MULT and helpers._fix2(a, b, helpers.B_INT_MULT):
+        try:
+            n = ovfcheck(value.fix2int(a) * value.fix2int(b))
+        except OverflowError:
+            return value.Q_UNDEF
+    else:
+        return value.Q_UNDEF
+    return value.int2fix(n) if value.fixable(n) else value.Q_UNDEF
+
+
 def _template_reader(measure, restore):
     consume = make_template_consumer(measure, restore, value.Q_UNDEF)
 
     def project(frame, iseq, pc, source):
         return measure(source, _measure_mid(iseq.code[pc]))
 
-    execute = make_read_executor(project, value.Q_UNDEF, value.Q_NIL)
+    execute = make_read_executor(project, value.Q_UNDEF, value.Q_NIL, _scalar)
 
     def read(frame, iseq, pc, template, mode):
         plan = _plan_at(iseq, pc)
@@ -155,7 +176,7 @@ def _project_array(frame, iseq, pc, proxy):
     return _try_array_read(frame, iseq, pc, proxy)[0]
 
 
-_read_array = make_read_executor(_project_array, value.Q_UNDEF, value.Q_NIL)
+_read_array = make_read_executor(_project_array, value.Q_UNDEF, value.Q_NIL, _scalar)
 
 
 def _try_array_read(frame, iseq, pc, proxy):

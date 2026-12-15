@@ -6,7 +6,7 @@ is executed here. The reader still guards types and method definitions.
 from __future__ import absolute_import
 
 from rpyyarv import insns, symbols, translation
-from rpyyarv.virtual import ReadPlan, ReadStep
+from rpyyarv.virtual import ReadPlan, ReadStep, STACK, TEMP
 
 MAX_STEPS = 8
 
@@ -30,43 +30,64 @@ def _read_end(code, pc, aliases, written):
 def _plan(code, start, counts, lead, targets):
     slot = code[start + 1]
     aliases = [slot]
-    written = []
+    # Stack and locals refer to staged result numbers. The plan cannot
+    # consume a stack operand that predates the original literal.
+    stack = []
+    written = {}
     remaining = counts[slot]
     steps = []
     pc = start + 2
     while remaining > 0 and len(steps) + len(aliases) <= MAX_STEPS:
-        if pc + 2 >= len(code) or code[pc] != insns.GETLOCAL:
+        if pc >= len(code):
             return None
-        src = code[pc + 1]
-        pc += 2
-        if src >= len(counts) or src in written:
-            return None
-        if src not in aliases:
-            # Preserve an independent stack operand, e.g. sum in sum + a.last.
-            steps.append(ReadStep(-1, src, -1))
-            continue
-        remaining -= 1
-        if code[pc] == insns.SETLOCAL:
-            dest = code[pc + 1]
-            if (dest < lead or dest >= len(counts) or dest in aliases or
-                    dest in written or counts[dest] == 0):
-                return None
-            aliases.append(dest)
-            remaining += counts[dest]
+        op = code[pc]
+        if op == insns.GETLOCAL:
+            src = code[pc + 1]
             pc += 2
-            continue
-        end = _read_end(code, pc, aliases, written)
-        if end < 0:
+            if src >= len(counts) or pc >= len(code):
+                return None
+            if src not in aliases:
+                step = ReadStep(-1, src, STACK, left=written.get(src, -1))
+            else:
+                remaining -= 1
+                if code[pc] == insns.SETLOCAL:
+                    dest = code[pc + 1]
+                    if (dest < lead or dest >= len(counts) or dest in aliases or
+                            dest in written or counts[dest] == 0):
+                        return None
+                    aliases.append(dest)
+                    remaining += counts[dest]
+                    pc += 2
+                    continue
+                end = _read_end(code, pc, aliases, written)
+                if end < 0:
+                    return None
+                step = ReadStep(pc, -1, STACK)
+                pc = end
+        elif op == insns.PUTOBJECT:
+            step = ReadStep(pc, -1, STACK, True)
+            pc += 2
+        elif op in (insns.OPT_PLUS, insns.OPT_MINUS, insns.OPT_MULT):
+            if len(stack) < 2:
+                return None
+            right = stack.pop()
+            left = stack.pop()
+            steps[left] = steps[left].to(TEMP)
+            steps[right] = steps[right].to(TEMP)
+            step = ReadStep(pc, -1, STACK, True, left, right)
+            pc += 1
+        else:
             return None
-        dest = -1
-        if remaining and end < len(code) and code[end] == insns.SETLOCAL:
-            dest = code[end + 1]
+        if remaining and pc < len(code) and code[pc] == insns.SETLOCAL:
+            dest = code[pc + 1]
             if dest >= len(counts) or dest in aliases:
                 return None
-            written.append(dest)
-            end += 2
-        steps.append(ReadStep(pc, -1, dest))
-        pc = end
+            written[dest] = len(steps)
+            step = step.to(dest)
+            pc += 2
+        else:
+            stack.append(len(steps))
+        steps.append(step)
     if remaining or not steps:
         return None
     # A backedge to any instruction inside could read the previous value.

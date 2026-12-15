@@ -50,6 +50,18 @@ def multiple(n)
   sum
 end
 
+def arithmetic(n)
+  sum = 0
+  i = 0
+  while i < n
+    pair = [i, i + 1]
+    weighted = pair.first * 2
+    sum += weighted + pair.last
+    i += 1
+  end
+  sum
+end
+
 def measures(n)
   sum = 0
   i = 0
@@ -84,9 +96,10 @@ def run(n)
   when "local" then local(n)
   when "mixed" then mixed(n)
   when "multiple" then multiple(n)
+  when "arithmetic" then arithmetic(n)
   when "measures" then measures(n)
   when "stored" then stored(n)
-  else raise "expected direct, local, mixed, multiple, measures or stored"
+  else raise "expected direct, local, mixed, multiple, arithmetic, measures or stored"
   end
 end
 
@@ -99,6 +112,7 @@ after = GC.stat(:total_allocated_objects)
 expected = case ARGV[0]
            when "mixed" then 5_000_000
            when "multiple" then 1_000_000_000_000
+           when "arithmetic" then 1_499_999_500_000
            when "measures" then 6_000_000
            else 500_000_500_000
            end

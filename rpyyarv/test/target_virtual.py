@@ -3,7 +3,7 @@ from __future__ import print_function
 
 from rpyyarv.rlib import JitDriver, dont_look_inside
 from rpyyarv.virtual import (make_virtual_sequence, make_template_consumer,
-                             make_read_executor, ReadPlan, ReadStep)
+                             make_read_executor, ReadPlan, ReadStep, STACK, TEMP)
 
 
 class VectorHeap(object):
@@ -141,7 +141,14 @@ def project_item(frame, limit, pc, vector):
     return vector.at(frame, pc)
 
 
+def vector_scalar(limit, pc, a, b):
+    if pc == 2:
+        return 3
+    return a * b
+
+
 execute_reads = make_read_executor(project_item, -1, 0)
+execute_scalar = make_read_executor(project_item, -1, 0, vector_scalar)
 
 
 def check_plan():
@@ -155,6 +162,24 @@ def check_plan():
     assert execute_reads(plan, frame, 2, source, 0)
     assert frame.locals == [0, 0, 7]
     assert frame.sp == 1 and frame.slots == [9, 0]
+
+
+def check_scalar_plan():
+    frame = PlanFrame()
+    source = Vector.from_stack(0, 2)
+    plan = ReadPlan(0, 5, [0, 1], [
+        ReadStep(0, -1, TEMP),
+        ReadStep(2, -1, TEMP, True),
+        ReadStep(3, -1, 2, True, 0, 1),
+        ReadStep(-1, 2, STACK, left=2),
+        ReadStep(1, -1, STACK)])
+    # A late miss cannot leak a scalar computed from an earlier read.
+    assert not execute_scalar(plan, frame, 1, source, 0)
+    assert frame.sp == 2 and frame.slots == [7, 9]
+    assert frame.locals == [11, 12, 13]
+    assert execute_scalar(plan, frame, 2, source, 0)
+    assert frame.locals == [0, 0, 21]
+    assert frame.sp == 2 and frame.slots == [21, 9]
 
 
 def check_materialization():
@@ -182,6 +207,7 @@ def check_materialization():
 
 def entry_point(argv):
     check_plan()
+    check_scalar_plan()
     check_materialization()
     n = 20000
     for borrow in [False, True]:

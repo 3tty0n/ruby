@@ -97,14 +97,27 @@ def make_template_consumer(read, restore, miss):
     return consume
 
 
-class ReadStep(object):
-    """A guarded projection or a pass-through local, with an optional store."""
-    _immutable_fields_ = ['pc', 'local', 'dest']
+# Each result is a word. Only the stack and local destinations are
+# published. A temporary can feed a later operation without escaping.
+STACK = -1
+TEMP = -2
 
-    def __init__(self, pc, local, dest):
+
+class ReadStep(object):
+    """One projection, scalar instruction, local load or prior result."""
+    _immutable_fields_ = ['pc', 'local', 'dest', 'scalar', 'left', 'right']
+
+    def __init__(self, pc, local, dest, scalar=False, left=-1, right=-1):
         self.pc = pc
         self.local = local
         self.dest = dest
+        self.scalar = scalar
+        self.left = left
+        self.right = right
+
+    def to(self, dest):
+        return ReadStep(self.pc, self.local, dest, self.scalar,
+                        self.left, self.right)
 
 
 class ReadPlan(object):
@@ -117,7 +130,7 @@ class ReadPlan(object):
         self.steps = steps
 
 
-def make_read_executor(project, miss, cleared):
+def make_read_executor(project, miss, cleared, scalar=None):
     """Stage pure reads before committing any stack or local changes.
 
     The source stays rooted until the last guard. A failed plan leaves the
@@ -128,12 +141,20 @@ def make_read_executor(project, miss, cleared):
         results = [0] * len(plan.steps)
         for i in range(len(plan.steps)):
             step = plan.steps[i]
-            if step.local >= 0:
+            if step.scalar:
+                if scalar is None:
+                    return False
+                a = results[step.left] if step.left >= 0 else 0
+                b = results[step.right] if step.right >= 0 else 0
+                result = scalar(code_owner, step.pc, a, b)
+            elif step.left >= 0:
+                result = results[step.left]
+            elif step.local >= 0:
                 result = frame.local_get(step.local)
             else:
                 result = project(frame, code_owner, step.pc, source)
-                if result == miss:
-                    return False
+            if result == miss:
+                return False
             results[i] = result
         while frame.sp > drop_to:
             frame.pop()
@@ -143,7 +164,7 @@ def make_read_executor(project, miss, cleared):
             dest = plan.steps[i].dest
             if dest >= 0:
                 frame.local_set(dest, results[i])
-            else:
+            elif dest == STACK:
                 frame.push(results[i])
         return True
 
