@@ -36,8 +36,7 @@ class _Owners(object):
         self.res = {}       # klass VALUE -> {mid: MethodEntry}
         self.res_by_mid = {}   # mid -> [klass, ...] keys held in res
         # The same for lookup_core, which every core operator asks first.
-        self.cres = {}
-        self.cres_by_mid = {}
+        self.cres = None
         self.invalidations = 0
         self.skipped = 0
 
@@ -154,25 +153,6 @@ def keep_resolved(klass, mid, entry):
     _note_key(owners.res_by_mid, mid, klass)
 
 
-@elidable
-def core_resolved(klass, mid, version, nversion):
-    table = owners.cres.get(klass, None)
-    if table is None:
-        return LOOKUP_PENDING
-    return table.get(mid, LOOKUP_PENDING)
-
-
-@dont_look_inside
-def keep_core(klass, mid, entry):
-    table = owners.cres.get(klass, None)
-    if table is None:
-        table = {}
-        owners.cres[klass] = table
-        gcroots.register_class(klass)
-    table[mid] = LOOKUP_MISS if entry is None else entry
-    _note_key(owners.cres_by_mid, mid, klass)
-
-
 class _Receiver(object):
     def __init__(self, klass, entry):
         self.update(klass, entry)
@@ -182,6 +162,59 @@ class _Receiver(object):
         self.entry = entry
         self.cell = class_cell(klass)
         self.version = self.cell.version
+
+
+# Off-trace core operators have fixed names but no W_CallInfo. Give
+# each hot name the same bounded receiver cache as a polymorphic send.
+_CORE_NAMES = 256
+_RECEIVERS = 8
+
+
+class _CoreSite(object):
+    def __init__(self, mid):
+        self.mid = mid
+        self.table = [None] * _RECEIVERS
+
+
+@always_inline
+def _receiver(table, klass):
+    slot = table[_class_bucket(klass) & (_RECEIVERS - 1)]
+    if slot is not None and slot.klass == klass and slot.version is slot.cell.version:
+        return slot.entry
+    return LOOKUP_PENDING
+
+
+def _remember(table, klass, entry):
+    index = _class_bucket(klass) & (_RECEIVERS - 1)
+    slot = table[index]
+    if slot is None:
+        table[index] = _Receiver(klass, entry)
+    else:
+        slot.update(klass, entry)
+
+
+def core_resolved(klass, mid):
+    sites = owners.cres
+    if sites is not None:
+        site = sites[mid & (_CORE_NAMES - 1)]
+        if site is not None and site.mid == mid:
+            return _receiver(site.table, klass)
+    return LOOKUP_PENDING
+
+
+@dont_look_inside
+def keep_core(klass, mid, entry):
+    sites = owners.cres
+    if sites is None:
+        sites = [None] * _CORE_NAMES
+        owners.cres = sites
+    index = mid & (_CORE_NAMES - 1)
+    site = sites[index]
+    if site is None or site.mid != mid:
+        site = _CoreSite(mid)
+        sites[index] = site
+    gcroots.register_class(klass)
+    _remember(site.table, klass, entry)
 
 
 @always_inline
@@ -218,17 +251,12 @@ def _other_receiver(site, klass):
     # A dead singleton bumps its cell before its address can be reused.
     table = site.ic_more
     if table is None:
-        table = [None] * 8
+        table = [None] * _RECEIVERS
         site.ic_more = table
-    index = _class_bucket(klass) & (len(table) - 1)
-    slot = table[index]
-    if slot is not None and slot.klass == klass and slot.version is slot.cell.version:
-        return slot.entry
-    entry = lookup(klass, site.mid)
-    if slot is None:
-        table[index] = _Receiver(klass, entry)
-    else:
-        slot.update(klass, entry)
+    entry = _receiver(table, klass)
+    if entry is LOOKUP_PENDING:
+        entry = lookup(klass, site.mid)
+        _remember(table, klass, entry)
     return entry
 
 
@@ -255,7 +283,8 @@ def invalidate_for(mid, only=0):
         return
     owners.skipped += 1
     _drop_resolved(owners.res, owners.res_by_mid, mid, only)
-    _drop_resolved(owners.cres, owners.cres_by_mid, mid, only)
+    if owners.cres is not None:
+        owners.cres[mid & (_CORE_NAMES - 1)] = None
     klasses = owners.by_mid.get(mid, None)
     if klasses is not None:
         for klass in klasses:
@@ -300,7 +329,7 @@ def invalidate_for(mid, only=0):
 def _purge_tables():
     """The tables are a cache and are refilled; what a version bump decides
     is which compiled traces die with them."""
-    if len(owners.tab) == 0 and len(owners.stab) == 0 \
+    if owners.cres is None and len(owners.tab) == 0 and len(owners.stab) == 0 \
             and len(owners.smtab) == 0 and len(owners.atab) == 0 \
             and len(owners.rtab) == 0 and len(owners.ktab) == 0:
         return False
@@ -312,8 +341,7 @@ def _purge_tables():
     owners.ktab = {}
     owners.res = {}
     owners.res_by_mid = {}
-    owners.cres = {}
-    owners.cres_by_mid = {}
+    owners.cres = None
     owners.by_mid = {}
     owners.by_sup = {}
     owners.by_sym = {}
@@ -715,8 +743,6 @@ def _forget_classes(n):
             del registry.supers[k]
         if k in owners.res:
             del owners.res[k]
-        if k in owners.cres:
-            del owners.cres[k]
         if k in struct_arities.tab:
             del struct_arities.tab[k]
         forget_const_base(k)
@@ -750,7 +776,6 @@ def _forget_classes(n):
     _drop_listed(owners.by_mid, dead)
     _drop_listed(owners.by_sym, dead)
     _drop_listed(owners.res_by_mid, dead)
-    _drop_listed(owners.cres_by_mid, dead)
     mids = []
     for mid in owners.by_sup:
         mids.append(mid)

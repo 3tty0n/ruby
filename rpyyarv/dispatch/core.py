@@ -435,9 +435,9 @@ def lookup_core(klass, mid):
     if we_are_jitted():
         return _lookup_core(klass, mid, registry.version, name_version(mid),
                             class_version(klass))
-    got = core_resolved(klass, mid, registry.version, name_version(mid))
+    got = core_resolved(klass, mid)
     if got is not LOOKUP_PENDING:
-        return None if got is LOOKUP_MISS else got
+        return got
     entry = _lookup_core(klass, mid, registry.version, name_version(mid),
                          class_version(klass))
     keep_core(klass, mid, entry)
