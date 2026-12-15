@@ -25,7 +25,8 @@ class Frame(object):
     # One array, not two: a call allocated a Frame plus a stack plus a locals.
     # The stack occupies [0, stack_max); the locals follow it.
     _virtualizable_ = ['sp', 'pc', 'slots[*]']
-    _immutable_fields_ = ['shared', 'locals_at']
+    # These stay fixed across calls that may mutate the frame's locals.
+    _immutable_fields_ = ['shared', 'locals_at', 'w_iseq', 'self_val', 'entry']
 
     # VM_FRAME_FLAG_MODIFIED_BLOCK_PARAM (insns.def:111); zero-init, no store.
     block_param_set = False

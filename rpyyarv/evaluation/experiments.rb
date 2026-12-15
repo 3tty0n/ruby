@@ -29,7 +29,7 @@ module EvaluationConfig
       { "RPYYARV_CONSTANT_INVALIDATION" => "global" },
     # Pins trace eagerness, per interp/execute.py's EAGER_PARAMS/LAZY_PARAMS.
     "jit-params-eager" =>
-      { "RPYYARV_JITPARAM" => "function_threshold=100,trace_eagerness=50" },
+      { "RPYYARV_JITPARAM" => "function_threshold=100,trace_eagerness=25" },
     "jit-params-lazy" =>
       { "RPYYARV_JITPARAM" => "function_threshold=1619,trace_eagerness=200" }
   }.freeze

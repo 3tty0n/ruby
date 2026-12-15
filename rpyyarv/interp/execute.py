@@ -27,9 +27,9 @@ PROXY_NAME = '__rpyyarv_block_param_proxy__'
 
 
 # function_threshold=100: Ruby methods go hot before a backedge does.
-# Eager bridges: branchy code (rubykon MCTS) needs them anyway.
+# Compile recurring guard exits before branchy methods keep falling back.
 # No retrace_limit/max_retrace_guards: they segfault force_op_from_preamble.
-EAGER_PARAMS = 'function_threshold=100,trace_eagerness=50'
+EAGER_PARAMS = 'function_threshold=100,trace_eagerness=25'
 # pypy's own defaults: what to trace when traces do not survive.
 LAZY_PARAMS = 'function_threshold=1619,trace_eagerness=200'
 
