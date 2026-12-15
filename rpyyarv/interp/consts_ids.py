@@ -55,6 +55,10 @@ DIR_UNDERSCORE = symbols.intern('__dir__')
 BACKTRACE_PRIM = symbols.intern('__rpyyarv_backtrace__')
 
 
+ARRAY_LENGTH_PRIM = symbols.intern('__rpyyarv_array_length__')
+ARRAY_ENTRY_PRIM = symbols.intern('__rpyyarv_array_entry__')
+BSEARCH_SIGN_PRIM = symbols.intern('__rpyyarv_bsearch_sign__')
+
 HASH_PAIRS_PRIM = symbols.intern('__rpyyarv_hash_pairs__')
 
 

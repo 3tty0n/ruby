@@ -9,6 +9,15 @@ from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
 from rpyyarv.boot._shim import shim
 
 
+# The uncommon bsearch result can run a user-defined <=> or raise.
+bsearch_sign = shim('bsearch_sign', 'VALUE v', 'VALUE', """
+    if (!rb_obj_is_kind_of(v, rb_cNumeric))
+        rb_raise(rb_eTypeError, "wrong argument type %"PRIsVALUE
+                 " (must be numeric, true, false or nil)", rb_obj_class(v));
+    VALUE zero = INT2FIX(0);
+    VALUE cmp = rb_funcallv(v, rb_intern("<=>"), 1, &zero);
+    return INT2FIX(rb_cmpint(cmp, v, zero));""", protect='Array#bsearch_index')
+
 ary_len = shim('ary_len', 'VALUE v', 'long', '''
     if (!RB_TYPE_P(v, T_ARRAY)) return -1;
     return RARRAY_LEN(v);''', reenters=False, gc=False)

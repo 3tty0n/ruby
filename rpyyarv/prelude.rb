@@ -62,6 +62,48 @@ class Array
     self
   end
 
+  # Like rb_ary_reverse_each, shorten the remaining prefix after a shrink.
+  def reverse_each
+    return to_enum(:reverse_each) { __rpyyarv_array_length__ } unless block_given?
+    i = __rpyyarv_array_length__
+    while i > 0
+      i -= 1
+      yield __rpyyarv_array_entry__(i)
+      n = __rpyyarv_array_length__
+      i = n if n < i
+    end
+    self
+  end
+
+  # Keep the comparison block on trace. Numeric results search for an
+  # exact match, boolean results search for the first satisfied index.
+  def bsearch_index
+    return to_enum(:bsearch_index) unless block_given?
+    low = 0
+    high = __rpyyarv_array_length__
+    found = false
+    while low < high
+      mid = low + (high - low) / 2
+      result = yield __rpyyarv_array_entry__(mid)
+      if result
+        if true.equal?(result)
+          found = true
+        else
+          sign = __rpyyarv_bsearch_sign__(result)
+          return mid if sign == 0
+          if sign > 0
+            low = mid + 1
+            next
+          end
+        end
+        high = mid
+      else
+        low = mid + 1
+      end
+    end
+    found ? low : nil
+  end
+
   def each_index
     return to_enum(:each_index) unless block_given?
     i = 0
