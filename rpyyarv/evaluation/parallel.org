@@ -72,3 +72,43 @@ regressions. RuboCop took 350.45 ms after versus 313.86 ms before,
 and erubi-rails took 1180.51 versus 1135.84 ms. These repeats are
 separate from the CSV. Treat the combined changes as experimental.
 YJIT remains faster on every application measured.
+
+* Where the CPU time differs
+
+[[file:structure.csv]] partitions the same five clean measurements by
+sample location. Estimate mean user CPU ms per iteration as samples
+times 1000 divided by 799 and the post-warmup iteration count.
+This differs from median wall time. The four buckets are libruby,
+the translated executable including C adapters, perf map addresses
+(including unresolved symbols, so not a precise JIT time), and all
+remaining libraries or locations. Subsequent columns are subsets,
+not additional costs. Trampoline and mark roots count self samples
+in pypy_g__trampoline_callback and pypy_g__mark_array plus
+pypy_g__mark_all respectively. No inclusive cost is implied.
+
+- RuboCop spends about 72 ms in libruby on either engine. Of the
+  315 ms overall gap, resume and dictionary helpers account for
+  about 52 ms combined. Count interpreter re-entry and trace
+  execution separately before further reducing snapshot width.
+- HexaPDF has 1041 ms more in libruby, including 298 ms more in
+  vm_exec_core. The 51 ms of trampoline self time excludes the
+  callee. Investigate crossings in both directions and whether
+  whole hot regions can stay in a single execution engine.
+- erubi-rails spends 42 ms in two root scanning helpers. Track
+  live root ranges alongside the number of host collections.
+- psych-load and ruby-lsp spend less time in libruby than YJIT.
+  Their net deficits arise outside it. Location alone cannot
+  distinguish necessary guest operations from avoidable overhead.
+
+* Background thread diagnosis
+
+A diagnostic Thread.new wrapper logging caller identified Active
+Record connection_pool/reaper.rb line 67 in all three warning cases
+(8.1.1 for railsbench and lobsters, 8.1.2 for shipit). The pool
+maintenance block enters boot_shim.c on a foreign thread before
+thread promotion. enter_rpython raises ThreadError. A minimal
+reproducer is =Thread.new { puts :worker }.join=. The join propagates
+the exception, whereas the benchmarks completed with a dead worker.
+The original totals remain in parallel.csv. Diagnostic runs reused
+the temporary perf paths for these three cases, which are excluded
+from structure.csv.
