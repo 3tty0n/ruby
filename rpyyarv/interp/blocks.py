@@ -18,8 +18,19 @@ from rpyyarv.interp.consts_ids import AREF, ARITY, CALL, EQQ_, LAMBDA_P, TO_PROC
 from rpyyarv.interp.args import NO_KEYWORDS, _iseq_arity, _kw_to_positional, setup_params
 from rpyyarv.interp.cref import _cref_of
 
+class _CallbackExit(object):
+    """State parked until control returns through the host's frames."""
+
+    def __init__(self):
+        self.error = None
+        self.exc = []       # exceptions already raised, still rooted
+        self.jump = None    # break or non-local return
+
+
 class _Blocks(object):
     """Blocks C refers to by integer handle only: RPython's GC moves objects."""
+    _immutable_fields_ = ['may_park?']
+
     def __init__(self):
         self.table = []         # handle -> W_Block, None for a free slot
         # handle -> the self it was handed over under, for instance_eval yields.
@@ -28,9 +39,17 @@ class _Blocks(object):
         # Next-fit, not a free list: owners die in CRuby's sweep order, and
         # reusing their slots in that order dirties every GC card of table.
         self.cursor = 0
-        self.error = None       # an RPython error the callback could not raise
-        self.exc = []           # exceptions handed to CRuby, still rooted
-        self.jump = None        # likewise, a break or a non-local return
+        self.may_park = False
+        self.pending = None
+        self.exit_state = _CallbackExit()
+
+    def park(self):
+        # Invalidate traces relying on normal return only once. After the
+        # first exit even frequent breaks cost just a mutable pointer check.
+        if not self.may_park:
+            self.may_park = True
+        self.pending = self.exit_state
+        return self.exit_state
 
 
 blocks = _Blocks()

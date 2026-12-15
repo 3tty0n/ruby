@@ -253,7 +253,7 @@ GCSCRIPTS = benchmark/*.rb test/exceptions.rb test/coverage.rb \
             test/classnewblock.rb test/constpath.rb test/bighash.rb \
             test/rangeinc.rb test/intpow.rb test/structnew.rb \
             test/parameters.rb test/protected.rb test/rangeeach.rb \
-            test/foreignbreak.rb test/symblock.rb test/pubsend.rb \
+            test/foreignbreak.rb test/callback_guards.rb test/symblock.rb test/pubsend.rb \
             test/aliasinherit.rb test/bmethodreturn.rb test/bmethodcref.rb \
             test/bindinglocals.rb test/makeshareable.rb test/coreops.rb \
             test/threadmark.rb test/superdup.rb test/redefinealias.rb \

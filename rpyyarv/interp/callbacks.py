@@ -39,11 +39,11 @@ def block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
 
 def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
     """Called from C; no RPython exception may escape into libruby."""
-    if blocks.error is not None or blocks.jump is not None:
+    if blocks.exit_state.error is not None or blocks.exit_state.jump is not None:
         return boot.as_value(value.Q_NIL)
     w_block = blocks.table[handle]
     if w_block is None:
-        blocks.error = UnsupportedOperation(
+        blocks.park().error = UnsupportedOperation(
             'a block was called after its handle was released')
         return boot.as_value(value.Q_NIL)
     args = boot.read_values(argv, argc)
@@ -73,7 +73,7 @@ def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
         boot.rethrow_if_fiber_kill(e.value)
         # Rooted until rb_exc_raise makes it ec->errinfo, which CRuby marks.
         gcroots.hold(e.value)
-        blocks.exc.append(e.value)
+        blocks.park().exc.append(e.value)
         return _park_raise(e.value)
     except block_mod.ForeignTag:
         # A tag CRuby owns; the shim re-issues it once our frames are gone.
@@ -82,12 +82,12 @@ def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
         if debug.state.channels & debug.SUMMARY:
             debug.note('Ractor block raised BlockJump')
         gcroots.hold(e.value)
-        blocks.jump = e
+        blocks.park().jump = e
         return _park_unwind()
     except RPyYarvError, e:
         if debug.state.channels & debug.SUMMARY:
             debug.note('Ractor block failed: %s' % e.msg)
-        blocks.error = e
+        blocks.park().error = e
         return _park_unwind()
     except StackOverflow:
         if debug.state.channels & debug.SUMMARY:
@@ -95,7 +95,7 @@ def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
         # Returning normally would let CRuby re-call on an exhausted stack.
         debug.dump_frames('block')
         check_stack_overflow()
-        blocks.error = UnsupportedOperation(STACK_TOO_DEEP)
+        blocks.park().error = UnsupportedOperation(STACK_TOO_DEEP)
         return _park_unwind()
     finally:
         if foreign:
@@ -219,7 +219,7 @@ def _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
     except block_mod.BlockJump, e:
         # Aimed past this call: the shim raises so libruby unwinds its frames.
         gcroots.hold(e.value)
-        blocks.jump = e
+        blocks.park().jump = e
         boot.store_int(statusp, TRAMP_UNWIND)
     except block_mod.BlockNext:
         _tramp_failed(statusp, errp,
@@ -357,24 +357,27 @@ def _call_with_block(recv, mid, args, w_block, kw=False):
 
 def _check_block_error():
     """Raises what a callback could not raise through libruby's frames."""
-    # Loop-free, so a trace keeps the common nothing-parked case inline.
-    if len(blocks.exc) == 0 and blocks.jump is None and blocks.error is None:
-        return
-    _raise_block_error()
+    if blocks.may_park:
+        pending = blocks.pending
+        if pending is not None:
+            _raise_block_error(pending)
 
 
-def _raise_block_error():
+def _raise_block_error(pending):
     # CRuby already raised these; only their GC root is still ours to drop.
-    while len(blocks.exc) > 0:
-        gcroots.release(blocks.exc.pop())
-    jump = blocks.jump
+    while len(pending.exc) > 0:
+        gcroots.release(pending.exc.pop())
+    jump = pending.jump
     if jump is not None:
-        blocks.jump = None
+        pending.jump = None
+        if pending.error is None:
+            blocks.pending = None
         gcroots.release(jump.value)
         raise jump
-    err = blocks.error
+    blocks.pending = None
+    err = pending.error
     if err is not None:
-        blocks.error = None
+        pending.error = None
         raise err
 
 
