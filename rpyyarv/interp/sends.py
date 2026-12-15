@@ -969,9 +969,10 @@ def _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, fcall):
                 promote(value.class_of(frame.self_val)),
                 dispatch.owner_of(klass, mid)) != 1:
             return value.Q_UNDEF
-        v = natives.call(n >> 2, recv, argc,
-                         frame.slots[recv_at + 1] if argc > 0 else 0,
-                         frame.slots[recv_at + 2] if argc > 1 else 0)
+        v = natives.call_from_send(
+            n >> 2, recv, argc,
+            frame.slots[recv_at + 1] if argc > 0 else 0,
+            frame.slots[recv_at + 2] if argc > 1 else 0)
         if v != value.Q_UNDEF:
             _drop(frame, recv_at)
             debug.count_native()

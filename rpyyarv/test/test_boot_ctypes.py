@@ -20,6 +20,10 @@ VALUE = ctypes.c_size_t
 INTP = ctypes.POINTER(ctypes.c_int)
 
 SIGNATURES = {
+    "rb_eval_string_protect": ([ctypes.c_char_p, INTP], VALUE),
+    "rb_intern": ([ctypes.c_char_p], VALUE),
+    "rpyyarv_native_index": ([VALUE, VALUE], ctypes.c_long),
+    "rpyyarv_leaf_value": ([VALUE, VALUE], VALUE),
     "rpyyarv_boot": ([ctypes.c_int, ctypes.POINTER(ctypes.c_char_p), INTP],
                      ctypes.c_void_p),
     "rpyyarv_cleanup": ([ctypes.c_int], ctypes.c_int),
@@ -172,6 +176,43 @@ def check_frontend_helpers(lib, call0, ary, script):
     print("[rpyyarv] front-end helpers: ok")
 
 
+def check_host_leaves(lib):
+    """Distinguish a guarded hit from a correct but fully delegated call."""
+    def evaluate(source):
+        state = ctypes.c_int(0)
+        v = lib.rb_eval_string_protect(source, ctypes.byref(state))
+        assert not state.value, source
+        return v
+
+    klass = evaluate(b"""
+        class BootLeaf
+          def tag; :text; end
+          def memo; @x ||= 3; end
+          def optional(x = 4); :text; end
+          def effect; @x = 8; :text; end
+          private def secret; :text; end
+          protected def hidden; :text; end
+        end
+        BootLeaf
+    """)
+    for name in (b'secret', b'hidden', b'optional', b'effect'):
+        assert not lib.rpyyarv_native_index(klass, lib.rb_intern(name)), name
+    tag, memo = lib.rb_intern(b'tag'), lib.rb_intern(b'memo')
+    assert lib.rpyyarv_native_index(klass, tag)
+    assert lib.rpyyarv_native_index(klass, memo)
+    obj = evaluate(b'$boot_leaf = BootLeaf.new')
+    read = lib.rpyyarv_leaf_value
+    assert read(obj, tag) == evaluate(b':text')
+    miss = read(obj, memo)
+    assert miss != evaluate(b'nil')
+    expected = evaluate(b'$boot_leaf.memo')
+    assert read(obj, memo) == expected != miss
+    evaluate(b'$boot_trace = TracePoint.new(:call) {} ; $boot_trace.enable')
+    assert read(obj, tag) == miss
+    evaluate(b'$boot_trace.disable')
+    print("[rpyyarv] guarded host reads: ok")
+
+
 def main(argv):
     script = argv[1] if len(argv) > 1 else os.path.join(HERE, "fib.rb")
     lib = load_shim()
@@ -231,6 +272,7 @@ def main(argv):
         shown += 1
 
     check_frontend_helpers(lib, call0, ary, script)
+    check_host_leaves(lib)
 
     print("[rpyyarv] ruby_run_node() was never called.")
     return lib.rpyyarv_cleanup(0)

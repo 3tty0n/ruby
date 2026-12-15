@@ -1,4 +1,4 @@
-"""CRuby C methods answered by one unprotected call, matched by C function."""
+"""Guarded host operations for C methods and send-free Ruby return paths."""
 from __future__ import absolute_import
 
 from rpython.rlib.objectmodel import not_rpython
@@ -66,6 +66,34 @@ rpyyarv_natives_init(void)
     }
 }
 
+/* A host ISeq may have lexical refinements. Only consume a path
+   consisting entirely of a load and a return, with no method dispatch.
+   The memoized form is getinstancevariable, dup, branchif <leave>.
+   The untaken arm stays in CRuby, including every call and ivar write. */
+enum leaf_kind { LEAF_NONE, LEAF_LITERAL, LEAF_IVAR, LEAF_MEMO };
+static enum leaf_kind
+rpyyarv_leaf(const rb_method_definition_t *def, int fill, VALUE *operand)
+{
+    if (!def || def->type != VM_METHOD_TYPE_ISEQ) return LEAF_NONE;
+    const rb_iseq_t *iseq = def->body.iseq.iseqptr;
+    if (!iseq || !ISEQ_BODY(iseq)) return LEAF_NONE;
+    const struct rb_iseq_constant_body *body = ISEQ_BODY(iseq);
+    unsigned int n = body->iseq_size;
+    if (body->param.size || body->catch_table || n < 3 || n > 32 ||
+        iseq->aux.exec.local_hooks_cnt || iseq->aux.exec.global_trace_events)
+        return LEAF_NONE;
+    const VALUE *code = ISEQ_ORIGINAL_ISEQ(iseq);
+    if (!code && fill) code = rb_iseq_original_iseq(iseq);
+    if (!code || code[n-1] != BIN(leave)) return LEAF_NONE;
+    *operand = code[1];
+    if (n == 3 && code[0] == BIN(putobject)) return LEAF_LITERAL;
+    if (code[0] != BIN(getinstancevariable)) return LEAF_NONE;
+    if (n == 4) return LEAF_IVAR;
+    if (n >= 7 && code[3] == BIN(dup) && code[4] == BIN(branchif) &&
+        code[5] == n - 7) return LEAF_MEMO;
+    return LEAF_NONE;
+}
+
 /* i * 4 + 1 when klass resolves mid to entry i's function; + 1 if
    private, + 2 if protected; 0 for none. */
 long
@@ -79,6 +107,14 @@ rpyyarv_native_index(uintptr_t klass_v, uintptr_t mid_v)
     owner = rb_rpyyarv_method_owner(klass, mid);
     if (NIL_P(owner)) return 0;
     def = rb_rpyyarv_method_def(owner, mid);
+    if (owner == klass && def && def->type == VM_METHOD_TYPE_ISEQ) {
+        VALUE ignored;
+        if (mid <= (LONG_MAX / 4 - %(limit)d - 1) &&
+            rb_method_boundp(klass, mid, 3) &&
+            rpyyarv_leaf(def, 1, &ignored) != LEAF_NONE)
+            return ((long)mid + %(limit)d) * 4 + 1;
+        return 0;
+    }
     while (def && def->type == VM_METHOD_TYPE_ALIAS)
         def = def->body.alias.original_me->def;
     if (!def || def->type != VM_METHOD_TYPE_CFUNC) return 0;
@@ -97,7 +133,7 @@ def finish():
     """Emit the boot table, its matcher, and the dispatcher over entries."""
     n = len(_entries)
     _shim._c_defs.append(_C % {
-        'n': n,
+        'n': n, 'limit': _MAX,
         'mids': ', '.join('"%s"' % e[1] for e in _entries),
         'classes': ', '.join(e[0] for e in _entries)})
     _shim._c_protos.append('void rpyyarv_natives_init(void);')
@@ -256,3 +292,27 @@ def index(klass, rid):
     """Entry * 4 + 1, + 1 if private, + 2 if protected; 0 for none."""
     return rffi.cast(lltype.Signed, _index(rffi.cast(VALUE, klass),
                                            rffi.cast(VALUE, rid)))
+
+
+# Cache only the method ID in the existing invalidation-aware native index.
+# Recheck hooks on every hit. No pointer to a movable ISeq or literal escapes.
+_leaf_value = shim('leaf_value', 'VALUE recv, ID mid', 'VALUE', """
+    if (!RB_TYPE_P(recv, T_OBJECT)) return Qundef;
+    VALUE operand;
+    const rb_method_definition_t *def =
+        rb_rpyyarv_method_def(RBASIC_CLASS(recv), mid);
+    enum leaf_kind kind = rpyyarv_leaf(def, 0, &operand);
+    if (kind == LEAF_NONE) return Qundef;
+    if (kind == LEAF_LITERAL) return operand;
+    VALUE v = rb_ivar_get(recv, (ID)operand);
+    return kind == LEAF_MEMO && !RTEST(v) ? Qundef : v;
+""", reenters=False, gc=False)
+
+
+def call_from_send(i, recv, argc, a0, a1):
+    # A super call starts lookup elsewhere and uses the C-only dispatcher.
+    if i >= _MAX:
+        if argc:
+            return Q_UNDEF
+        return _leaf_value(recv, i - _MAX)
+    return call(i, recv, argc, a0, a1)
