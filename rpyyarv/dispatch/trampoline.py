@@ -43,7 +43,7 @@ def _install_trampoline(klass, mid, visibility, entry):
         own_hook.rid = prev
     # Copies of the entry (alias, define_method(Method)) share this def.
     if key != 0:
-        registry.defs[key] = entry
+        registry.defs.install(key, entry)
 
 
 @dont_look_inside
@@ -115,7 +115,7 @@ def bmethod_identity(owner, mid, w_block):
 @dont_look_inside
 def lookup_from_def(key):
     """The entry a CRuby method-def address stands for; exact identity."""
-    return registry.defs.get(key, None)
+    return registry.defs.lookup(key)
 
 
 @dont_look_inside

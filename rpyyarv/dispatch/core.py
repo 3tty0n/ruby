@@ -163,13 +163,53 @@ class MethodEntry(object):
 OWNER_PENDING = MethodEntry(None, False)
 
 
+class _Definitions(object):
+    """Host definition identity survives aliasing and method copies.
+
+    Keep the hot callback path out of the dictionary. Only this table
+    writes the mapping, including when a swept address becomes reusable.
+    """
+    SIZE = 1024
+
+    def __init__(self):
+        self.entries = {}
+        self.keys = [0] * self.SIZE
+        self.hot = [None] * self.SIZE
+
+    def _slot(self, key):
+        return ((key >> 4) ^ (key >> 14)) & (self.SIZE - 1)
+
+    def lookup(self, key):
+        i = self._slot(key)
+        if self.keys[i] == key:
+            return self.hot[i]
+        entry = self.entries.get(key, None)
+        self.keys[i] = key
+        self.hot[i] = entry
+        return entry
+
+    def install(self, key, entry):
+        self.entries[key] = entry
+        i = self._slot(key)
+        self.keys[i] = key
+        self.hot[i] = entry
+
+    def discard(self, dropped):
+        for key, entry in self.entries.items():
+            if entry in dropped:
+                del self.entries[key]
+                i = self._slot(key)
+                if self.keys[i] == key:
+                    self.hot[i] = None
+
+
 class Registry(object):
     # Quasi-immutable: reads fold into the trace and definemethod invalidates.
     _immutable_fields_ = ['version?', 'module_owned?']
 
     def __init__(self):
         self.methods = {}       # klass VALUE -> {mid: MethodEntry}
-        self.defs = {}          # CRuby method-def address -> MethodEntry
+        self.defs = _Definitions()          # CRuby method-def address -> MethodEntry
         self.supers = {}        # klass VALUE -> superclass VALUE
         # Modules RPyYARV defined; never in supers, which holds only classes.
         self.modules = {}

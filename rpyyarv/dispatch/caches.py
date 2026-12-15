@@ -749,12 +749,7 @@ def _forget_classes(n):
         i += 1
     if len(dropped) > 0:
         # Its method definitions are freed with it, and malloc reuses them.
-        keys = []
-        for key, entry in registry.defs.items():
-            if entry in dropped:
-                keys.append(key)
-        for key in keys:
-            del registry.defs[key]
+        registry.defs.discard(dropped)
     # Only their keys: a trace recorded after a purge keeps its slow fills.
     _drop_pairs(owners.tab, dead)
     _drop_pairs(owners.rtab, dead)
