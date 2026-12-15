@@ -25,6 +25,9 @@ class W_Catch(object):
         self.w_iseq = w_iseq
 
 
+NO_READS = []
+
+
 class W_ISeq(object):
     # Nothing appends after the loader, so the JIT folds green reads away.
     _immutable_fields_ = ['name', 'code[*]', 'consts[*]', 'iseqs[*]',
@@ -37,7 +40,7 @@ class W_ISeq(object):
                           'kw_table[*]', 'kw_defaults[*]', 'kw_required',
                           'kw_start', 'kw_bits', 'kwrest', 'path',
                           'line_pcs[*]', 'line_nums[*]', 'shares_locals',
-                          'local_names[*]', 'block_start', 'native', 'r2k?']
+                          'local_names[*]', 'sole_reads[*]', 'block_start', 'native', 'r2k?']
     # once_cache is written once per body and is deliberately not immutable.
 
     # Module#ruby2_keywords marks the method after the def; quasi-immutable.
@@ -52,7 +55,8 @@ class W_ISeq(object):
                  kw_required=0, kw_start=-1, kw_bits=-1, kwrest=-1, path='',
                  case_tables=None, line_pcs=None, line_nums=None,
                  shares_locals=False, local_names=None,
-                 block_start=-1, native=0):
+                 block_start=-1, native=0, sole_reads=None):
+        self.sole_reads = sole_reads if sole_reads is not None else NO_READS
         self.native = native
         # Local slot of the &block parameter; -1 when the def names none.
         self.block_start = block_start

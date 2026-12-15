@@ -21,6 +21,21 @@ def local(n)
   sum
 end
 
+def mixed(n)
+  i = 0
+  sum = 0
+  while i < n
+    pair = [i, 2]
+    sum += pair[1]
+    str = "é猫"
+    sum += str.size
+    h = {a: 1}
+    sum += h.length
+    i += 1
+  end
+  sum
+end
+
 def stored(n)
   sink = [nil]
   sum = 0
@@ -37,8 +52,9 @@ def run(n)
   case ARGV[0]
   when "direct" then direct(n)
   when "local" then local(n)
+  when "mixed" then mixed(n)
   when "stored" then stored(n)
-  else raise "expected direct, local or stored"
+  else raise "expected direct, local, mixed or stored"
   end
 end
 
@@ -48,5 +64,6 @@ start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 sum = run(1_000_000)
 elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
 after = GC.stat(:total_allocated_objects)
-raise unless sum == 500_000_500_000
+expected = ARGV[0] == "mixed" ? 5_000_000 : 500_000_500_000
+raise unless sum == expected
 p after - before, elapsed * 1000

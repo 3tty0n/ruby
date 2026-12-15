@@ -38,6 +38,31 @@ the receiver. It must decline before mutation if it cannot finish. Ordinary
 Ruby calls get fresh arguments. The separate fused array-send bytecodes
 already specify their consumer and share the same allocation path.
 
+** A single read through a local
+
+The loader records a PC per eligible local in =W_ISeq.sole_reads=.
+The proof is deliberately narrow. A simple method has no shared locals,
+nested code, block parameter or catch table. All retained call sites must
+name first or last, excluding explicit binding, eval and dynamic sends.
+The local is outside the argument range and has one static read. A
+label on the read or the intervening operand disqualifies the site so
+that a loop cannot read the same instance twice without a new store.
+
+For =pair = [x, y]= followed by =sum + pair.last=, the bytecode after
+the producer is =SETLOCAL pair; GETLOCAL sum; GETLOCAL pair; last=.
+The consumer PC is green. The interpreter can attempt the existing
+projection before it changes the stack. If a guard fails, it creates
+the original receiver and returns to SETLOCAL with all operands in
+their normal locations. On success, it clears the dead local, pushes
+the independent operand if present, and pushes the projected result.
+The intermediate range stays rooted in the original frame throughout
+the checks. There is no new representation to decode in the GC or on
+a side exit.
+
+This covers a single use in one basic block. Multiple readers, aliases,
+captured locals, host stores and observable bindings keep ordinary
+materialization. See [[file:evaluation/materialization.org]] for the controls.
+
 ** Reading a template without exposing it
 
 =make_template_consumer(read, restore, miss)= binds two host operations

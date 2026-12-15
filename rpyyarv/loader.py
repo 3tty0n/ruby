@@ -9,7 +9,7 @@ from rpyyarv import optable
 from rpyyarv import rawiseq
 from rpyyarv import rubycall
 from rpyyarv import symbols
-from rpyyarv import value
+from rpyyarv import value, translation
 from rpyyarv.error import LoadError, UnsupportedOperation
 from rpyyarv.iseq import (CATCH_ENSURE, CATCH_RESCUE, CATCH_RETRY,
                           NO_BLOCK_ISEQ, W_Catch,
@@ -21,6 +21,57 @@ IGNORED_CATCH_TYPES = ['break', 'next', 'redo']
 
 CATCH_KINDS = {'rescue': CATCH_RESCUE, 'ensure': CATCH_ENSURE,
                'retry': CATCH_RETRY}
+
+
+def _sole_reads(raw, simple, shares, pool, code, starts):
+    """Prove a read dead after use, including across loop backedges.
+
+    Only consider private method locals. Restrict explicit calls to known
+    readers so binding, eval and dynamic send cannot observe a skipped store.
+    A branch to the read or its prefix could reuse a previous iteration's
+    value. Exclude every such entry, even for an otherwise unique read.
+    """
+    if (not translation.VIRTUAL_LITERALS or raw.type != 'method' or
+            not simple or shares or raw.catches or raw.block_start >= 0 or
+            raw.nlocals <= raw.lead_num or pool.iseqs):
+        return None
+    for ci in pool.callinfos:
+        name = symbols.name_of(ci.mid)
+        if name != 'first' and name != 'last':
+            return None
+    reads = [0] * raw.nlocals
+    for i in range(len(starts)):
+        pc = starts[i]
+        if code[pc] != insns.GETLOCAL:
+            continue
+        slot = code[pc + 1]
+        if slot < raw.lead_num or slot >= raw.nlocals:
+            continue
+        if reads[slot] != 0 or i == 0:
+            reads[slot] = -1
+            continue
+        prev = starts[i - 1]
+        if code[prev] == insns.GETLOCAL and i >= 2:
+            prev = starts[i - 2]
+        if code[prev] == insns.SETLOCAL and code[prev + 1] == slot:
+            reads[slot] = pc
+        else:
+            reads[slot] = -1
+    for target in raw.labels.values():
+        if target >= len(starts):
+            continue
+        pc = starts[target]
+        if code[pc] == insns.GETLOCAL:
+            for j in range(target, min(target + 2, len(starts))):
+                at = starts[j]
+                if code[at] == insns.GETLOCAL:
+                    slot = code[at + 1]
+                    if slot < len(reads) and reads[slot] == at:
+                        reads[slot] = -1
+    for read in reads:
+        if read > 0:
+            return reads
+    return None
 
 
 class ConstPool(object):
@@ -279,7 +330,8 @@ class Loader(object):
                         [t for t in pool.case_tables],
                         [p for p in line_pcs], [n for n in line_nums],
                         shares, [n for n in raw.local_names],
-                        raw.block_start, raw.native)
+                        raw.block_start, raw.native,
+                        _sole_reads(raw, simple, shares, pool, code, starts))
         if raw.forwardable:
             # The `...` rest carries keywords the ruby2_keywords way.
             w_iseq.r2k = True

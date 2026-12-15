@@ -25,6 +25,29 @@ def _can_fuse():
     return translation.VIRTUAL_LITERALS and we_are_jitted() and not debug.state.enabled
 
 
+def _consumer_pc(iseq, pc):
+    """Look through a store and its sole read without changing the frame."""
+    code = iseq.code
+    if code[pc] == insns.SETLOCAL:
+        slot = code[pc + 1]
+        if slot < len(iseq.sole_reads):
+            read = iseq.sole_reads[slot]
+            if read == pc + 2 or (read == pc + 4 and code[pc + 2] == insns.GETLOCAL
+                                 and code[pc + 3] <= optable.LOCAL_SLOT_MASK):
+                return read + 2
+    return pc
+
+
+def _commit_read(frame, iseq, pc, consumer, result):
+    # Guards have succeeded. Replay the independent operand (e.g. sum in
+    # sum += pair.last) below the scalar result. No proxy enters a VALUE slot.
+    if consumer != pc:
+        frame.local_set(iseq.code[pc + 1], value.Q_NIL)
+        if consumer == pc + 6:
+            frame.push(frame.local_get(iseq.code[pc + 3]))
+    frame.push(result)
+
+
 def _measure_mid(op):
     if op == insns.OPT_LENGTH:
         return helpers.LENGTH
@@ -49,9 +72,13 @@ _hash_template = make_template_consumer(helpers.hash_measure, _restore_hash,
 
 def put_hash(frame, iseq, pc, template):
     if _can_fuse():
-        result, consumed = _hash_template(template, 0, _measure_mid(iseq.code[pc]))
+        consumer = _consumer_pc(iseq, pc)
+        result, consumed = _hash_template(template, 0, _measure_mid(iseq.code[consumer]))
+        if consumed:
+            _commit_read(frame, iseq, pc, consumer, result)
+            return consumer + 1
         frame.push(result)
-        return pc + int(consumed)
+        return pc
     frame.push(_restore_hash(template, 0))
     return pc
 
@@ -64,9 +91,13 @@ def put_string(frame, iseq, pc, opcode):
         op = iseq.code[pc]
         if _borrow_string(frame, op, literal):
             return pc + 1
-        result, consumed = _string_template(literal, chilled, _measure_mid(op))
+        consumer = _consumer_pc(iseq, pc)
+        result, consumed = _string_template(literal, chilled, _measure_mid(iseq.code[consumer]))
+        if consumed:
+            _commit_read(frame, iseq, pc, consumer, result)
+            return consumer + 1
         frame.push(result)
-        return pc + int(consumed)
+        return pc
     frame.push(boot.str_resurrect(literal, chilled))
     return pc
 
@@ -117,12 +148,14 @@ def dup_array(frame, iseq, pc):
 
 
 def _consume_array(frame, iseq, pc, proxy):
-    result, next_pc = _try_array_read(frame, iseq, pc, proxy)
+    consumer = _consumer_pc(iseq, pc)
+    result, next_pc = _try_array_read(frame, iseq, consumer, proxy)
     if result == value.Q_UNDEF:
         result = proxy.materialize(frame)
+        consumer = next_pc = pc
     if proxy.start >= 0:
         _drop(frame, proxy.start)
-    frame.push(result)
+    _commit_read(frame, iseq, pc, consumer, result)
     return next_pc
 
 
@@ -137,7 +170,7 @@ def _try_array_read(frame, iseq, pc, proxy):
         return value.newbool(proxy.count == 0), pc + 1
     if op == insns.OPT_SEND_WITHOUT_BLOCK:
         ci = iseq.callinfos[code[pc + 1]]
-        if ci.simple and ci.argc == 0 and (ci.mid == FIRST or ci.mid == LAST):
+        if ci.simple and not ci.blockarg and ci.argc == 0 and (ci.mid == FIRST or ci.mid == LAST):
             bit = boot.ARRAY_FIRST if ci.mid == FIRST else boot.ARRAY_LAST
             if helpers.projection_allowed(value.C_ARRAY, bit, ci.mid):
                 if proxy.count == 0:
