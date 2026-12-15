@@ -695,7 +695,7 @@ def _method_missing(frame, klass, recv, recv_at, argc, mid, w_block,
     if mm is None or mm.kind != dispatch.KIND_ISEQ:
         return value.Q_UNDEF
     args = [0] * (argc + 1)
-    args[0] = _mid_sym(mid)
+    args[0] = rubycall.sym_value(mid)
     i = 0
     while i < argc:
         args[i + 1] = frame.slots[recv_at + 1 + i]
@@ -710,18 +710,6 @@ def _method_missing(frame, klass, recv, recv_at, argc, mid, w_block,
         if e.w_block is not w_block:
             raise
         return e.value
-
-
-def _mid_sym(mid):
-    v = _cached_sym(mid)
-    return v if v != 0 else rubycall.sym_value(mid)
-
-
-@elidable
-def _cached_sym(mid):
-    # sym_value pins the Symbol, so a mid has one for the process.
-    syms = rubycall.state.syms
-    return syms[mid] if mid < len(syms) else 0
 
 
 def _protected_ok(frame, entry, fcall):
@@ -1158,7 +1146,7 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
     pass_kw = kw_splat or nkw > 0
     if nkw > 0:
         # Resolved first: rb_intern allocates, an RPython list is no GC root.
-        rubycall.rid(mid)
+        rubycall.ensure_rid(mid)
         i = 0
         while i < nkw:
             rubycall.sym_value(kw_names[i])
@@ -1334,7 +1322,7 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
     # Built while the arguments are still on the marked stack.
     pass_kw = kw_splat or nkw > 0
     if nkw > 0:
-        rubycall.rid(mid)
+        rubycall.ensure_rid(mid)
         args = _kw_to_positional(args, kw_names)
     _drop(frame, recv_at)
     if w_block is not None:

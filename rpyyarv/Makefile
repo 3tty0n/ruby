@@ -228,7 +228,7 @@ GCSCRIPTS = benchmark/*.rb test/exceptions.rb test/coverage.rb \
             test/aset.rb test/consts.rb test/arynew.rb test/pairminmax.rb \
             test/host_storage.rb test/literal_proxy.rb test/literal_reads.rb \
             test/local_projection.rb test/multiple_reads.rb test/scalar_reads.rb \
-            test/guard_resume.rb test/host_leaf.rb test/host_calls.rb test/recursion.rb \
+            test/guard_resume.rb test/host_leaf.rb test/host_calls.rb test/pinned_names.rb test/recursion.rb \
             test/intabs.rb test/intbits.rb test/mixins.rb test/floatops.rb \
             test/equality.rb test/nulstr.rb test/opcodes4.rb \
             test/moduledefs.rb test/kwargs.rb test/strops.rb test/splatargs.rb \

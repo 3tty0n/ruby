@@ -6,7 +6,7 @@ from rpyyarv.error import errinfos
 from rpyyarv import symbols
 from rpyyarv import threading
 from rpyyarv import value
-from rpyyarv.rlib import always_inline, dont_look_inside, elidable
+from rpyyarv.rlib import always_inline, dont_look_inside, elidable, isconstant, we_are_jitted
 
 
 class _State(object):
@@ -99,9 +99,42 @@ def _resolve_rid(mid):
     return r
 
 
-@dont_look_inside
+@elidable
+def _pinned_name(mid, as_symbol):
+    # Only successes are stable. RPython treats an exceptional elidable
+    # call as an ordinary call, so the tracer cannot fold a cold miss.
+    table = state.syms if as_symbol else state.rids
+    if mid < len(table):
+        v = table[mid]
+        if v != 0:
+            return v
+    raise KeyError
+
+
+def ensure_rid(mid):
+    """Resolve before packing unrooted arguments, even for dynamic send."""
+    if we_are_jitted() and isconstant(mid):
+        try:
+            _pinned_name(mid, False)
+            return
+        except KeyError:
+            pass
+    rid(mid)
+
+
 def sym_value(mid):
-    """The Symbol for an interned name; ID2SYM of rb_intern, so pinned."""
+    """Reuse pinned host symbols for names known to the tracer."""
+    if we_are_jitted() and isconstant(mid):
+        try:
+            return _pinned_name(mid, True)
+        except KeyError:
+            pass
+    return _resolve_symbol(mid)
+
+
+@dont_look_inside
+def _resolve_symbol(mid):
+    # ID2SYM of rb_intern is pinned for the lifetime of the runtime.
     if mid < len(state.syms):
         v = state.syms[mid]
         if v != 0:
