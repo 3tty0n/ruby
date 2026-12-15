@@ -1,0 +1,144 @@
+#+TITLE: How much Ruby execution should the tracing interpreter own?
+
+* Question and implementation
+
+Compare the same host with and without YJIT at two different boundaries.
+The default build intercepts require and tries to execute each supported
+file. The smaller build translates away the installation of this hook.
+RPyYARV still loads the driver, executes its code and handles callbacks
+into that code. Libraries loaded by the host keep their original methods,
+frames, caches and GC roots. The option does not enable YJIT.
+
+#+begin_src sh
+cd rpyyarv
+make build-jit RPYYARV_TRANSLATION_FLAGS=--no-trace-requires
+cp rpyyarv-jit rpyyarv-driver-jit
+make build-jit
+./rpyyarv-driver-jit --yjit path/to/driver.rb
+RPYYARV_JITPARAM=off ./rpyyarv-driver-jit --yjit path/to/driver.rb
+#+end_src
+
+The policy change in 2ff003f2a8 adds seven lines and deletes two.
+It makes the 207-line requires.py implementation optional on this path.
+In this build rpyyarv_requires.c (3167 generated lines) disappeared.
+GNU size reported text of 8354872 bytes for default and 8307129
+for driver, a reduction of only 0.57%. Both still contain the general
+interpreter and tracing compiler. Generated lines and executable size
+measure different things from maintained source code. No guest opcodes
+or send specializations were added in these three changes.
+
+* Correctness boundary
+
+67730977ca reuses the loader's existing operand stack walk to find a
+direct Thread.new, Thread.start or Thread.fork receiver. The host owns
+the defining file before any closure escapes. A directly affected main
+file takes the whole-script fallback. The regression in test/worker.rb
+keeps the caller in RPyYARV and checks shared locals, self and a constant
+across a join. The previous build raises ThreadError on this test.
+
+The check is conservative about constants named Thread. Dynamic aliases,
+receivers loaded from locals, indirect sends, prebuilt callbacks, and
+stack effects that the walk cannot resolve are outside this guarantee.
+The guard in enter_rpython remains. This is not general thread support.
+The benchmark runner now rejects this particular worker failure even if
+the process exits successfully.
+
+7947d59d41 filters immediate values out of immutable literal pools once,
+then scans a flat list of references. Mutable once caches stay live and
+are read at collection time. Delegating a file or eval unwinds both
+registrations. The host retains responsibility for object lifetime.
+
+* Measurement
+
+[[file:ownership.csv]] follows the [[file:parallel.org]] harness and perf protocol on
+the same ruby-bench revision. Each row uses a fresh process, a fixed
+CPU per workload, at least three warmups and five seconds with adaptive
+settling capped at 60 seconds, then at least five measurements and
+five seconds. Different workloads ran concurrently. Engine order was
+fixed within a workload. Treat small differences as inconclusive.
+Each accepted row reached DONE without the main-file fallback or a
+ThreadError. ITER true is a harness completion marker and does not
+validate every application result.
+
+| CSV engine | Intercepts required Ruby files | RPython JIT | Host YJIT |
+|------------+--------------------------------+-------------+-----------|
+| old        | yes, except reaper control     | on          | off       |
+| new        | yes                            | on          | off       |
+| hy         | yes                            | on          | on        |
+| small      | no                             | on          | off       |
+| smallhy    | no                             | on          | on        |
+| nojit      | no                             | off         | on        |
+| ruby       | standalone CRuby               | absent      | off       |
+| y          | standalone CRuby               | absent      | on        |
+
+The old control uses 9d98e998f8 with RPYYARV_DELEGATE_FILES set to
+connection_pool/reaper.rb to keep the worker alive. New and hy have
+no filename override. All RPyYARV builds use default literal virtualization.
+Elapsed ms and host allocations are per-iteration medians. Peak RSS
+includes startup and perf. The four sampled CPU buckets follow
+[[file:structure.csv]] in [[file:parallel.org]]. The last two columns are subsets
+for _mark_all plus _mark_array and vm_exec_core. These samples cover
+only measured iterations. An unresolved perf map address cannot tell
+us which compiler generated the instructions.
+
+* Separate coverage probe
+
+One warmup plus one measurement with RPYYARV_COVERAGE=1. Counts include
+startup. Root time is cumulative ms in the mark hook over all walks.
+
+| Workload | Old walks / ms | New walks / ms | RPyYARV sends new | RPyYARV sends smallhy |
+|----------+----------------+----------------+-------------------+-----------------------|
+| erubi-rails | 214 / 179.4 | 196 / 88.2 | 21191727 | 20015 |
+| RuboCop | 69 / 26.1 | 69 / 13.2 | 5556674 | 17 |
+| HexaPDF | 77 / 7.7 | 80 / 4.3 | 43849164 | 17 |
+
+HexaPDF retained the same number of loaded and delegated files.
+Its hook previously examined 8386 pool slots. It now visits 2213
+literal roots and 2148 mutable slots. File ownership and collection
+counts can change too, so the table is not an isolated GC speedup.
+The smallhy column excludes work executed internally by the host.
+
+* Interpreting the two JITs
+
+For a reproduction using scripts/bench.rb, force --gem-require so its
+automatic probe cannot change ownership between engines. Use the
+driver build for small. For smallhy an executable wrapper can pass
+--yjit to that same binary. The existing RPYYARV_NO_REQUIRE=1 switch
+can also disable interception at run time in a normal build, but it
+does not remove the hook implementation during translation.
+
+In a separate jit-summary run of smallhy, erubi-rails compiled only
+two loops and no bridges. RuboCop emitted no summary. Neither a
+short elapsed time nor an enabled JIT demonstrates that a workload
+spent significant time in optimized RPython traces. In particular,
+host-loaded library calls do not enter the loader's file counters.
+The nojit comparison changes only RPYYARV_JITPARAM on the same build.
+
+* Results
+
+Geometric means of eight paired ratios, lower is better.
+
+| Numerator / denominator | Iteration time | Peak RSS |
+|-------------------------+----------------+----------|
+| new / old               | 0.963 | 0.969 |
+| new / y                 | 2.028 | 3.504 |
+| hy / y                  | 1.921 | 3.530 |
+| small / ruby            | 1.005 | 1.092 |
+| smallhy / y             | 1.019 | 1.078 |
+| smallhy / nojit         | 1.037 | 0.961 |
+
+The new default improved on the old control overall but regressed on
+erubi-rails and psych-load. The thread policy and root changes were
+measured together. HexaPDF illustrates how the two sources of cost
+differ. Enabling host YJIT in the default configuration reduced
+vm_exec_core from 312 to 5 sampled ms and elapsed time from 3378 to
+2691 ms. Host allocations stayed at 2321884. With smallhy, elapsed
+time fell to 1343 ms and allocations to 1931765. Sampled time in the
+translated executable dropped from 609 ms to less than 1 ms.
+
+The driver configuration tracks the speed of its host. The observed
+3.7% slowdown versus nojit provides no evidence of a net tracing gain.
+Order effects and run-to-run variation remain possible. A useful
+follow-up is a driver containing its own hot application loop with
+the same library boundary, alternating JIT on and off across processes
+and verifying the loop in an optimized trace.
