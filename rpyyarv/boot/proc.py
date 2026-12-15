@@ -6,10 +6,10 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 from rpyyarv import symbols
 from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
                                 BLOCK_HOOK, TRAMP_HOOK, _enter_status,
-                                _leave_status, _leave_status_code,
-                                _enter_argv, _leave_argv, _current_nesting,
+                                _leave_status,
+                                _current_nesting,
                                 _leave_status_code_at,
-                                _enter_status_at, _leave_status_at,
+                                _enter_status_at,
                                 _enter_argv_at, _leave_argv_at,
                                 _failed, _failed_mid, RubyError,
                                 ForeignJump, FOREIGN_TAG)
@@ -98,22 +98,48 @@ YIELD_RAISE = 2
 YIELD_TAG = 3
 
 
+def _pack(nesting, args):
+    """Borrow scratch space until the matching status is consumed.
+    The shim copies these unscanned words before it can re-enter Ruby.
+    """
+    argv = _enter_argv_at(nesting, len(args))
+    i = 0
+    while i < len(args):
+        argv[i] = _v(args[i])
+        i += 1
+    return argv
+
+
+def _begin_call(nesting, args, mid):
+    if len(args) > MAX_ARGC:
+        raise RubyError(symbols.name_of(mid))
+    return _pack(nesting, args)
+
+
+def _finish_call(nesting, argv, state, result, mid):
+    # Release both cells before translating a host exit into an exception.
+    code = _leave_status_code_at(nesting, state)
+    if argv:
+        _leave_argv_at(nesting, argv)
+    if code == FOREIGN_TAG:
+        raise ForeignJump()
+    if code != 0:
+        _failed_mid(mid)
+    return rffi.cast(lltype.Signed, result)
+
+
 def yield_values(args, kw):
-    """Yield to the block of the trampoline frame; (value, state)."""
+    """Yield has its own exit protocol, but shares the nested scratch pools."""
     argc = len(args)
     if argc > MAX_ARGC:
         raise RubyError('yield')
-    argv = _enter_argv(argc)
-    i = 0
-    while i < argc:
-        argv[i] = rffi.cast(VALUE, args[i])
-        i += 1
-    with lltype.scoped_alloc(INTP.TO, 1) as st:
-        st[0] = rffi.cast(rffi.INT, 0)
-        v = rb_yield_values(rffi.cast(rffi.INT, argc), argv,
-                            rffi.cast(rffi.INT, 1 if kw else 0), st)
-        state = rffi.cast(lltype.Signed, st[0])
-    _leave_argv(argv)
+    nesting = _current_nesting()
+    argv = _pack(nesting, args)
+    st = _enter_status_at(nesting)
+    v = rb_yield_values(rffi.cast(rffi.INT, argc), argv,
+                        rffi.cast(rffi.INT, 1 if kw else 0), st)
+    state = _leave_status_code_at(nesting, st)
+    _leave_argv_at(nesting, argv)
     if state == YIELD_RAISE:
         _failed('yield')
     return rffi.cast(lltype.Signed, v), state
@@ -137,111 +163,71 @@ def call0(recv, mid):
         return rffi.cast(lltype.Signed, v)
 
 
-def funcallv(recv, rid, args, mid, public_only=False, blocking=False):
-    """public_only picks rb_funcallv_public, which honours visibility."""
+def _call_flags(public_only, blocking, kw):
     flags = CALL_PUBLIC if public_only else 0
-    return _funcallv(recv, rid, args, mid,
-                     flags | (CALL_BLOCKING if blocking else 0))
+    if blocking:
+        flags |= CALL_BLOCKING
+    if kw:
+        flags |= CALL_KW
+    return flags
 
 
-def funcallv_kw(recv, rid, args, mid, public_only=False):
-    """args[-1] must be a Hash; it reaches the callee as keywords."""
-    if len(args) < 1:
-        raise RubyError(symbols.name_of(mid))
-    return _funcallv(recv, rid, args, mid,
-                     CALL_KW | (CALL_PUBLIC if public_only else 0))
-
-
-def _funcallv(recv, rid, args, mid, flags):
+def funcallv(recv, rid, args, mid, public_only=False, blocking=False, kw=False):
+    """Select the ABI after splat expansion and keyword packing."""
     argc = len(args)
-    if argc > MAX_ARGC:
+    if kw and argc == 0:
         raise RubyError(symbols.name_of(mid))
+    if argc <= 3:
+        return funcalln(recv, rid, args[0] if argc else 0,
+                        args[1] if argc > 1 else 0, args[2] if argc > 2 else 0,
+                        argc, mid, public_only, blocking, kw)
+    flags = _call_flags(public_only, blocking, kw)
     nesting = _current_nesting()
-    argv = _enter_argv_at(nesting, argc)
-    i = 0
-    while i < argc:
-        argv[i] = rffi.cast(VALUE, args[i])
-        i += 1
+    argv = _begin_call(nesting, args, mid)
     state = _enter_status_at(nesting)
-    v = rb_funcallv_id(rffi.cast(VALUE, recv), rffi.cast(VALUE, rid),
-                       rffi.cast(rffi.INT, argc), argv,
+    v = rb_funcallv_id(_v(recv), _v(rid), rffi.cast(rffi.INT, argc), argv,
                        rffi.cast(rffi.INT, flags), state)
-    code = _leave_status_code_at(nesting, state)
-    _leave_argv_at(nesting, argv)
-    if code == FOREIGN_TAG:
-        raise ForeignJump()
-    if code != 0:
-        _failed_mid(mid)
-    return rffi.cast(lltype.Signed, v)
+    return _finish_call(nesting, argv, state, v, mid)
 
 
-def funcalln(recv, rid, a0, a1, a2, argc, mid, public_only=False):
-    """funcallv for argc <= 3, the args passed by value: no argv to fill."""
+def funcalln(recv, rid, a0, a1, a2, argc, mid, public_only=False,
+             blocking=False, kw=False):
+    """Pass up to three words without borrowing an argument buffer."""
+    assert 0 <= argc <= 3
+    flags = _call_flags(public_only, blocking, kw)
     nesting = _current_nesting()
     state = _enter_status_at(nesting)
-    v = rb_funcall3_id(
-        rffi.cast(VALUE, recv), rffi.cast(VALUE, rid),
-        rffi.cast(rffi.INT, argc), rffi.cast(VALUE, a0),
-        rffi.cast(VALUE, a1), rffi.cast(VALUE, a2),
-        rffi.cast(rffi.INT, CALL_PUBLIC if public_only else 0), state)
-    code = _leave_status_code_at(nesting, state)
-    if code == FOREIGN_TAG:
-        raise ForeignJump()
-    if code != 0:
-        _failed_mid(mid)
-    return rffi.cast(lltype.Signed, v)
+    v = rb_funcall3_id(_v(recv), _v(rid), rffi.cast(rffi.INT, argc),
+                       _v(a0), _v(a1), _v(a2), rffi.cast(rffi.INT, flags), state)
+    return _finish_call(nesting, lltype.nullptr(VALUEP.TO), state, v, mid)
 
 
 def call_with_proc(recv, rid, args, proc, mid, kw=False):
     """CRuby runs the Proc itself, so its cref and break/return stay CRuby's."""
     argc = len(args)
-    if argc > MAX_ARGC:
-        raise RubyError(symbols.name_of(mid))
-    argv = _enter_argv(argc)
-    i = 0
-    while i < argc:
-        argv[i] = rffi.cast(VALUE, args[i])
-        i += 1
-    state = _enter_status()
+    nesting = _current_nesting()
+    argv = _begin_call(nesting, args, mid)
+    state = _enter_status_at(nesting)
     v = rb_call_with_proc(_v(recv), _v(rid),
                           rffi.cast(rffi.INT, argc), argv, _v(proc),
                           rffi.cast(rffi.INT, 1 if kw else 0), state)
-    code = _leave_status_code(state)
-    ret = rffi.cast(lltype.Signed, v)
-    _leave_argv(argv)
-    if code == FOREIGN_TAG:
-        raise ForeignJump()
-    if code != 0:
-        _failed_mid(mid)
-    return ret
+    return _finish_call(nesting, argv, state, v, mid)
 
 
 def call_with_block(recv, rid, args, handle, native, native_cref, mid,
                     kw=False):
     """kw: args[-1] is a Hash the callee should see as keywords."""
     argc = len(args)
-    if argc > MAX_ARGC:
-        raise RubyError(symbols.name_of(mid))
-    argv = _enter_argv(argc)
-    i = 0
-    while i < argc:
-        argv[i] = rffi.cast(VALUE, args[i])
-        i += 1
-    state = _enter_status()
+    nesting = _current_nesting()
+    argv = _begin_call(nesting, args, mid)
+    state = _enter_status_at(nesting)
     v = rb_call_with_block(_v(recv), _v(rid),
                            rffi.cast(rffi.INT, argc), argv,
                            rffi.cast(rffi.LONG, handle),
                            rffi.cast(rffi.VOIDP, native),
                            rffi.cast(rffi.VOIDP, native_cref),
                            rffi.cast(rffi.INT, 1 if kw else 0), state)
-    code = _leave_status_code(state)
-    ret = rffi.cast(lltype.Signed, v)
-    _leave_argv(argv)
-    if code == FOREIGN_TAG:
-        raise ForeignJump()
-    if code != 0:
-        _failed_mid(mid)
-    return ret
+    return _finish_call(nesting, argv, state, v, mid)
 
 
 def install_block_callback(fn):
@@ -307,24 +293,14 @@ def as_value(n):
 def call_super_method(m, recv, args, mid, kw=False, proc=0):
     """call_super through the UnboundMethod super_method resolved."""
     argc = len(args)
-    if argc > MAX_ARGC:
-        raise RubyError(symbols.name_of(mid))
-    argv = _enter_argv(argc)
-    i = 0
-    while i < argc:
-        argv[i] = rffi.cast(VALUE, args[i])
-        i += 1
-    state = _enter_status()
+    nesting = _current_nesting()
+    argv = _begin_call(nesting, args, mid)
+    state = _enter_status_at(nesting)
     v = rb_call_super_method(rffi.cast(VALUE, m), rffi.cast(VALUE, recv),
                              rffi.cast(rffi.INT, argc), argv,
                              rffi.cast(rffi.INT, 1 if kw else 0),
                              rffi.cast(VALUE, proc), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    _leave_argv(argv)
-    if failed:
-        _failed_mid(mid)
-    return ret
+    return _finish_call(nesting, argv, state, v, mid)
 
 
 def block_sentinel():

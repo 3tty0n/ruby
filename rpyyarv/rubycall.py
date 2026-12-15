@@ -155,22 +155,31 @@ def _restore_errinfo(prev):
         boot.swap_errinfo(prev)
 
 
-@dont_look_inside
-def call(recv, mid, args, public_only=False):
-    if (mid == REQUIRE or mid == REQUIRE_RELATIVE) and len(args) == 1:
-        v = hooks.require.handle(mid, args[0])
-        if v != NOT_HANDLED:
-            return v
+def _invoke(recv, mid, args, argc, a0, a1, a2, public_only, kw):
+    """Ruby policy for an ordinary host send, independent of argument storage.
+
+    None means the caller supplied scalar words. A keyword hash is already
+    packed and must never be treated as a positional require argument.
+    """
+    first = value.Q_UNDEF
+    if not kw and argc == 1:
+        first = a0 if args is None else args[0]
+        if mid == REQUIRE or mid == REQUIRE_RELATIVE:
+            v = hooks.require.handle(mid, first)
+            if v != NOT_HANDLED:
+                return v
     if debug.coverage.enabled:
-        debug.count_foreign_site(mid, recv,
-                                 args[0] if len(args) == 1 else value.Q_UNDEF)
-    ractor_wait = ((mid == RACTOR_VALUE or mid == RACTOR_TAKE)
-                   and boot.ractor_p(recv))
-    native_wait = ractor_wait and boot.native_ractors_p()
+        debug.count_foreign_site(mid, recv, first, 'kw ' if kw else '')
+    wait = (not kw and (mid == RACTOR_VALUE or mid == RACTOR_TAKE)
+            and boot.ractor_p(recv))
+    native_wait = wait and boot.native_ractors_p()
+    blocking = wait and not native_wait
     prev = _publish_errinfo(mid)
     try:
-        return boot.funcallv(recv, rid(mid), args, mid, public_only,
-                             ractor_wait and not native_wait)
+        if args is None:
+            return boot.funcalln(recv, rid(mid), a0, a1, a2, argc, mid,
+                                 public_only, blocking)
+        return boot.funcallv(recv, rid(mid), args, mid, public_only, blocking, kw)
     finally:
         _restore_errinfo(prev)
         if native_wait:
@@ -178,43 +187,18 @@ def call(recv, mid, args, public_only=False):
 
 
 @dont_look_inside
+def call(recv, mid, args, public_only=False):
+    return _invoke(recv, mid, args, len(args), 0, 0, 0, public_only, False)
+
+
+@dont_look_inside
 def calln(recv, mid, a0, a1, a2, argc, public_only=False):
-    """call for argc <= 3: no args list, so a send allocates nothing."""
-    if (mid == REQUIRE or mid == REQUIRE_RELATIVE) and argc == 1:
-        v = hooks.require.handle(mid, a0)
-        if v != NOT_HANDLED:
-            return v
-    if (mid == RACTOR_VALUE or mid == RACTOR_TAKE) and boot.ractor_p(recv):
-        return call(recv, mid, _args_of(a0, a1, a2, argc), public_only)
-    if debug.coverage.enabled:
-        debug.count_foreign_site(mid, recv, a0 if argc == 1 else value.Q_UNDEF)
-    prev = _publish_errinfo(mid)
-    try:
-        return boot.funcalln(recv, rid(mid), a0, a1, a2, argc, mid,
-                             public_only)
-    finally:
-        _restore_errinfo(prev)
-
-
-def _args_of(a0, a1, a2, argc):
-    if argc == 0:
-        return []
-    if argc == 1:
-        return [a0]
-    if argc == 2:
-        return [a0, a1]
-    return [a0, a1, a2]
+    return _invoke(recv, mid, None, argc, a0, a1, a2, public_only, False)
 
 
 @dont_look_inside
 def call_kw(recv, mid, args, public_only=False):
-    """args[-1] is the keyword Hash, unpacked by RB_PASS_KEYWORDS."""
-    debug.count_foreign_site(mid, recv, value.Q_UNDEF, 'kw ')
-    prev = _publish_errinfo(mid)
-    try:
-        return boot.funcallv_kw(recv, rid(mid), args, mid, public_only)
-    finally:
-        _restore_errinfo(prev)
+    return _invoke(recv, mid, args, len(args), 0, 0, 0, public_only, True)
 
 
 @dont_look_inside

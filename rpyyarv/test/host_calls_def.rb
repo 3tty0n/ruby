@@ -1,0 +1,17 @@
+# Keep these methods on the host even when require interception is on.
+require_relative 'refinements_def'
+using Doubler
+
+class HostCalls
+  def split(*args, **kw)
+    [args, kw]
+  end
+
+  def nested(a, b, c, d)
+    yield(a, b, c, d)
+  end
+
+  def fail_with(*args)
+    raise ArgumentError, args.size.to_s
+  end
+end

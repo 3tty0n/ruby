@@ -13,7 +13,7 @@ from rpyyarv import value
 from rpyyarv.boot import native as natives
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
-from rpyyarv.virtual import short_slots, copy_slots
+from rpyyarv.virtual import make_stack_call, copy_slots
 from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, unroll_safe, we_are_jitted
 
 from rpyyarv.interp.consts_ids import (ARRAY_ENTRY_PRIM, ARRAY_LENGTH_PRIM,
@@ -174,10 +174,10 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
                             w_ci.blockarg)
         if v != value.Q_UNDEF:
             return v
-    # Short calls skip the args list: it is two allocations per foreign send.
-    if w_block is None and argc <= 3 and not debug.state.enabled:
-        ret = _call_short(frame, recv, recv_at, mid, argc,
-                          entry is not None and not fcall)
+    public_only = entry is not None and not fcall
+    if w_block is None and not debug.state.enabled:
+        ret = _host_send(frame, recv, recv_at, mid, argc, public_only)
+        # A Proc of ours cannot raise through libruby's frames; it parked.
         _check_block_error()
         return ret
     args = copy_slots(frame, recv_at + 1, argc)
@@ -192,13 +192,6 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
             if e.w_block is not w_block:
                 raise
             return e.value
-    # Entry survives only as private to a receiverless call (CALL_FCALL).
-    public_only = entry is not None and not fcall
-    if not debug.state.enabled:
-        ret = rubycall.call(recv, mid, args, public_only)
-        # A Proc of ours cannot raise through libruby's frames; it parked.
-        _check_block_error()
-        return ret
     debug.trace_enter(mid, args)
     ret = rubycall.call(recv, mid, args, public_only)
     _check_block_error()
@@ -1490,14 +1483,7 @@ def _opt_send(frame, mid, argc):
         v = _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, False)
         if v != value.Q_UNDEF:
             return v
-    return _call_short(frame, recv, recv_at, mid, argc, False)
-
-
-def _call_short(frame, recv, recv_at, mid, argc, public_only):
-    """Pass up to three VALUEs directly across the host boundary."""
-    a0, a1, a2 = short_slots(frame, recv_at + 1, argc)
-    _drop(frame, recv_at)
-    return rubycall.calln(recv, mid, a0, a1, a2, argc, public_only)
+    return _host_send(frame, recv, recv_at, mid, argc, False)
 
 
 # Bottom import: breaks the cycle. By the time a sibling's
@@ -1511,3 +1497,5 @@ from rpyyarv.interp.blocks import _blockarg, _block_send, _block_send_args, _is_
 from rpyyarv.interp.callbacks import _call_with_block, _check_block_error
 from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp.execute import execute
+
+_host_send = make_stack_call(_drop, rubycall.call, rubycall.calln)

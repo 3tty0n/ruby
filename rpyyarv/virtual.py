@@ -31,6 +31,25 @@ def copy_slots(frame, start, count):
     return items
 
 
+def make_stack_call(drop, call_vector, call_words=None):
+    """Bind a host ABI at translation time. The receiver precedes the args.
+
+    Snapshot operands before releasing the stack range. Neither a frame nor
+    an interior pointer crosses the re-entrant call. The adapter owns the
+    method token, call mode and any rooting needed once the range is gone.
+    """
+    @always_inline
+    def invoke(frame, recv, base, method, count, mode):
+        if call_words is not None and count <= 3:
+            a, b, c = short_slots(frame, base + 1, count)
+            drop(frame, base)
+            return call_words(recv, method, a, b, c, count, mode)
+        args = copy_slots(frame, base + 1, count)
+        drop(frame, base)
+        return call_vector(recv, method, args, mode)
+    return invoke
+
+
 def make_virtual_sequence(storage, new_short=None):
     """Bind new, resurrect, length and at statically, outside the trace."""
     class VirtualSequence(object):
