@@ -1,0 +1,105 @@
+#+TITLE: Reusing resolved host names in meta-traces
+
+* What can survive a host call?
+
+A keyword send needs the host method ID before packing and the keyword
+Symbols both before and after allocating the hash. The earlier code
+looked up the same Symbol twice through an opaque helper. Only
+method_missing had a separate way to fold that lookup.
+
+For a constant internal name, =rubycall._pinned_name= exposes an
+already resolved host ID or a pinned Symbol to RPython. An empty slot
+raises KeyError inside the elidable helper. RPython treats exceptional
+calls as ordinary calls, so a cold miss cannot become a constant zero.
+Resolution stays on the original path while the frame roots the values.
+A dynamic name still goes through the live table. No additional table
+is needed. =ensure_rid= only proves the availability of an ID. The
+host invocation still dispatches the method and can raise or reenter.
+
+This relies on a runtime-wide name table and stable handles. A host
+that can recycle IDs or move symbols needs its own lifetime guarantee
+before using this optimization. Ruby receivers, keyword values, hashes
+and method definitions carry no such guarantee here. The regression
+test alternates string targets and crosses GC.compact in the same loop.
+
+* Measurement
+
+Compare 99b704f620 (base), a695d574ca (final) and
+standalone CRuby 4.0.6 with --disable-gems --yjit (y). Both RPyYARV
+builds intercept require and keep host YJIT disabled. [[file:reuse.csv]]
+uses ruby-bench 09b76c8b0f94c8182080cdae01e95151f0e22dd9 with the
+[[file:keyword_calls.org]] harness. Each workload ran on a fixed CPU, one
+fresh process per engine and pass. The first pass ran base, y, final.
+Rows with rev_ ran final, y, base in a second pass. Workloads ran
+concurrently. Other builds and tests overlapped some measurements.
+Small differences need replication.
+
+Except for RuboCop (60 warmups, 20 measurements), adaptive warmup
+starts with 3 iterations and 5 seconds and has a 60 second time
+limit. Measure at least 5 iterations and 5 seconds. Times are medians.
+Peak RSS covers the whole process including perf. Host allocations
+are the median change in GC.stat(:total_allocated_objects). Tracing
+and backend seconds and trace counts include startup and warmup.
+perf record -e cpu-clock:u -F 799 uses the monotonic clock. Only
+samples between the harness start and end markers contribute to CPU
+ms per iteration. The map bucket depends on perf symbolization.
+The two funcall columns are subsets counting shim self time only.
+
+* Optimized trace
+
+Run [[file:host_calls.rb]] separately with PYPYLOG=jit-log-opt:/tmp/calls.log.
+In the first loop (probe@18), the two copies of the keyword path
+together lose four sym_value calls and two rid calls. Neither helper
+is replaced by a residual _pinned_name call. The number of
+guard_not_forced operations falls from 12 to 8 and total operations
+from 307 to 283. Both call_kw_words sites remain. These are static
+counts in one trace.
+
+* Isolated timing
+
+Alternate order across 24 fresh processes per build pinned to CPU 26.
+Each case warms up for 20000 calls and measures 200000. Median ms follow.
+
+| Arguments | Base | Final |
+|-----------+------+-------|
+| Two positional and one keyword | 60.76 | 57.13 |
+| Splat of three | 46.65 | 47.26 |
+| Three positional | 34.23 | 34.17 |
+| Four positional | 45.20 | 47.08 |
+
+The keyword case fell by 6.0%. The four-argument control increased by
+4.1%, so the sizes of timing changes should be interpreted cautiously.
+
+* Application results
+
+Geometric means across both orders of the per-process medians and
+peak RSS. The ratios are elapsed time ratios. Values above 1 mean
+that the new translation took longer.
+
+| Workload | Base ms | Final ms | YJIT ms | Final/base | Final/YJIT | Final MiB | YJIT MiB |
+|-
+| railsbench | 2305.27 | 2297.15 | 1365.52 | 0.996 | 1.682 | 697.2 | 134.0 |
+| lobsters | 1222.42 | 1242.63 | 663.98 | 1.017 | 1.871 | 1088.5 | 349.8 |
+| shipit | 1975.67 | 1958.89 | 930.76 | 0.992 | 2.105 | 834.2 | 182.6 |
+| rubocop | 322.27 | 321.62 | 102.11 | 0.998 | 3.150 | 758.3 | 131.8 |
+| hexapdf | 3236.69 | 3145.00 | 1223.62 | 0.972 | 2.570 | 938.8 | 325.5 |
+| ruby-lsp | 156.62 | 156.96 | 101.00 | 1.002 | 1.554 | 257.0 | 79.8 |
+| erubi-rails | 1130.42 | 1169.47 | 606.33 | 1.035 | 1.929 | 303.4 | 104.1 |
+| psych-load | 1622.07 | 1662.87 | 1331.56 | 1.025 | 1.249 | 113.6 | 61.7 |
+
+Across workloads the geometric mean time ratio final/base was 1.0043
+(1.0088 and 0.9999 in the two passes). Peak RSS was 0.9831 of base.
+HexaPDF changed direction between passes. Both erubi-rails and
+psych-load took longer in both passes. There is no evidence of an
+overall application speedup. Relative to YJIT, final used 1.9402 times
+the elapsed time, 3.4739 times peak RSS and 1.1486 times the host
+object allocations.
+
+In the first pass, perf attributed 35 of 54762 measured samples to
+pypy_g_sym_value in base and 14 of 55248 to pypy_g__resolve_symbol
+in final. Samples pooled across workloads give greater weight to
+longer measurements. In final rb_rpyyarv_protect had 1028 self
+samples and rb_funcallv had 945. These counts exclude callees and
+do not isolate the cause of the gap. A useful next experiment is to
+measure how often the same dispatch guards are rebuilt across those
+calls and which facts remain valid after Ruby reentry.
