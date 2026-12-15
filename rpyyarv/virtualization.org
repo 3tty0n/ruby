@@ -38,6 +38,31 @@ the receiver. It must decline before mutation if it cannot finish. Ordinary
 Ruby calls get fresh arguments. The separate fused array-send bytecodes
 already specify their consumer and share the same allocation path.
 
+** Reading a template without exposing it
+
+=make_template_consumer(read, restore, miss)= binds two host operations
+at translation time. The caller passes a rooted template, a creation mode
+and an operation. A successful read returns a scalar and consumes the
+operation. On a miss, restore creates one fresh receiver with the original
+mode and leaves the operation pending. The caller owns stack and PC
+updates. No guest class, opcode or C pointer is stored in this adapter.
+The independent vector VM exercises both exits, including mutation after
+a miss.
+
+| Ruby producer | Read without allocating | Fallback |
+|---------------+-------------------------+----------|
+| String, chilled string | length, size, empty? | Resurrect with original chilled flag |
+| Constant hash, empty hash | length, size, empty? | Duplicate template or create empty hash |
+| Array template or stack range | first, last without arguments | Ordinary send on a fresh array |
+
+The measurements for plain materialized receivers and templates use
+the same guards. The host reports which methods retain their basic
+definition on operator refresh. RPyYARV also checks its method registry.
+An owner class alone cannot detect a new body defined on the same class.
+String length counts characters. A nonempty dynamic Hash must still run
+all insertions, including key callbacks and duplicate resolution. Array
+endpoints select existing element references, preserving their identity.
+
 ** Crossing the boundary
 
 There are three outcomes for a borrowed range.
@@ -107,7 +132,7 @@ make build-jit RPYYARV_TRANSLATION_FLAGS=--no-virtual-literals
 PYPYLOG=jit-log-opt:/tmp/eager.log ./rpyyarv-jit benchmark/literal_loop.rb
 make build-jit
 PYPYLOG=jit-log-opt:/tmp/virtual.log ./rpyyarv-jit benchmark/literal_loop.rb
-make stresscompactcheck GCSCRIPTS="test/literal_proxy.rb test/pairminmax.rb test/strwire.rb"
+make stresscompactcheck GCSCRIPTS="test/literal_reads.rb test/literal_proxy.rb test/pairminmax.rb test/strwire.rb"
 #+end_src
 
 The switch leaves ordinary JIT compilation, existing fused bytecodes and

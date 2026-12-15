@@ -721,11 +721,14 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.NEWHASH:
             n = code[pc]
             pc += 1
-            frame.push(_newhash(frame, n))
+            if n == 0:
+                pc = literals.put_hash(frame, iseq, pc, 0)
+            else:
+                frame.push(_newhash(frame, n))
         elif opcode == insns.DUPHASH:
             idx = code[pc]
             pc += 1
-            frame.push(rubycall.hash_resurrect(iseq.consts[idx]))
+            pc = literals.put_hash(frame, iseq, pc, iseq.consts[idx])
         elif opcode == insns.SPLATARRAY:
             idx = code[pc]
             pc += 1

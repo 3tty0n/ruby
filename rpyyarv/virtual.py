@@ -79,3 +79,19 @@ def make_virtual_sequence(storage, new_short=None):
             return VirtualSequence.allocate(frame, self.start, self.count)
 
     return VirtualSequence
+
+
+def make_template_consumer(read, restore, miss):
+    """Bind a pure projection and a fresh allocation fallback.
+
+    A miss must be side-effect free. Only a successful read consumes the
+    following instruction. The template stays rooted by the caller.
+    """
+    @always_inline
+    def consume(template, mode, operation):
+        result = read(template, operation)
+        if result != miss:
+            return result, True
+        return restore(template, mode), False
+
+    return consume

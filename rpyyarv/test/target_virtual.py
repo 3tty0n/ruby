@@ -2,7 +2,7 @@
 from __future__ import print_function
 
 from rpyyarv.rlib import JitDriver, dont_look_inside
-from rpyyarv.virtual import make_virtual_sequence
+from rpyyarv.virtual import make_virtual_sequence, make_template_consumer
 
 
 class VectorHeap(object):
@@ -99,6 +99,20 @@ scalar_heap = ScalarHeap()
 ScalarVector = make_virtual_sequence(scalar_heap, scalar_heap.new_short)
 
 
+def read_vector(handle, op):
+    if op == FIRST:
+        return heap.at(handle, 0)
+    return -1
+
+
+def restore_vector(handle, mode):
+    assert mode == 42
+    return heap.resurrect(handle)
+
+
+consume_template = make_template_consumer(read_vector, restore_vector, -1)
+
+
 def check_materialization():
     frame = Frame()
     for count in range(6):
@@ -112,6 +126,14 @@ def check_materialization():
             frame.slots[1] = 0
         assert scalar_heap.vectors[handle] == expected
     assert scalar_heap.calls == 4
+
+    before = len(heap.vectors)
+    item, consumed = consume_template(0, 42, FIRST)
+    assert consumed and item == 7 and len(heap.vectors) == before
+    handle, consumed = consume_template(0, 42, EXPORT)
+    assert not consumed and len(heap.vectors) == before + 1
+    heap.vectors[handle][0] = 42
+    assert heap.at(0, 0) == 7
 
 
 def entry_point(argv):

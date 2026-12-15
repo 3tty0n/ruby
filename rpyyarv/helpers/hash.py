@@ -7,6 +7,16 @@ from rpyyarv.helpers.core import *
 from rpyyarv.helpers.core import _core_op, _owned_by_core
 
 
+def hash_measure(recv, mid):
+    """Plain receiver, template, or zero for an unallocated empty hash."""
+    if not measure_allowed(value.C_HASH, boot.HASH_MEASURE, mid):
+        return value.Q_UNDEF
+    n = 0 if recv == 0 else boot.hash_size(recv)
+    if mid == EMPTY_P:
+        return value.newbool(n == 0)
+    return value.int2fix(n)
+
+
 def _hash_key_cannot_reenter(key):
     """Immediates and plain Strings hash in C: no Ruby, so no rb_protect."""
     return value.is_immediate(key) or value.is_plain_string(key)

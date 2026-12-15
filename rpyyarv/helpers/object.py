@@ -12,12 +12,12 @@ from rpyyarv.helpers.core import (_ary_op, _core_op, _cruby_owns, _dbl,
 from rpyyarv.helpers.array import (_ary_eq_false, ary_flatten_bang,
                                    ary_hash_freeze, ary_pop, ary_shift,
                                    ary_sub_length)
-from rpyyarv.helpers.hash import hash_aref, hash_aset, hash_keys
+from rpyyarv.helpers.hash import hash_aref, hash_aset, hash_keys, hash_measure
 from rpyyarv.helpers.numeric import (flt_to_i, flt_uminus, int_abs,
                                      int_bitref, int_to_s, int_uminus, to_f)
 from rpyyarv.helpers.string import (_str_eq, ss_zero, str_ascii_only_p,
                                     str_bytesize, str_case, str_dup,
-                                    str_length, str_to_s, str_uminus)
+                                    string_measure, str_to_s, str_uminus)
 from rpyyarv.helpers.symbol import _sym_eq, sym_name, sym_to_s
 
 
@@ -295,7 +295,7 @@ def zero_arg(recv, mid):
         v = ary_sub_length(recv, mid)
         if v != value.Q_UNDEF:
             return v
-        return str_length(recv, mid)
+        return _measure(recv, mid)
     if mid == BYTESIZE:
         return str_bytesize(recv)
     if mid == ASCII_ONLY_P:
@@ -339,28 +339,30 @@ def aset(recv, idx, val):
     return value.Q_UNDEF
 
 
+def _measure(recv, mid):
+    if value.is_plain_string(recv):
+        return string_measure(recv, mid)
+    if value.is_plain_hash(recv):
+        return hash_measure(recv, mid)
+    return value.Q_UNDEF
+
+
 def length(recv):
     if value.is_plain_array(recv) and _ary_op(B_ARY_LENGTH):
         return value.int2fix(value.ary_len(recv))
-    return value.Q_UNDEF
+    return _measure(recv, LENGTH)
 
 
 def size(recv):
     if value.is_plain_array(recv) and _ary_op(B_ARY_SIZE):
         return value.int2fix(value.ary_len(recv))
-    return value.Q_UNDEF
+    return _measure(recv, SIZE)
 
 
 def empty_p(recv):
     if value.is_plain_array(recv) and _ary_op(B_ARY_EMPTY_P):
         return value.newbool(value.ary_len(recv) == 0)
-    if value.is_immediate(recv):
-        return value.Q_UNDEF
-    if boot.is_hash(recv) and _owned_by_core(recv, value.C_HASH, EMPTY_P):
-        return boot.hash_empty_p(recv)
-    if boot.is_string(recv) and _owned_by_core(recv, value.C_STRING, EMPTY_P):
-        return boot.str_empty_p(recv)
-    return value.Q_UNDEF
+    return _measure(recv, EMPTY_P)
 
 
 def nil_p(recv):

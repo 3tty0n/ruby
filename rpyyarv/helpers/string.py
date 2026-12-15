@@ -166,12 +166,12 @@ def str_index(recv, arg):
     return boot.str_index_of(recv, arg)
 
 
-def str_length(recv, mid):
-    """String#length/#size: character count, byte count for a 7-bit string."""
-    if value.is_immediate(recv) or not boot.is_string(recv):
+def string_measure(recv, mid):
+    """Plain receiver or literal template. Count characters, not bytes."""
+    if not measure_allowed(value.C_STRING, boot.STRING_MEASURE, mid):
         return value.Q_UNDEF
-    if not _owned_by_core(recv, value.C_STRING, mid):
-        return value.Q_UNDEF
+    if mid == EMPTY_P:
+        return boot.str_empty_p(recv)
     return boot.str_length(recv)
 
 

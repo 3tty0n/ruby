@@ -290,3 +290,23 @@ def run_node():
 
 def cleanup(status):
     return rffi.cast(lltype.Signed, rb_cleanup(rffi.cast(rffi.INT, status)))
+
+
+# Keep the projection guards separate from the full 64-bit operator mask.
+_projections = []
+
+
+def _watch(klass, names):
+    start = len(_projections)
+    for name in names:
+        _projections.append('(rb_method_basic_definition_p(rb_c%s, rb_intern("%s")) << %d)'
+                            % (klass, name, len(_projections)))
+    return start
+
+
+_measurements = ['length', 'size', 'empty?']
+STRING_MEASURE = _watch('String', _measurements)
+HASH_MEASURE = _watch('Hash', _measurements)
+ARRAY_FIRST = _watch('Array', ['first'])
+ARRAY_LAST = _watch('Array', ['last'])
+projection_mask = shim('projection_mask', '', 'int', ' | '.join(_projections))

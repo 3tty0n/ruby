@@ -184,11 +184,12 @@ _FLT_AS_INT = [B_INT_PLUS, B_INT_MINUS, B_INT_MULT, B_INT_DIV, B_INT_LT,
 
 class _Bops(object):
     # Quasi-immutable: refresh() invalidates the guard a fast path folded in.
-    _immutable_fields_ = ['mask?', 'disabled?']
+    _immutable_fields_ = ['mask?', 'disabled?', 'projections?']
 
     def __init__(self):
         # Every bit set until refresh(): no fast path before CRuby is asked.
         self.mask = -1
+        self.projections = 0
         # RPYYARV_FAST_PATHS=0 keeps that state, disabling every opt_* path.
         self.disabled = False
 
@@ -223,7 +224,26 @@ def refresh():
     # Written only on a change: a same-value write still kills every trace.
     if not bops.disabled and mask != bops.mask:
         bops.mask = mask
+    projections = 0 if bops.disabled else boot.projection_mask()
+    if projections != bops.projections:
+        bops.projections = projections
     return True
+
+
+def projection_allowed(klass_i, bit, mid):
+    return ((bops.projections & (1 << bit)) != 0 and
+            dispatch.lookup_core(value.core_class(klass_i), mid) is None)
+
+
+def measure_allowed(klass, base, mid):
+    # Offsets match the shared measurement list in boot.vm.
+    if mid == LENGTH:
+        return projection_allowed(klass, base, mid)
+    if mid == SIZE:
+        return projection_allowed(klass, base + 1, mid)
+    if mid == EMPTY_P:
+        return projection_allowed(klass, base + 2, mid)
+    return False
 
 
 def _cruby_owns(bit):

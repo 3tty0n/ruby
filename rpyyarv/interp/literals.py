@@ -10,9 +10,9 @@ from rpyyarv import boot, debug, dispatch, gcroots, helpers, insns, optable
 from rpyyarv import rubycall, translation, value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.host import arrays
-from rpyyarv.virtual import make_virtual_sequence
+from rpyyarv.virtual import make_virtual_sequence, make_template_consumer
 from rpyyarv.rlib import we_are_jitted
-from rpyyarv.interp.consts_ids import BUFFER
+from rpyyarv.interp.consts_ids import BUFFER, FIRST, LAST
 from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp.sends import _opt_send, send_owners
 
@@ -25,12 +25,49 @@ def _can_fuse():
     return translation.VIRTUAL_LITERALS and we_are_jitted() and not debug.state.enabled
 
 
+def _measure_mid(op):
+    if op == insns.OPT_LENGTH:
+        return helpers.LENGTH
+    if op == insns.OPT_SIZE:
+        return helpers.SIZE
+    if op == insns.OPT_EMPTY_P:
+        return helpers.EMPTY_P
+    return -1
+
+
+def _restore_hash(template, mode):
+    if template == 0:
+        return rubycall.hash_new(0)
+    return rubycall.hash_resurrect(template)
+
+
+_string_template = make_template_consumer(helpers.string_measure, boot.str_resurrect,
+                                          value.Q_UNDEF)
+_hash_template = make_template_consumer(helpers.hash_measure, _restore_hash,
+                                        value.Q_UNDEF)
+
+
+def put_hash(frame, iseq, pc, template):
+    if _can_fuse():
+        result, consumed = _hash_template(template, 0, _measure_mid(iseq.code[pc]))
+        frame.push(result)
+        return pc + int(consumed)
+    frame.push(_restore_hash(template, 0))
+    return pc
+
+
 def put_string(frame, iseq, pc, opcode):
     literal = iseq.consts[iseq.code[pc]]
     pc += 1
-    if _can_fuse() and _borrow_string(frame, iseq.code[pc], literal):
-        return pc + 1
-    frame.push(boot.str_resurrect(literal, int(opcode == insns.PUTCHILLEDSTRING)))
+    chilled = int(opcode == insns.PUTCHILLEDSTRING)
+    if _can_fuse():
+        op = iseq.code[pc]
+        if _borrow_string(frame, op, literal):
+            return pc + 1
+        result, consumed = _string_template(literal, chilled, _measure_mid(op))
+        frame.push(result)
+        return pc + int(consumed)
+    frame.push(boot.str_resurrect(literal, chilled))
     return pc
 
 
@@ -98,6 +135,15 @@ def _try_array_read(frame, iseq, pc, proxy):
         return value.int2fix(proxy.count), pc + 1
     if op == insns.OPT_EMPTY_P and helpers._ary_op(helpers.B_ARY_EMPTY_P):
         return value.newbool(proxy.count == 0), pc + 1
+    if op == insns.OPT_SEND_WITHOUT_BLOCK:
+        ci = iseq.callinfos[code[pc + 1]]
+        if ci.simple and ci.argc == 0 and (ci.mid == FIRST or ci.mid == LAST):
+            bit = boot.ARRAY_FIRST if ci.mid == FIRST else boot.ARRAY_LAST
+            if helpers.projection_allowed(value.C_ARRAY, bit, ci.mid):
+                if proxy.count == 0:
+                    return value.Q_NIL, pc + 2
+                index = 0 if ci.mid == FIRST else proxy.count - 1
+                return proxy.at(frame, index), pc + 2
     if (op == insns.PUTOBJECT or op == insns.GETLOCAL) and pc + 2 < len(code) \
             and code[pc + 2] == insns.OPT_AREF:
         operand = code[pc + 1]
