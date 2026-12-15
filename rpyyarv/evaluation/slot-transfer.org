@@ -82,3 +82,10 @@ while HexaPDF took 3.8% more time. Rubocop regressed from 342.15 to
 414.7 ms. A separate sequential repeat on the same CPU in reverse order
 also showed a regression (362.22 ms after, 311.16 ms before). The cause
 remains unresolved. The CSV retains the original run for all workloads.
+
+** Comparability correction
+
+A later stderr audit found background ThreadError in the after logs
+for activerecord, railsbench, lobsters and shipit despite DONE. Treat
+these rows and the all-workload ratios as provisional. See
+[[file:materialization.org]] for the allocation comparison.
