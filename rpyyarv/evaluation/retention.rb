@@ -140,7 +140,15 @@ module Retention
     'gc roots: classes (\d+), const pools (\d+) \((\d+) values\), ' \
     'pinned (\d+), held (\d+), forever (\d+)')
 
+  COMPACT_INVENTORY = Regexp.new(
+    'gc roots: classes (\d+), literal roots (\d+), once caches (\d+) \((\d+) values\), ' \
+    'pinned (\d+), held (\d+), forever (\d+)')
+
   def inventory(text)
+    if (m = COMPACT_INVENTORY.match(text.to_s))
+      return { classes: m[1], literal_roots: m[2], once_caches: m[3],
+               once_values: m[4], pinned: m[5], held: m[6], forever: m[7] }
+    end
     m = INVENTORY.match(text.to_s)
     return {} unless m
 

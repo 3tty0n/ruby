@@ -13,7 +13,8 @@ from rpyyarv.rlib import clock_ns, dont_look_inside, gc_mark_state
 class Registry(object):
     def __init__(self):
         self.top = jit.vref_None    # vref of the innermost live Frame
-        self.consts = []        # every loaded ISeq's constant pool
+        self.literals = []      # non-immediate roots from immutable pools
+        self.consts = []        # mutable once caches
         self.pinned = []        # VALUEs built during load, before their pool
         self.classes = []       # classes RPyYARV defined, keys of the registry
         # The same as a set, with the singleton classes the shim holds weakly.
@@ -66,18 +67,28 @@ def seen_class(v):
     return v in state.class_seen
 
 
-def register_consts(consts):
+def register_literals(consts):
+    # Pool slots never change. Flatten only the references CRuby must pin.
+    for v in consts:
+        if not value.is_immediate(v):
+            state.literals.append(v)
+
+
+def register_cache(consts):
     if len(consts) > 0:
         state.consts.append(consts)
 
 
 def consts_mark():
     """Where a file's pools start, so a delegated file can drop its own."""
-    return len(state.consts)
+    return len(state.consts), len(state.literals)
 
 
-def consts_rollback(n):
+def consts_rollback(mark):
     """A delegated file leaves no live ISeq: its pools are dead weight."""
+    n, roots = mark
+    while len(state.literals) > roots:
+        state.literals.pop()
     while len(state.consts) > n:
         state.consts.pop()
 
@@ -337,6 +348,11 @@ def _mark_all():
         if not value.is_immediate(v):
             _mark(v, 'errinfo')
         k += 1
+    literals = state.literals
+    i = 0
+    while i < len(literals):
+        _mark(literals[i], 'consts')
+        i += 1
     pools = state.consts
     i = 0
     while i < len(pools):
@@ -392,9 +408,9 @@ def root_inventory():
     cached = 0
     if state.const_cache is not None:
         cached = len(state.const_cache.entries) - state.const_cache.dead
-    return ('classes %d, const pools %d (%d values), pinned %d, held %d, '
+    return ('classes %d, literal roots %d, once caches %d (%d values), pinned %d, held %d, '
             'forever %d, bmethods %d, const cache %d, weak classes %d'
-            % (len(state.classes), len(state.consts), pools,
+            % (len(state.classes), len(state.literals), len(state.consts), pools,
                len(state.pinned), len(state.held), len(state.forever),
                len(state.bmethods), cached,
                len(state.class_seen) - len(state.classes)))

@@ -284,9 +284,9 @@ class Loader(object):
         if raw.forwardable:
             # The `...` rest carries keywords the ruby2_keywords way.
             w_iseq.r2k = True
-        gcroots.register_consts(consts)
+        gcroots.register_literals(consts)
         # The `once` cache lives here; the mark hook walks the list.
-        gcroots.register_consts(w_iseq.once_cache)
+        gcroots.register_cache(w_iseq.once_cache)
         return w_iseq
 
     # ISeq types a non-local return may name (vm_insnhelper.c:1893).
