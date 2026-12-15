@@ -4,6 +4,7 @@ from __future__ import absolute_import
 from rpython.rtyper.lltypesystem import lltype, rffi
 
 from rpyyarv import symbols
+from rpyyarv.rlib import always_inline
 from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
                                 BLOCK_HOOK, TRAMP_HOOK, _enter_status,
                                 _leave_status,
@@ -116,6 +117,7 @@ def _begin_call(nesting, args, mid):
     return _pack(nesting, args)
 
 
+@always_inline
 def _finish_call(nesting, argv, state, result, mid):
     # Release both cells before translating a host exit into an exception.
     code = _leave_status_code_at(nesting, state)

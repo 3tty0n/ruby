@@ -7,6 +7,21 @@ raise unless host.split(1, 2, 3, 4) == [[1, 2, 3, 4], {}]
 raise unless host.split(x: 1) == [[], {x: 1}]
 raise unless host.split(1, 2, x: 3) == [[1, 2], {x: 3}]
 raise unless host.split(1, 2, 3, x: 4) == [[1, 2, 3], {x: 4}]
+# Pack several live keywords into one stack slot. Include the first
+# vector arity and the empty double-splat (a positional call).
+item = Object.new
+opts = {x: item, y: false, z: nil}
+raise unless host.split(x: item, y: false, z: nil) == [[], opts]
+raise unless host.split(1, 2, x: item, y: false, z: nil) == [[1, 2], opts]
+raise unless host.split(1, 2, 3, x: item, y: false, z: nil) == [[1, 2, 3], opts]
+raise unless host.split(1, 2, **opts) == [[1, 2], opts]
+raise unless host.split(1, 2, **{}) == [[1, 2], {}]
+relayed = host.relay(1, 2, x: item, y: false, z: nil) do |args, kw|
+  GC.start
+  host.split(*args, **kw)
+end
+raise unless relayed == [[1, 2], opts]
+
 (0..5).each do |n|
   args = Array.new(n, 'word')
   raise unless host.split(*args) == [args, {}]

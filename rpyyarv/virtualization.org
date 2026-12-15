@@ -152,6 +152,14 @@ There are three separate decisions on a plain send.
    words and a count. Unused words are zero. The adapter passes the
    method token and mode through unchanged. Neither entry receives a
    frame or an interior pointer.
+
+   Named keywords can use the same adapter. Keep their values on the
+   marked operand stack until the host hash owns every value. Put that
+   hash in the first keyword slot and reduce the argument count to
+   positional count plus one. The adapter reads this logical range and
+   drops the entire original range. A block still requires a vector.
+   An expanded double splat already has its hash. An empty double splat
+   selects the positional entry. No hash is cached between calls.
 2. =rubycall._invoke= handles Ruby rules for ordinary sends. A require
    hook can consume a positional argument. A keyword hash remains a
    keyword hash. A raise can borrow the active rescue exception.

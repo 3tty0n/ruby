@@ -7,6 +7,10 @@ class HostCalls
     [args, kw]
   end
 
+  def relay(*args, **kw)
+    yield(args, kw)
+  end
+
   def nested(a, b, c, d)
     yield(a, b, c, d)
   end

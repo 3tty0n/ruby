@@ -6,7 +6,7 @@ from rpyyarv.error import errinfos
 from rpyyarv import symbols
 from rpyyarv import threading
 from rpyyarv import value
-from rpyyarv.rlib import dont_look_inside, elidable
+from rpyyarv.rlib import always_inline, dont_look_inside, elidable
 
 
 class _State(object):
@@ -155,6 +155,7 @@ def _restore_errinfo(prev):
         boot.swap_errinfo(prev)
 
 
+@always_inline
 def _invoke(recv, mid, args, argc, a0, a1, a2, public_only, kw):
     """Ruby policy for an ordinary host send, independent of argument storage.
 
@@ -178,7 +179,7 @@ def _invoke(recv, mid, args, argc, a0, a1, a2, public_only, kw):
     try:
         if args is None:
             return boot.funcalln(recv, rid(mid), a0, a1, a2, argc, mid,
-                                 public_only, blocking)
+                                 public_only, blocking, kw)
         return boot.funcallv(recv, rid(mid), args, mid, public_only, blocking, kw)
     finally:
         _restore_errinfo(prev)
@@ -194,6 +195,12 @@ def call(recv, mid, args, public_only=False):
 @dont_look_inside
 def calln(recv, mid, a0, a1, a2, argc, public_only=False):
     return _invoke(recv, mid, None, argc, a0, a1, a2, public_only, False)
+
+
+@dont_look_inside
+def call_kw_words(recv, mid, a0, a1, a2, argc, public_only):
+    assert argc > 0
+    return _invoke(recv, mid, None, argc, a0, a1, a2, public_only, True)
 
 
 @dont_look_inside

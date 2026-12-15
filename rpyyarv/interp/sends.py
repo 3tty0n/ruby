@@ -1155,11 +1155,6 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
     # Restated so the codewriter sees every stack index as non-negative.
     assert base >= 0
     assert n >= 0
-    args = []
-    i = 0
-    while i < n:
-        args.append(frame.slots[base + i])
-        i += 1
     pass_kw = kw_splat or nkw > 0
     if nkw > 0:
         # Resolved first: rb_intern allocates, an RPython list is no GC root.
@@ -1174,10 +1169,22 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
             rubycall.hash_aset(h, rubycall.sym_value(kw_names[i]),
                                frame.slots[base + n + i])
             i += 1
-        args.append(h)
+        # All keyword values are now reachable through the hash. Reuse
+        # their first slot so a short send needs no intermediate list.
+        frame.slots[base + n] = h
+        argc = n + 1
+    if w_block is None:
+        public_only = entry is not None and not fcall
+        if pass_kw:
+            ret = _host_send_kw(frame, recv, recv_at, mid, argc, public_only)
+        else:
+            ret = _host_send(frame, recv, recv_at, mid, argc, public_only)
+        _check_block_error()
+        return ret
+    args = copy_slots(frame, base, argc)
     _drop(frame, recv_at)
     # Struct.new(..., keyword_init: true) still module_execs its block.
-    if w_block is not None and entry is None and not w_ci.blockarg \
+    if entry is None and not w_ci.blockarg \
             and w_block.kind == block_mod.KIND_ISEQ \
             and _makes_class(recv, mid):
         if pass_kw:
@@ -1185,23 +1192,15 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
         else:
             made = rubycall.call(recv, mid, args)
         return _exec_on_made(frame, made, w_block)
-    if w_block is not None:
-        if w_ci.blockarg:
-            return _call_with_block(recv, mid, args, w_block, pass_kw)
-        try:
-            return _call_with_block(recv, mid, args, w_block, pass_kw)
-        except block_mod.BlockBreak, e:
-            # Only the send the block was written at catches it.
-            if e.w_block is not w_block:
-                raise
-            return e.value
-    public_only = entry is not None and not fcall
-    if pass_kw:
-        ret = rubycall.call_kw(recv, mid, args, public_only)
-    else:
-        ret = rubycall.call(recv, mid, args, public_only)
-    _check_block_error()
-    return ret
+    if w_ci.blockarg:
+        return _call_with_block(recv, mid, args, w_block, pass_kw)
+    try:
+        return _call_with_block(recv, mid, args, w_block, pass_kw)
+    except block_mod.BlockBreak, e:
+        # Only the send the block was written at catches it.
+        if e.w_block is not w_block:
+            raise
+        return e.value
 
 
 @dont_look_inside
@@ -1499,3 +1498,4 @@ from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp.execute import execute
 
 _host_send = make_stack_call(_drop, rubycall.call, rubycall.calln)
+_host_send_kw = make_stack_call(_drop, rubycall.call_kw, rubycall.call_kw_words)
