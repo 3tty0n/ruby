@@ -1,0 +1,74 @@
+#+TITLE: Delaying materialization, reducing delegation and trimming guard state
+
+Compare d0fb92c636 (before) with 239f360a01 (after) including 27bfc4b01a
+and c754b17359. The scalar, leaf and resume variants apply only the
+respective runtime change to the baseline.
+
+* Isolating the mechanisms
+
+Medians in milliseconds across eight fresh processes per engine on CPU 27,
+alternating engine order. Run [[file:materialization.rb]] with the mode as
+argument (one million measured iterations), or [[file:guard_resume.rb]]
+(ten million). Counts include measurement overhead on the host heap.
+
+| Mode | Before | After | YJIT | Host objects before | After |
+|------+--------+-------+------+---------------------+-------|
+| arithmetic | 35.43 | 4.76 | 76.23 | 1000001 | 2 |
+| multiple | 3.58 | 3.57 | 83.64 | 2 | 2 |
+| stored | 39.76 | 39.75 | 74.33 | 1000002 | 1000002 |
+| guard | 27.17 | 27.15 | 345.43 | | |
+
+Scalar alone took 4.78 ms and allocated two objects in arithmetic.
+The optimized trace lost both rpyyarv_ary_new_short calls. ReadPlan
+can carry temporary scalar results through guarded integer arithmetic
+and local stores. Escaping via stored still requires a host object.
+
+Resume alone took 27.16 ms in guard. In separate PYPYLOG=jit-log-opt
+runs the first six guard_false argument counts changed from
+21/20/18/20/20/21 to 21/6/4/6/6/21 with either resume or after.
+The checksum remained 10058590. Smaller exit metadata gave no measurable
+throughput gain in this loop. Only inactive operand slots in small
+frames are cleared during tracing.
+
+* ruby-bench
+
+[[file:parallel.csv]] uses ruby-bench 09b76c8b0f94c8182080cdae01e95151f0e22dd9,
+CRuby 4.0.6 with --disable-gems --yjit and translated RPyYARV JIT.
+One fresh process per row, pinned by workload. Different workloads
+ran concurrently, so contention and JIT warmup can affect comparisons.
+The harness waits for at least three iterations and five seconds,
+then stabilization or a 60 second warmup limit. Measure at least
+five iterations and five seconds. Report median iteration time and
+median change in GC.stat(:total_allocated_objects). Peak RSS from
+GNU time includes startup, warmup and the perf wrapper.
+
+perf record -e cpu-clock:u -F 799 --clockid mono samples are filtered
+to the measurement interval. Percentages are self samples and can
+overlap. resume_family includes symbols matching ResumeData,
+resume_in_blackhole, _get_list_of_values, handle_fail or
+blackhole_from_resumedata. This approximates reconstruction activity.
+ThreadError rows reached DONE but are provisional and excluded from
+performance conclusions.
+
+* Attribution
+
+In a separate HexaPDF coverage run (one warmup and one measured
+iteration), host sends fell from 3517537 to 3079777 with the total
+number of sends unchanged. TextFragment#width fell from 289672
+to 144836 and #valign (previously 292924) left the reported top
+sites. The rb_funcallv share fell from 1.77% to 1.35% and vm_exec_core
+from 10.65% to 10.16%. Host allocations were unchanged. The combined
+build took 3.7% longer and peak RSS rose from 862 to 1154 MiB.
+Reducing calls alone did not reduce overall cost.
+
+RuboCop resume-family samples went from 6.96% to 7.06% (resume alone
+7.70%). RPython dictionary lookup rose from 4.49% to 5.49%. The
+smaller synthetic guard snapshots did not eliminate either cost.
+
+The leaf-only HexaPDF result was 3104.14 ms and 959 MiB. This small
+time difference from baseline is inconclusive. A repeat with reversed
+engine order on two workloads reproduced the direction of the
+regressions. RuboCop took 350.45 ms after versus 313.86 ms before,
+and erubi-rails took 1180.51 versus 1135.84 ms. These repeats are
+separate from the CSV. Treat the combined changes as experimental.
+YJIT remains faster on every application measured.

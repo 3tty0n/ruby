@@ -147,6 +147,33 @@ and on trace exits. A trace may already remove the list. The host still
 owns any observable allocation, method dispatch and exceptions. In
 particular this does not remove the cost of =rb_funcallv= itself.
 
+** Reusing a result from a materialized receiver
+
+A host-owned method may return a value without observing anything
+except a literal or one field. Keep this decision in =boot/native.py=.
+The send site asks the adapter for a result and performs ordinary
+dispatch on a miss. The cache stores a method ID, and the adapter
+checks the current definition and tracing hooks before reading. It
+never caches an ivar value. For a memoizing branch only a truthy hit
+can skip execution. The host runs the other arm including its writes.
+
+A second runtime would need its own method validity and observation
+checks. The portable part is the contract that a miss has performed
+no guest-visible work. Neither the Ruby bytecode patterns nor its
+visibility rules belong in ReadPlan.
+
+** Recovering a frame on exit
+
+The operand stack has a separate liveness boundary. When tracing a
+small frame, =Frame.trim_resume_stack= guards the stack height and
+clears only the inactive suffix up to the local variable area.
+The tracer can represent these entries by constants on side exits.
+Any runtime sharing this technique must prove that its exception
+and re-entry paths cannot read retired operands. This does not
+authorize dropping live references to a borrowed object.
+
+See [[file:evaluation/parallel.org]] for mechanism and application measurements.
+
 * Conditions for reuse
 
 - Bind a storage adapter with =make_virtual_sequence= before translation.
