@@ -75,6 +75,24 @@ class Loader(object):
         self.program = program
         self.w_iseqs = {}           # program index -> W_ISeq
         self.reasons = []           # one per ISeq the loader gave up on
+        # A `super` anywhere in the file: under a refinement scope its
+        # lookup would need CRuby's refinement-aware super, which RPyYARV's
+        # does not do, so such a file keeps going to CRuby whole.
+        self.has_super = False
+        # Calls that need CRuby's own cref: Refinement#import_methods copies
+        # Ruby-code methods only (a def RPyYARV ran is a C trampoline), and
+        # Kernel#eval compiles against the nearest CRuby Ruby-level frame.
+        self.cref_call = ''
+        for raw in program.iseqs:
+            for insn in raw.insns:
+                if insn.name == 'invokesuper' or \
+                        insn.name == 'invokesuperforward':
+                    self.has_super = True
+                for operand in insn.operands:
+                    if operand.kind == rawiseq.OP_CALL and \
+                            (operand.strval == 'import_methods' or
+                             operand.strval == 'eval'):
+                        self.cref_call = operand.strval
 
     def load(self):
         try:
@@ -688,10 +706,7 @@ class Loader(object):
                             % (insns.NAMES[op], raw.name, operand.describe()))
         if operand.intval == 1 and (operand.strval == 'refine'
                                     or operand.strval == 'using'):
-            # Refinements are lexical; RPyYARV's dispatch never consults them.
-            raise UnsupportedOperation(
-                "the call to '%s' needs CRuby's lexical refinements"
-                % operand.strval)
+            self.check_refinement_call(operand, op, raw)
         flags = operand.flag
         argc_extra = 0
         if flags & optable.CALL_FLAG_FORWARDING:
@@ -729,6 +744,38 @@ class Loader(object):
                           simple, (flags & optable.CALL_FLAG_FCALL) != 0,
                           (flags & optable.CALL_FLAG_SUPER) != 0, blockarg,
                           [m for m in kw_names], kw_splat, splat)
+
+    # Where RPyYARV runs `using` itself: a class body, or a file's toplevel
+    # (Module#using and main.using refuse methods and blocks; eval.c).
+    USING_SCOPES = ['class', 'top', 'main']
+
+    def check_refinement_call(self, operand, op, raw):
+        """The written shapes of `using M` and `refine C do ... end` that
+        RPyYARV runs (interp/sends.py _using, _refine); any other one keeps
+        the file in CRuby, whose cref machinery handles every shape."""
+        name = operand.strval
+        plain = (operand.flag & optable.CALL_FLAG_FCALL) != 0 and \
+            not operand.has_kwarg and \
+            (operand.flag & ~optable.SIMPLE_CALL_FLAGS) == 0 and \
+            (operand.flag & optable.CALL_FLAG_ARGS_BLOCKARG) == 0
+        if name == 'using':
+            ok = plain and op == insns.OPT_SEND_WITHOUT_BLOCK and \
+                raw.type in self.USING_SCOPES
+        else:
+            # Without a block CRuby's own refine raises, as it should.
+            ok = plain and raw.type == 'class' and \
+                (op == insns.SEND or op == insns.OPT_SEND_WITHOUT_BLOCK)
+        if not ok:
+            raise UnsupportedOperation(
+                "the call to '%s' needs CRuby's lexical refinements" % name)
+        if self.has_super:
+            raise UnsupportedOperation(
+                "the call to '%s' shares its file with a super, which would "
+                "need CRuby's refinement-aware super lookup" % name)
+        if self.cref_call != '':
+            raise UnsupportedOperation(
+                "the call to '%s' shares its file with a call to '%s', which "
+                "needs CRuby's own refined cref" % (name, self.cref_call))
 
     def call_flag_name(self, operand):
         for flag, name in optable.CALL_FLAG_NAMES:

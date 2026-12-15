@@ -129,6 +129,11 @@ def _defined_const(cref, rid):
     return boot.const_defined(_cref_klass(cref), rid, 1)
 
 
+# rb_method_visibility_t
+VISI_PUBLIC = 1
+VISI_PRIVATE = 2
+
+
 def _defined(frame, kind, obj, recv):
     mid = _name_mid(obj)
     if mid == rubycall.NO_MID:
@@ -143,6 +148,16 @@ def _defined(frame, kind, obj, recv):
     if kind == DEFINED_CONST_FROM:
         # rb_public_const_defined_from: Object is not searched for a cbase.
         return recv != value.Q_NIL and boot.const_defined(recv, rid, 2)
+    if (kind == DEFINED_FUNC or kind == DEFINED_METHOD) and \
+            dispatch.refined_name(mid):
+        # vm_defined asks with the frame's refinements.
+        refs = _cref_of(frame).refinements
+        if refs is not None:
+            visi = boot.refined_visi(value.class_of(recv), rid, refs.hash)
+            if visi == VISI_PUBLIC or (visi > 0 and kind == DEFINED_FUNC):
+                return True
+            if visi == VISI_PRIVATE:
+                return False
     if kind == DEFINED_FUNC:
         return boot.method_defined(recv, rid, 1)
     if kind == DEFINED_METHOD:
@@ -198,8 +213,9 @@ def _opt_new_alloc(klass):
 
 
 @dont_look_inside
-def _checkmatch(target, pattern, flag):
-    """vm_check_match, vm_insnhelper.c:5772."""
+def _checkmatch(target, pattern, flag, refs=None):
+    """vm_check_match, vm_insnhelper.c:5772. refs: the site's refinements,
+    which its === send honours (rb_vm_call_with_refinements)."""
     if flag & optable.CHECKMATCH_ARRAY:
         if value.is_immediate(pattern) or not boot.is_array(pattern):
             raise UnsupportedOperation(
@@ -207,14 +223,14 @@ def _checkmatch(target, pattern, flag):
         n = boot.ary_len(pattern)
         i = 0
         while i < n:
-            if _match_one(target, boot.ary_entry(pattern, i), flag):
+            if _match_one(target, boot.ary_entry(pattern, i), flag, refs):
                 return value.Q_TRUE
             i += 1
         return value.Q_FALSE
-    return value.newbool(_match_one(target, pattern, flag))
+    return value.newbool(_match_one(target, pattern, flag, refs))
 
 
-def _match_one(target, pattern, flag):
+def _match_one(target, pattern, flag, refs):
     kind = flag & optable.CHECKMATCH_TYPE_MASK
     if kind == optable.CHECKMATCH_TYPE_WHEN:
         return value.is_true(pattern)
@@ -224,11 +240,13 @@ def _match_one(target, pattern, flag):
     if is_module:
         # TODO: a subclass redefining #=== is ignored, as in vm_opt_*.
         return boot.obj_is_kind_of(target, pattern)
+    if refs is not None and dispatch.refined_name(EQQ):
+        return value.is_true(_refined_call_now(pattern, EQQ, [target], refs))
     return value.is_true(rubycall.call1(pattern, EQQ, target))
 
 
 # Bottom import: breaks the cycle. By the time a sibling's
 # own bottom import asks this module for a name, everything
 # above is already bound.
-from rpyyarv.interp.sends import _name_mid
+from rpyyarv.interp.sends import _name_mid, _refined_call_now
 from rpyyarv.interp.execute import execute

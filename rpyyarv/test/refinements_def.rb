@@ -1,5 +1,5 @@
-# Required by test/refinements.rb. A refinement is CRuby's to run: RPyYARV
-# delegates the whole file rather than half-honour a lexically scoped one.
+# Required by test/refinements.rb: a refinement defined in one file and
+# activated by `using` in another (refinements_use.rb).
 module Doubler
   refine Integer do
     def doubled

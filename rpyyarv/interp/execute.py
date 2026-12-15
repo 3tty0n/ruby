@@ -3,7 +3,7 @@ from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
 from rpyyarv import boot
-from rpyyarv.host import objects
+from rpyyarv.host import arrays, objects
 from rpyyarv import debug
 from rpyyarv import dispatch
 from rpyyarv import gcroots
@@ -17,10 +17,11 @@ from rpyyarv import value
 from rpyyarv.error import RubyException, UnsupportedOperation
 from rpyyarv.frame import Frame, PENDING_BREAK, PENDING_FOREIGN, PENDING_NEXT, PENDING_RAISE, PENDING_RETURN
 from rpyyarv.iseq import NO_BLOCK_ISEQ
-from rpyyarv.rlib import (JitDriver, clock_ns, dont_look_inside,
-                          set_user_param, we_are_jitted)
+from rpyyarv.rlib import (JitDriver, always_inline, clock_ns,
+                          dont_look_inside, promote, set_user_param,
+                          we_are_jitted)
 
-from rpyyarv.interp.consts_ids import BANG, TO_S, BINDING, DUP, EACH_SLICE, EACH_WITH_INDEX, EVAL, MATCH, SEND, SEND2, STEP, SUCC, UNPACK1
+from rpyyarv.interp.consts_ids import BANG, TO_S, BINDING, DUP, EACH_SLICE, EACH_WITH_INDEX, EVAL, MATCH, NEW, SEND, SEND2, STEP, SUCC, UNPACK1
 from rpyyarv.interp.cref import _cref_of
 from rpyyarv.boot import native as natives
 
@@ -146,6 +147,18 @@ def install():
         value.core_class(value.C_OBJECT), symbols.intern('Encoding'))
     regexp_class.value = dispatch.const_get(
         value.core_class(value.C_OBJECT), symbols.intern('Regexp'))
+
+
+@always_inline
+def _refined_op(frame, mid):
+    """Some refinement defines mid and frame's scope has activated
+    refinements: its opt_* fast path steps aside for a real send, which
+    honours the scope. A scope without a using cannot see any refinement,
+    so its fast paths stay. Folds to False while no refinement defines
+    the name; otherwise the promoted cref makes it a trace constant."""
+    if not dispatch.refined_name(mid):
+        return False
+    return promote(_cref_of(frame).refinements) is not None
 
 
 def _binop(frame, recv, arg, mid):
@@ -379,49 +392,57 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.OPT_PLUS:
             b = frame.pop()
             a = frame.pop()
-            v = helpers.add(a, b)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.PLUS) else \
+                helpers.add(a, b)
             frame.push(v if v != value.Q_UNDEF
                        else _binop(frame, a, b, helpers.PLUS))
         elif opcode == insns.OPT_MINUS:
             b = frame.pop()
             a = frame.pop()
-            v = helpers.sub(a, b)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.MINUS) else \
+                helpers.sub(a, b)
             frame.push(v if v != value.Q_UNDEF
                        else _binop(frame, a, b, helpers.MINUS))
         elif opcode == insns.OPT_MULT:
             b = frame.pop()
             a = frame.pop()
-            v = helpers.mul(a, b)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.MULT) else \
+                helpers.mul(a, b)
             frame.push(v if v != value.Q_UNDEF
                        else _binop(frame, a, b, helpers.MULT))
         elif opcode == insns.OPT_LT:
             b = frame.pop()
             a = frame.pop()
-            v = helpers.lt(a, b)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.LT) else \
+                helpers.lt(a, b)
             frame.push(v if v != value.Q_UNDEF
                        else _binop(frame, a, b, helpers.LT))
         elif opcode == insns.OPT_GT:
             b = frame.pop()
             a = frame.pop()
-            v = helpers.gt(a, b)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.GT) else \
+                helpers.gt(a, b)
             frame.push(v if v != value.Q_UNDEF
                        else _binop(frame, a, b, helpers.GT))
         elif opcode == insns.OPT_LE:
             b = frame.pop()
             a = frame.pop()
-            v = helpers.le(a, b)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.LE) else \
+                helpers.le(a, b)
             frame.push(v if v != value.Q_UNDEF
                        else _binop(frame, a, b, helpers.LE))
         elif opcode == insns.OPT_GE:
             b = frame.pop()
             a = frame.pop()
-            v = helpers.ge(a, b)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.GE) else \
+                helpers.ge(a, b)
             frame.push(v if v != value.Q_UNDEF
                        else _binop(frame, a, b, helpers.GE))
         elif opcode == insns.OPT_EQ:
             b = frame.pop()
             a = frame.pop()
-            v = helpers.eq(a, b)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.EQ) else \
+                helpers.eq(a, b)
             frame.push(v if v != value.Q_UNDEF
                        else _binop(frame, a, b, helpers.EQ))
         elif opcode == insns.OBJTOSTRING:
@@ -465,19 +486,22 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.OPT_DIV:
             b = frame.pop()
             a = frame.pop()
-            v = helpers.div(a, b)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.DIV) else \
+                helpers.div(a, b)
             frame.push(v if v != value.Q_UNDEF
                        else _binop(frame, a, b, helpers.DIV))
         elif opcode == insns.OPT_MOD:
             b = frame.pop()
             a = frame.pop()
-            v = helpers.mod(a, b)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.MOD) else \
+                helpers.mod(a, b)
             frame.push(v if v != value.Q_UNDEF
                        else _binop(frame, a, b, helpers.MOD))
         elif opcode == insns.OPT_NEQ:
             b = frame.pop()
             a = frame.pop()
-            v = helpers.neq(a, b)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.NEQ) else \
+                helpers.neq(a, b)
             frame.push(v if v != value.Q_UNDEF
                        else _binop(frame, a, b, helpers.NEQ))
         elif opcode == insns.GETINSTANCEVARIABLE:
@@ -573,7 +597,7 @@ def _execute(iseq, frame, pc):
                     % w_ci.argc)
             assert at >= 1
             assert below >= 0
-            obj = _opt_new_alloc(frame.slots[at])
+            obj = 0 if _refined_op(frame, NEW) else _opt_new_alloc(frame.slots[at])
             if obj == 0:
                 pc = target
             else:
@@ -673,7 +697,10 @@ def _execute(iseq, frame, pc):
             pc += 1
             pattern = frame.pop()
             target = frame.pop()
-            frame.push(_checkmatch(target, pattern, flag))
+            refs = None
+            if dispatch.refined.active:
+                refs = promote(_cref_of(frame).refinements)
+            frame.push(_checkmatch(target, pattern, flag, refs))
         elif opcode == insns.CHECKKEYWORD:
             idx = code[pc]
             bit = code[pc + 1]
@@ -739,13 +766,15 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.OPT_AND:
             b = frame.pop()
             a = frame.pop()
-            v = helpers.and_(a, b)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.AND) else \
+                helpers.and_(a, b)
             frame.push(v if v != value.Q_UNDEF
                        else _binop(frame, a, b, helpers.AND))
         elif opcode == insns.OPT_OR:
             b = frame.pop()
             a = frame.pop()
-            v = helpers.or_(a, b)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.OR) else \
+                helpers.or_(a, b)
             frame.push(v if v != value.Q_UNDEF
                        else _binop(frame, a, b, helpers.OR))
         elif opcode == insns.NEWRANGE:
@@ -771,14 +800,16 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.OPT_AREF:
             idx = frame.pop()
             recv = frame.pop()
-            v = helpers.aref(recv, idx)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.AREF) else \
+                helpers.aref(recv, idx)
             frame.push(v if v != value.Q_UNDEF
                        else _binop(frame, recv, idx, helpers.AREF))
         elif opcode == insns.OPT_ASET:
             val = frame.pop()
             idx = frame.pop()
             recv = frame.pop()
-            v = helpers.aset(recv, idx, val)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.ASET) else \
+                helpers.aset(recv, idx, val)
             if v == value.Q_UNDEF:
                 frame.push(recv)
                 frame.push(idx)
@@ -787,43 +818,51 @@ def _execute(iseq, frame, pc):
             frame.push(v)
         elif opcode == insns.OPT_LENGTH:
             recv = frame.pop()
-            v = helpers.length(recv)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.LENGTH) else \
+                helpers.length(recv)
             frame.push(v if v != value.Q_UNDEF
                        else _unop(frame, recv, helpers.LENGTH))
         elif opcode == insns.OPT_SIZE:
             recv = frame.pop()
-            v = helpers.size(recv)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.SIZE) else \
+                helpers.size(recv)
             frame.push(v if v != value.Q_UNDEF
                        else _unop(frame, recv, helpers.SIZE))
         elif opcode == insns.OPT_EMPTY_P:
             recv = frame.pop()
-            v = helpers.empty_p(recv)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.EMPTY_P) else \
+                helpers.empty_p(recv)
             frame.push(v if v != value.Q_UNDEF
                        else _unop(frame, recv, helpers.EMPTY_P))
         elif opcode == insns.OPT_NOT:
             recv = frame.pop()
-            v = helpers.opt_not(recv)
+            v = value.Q_UNDEF if _refined_op(frame, BANG) else \
+                helpers.opt_not(recv)
             frame.push(v if v != value.Q_UNDEF else _unop(frame, recv, BANG))
         elif opcode == insns.OPT_LTLT:
             b = frame.pop()
             a = frame.pop()
-            v = helpers.lshift(a, b)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.LTLT) else \
+                helpers.lshift(a, b)
             frame.push(v if v != value.Q_UNDEF
                        else _binop(frame, a, b, helpers.LTLT))
         elif opcode == insns.OPT_NIL_P:
             recv = frame.pop()
-            v = helpers.nil_p(recv)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.NIL_P) else \
+                helpers.nil_p(recv)
             frame.push(v if v != value.Q_UNDEF
                        else _unop(frame, recv, helpers.NIL_P))
         elif opcode == insns.OPT_SUCC:
             recv = frame.pop()
-            v = helpers.add(recv, value.int2fix(1))
+            v = value.Q_UNDEF if _refined_op(frame, SUCC) else \
+                helpers.add(recv, value.int2fix(1))
             frame.push(v if v != value.Q_UNDEF else _unop(frame, recv, SUCC))
         elif opcode == insns.OPT_STR_FREEZE:
             idx = code[pc]
             pc += 1
             v_str = iseq.consts[idx]
-            if helpers.str_freeze_pristine():
+            if helpers.str_freeze_pristine() and \
+                    not _refined_op(frame, helpers.FREEZE):
                 frame.push(v_str)
             else:
                 frame.push(_unop(frame, rubycall.call0(v_str, DUP),
@@ -832,7 +871,8 @@ def _execute(iseq, frame, pc):
             idx = code[pc]
             pc += 1
             v_str = iseq.consts[idx]
-            v = helpers.str_uminus(v_str)
+            v = value.Q_UNDEF if _refined_op(frame, helpers.UMINUS) else \
+                helpers.str_uminus(v_str)
             if v != value.Q_UNDEF:
                 frame.push(v)
             else:
@@ -848,7 +888,8 @@ def _execute(iseq, frame, pc):
             else_pc = code[pc + 1]
             pc += 2
             key = frame.pop()
-            if value.is_fixnum(key) and helpers.int_eqq_pristine():
+            if value.is_fixnum(key) and helpers.int_eqq_pristine() and \
+                    not _refined_op(frame, helpers.EQQ):
                 target = iseq.case_tables[table].get(value.fix2int(key), -1)
                 pc = else_pc if target < 0 else target
         elif opcode == insns.OPT_NEWARRAY_SEND:
@@ -879,7 +920,14 @@ def _execute(iseq, frame, pc):
             idx = code[pc]
             mid = code[pc + 1]
             pc += 3
-            frame.push(literals.dup_array_send(frame, iseq.consts[idx], mid))
+            if _refined_op(frame, mid):
+                # A send of our own, which a `using` scope reaches.
+                arg = frame.pop()
+                v_ary = arrays.resurrect(iseq.consts[idx])
+                frame.push(_binop(frame, v_ary, arg, mid))
+            else:
+                frame.push(literals.dup_array_send(frame, iseq.consts[idx],
+                                                   mid))
         else:
             raise UnsupportedOperation(
                 'unknown opcode %d in %s (%s) at pc %d'

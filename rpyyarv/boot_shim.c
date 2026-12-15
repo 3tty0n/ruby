@@ -2673,7 +2673,8 @@ rpyyarv_bop_mask(int *count)
 
 #define BOP(klass, name)                                              \
     do {                                                              \
-        if (!rb_method_basic_definition_p((klass), rb_intern(name)))  \
+        if (!rb_method_basic_definition_p((klass), rb_intern(name)) || \
+            rb_rpyyarv_refined_p((klass), rb_intern(name)))           \
             mask |= ((uintptr_t)1 << i);                              \
         i++;                                                          \
     } while (0)
@@ -3484,6 +3485,106 @@ rpyyarv_str_match_p_fast(uintptr_t str, uintptr_t re)
         return (uintptr_t)Qundef;
     return matchp_search(reg, s, NULL, NULL) == ONIG_MISMATCH
            ? (uintptr_t)Qfalse : (uintptr_t)Qtrue;
+}
+
+/* ---- refinements ---- */
+
+static void
+refinement_names_of(VALUE names, VALUE iclass)
+{
+    VALUE no = Qfalse;
+    /* The refinements a using stacked for one class, newest first. */
+    while (iclass && RB_TYPE_P(iclass, T_ICLASS)) {
+        VALUE mod = RBASIC(iclass)->klass;
+        rb_ary_concat(names, rb_class_instance_methods(1, &no, mod));
+        rb_ary_concat(names, rb_class_private_instance_methods(1, &no, mod));
+        iclass = rb_class_get_superclass(iclass);
+    }
+}
+
+static int
+refinement_names_i(VALUE klass, VALUE iclass, VALUE names)
+{
+    if (!SYMBOL_P(klass)) refinement_names_of(names, iclass);
+    return ST_CONTINUE;
+}
+
+/* Every method name a refinement in refs defines; a superset is harmless. */
+static VALUE
+refinement_names_ary(VALUE refs)
+{
+    VALUE names = rb_ary_new();
+    if (!NIL_P(refs)) rb_hash_foreach(refs, refinement_names_i, names);
+    return names;
+}
+
+struct scoped_call_args {
+    VALUE self;
+    VALUE recv;
+    ID    mid;
+    VALUE refs;
+    const void *cref;
+    int   argc;
+    const VALUE *argv;
+    VALUE proc;
+    int   flags;
+};
+
+static VALUE
+scoped_call_body(VALUE argp)
+{
+    struct scoped_call_args *a = (struct scoped_call_args *)argp;
+    int kw = (a->flags & RPYYARV_SCOPED_KW) ? RB_PASS_KEYWORDS
+                                            : RB_NO_KEYWORDS;
+    int fcall = (a->flags & RPYYARV_SCOPED_FCALL) != 0;
+    if (a->flags & RPYYARV_SCOPED_UNDER_CREF) {
+        return rb_rpyyarv_call_under_cref(a->cref, a->self, a->recv, a->mid,
+                                          a->argc, a->argv, a->proc, kw,
+                                          fcall);
+    }
+    return rb_rpyyarv_refined_call(a->self, a->recv, a->mid, a->refs,
+                                   a->argc, a->argv, a->proc, kw, fcall);
+}
+
+/* A send whose method lookup a refinement scope decides: either resolved
+   under refs here, or made from under a frame whose cref is cref. */
+uintptr_t
+rpyyarv_scoped_call(uintptr_t self, uintptr_t recv, uintptr_t mid,
+                    uintptr_t refs, void *cref, int argc,
+                    const uintptr_t *argv, uintptr_t proc, int flags,
+                    int *state)
+{
+    VALUE buf[RPYYARV_MAX_ARGC];
+    struct scoped_call_args a;
+    int i;
+
+    if (argc < 0 || argc > RPYYARV_MAX_ARGC) {
+        *state = -1;
+        return (uintptr_t)Qnil;
+    }
+    for (i = 0; i < argc; i++) buf[i] = (VALUE)argv[i];
+    a.self = (VALUE)self;
+    a.recv = (VALUE)recv;
+    a.mid = (ID)mid;
+    a.refs = (VALUE)refs;
+    a.cref = cref;
+    a.argc = argc;
+    a.argv = buf;
+    a.proc = proc ? (VALUE)proc : Qnil;
+    a.flags = flags;
+
+    *state = 0;
+    VALUE r = rb_rpyyarv_protect(scoped_call_body, (VALUE)&a, state);
+    /* As rpyyarv_call_with_proc: a Proc's break/return names a frame
+       outside ours, so the tag is parked for the trampoline to re-issue. */
+    if (*state && *state != RUBY_TAG_RAISE) {
+        pending_tag = *state;
+        *state = RPYYARV_PARKED_TAG;
+        return (uintptr_t)Qnil;
+    }
+    absorb_unwind(state);
+    if (*state) return (uintptr_t)Qnil;
+    return (uintptr_t)r;
 }
 
 #include "boot_gen.inc"

@@ -69,6 +69,14 @@ rb_call_with_proc = _ext('rpyyarv_call_with_proc',
                           rffi.INT, INTP], VALUE, reenters=True)
 
 
+rb_scoped_call = _ext('rpyyarv_scoped_call',
+                      [VALUE, VALUE, VALUE, VALUE, rffi.VOIDP, rffi.INT,
+                       VALUEP, VALUE, rffi.INT, INTP], VALUE, reenters=True)
+
+# boot_shim.h RPYYARV_SCOPED_*.
+SCOPED_KW, SCOPED_FCALL, SCOPED_UNDER_CREF = 1, 2, 4
+
+
 rb_set_trampoline_callback = _ext('rpyyarv_set_trampoline_callback',
                                   [TRAMP_HOOK], lltype.Void, reenters=False)
 
@@ -251,6 +259,19 @@ def call_with_proc(recv, rid, args, proc, mid, kw=False):
     v = rb_call_with_proc(_v(recv), _v(rid),
                           rffi.cast(rffi.INT, argc), argv, _v(proc),
                           rffi.cast(rffi.INT, 1 if kw else 0), state)
+    return _finish_call(nesting, argv, state, v, mid)
+
+
+def scoped_call(self_v, recv, rid, refs, cref, args, proc, mid, flags):
+    """A send under a refinement scope: resolved under refs (a refinements
+    Hash), or with SCOPED_UNDER_CREF from under a frame whose cref is cref."""
+    argc = len(args)
+    nesting = _current_nesting()
+    argv = _begin_call(nesting, args, mid)
+    state = _enter_status_at(nesting)
+    v = rb_scoped_call(_v(self_v), _v(recv), _v(rid), _v(refs),
+                       rffi.cast(rffi.VOIDP, cref), rffi.cast(rffi.INT, argc),
+                       argv, _v(proc), rffi.cast(rffi.INT, flags), state)
     return _finish_call(nesting, argv, state, v, mid)
 
 

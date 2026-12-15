@@ -123,3 +123,47 @@ def class_superclass(klass):
         take_errinfo()
         return 0
     return ret
+
+
+# ---- refinements (eval.c, vm.c rb_rpyyarv_*) ----
+
+# The refinements hash a scope seeing refs sees after `using module`.
+using_refinements = shim('using_refinements', 'VALUE refs, VALUE module',
+                         'VALUE', 'rb_rpyyarv_using(refs, module)',
+                         protect='using')
+
+# Module#refine's setup; rpyyarv runs the block itself.
+refine_setup = shim('refine_setup', 'VALUE module, VALUE klass', 'VALUE',
+                    'rb_rpyyarv_refine(module, klass)', protect='refine')
+
+# The live hash a refine block of module sees (rb_yield_refine_block).
+activated_refinements = shim(
+    'activated_refinements', 'VALUE module', 'VALUE',
+    'rb_attr_get(module, rb_intern("__activated_refinements__"))')
+
+refinement_names = shim('refinement_names', 'VALUE refs', 'VALUE',
+                        'refinement_names_ary(refs)',
+                        protect='refinement_names')
+
+is_refinement = shim('is_refinement', 'VALUE klass', 'bool',
+                     '!SPECIAL_CONST_P(klass) && RB_TYPE_P(klass, T_MODULE) '
+                     '&& FL_TEST(klass, RMODULE_IS_REFINEMENT)',
+                     reenters=False, gc=False)
+
+# What a send of rid under refs reaches, when refinements change it: the
+# def's address (0 when they do not), its owner, and its visibility.
+refined_def = shim('refined_def', 'VALUE klass, ID rid, VALUE refs', 'long', '''
+    const rb_method_entry_t *me = rb_rpyyarv_refined_method(klass, rid, refs);
+    return me ? (long)me->def : 0;''')
+
+refined_owner = shim('refined_owner', 'VALUE klass, ID rid, VALUE refs',
+                     'VALUE', '''
+    const rb_method_entry_t *me = rb_rpyyarv_refined_method(klass, rid, refs);
+    return me ? me->owner : Qnil;''')
+
+# The visibility of what a send of rid under refs reaches when refinements
+# change it (rb_method_visibility_t), else -1.
+refined_visi = shim('refined_visi', 'VALUE klass, ID rid, VALUE refs', 'long',
+                    '''
+    const rb_method_entry_t *me = rb_rpyyarv_refined_method(klass, rid, refs);
+    return me ? (long)METHOD_ENTRY_VISI(me) : -1;''')

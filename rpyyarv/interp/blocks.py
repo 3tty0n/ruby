@@ -132,16 +132,17 @@ def _is_proxy_call(mid):
     return mid == CALL or mid == YIELD or mid == AREF or mid == EQQ_
 
 
-def _block_from_value(frame_block, v):
-    """The block a &arg site passes on (vm_args.c:1116); takes no frame."""
+def _block_from_value(frame_block, v, refs=None):
+    """The block a &arg site passes on (vm_args.c:1116); takes no frame.
+    refs: the site's refinements, which a &:sym send resolves under."""
     if (v & value.SYMBOL_MASK) == value.SYMBOL_FLAG and v != proxy.value:
         # Seen by the trace, so a &:sym block stays virtual with its mid known.
-        return block_mod.from_symbol(_name_mid(v))
-    return _block_from_heap_value(frame_block, v)
+        return block_mod.from_symbol(_name_mid(v), refs)
+    return _block_from_heap_value(frame_block, v, refs)
 
 
 @dont_look_inside
-def _block_from_heap_value(frame_block, v):
+def _block_from_heap_value(frame_block, v, refs):
     if v == value.Q_NIL:
         return None
     if v == proxy.value:
@@ -151,11 +152,14 @@ def _block_from_heap_value(frame_block, v):
     if w_own is not None:
         return w_own
     if boot.is_symbol(v):
-        return block_mod.from_symbol(_name_mid(v))
+        return block_mod.from_symbol(_name_mid(v), refs)
     if not value.is_immediate(v) and boot.is_proc(v):
         return block_mod.from_proc(v)
-    # vm_to_proc, vm_args.c:1044.
-    p = rubycall.call0(v, TO_PROC)
+    # vm_to_proc, vm_args.c:1044: a refined to_proc counts there.
+    if refs is not None and dispatch.refined_name(TO_PROC):
+        p = _refined_call_now(v, TO_PROC, [], refs)
+    else:
+        p = rubycall.call0(v, TO_PROC)
     if value.is_immediate(p) or not boot.is_proc(p):
         raise UnsupportedOperation(
             'a &block argument that is not a Proc, a Symbol or nil and whose '
@@ -165,7 +169,10 @@ def _block_from_heap_value(frame_block, v):
 
 def _blockarg(frame, top):
     """A &arg's block; the popped slot re-roots a Proc nothing else holds."""
-    w_block = _block_from_value(frame.block, frame.slots[top])
+    refs = None
+    if dispatch.refined.active:
+        refs = promote(_cref_of(frame).refinements)
+    w_block = _block_from_value(frame.block, frame.slots[top], refs)
     frame.pop()
     if w_block is not None and w_block.kind == block_mod.KIND_PROC:
         frame.slots[top] = w_block.proc_value
@@ -352,13 +359,18 @@ def _sym_yield(w_block, args):
     while i < len(rest):
         rest[i] = args[i + 1]
         i += 1
-    return _sym_send(args[0], promote(w_block.mid), rest)
+    return _sym_send(args[0], promote(w_block.mid), rest, w_block.refs)
 
 
 @unroll_safe
-def _sym_send(recv, mid, args):
+def _sym_send(recv, mid, args, refs=None):
     """&:sym is a public send; one RPyYARV owns need not cross to CRuby."""
     klass = promote(value.class_of(recv))
+    if refs is not None and dispatch.refined_name(mid):
+        # refine_sym_proc_call: the &:sym site's refinements decide.
+        target = dispatch.refined_lookup(klass, mid, promote(refs))
+        if target is not None:
+            return _sym_send_refined(recv, mid, args, target, refs)
     entry = dispatch.lookup(klass, mid)
     if entry is not None and dispatch.skips_send(entry, klass, False):
         entry = None
@@ -388,6 +400,33 @@ def _sym_send(recv, mid, args):
             debug.count_native()
             return execute(entry.w_iseq, callee, 0)
     return _sym_send_foreign(recv, mid, args)
+
+
+def _sym_send_refined(recv, mid, args, target, refs):
+    entry = target.entry
+    if entry is not None and not (entry.private or entry.prot):
+        if entry.kind == dispatch.KIND_ATTR_READER and len(args) == 0:
+            debug.count_native()
+            return objects.ivar_get(recv, entry.ivar)
+        if entry.kind == dispatch.KIND_ISEQ and entry.w_iseq.simple_params \
+                and len(args) == entry.w_iseq.nparams:
+            callee = Frame(entry.w_iseq, recv, None, entry)
+            i = 0
+            while i < len(args):
+                callee.local_set(i, args[i])
+                i += 1
+            debug.count_native()
+            return execute(entry.w_iseq, callee, 0)
+    return _sym_send_refined_foreign(recv, mid, args, refs)
+
+
+@dont_look_inside
+def _sym_send_refined_foreign(recv, mid, args, refs):
+    # A public send whose self is the receiver, as refine_sym_proc_call's.
+    ret = boot.scoped_call(recv, recv, rubycall.rid(mid), refs.hash, 0, args,
+                           value.Q_NIL, mid, 0)
+    _check_block_error()
+    return ret
 
 
 @dont_look_inside
@@ -466,6 +505,8 @@ def invoke_block(frame, w_ci):
 # above is already bound.
 from rpyyarv.interp.builtins import proxy
 from rpyyarv.interp.sends import (_kw_splat_hash, _name_mid, _native_binop,
+                                  _refined_call_now,
                                   _splat_args, zero_arg_native)
 from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp.execute import execute
+from rpyyarv.interp.callbacks import _check_block_error

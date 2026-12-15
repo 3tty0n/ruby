@@ -12,14 +12,14 @@ from rpyyarv.error import UnsupportedOperation
 from rpyyarv.rlib import dont_look_inside, unroll_safe
 
 from rpyyarv.interp.consts_ids import ALIAS_METHOD, NEW, PROTECTED, ATTR_READER, ATTR_WRITER, CORE_ALIAS, CORE_UNDEF, INSTANCE_EXEC, MODULE_FUNCTION, PRIVATE, PRIVATE_CLASS_METHOD, UNDEF_METHOD
-from rpyyarv.interp.cref import (_cref_of, _materialize, _push_cref,
-                                 _push_self_cref)
+from rpyyarv.interp.cref import (_cref_of, _is_toplevel, _materialize,
+                                 _push_cref, _push_self_cref)
 from rpyyarv.interp.args import NO_KEYWORDS
 
 def define_method(frame, mid, w_iseq):
     """A def in a class body lands on it; a toplevel def is private."""
     node = frame.cref
-    if node is None:
+    if _is_toplevel(node):
         dispatch.define(value.core_class(value.C_OBJECT), mid, w_iseq, True,
                         0, _cref_of(frame))
     elif frame.module_func:
@@ -122,7 +122,7 @@ def _define_bmethod(frame, mid, recv, recv_at, w_block, private_pragma=False):
     lambda_block = block_mod.W_Block(w_block.w_iseq, w_block.frame,
                                      w_block.outer, is_lambda=True)
     dispatch.define_bmethod(owner, returned_mid, lambda_block,
-                            frame.cref is None or private_pragma)
+                            _is_toplevel(frame.cref) or private_pragma)
     return ret
 
 

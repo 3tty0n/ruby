@@ -11,7 +11,7 @@ from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv.boot import native as natives
-from rpyyarv.error import UnsupportedOperation
+from rpyyarv.error import RubyException, UnsupportedOperation
 from rpyyarv.frame import Frame
 from rpyyarv.virtual import make_stack_call, copy_slots
 from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, unroll_safe, we_are_jitted
@@ -20,6 +20,8 @@ from rpyyarv.interp.consts_ids import (ARRAY_ENTRY_PRIM, ARRAY_LENGTH_PRIM,
                                        BSEARCH_SIGN_PRIM)
 from rpyyarv.interp.consts_ids import ABS, ALIAS_METHOD, ARITY, ATTR_ACCESSOR, ATTR_READER, ATTR_WRITER, BACKTRACE_PRIM, BINDING, BLOCK_EACH_ONLY_PRIM, BLOCK_GIVEN, BLOCK_ONLY_PRIM, BUFFER, CALLEE_UNDERSCORE, CGI_CONST, CLASS_EVAL, CORE_ALIAS, CORE_GVAR_ALIAS, CORE_LAMBDA, CORE_UNDEF, DEFINE, DEFINE_METHOD, DEFINE_SINGLETON_METHOD, DIR_UNDERSCORE, EACH_SLICE, EACH_WITH_INDEX, ENC_FIND, EVAL, FIRST, HASH_COERCE, HASH_MERGE_BANG_KWD, HASH_MERGE_BANG_PTR, HASH_MERGE_KWD, HASH_MERGE_PTR, HASH_PAIRS_PRIM, INDEX, INITIALIZE, INSTANCE_EVAL, INSTANCE_EXEC, ITSELF, KERNEL_PROC, LAMBDA_P, LAST, MATCH, METHOD_MISSING, METHOD_UNDERSCORE, MODULE_EVAL, MODULE_FUNCTION, NEGATIVE_P, NEW, OFFSET, ORD, OWNER, PAIR_YIELD_PRIM, PARAMETERS, PRIVATE, PRIVATE_CLASS_METHOD, PROTECTED, PUBLIC, PUBLIC_SEND, R1_COLLECT_PRIM, R1_STATS_PRIM, REMOVE_METHOD, REQUIRE_PRIM, REVERSE_EACH, RUBY2_KEYWORDS, SEND, SEND2, SLICE, SOURCE_LOCATION, STEP, TO_A, TO_I, TO_INT, TO_SYM, UNDEF_METHOD, UNPACK1
 from rpyyarv.interp.args import NO_KEYWORDS, _arity_error, _kw_to_positional, _refuse_iseq, setup_params
+from rpyyarv.interp.consts_ids import USING, REFINE, METHOD_M, PUBLIC_METHOD, INSTANCE_METHOD, PUBLIC_INSTANCE_METHOD, RESPOND_TO, USED_MODULES, USED_REFINEMENTS
+from rpyyarv.interp.cref import _cref_of, _is_toplevel, _push_cref, _using_cref
 
 
 @always_inline
@@ -135,10 +137,23 @@ def invoke(frame, w_ci, w_block=None):
         argc -= 1
         mid = target
         fcall = not public
-    entry = dispatch.site_lookup(w_ci, klass, mid)
-    if entry is not None and dispatch.skips_send(entry, klass,
-                                                 w_block is not None):
-        entry = None
+    target_r = None
+    if dispatch.refined.active:
+        # Folds away for a name no refinement defines (mid is green).
+        if dispatch.refined_name(mid):
+            target_r = _site_target(frame, klass, mid)
+        if target_r is None and _scope_sensitive(mid) and w_ci.simple \
+                and _site_refinements(frame) is not None:
+            return _scoped_invoke(frame, recv, recv_at, argc, mid, fcall,
+                                  w_block, w_ci.blockarg)
+    if target_r is not None:
+        # A refinement's own method: never a prelude block-only entry.
+        entry = target_r.entry
+    else:
+        entry = dispatch.site_lookup(w_ci, klass, mid)
+        if entry is not None and dispatch.skips_send(entry, klass,
+                                                     w_block is not None):
+            entry = None
     if _protected_ok(frame, entry, fcall):
         fcall = True
     if entry is not None and (fcall or not (entry.private or entry.prot)):
@@ -155,6 +170,14 @@ def invoke(frame, w_ci, w_block=None):
             if e.w_block is not w_block:
                 raise
             return e.value
+    if target_r is not None:
+        # The refined method is CRuby's own, or not callable from here.
+        # Never the host callee: that one resolves without the scope.
+        if not w_ci.simple:
+            return _refined_kw_foreign(frame, w_ci, recv, recv_at, argc, mid,
+                                       fcall, w_block, kw_splat)
+        return _refined_invoke(frame, target_r, recv, recv_at, argc, mid,
+                               fcall, w_block, w_ci.blockarg)
     klass = promote(klass)
     if not w_ci.simple:
         return _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid,
@@ -213,6 +236,18 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
 def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
                  entry):
     """A send RPyYARV answers without crossing to CRuby, or Qundef."""
+    if mid == USING and fcall and argc == 1 and w_block is None \
+            and entry is None:
+        v = _using(frame, recv, recv_at, klass)
+        if v != value.Q_UNDEF:
+            return v
+    if mid == REFINE and fcall and argc == 1 and w_block is not None \
+            and not w_ci.blockarg and w_block.kind == block_mod.KIND_ISEQ \
+            and entry is None and _in_body_of(frame, recv) \
+            and not boot.is_refinement(recv) \
+            and dispatch.owner_of(klass, REFINE) == \
+            value.core_class(value.C_MODULE):
+        return _refine(frame, recv, recv_at, w_block)
     if mid == ITSELF and argc == 0 and dispatch.owner_of(klass, ITSELF) == \
             send_owners.kernel:
         _drop(frame, recv_at)
@@ -647,7 +682,8 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         owner = recv
         if value.is_immediate(recv) or not _is_class_or_module(recv):
             # Toplevel: Object holds the def, as rb_top_main_class names it.
-            owner = value.core_class(value.C_OBJECT) if frame.cref is None \
+            owner = value.core_class(value.C_OBJECT) \
+                if _is_toplevel(frame.cref) \
                 else 0
         if owner != 0:
             v = _ruby2_keywords(frame, owner, recv_at)
@@ -1314,10 +1350,16 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
         args = args[1:]
         mid = target
         fcall = not public
-    entry = dispatch.site_lookup(w_ci, klass, mid)
-    if entry is not None and dispatch.skips_send(entry, klass,
-                                                 w_block is not None):
-        entry = None
+    target_r = None
+    if dispatch.refined_name(mid):
+        target_r = _site_target(frame, klass, mid)
+    if target_r is not None:
+        entry = target_r.entry
+    else:
+        entry = dispatch.site_lookup(w_ci, klass, mid)
+        if entry is not None and dispatch.skips_send(entry, klass,
+                                                     w_block is not None):
+            entry = None
     if _protected_ok(frame, entry, fcall):
         fcall = True
     if entry is not None and (fcall or not (entry.private or entry.prot)):
@@ -1334,6 +1376,12 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
             if e.w_block is not w_block:
                 raise
             return e.value
+    if target_r is not None:
+        if nkw > 0:
+            args = _kw_to_positional(args, kw_names)
+        _drop(frame, recv_at)
+        return _refined_foreign(frame, recv, mid, args, w_block,
+                                w_ci.blockarg, fcall, kw_splat or nkw > 0)
     klass = promote(klass)
     if proxy.value != 0 and recv == proxy.value:
         _drop(frame, recv_at)
@@ -1462,6 +1510,217 @@ def _enter(frame, entry, recv, recv_at, argc, mid, w_block=None,
     return ret
 
 
+# ---- refinements ----
+
+def _site_refinements(frame):
+    """The W_Refinements a send written in frame resolves under, or None."""
+    return promote(_cref_of(frame).refinements)
+
+
+def _site_target(frame, klass, mid):
+    """A refined name's send: what the frame's scope makes of it, or None
+    when the scope leaves it as an unrefined send would go."""
+    refs = _site_refinements(frame)
+    if refs is None:
+        return None
+    return dispatch.refined_lookup(klass, mid, refs)
+
+
+# C methods that ask rb_vm_cref() which refinements are active: under a
+# `using` scope they run below a CRuby frame carrying that scope's cref.
+_SCOPE_SENSITIVE = {}
+for _mid in [RESPOND_TO, METHOD_M, PUBLIC_METHOD, INSTANCE_METHOD,
+             PUBLIC_INSTANCE_METHOD, SEND, SEND2, PUBLIC_SEND, USED_MODULES,
+             USED_REFINEMENTS]:
+    _SCOPE_SENSITIVE[_mid] = None
+
+
+@elidable
+def _scope_sensitive(mid):
+    return mid in _SCOPE_SENSITIVE
+
+
+@unroll_safe
+def _refined_invoke(frame, target, recv, recv_at, argc, mid, fcall, w_block,
+                    blockarg):
+    """A send a refinement redirects, its arguments still on the stack."""
+    entry = target.entry
+    if entry is not None:
+        if _protected_ok(frame, entry, fcall):
+            fcall = True
+        if fcall or not (entry.private or entry.prot):
+            if entry.kind != dispatch.KIND_ISEQ:
+                return _attr_send(frame, entry, recv, recv_at, argc, w_block)
+            if w_block is None or blockarg:
+                return _enter(frame, entry, recv, recv_at, argc, mid, w_block)
+            try:
+                return _enter(frame, entry, recv, recv_at, argc, mid,
+                              w_block)
+            except block_mod.BlockBreak, e:
+                if e.w_block is not w_block:
+                    raise
+                return e.value
+    args = [0] * argc
+    i = 0
+    while i < argc:
+        args[i] = frame.slots[recv_at + 1 + i]
+        i += 1
+    _drop(frame, recv_at)
+    return _refined_foreign(frame, recv, mid, args, w_block, blockarg, fcall,
+                            False)
+
+
+@unroll_safe
+def _refined_kw_foreign(frame, w_ci, recv, recv_at, argc, mid, fcall,
+                        w_block, kw_splat):
+    """_kw_invoke's arguments, the literal keywords as their Hash."""
+    kw_names = w_ci.kw_names
+    nkw = len(kw_names)
+    n = argc - nkw
+    base = recv_at + 1
+    assert base >= 0
+    assert n >= 0
+    args = []
+    i = 0
+    while i < n:
+        args.append(frame.slots[base + i])
+        i += 1
+    if nkw > 0:
+        rubycall.rid(mid)
+        i = 0
+        while i < nkw:
+            rubycall.sym_value(kw_names[i])
+            i += 1
+        h = rubycall.hash_new(nkw)
+        i = 0
+        while i < nkw:
+            rubycall.hash_aset(h, rubycall.sym_value(kw_names[i]),
+                               frame.slots[base + n + i])
+            i += 1
+        args.append(h)
+    _drop(frame, recv_at)
+    return _refined_foreign(frame, recv, mid, args, w_block, w_ci.blockarg,
+                            fcall, kw_splat or nkw > 0)
+
+
+def _refined_foreign(frame, recv, mid, args, w_block, blockarg, fcall, kw):
+    """CRuby resolves and runs it, under the frame's refinements."""
+    refs = _site_refinements(frame)
+    flags = (boot.SCOPED_FCALL if fcall else 0) | (boot.SCOPED_KW if kw else 0)
+    return _scoped_call(frame, recv, mid, args, w_block, blockarg, refs.hash,
+                        None, flags)
+
+
+@unroll_safe
+def _scoped_invoke(frame, recv, recv_at, argc, mid, fcall, w_block, blockarg):
+    """A C method that reads the caller's cref: called from under ours."""
+    args = [0] * argc
+    i = 0
+    while i < argc:
+        args[i] = frame.slots[recv_at + 1 + i]
+        i += 1
+    _drop(frame, recv_at)
+    flags = boot.SCOPED_UNDER_CREF | (boot.SCOPED_FCALL if fcall else 0)
+    return _scoped_call(frame, recv, mid, args, w_block, blockarg, 0,
+                        _cref_of(frame), flags)
+
+
+def _scoped_call(frame, recv, mid, args, w_block, blockarg, refs_hash, cref,
+                 flags):
+    if w_block is None or blockarg:
+        return _scoped_call_now(frame.self_val, recv, mid, args, w_block,
+                                refs_hash, cref, flags)
+    try:
+        return _scoped_call_now(frame.self_val, recv, mid, args, w_block,
+                                refs_hash, cref, flags)
+    except block_mod.BlockBreak, e:
+        # Only the send the block was written at catches it.
+        if e.w_block is not w_block:
+            raise
+        return e.value
+
+
+@dont_look_inside
+def _scoped_call_now(self_v, recv, mid, args, w_block, refs_hash, cref,
+                     flags):
+    """cref: the Cref whose CRuby twin the call is made from under, if any."""
+    native = boot.native_cref(cref) if cref is not None else 0
+    proc = _to_proc(w_block)
+    try:
+        ret = boot.scoped_call(self_v, recv, rubycall.rid(mid), refs_hash,
+                               native, args, proc, mid, flags)
+    except boot.ForeignJump:
+        raise block_mod.ForeignTag()
+    except RubyException:
+        _check_block_error()
+        raise
+    _check_block_error()
+    return ret
+
+
+@dont_look_inside
+def _refined_call_now(recv, mid, args, refs):
+    """An implicit send CRuby makes with the caller's refinements (to_proc
+    for &obj, === for when/rescue): CRuby resolves it under refs."""
+    ret = boot.scoped_call(recv, recv, rubycall.rid(mid), refs.hash, 0, args,
+                           value.Q_NIL, mid, boot.SCOPED_FCALL)
+    _check_block_error()
+    return ret
+
+
+def _using(frame, recv, recv_at, klass):
+    """Module#using / main.using, recorded on this frame's scope (eval.c)."""
+    node = frame.cref
+    if _is_toplevel(node):
+        # main.using: rb_vm_top_self's singleton defines it.
+        if frame.entry is not None or recv != boot.top_self() or \
+                dispatch.owner_of(klass, USING) != klass:
+            return value.Q_UNDEF
+    elif not _in_body_of(frame, recv) or dispatch.owner_of(klass, USING) != \
+            value.core_class(value.C_MODULE):
+        return value.Q_UNDEF
+    module = frame.slots[recv_at + 1]
+    frame.cref = _using_scope(_cref_of(frame), module)
+    _drop(frame, recv_at)
+    return recv
+
+
+@dont_look_inside
+def _using_scope(node, module):
+    old = node.refinements
+    hash = boot.using_refinements(value.Q_NIL if old is None else old.hash,
+                                  module)
+    if hash == value.Q_NIL:
+        # The module refines nothing: the scope stays as it was.
+        return node
+    refs = dispatch.new_scope(hash)
+    dispatch.note_refinement_names(refs)
+    dispatch.bump_refinements()
+    return _using_cref(node, refs)
+
+
+def _refine(frame, recv, recv_at, w_block):
+    """Module#refine: CRuby sets the refinement up, the block runs here with
+    the refinement as self and the module's refinements active (eval.c)."""
+    target = frame.slots[recv_at + 1]
+    refinement = boot.refine_setup(recv, target)
+    refs = dispatch.refine_scope(boot.activated_refinements(recv))
+    dispatch.adopt(refinement)
+    dispatch.bump_refinements()
+    # On the marked stack while the block runs: the module holds it too.
+    frame.slots[recv_at + 1] = refinement
+    cref = _using_cref(_push_cref(_cref_of(w_block.frame), refinement, True),
+                       refs)
+    try:
+        call_block(w_block, [], NO_KEYWORDS, False, refinement, cref)
+    except block_mod.BlockBreak, e:
+        if e.w_block is not w_block:
+            raise
+    helpers.refresh()
+    _drop(frame, recv_at)
+    return refinement
+
+
 @unroll_safe
 def _opt_send(frame, mid, argc):
     """The send an opt_* falls through to on Qundef (CALL_SIMPLE_METHOD)."""
@@ -1470,6 +1729,11 @@ def _opt_send(frame, mid, argc):
     rubycall.gc_stress_point()
     recv = frame.slots[recv_at]
     klass = promote(value.class_of(recv))
+    if dispatch.refined_name(mid):
+        target_r = _site_target(frame, klass, mid)
+        if target_r is not None:
+            return _refined_invoke(frame, target_r, recv, recv_at, argc, mid,
+                                   False, None, False)
     entry = dispatch.lookup(klass, mid)
     if entry is not None and dispatch.skips_send(entry, klass, False):
         entry = None
@@ -1521,7 +1785,7 @@ from rpyyarv.interp.builtins import _iseq_parameters, _array_each_slice, _array_
 from rpyyarv.interp.supers import _ruby2_keywords
 from rpyyarv.interp.defs import _class_new_block, _exec_on_made, _alias_method, _attr_name, _is_class_or_module, _core_method, _define_attrs, _define_bmethod, _define_bmethod_modfunc, _define_singleton_bmethod, _in_body_of, _instance_eval, _module_eval_block, _module_function, _private_class_method, _remove_or_undef, _visibility_names, _visibility_pragma
 from rpyyarv.interp.evalsrc import _binding_rpy, _eval_receiver, _eval_rpy, _module_eval_rpy
-from rpyyarv.interp.blocks import _blockarg, _block_send, _block_send_args, _is_proxy_call, _proc_block_of, _run_bmethod, _to_proc
+from rpyyarv.interp.blocks import _blockarg, _block_send, _block_send_args, _is_proxy_call, _proc_block_of, _run_bmethod, _to_proc, call_block
 from rpyyarv.interp.callbacks import _call_with_block, _check_block_error
 from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp.execute import execute

@@ -90,7 +90,7 @@ GCENV ?=
 # Where gccheck finds rpyyarv and rpyyarv-jit.
 BIN       ?= .
 
-.PHONY: all test test-virtual test-host-callee test-host-effects microbench awfy bench bench-viz eval eval-test setup setup-gems
+.PHONY: all test test-virtual test-host-callee test-host-effects test-scoped-dispatch microbench awfy bench bench-viz eval eval-test setup setup-gems
 .PHONY: bench-bootstrap bench-setup
 .PHONY: gccheck gcscripts compactcheck stresscompactcheck timercompactcheck
 .PHONY: ractorcheck purgecheck coveragecompactcheck
@@ -147,7 +147,10 @@ test-host-callee:
 test-host-effects:
 	PYTHONPATH=$(TOP) $(PYTHON) test/target_host_effects.py
 
-test: $(SHIM) test-virtual test-host-callee test-host-effects
+test-scoped-dispatch:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_scoped_dispatch.py
+
+test: $(SHIM) test-virtual test-host-callee test-host-effects test-scoped-dispatch
 	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_boot_ctypes.py $(SCRIPT)
 	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_gc_ctypes.py
 
@@ -250,6 +253,7 @@ GCSCRIPTS = benchmark/*.rb test/exceptions.rb test/coverage.rb \
             test/kindof.rb test/redefcache.rb test/lambdas.rb test/objops.rb \
             test/aliasnest.rb test/enumops.rb test/defaultgems.rb \
             test/modevalproc.rb test/strevallocals.rb test/refinements.rb \
+            test/refinements_shared.rb \
             test/superblock.rb test/bmethod.rb test/visibility.rb \
             test/fiberblock.rb test/fibercycle.rb test/compaction.rb \
             test/invalmatrix.rb test/allocfast.rb test/strwire.rb \

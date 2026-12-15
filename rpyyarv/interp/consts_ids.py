@@ -290,3 +290,16 @@ LAMBDA_P = symbols.intern('lambda?')
 
 
 EQQ = symbols.intern('===')
+
+
+USING = symbols.intern('using')
+REFINE = symbols.intern('refine')
+# What rb_vm_cref() tells these C methods is the scope's refinements.
+METHOD_M = symbols.intern('method')
+PUBLIC_METHOD = symbols.intern('public_method')
+SINGLETON_METHOD = symbols.intern('singleton_method')
+INSTANCE_METHOD = symbols.intern('instance_method')
+PUBLIC_INSTANCE_METHOD = symbols.intern('public_instance_method')
+RESPOND_TO = symbols.intern('respond_to?')
+USED_MODULES = symbols.intern('used_modules')
+USED_REFINEMENTS = symbols.intern('used_refinements')

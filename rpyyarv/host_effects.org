@@ -215,6 +215,16 @@ calling entries =rpyyarv_call_entry3= and =rpyyarv_call_entryv= run the
 callee, and the resolver =rpyyarv_send_entry= (a shim with the default
 flags) runs off trace only, on a table miss.
 
+Entries added by [[file:scoped_dispatch.org]]: =rpyyarv_scoped_call=,
+=using_refinements=, =refine_setup=, =activated_refinements=,
+=refinement_names= and the =refined_def=, =refined_owner= and
+=refined_visi= lookups are reentrant (the lookups run only in the
+resolver's off-trace fill). =is_refinement= is a leaf: one type and flag
+test. =rb_rpyyarv_cref_refined= is marked: =vm_cref_new= allocates a cref,
+nothing else runs. =rb_rpyyarv_refined_p=, which the operator and
+projection mask shims now also call, only walks method tables
+(=search_method_protect=) and leaves their classes unchanged.
+
 * Measurements
 
 All against 2f412c3921 (base) on CPUs 16-19.

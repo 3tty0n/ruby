@@ -71,6 +71,7 @@ void *rpyyarv_iseqw_ptr(uintptr_t iseqw);
 uintptr_t rpyyarv_iseqw_children(uintptr_t iseqw);
 long rpyyarv_iseqw_child_index(uintptr_t children, uintptr_t ary, long hint);
 void *rb_rpyyarv_cref_new(const void *outer, uintptr_t klass, int by_eval);
+void *rb_rpyyarv_cref_refined(const void *cref, uintptr_t refinements);
 int rb_rpyyarv_gc_hooks_run_p(void);
 
 const char *rpyyarv_inspect_cstr(uintptr_t obj);
@@ -233,6 +234,16 @@ uintptr_t rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
 uintptr_t rpyyarv_call_with_proc(uintptr_t recv, uintptr_t mid, int argc,
                                  const uintptr_t *argv, uintptr_t proc, int kw,
                                  int *state);
+
+/* A send resolved under a `using` scope's refinements (refs), or made from
+   under a frame whose cref is cref (RPYYARV_SCOPED_UNDER_CREF). */
+#define RPYYARV_SCOPED_KW 1
+#define RPYYARV_SCOPED_FCALL 2
+#define RPYYARV_SCOPED_UNDER_CREF 4
+uintptr_t rpyyarv_scoped_call(uintptr_t self, uintptr_t recv, uintptr_t mid,
+                              uintptr_t refs, void *cref, int argc,
+                              const uintptr_t *argv, uintptr_t proc,
+                              int flags, int *state);
 
 /* Early exit raises RPyYARV::Unwind for EC_JUMP_TAG (vm_insnhelper.c:1929). */
 void rpyyarv_set_block_unwind(void);

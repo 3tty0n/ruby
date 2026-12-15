@@ -7,6 +7,7 @@ from rpyyarv.dispatch.trampoline import *
 from rpyyarv.dispatch.classes import *
 from rpyyarv.dispatch.consts import *
 from rpyyarv.dispatch.caches import *
+from rpyyarv.dispatch.refine import *
 
 # "from X import *" skips underscore-prefixed names; the flat module used
 # to expose these too, so pull every one of them into the facade by name.
@@ -24,6 +25,7 @@ from rpyyarv.dispatch.caches import (_Owners, _owner_of, _fill_owner,
     _kind_of, _fill_kind_of, _StructSlots, _struct_index, _fill_struct_index,
     _super_owner, _fill_super_owner,
     _StructArity, _struct_arity, _fill_struct_arity)
+from rpyyarv.dispatch.refine import _refine_query, _refine_stamp
 
 
 def install():

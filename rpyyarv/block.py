@@ -11,7 +11,10 @@ KIND_SYM = 2
 
 class W_Block(object):
     _immutable_fields_ = ['kind', 'w_iseq', 'frame', 'outer', 'mid',
-                          'is_lambda', 'at_depth']
+                          'is_lambda', 'at_depth', 'refs']
+
+    # KIND_SYM: the W_Refinements of the scope the &:sym was written in.
+    refs = None
 
     def __init__(self, w_iseq, frame, outer, kind=KIND_ISEQ, proc_value=0,
                  mid=0, is_lambda=False, at_depth=-1):
@@ -35,8 +38,11 @@ def from_proc(v, at_depth=-1):
     return W_Block(None, None, None, KIND_PROC, v, 0, False, at_depth)
 
 
-def from_symbol(mid):
-    return W_Block(None, None, None, KIND_SYM, 0, mid)
+def from_symbol(mid, refs=None):
+    w_block = W_Block(None, None, None, KIND_SYM, 0, mid)
+    if refs is not None:
+        w_block.refs = refs
+    return w_block
 
 
 class BlockNext(Exception):

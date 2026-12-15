@@ -79,6 +79,9 @@ rb_iseqw_child_index = _ext('rpyyarv_iseqw_child_index',
 rb_cref_new = _ext('rb_rpyyarv_cref_new', [VOIDP, VALUE, rffi.INT], VOIDP,
                    reenters=False)
 
+rb_cref_refined = _ext('rb_rpyyarv_cref_refined', [VOIDP, VALUE], VOIDP,
+                       reenters=False)
+
 
 class _NativeCrefState(object):
     def __init__(self):
@@ -165,9 +168,14 @@ def native_cref(cref):
     klass = cref.klass
     if cref.singleton:
         klass = singleton_class(klass)
-    cref.native = rffi.cast(lltype.Signed, rb_cref_new(
-        rffi.cast(rffi.VOIDP, outer), _v(klass),
-        rffi.cast(rffi.INT, 1 if cref.by_eval else 0)))
+    native = rb_cref_new(rffi.cast(rffi.VOIDP, outer), _v(klass),
+                         rffi.cast(rffi.INT, 1 if cref.by_eval else 0))
+    refs = cref.refinements
+    if refs is not None and (cref.outer is None
+                             or cref.outer.refinements is not refs):
+        # A using ran here: CRuby's own pushes inherit it from this node.
+        native = rb_cref_refined(native, _v(refs.hash))
+    cref.native = rffi.cast(lltype.Signed, native)
     return cref.native
 
 
@@ -301,8 +309,10 @@ _projections = []
 def _watch(klass, names):
     start = len(_projections)
     for name in names:
-        _projections.append('(rb_method_basic_definition_p(rb_c%s, rb_intern("%s")) << %d)'
-                            % (klass, name, len(_projections)))
+        # A refined method counts as replaced, as CRuby's BOP flag does.
+        _projections.append('((rb_method_basic_definition_p(rb_c%s, rb_intern("%s")) && '
+                            '!rb_rpyyarv_refined_p(rb_c%s, rb_intern("%s"))) << %d)'
+                            % (klass, name, klass, name, len(_projections)))
     return start
 
 

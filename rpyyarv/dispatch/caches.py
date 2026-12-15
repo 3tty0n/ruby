@@ -14,6 +14,7 @@ from rpyyarv import rubycall
 from rpyyarv import threading
 from rpyyarv.rlib import (always_inline, dont_look_inside, elidable,
                           isconstant, not_in_trace, promote, we_are_jitted)
+from rpyyarv.dispatch.refine import note_refined_name, bump_refinements
 from rpyyarv.dispatch.core import (lookup, registry, MethodEntry, Version,
                                    bump_name, name_version,
                                    bump_class, bump_singleton, class_version, class_cell,
@@ -91,10 +92,14 @@ def method_state_changed(klass, rid):
     names what we are installing may be skipped."""
     host_effects.witness.invalidated()
     own_rid = boot.as_signed(rid)
+    own_klass = boot.as_signed(klass)
+    if own_klass != 0 and own_rid != 0 and boot.is_refinement(own_klass):
+        # Our own defs too: a refinement gaining a method changes what a
+        # `using` scope resolves, and the name joins the refined set.
+        _refinement_changed(own_rid)
     if own_hook.depth > 0 and own_rid != 0 and own_rid == own_hook.rid:
         owners.skipped += 1
         return
-    own_klass = boot.as_signed(klass)
     debug.count_invalidation(own_klass, own_rid)
     _drop_redefined(own_klass, own_rid)
     mid = rubycall.mid_of_rid(own_rid) if own_rid != 0 else rubycall.NO_MID
@@ -104,6 +109,15 @@ def method_state_changed(klass, rid):
         invalidate_class(own_klass)
     else:
         invalidate_owners()
+
+
+def _refinement_changed(rid):
+    mid = rubycall.mid_of_rid(rid)
+    if mid == rubycall.NO_MID:
+        mid = rubycall.intern_rid(rid)
+    if mid != rubycall.NO_MID:
+        note_refined_name(mid)
+    bump_refinements()
 
 
 @dont_look_inside
