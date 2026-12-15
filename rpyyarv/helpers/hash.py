@@ -28,6 +28,16 @@ def hash_aref(recv, key):
         return value.Q_UNDEF
     if not _core_op(value.C_HASH, B_HASH_AREF, AREF):
         return value.Q_UNDEF
+    if (key & value.SYMBOL_MASK) == value.SYMBOL_FLAG \
+            and value.hash_ar_table(recv):
+        # A static Symbol in an ar table: a plain call, no frame flush.
+        v = boot.hash_lookup_sym(recv, key)
+        if v != value.Q_UNDEF:
+            return v
+        if boot.hash_has_sym(recv, key) == 0:
+            # Absent, and only Symbols compared: the default, in one call.
+            return boot.hash_aref_value(recv, key)
+        # An st table or a non-Symbol key ahead: the path below.
     if _hash_key_cannot_reenter(key):
         v = boot.hash_lookup_fast(recv, key)
         if v != value.Q_UNDEF:
@@ -42,6 +52,11 @@ def hash_aset(recv, key, val):
         return value.Q_UNDEF
     if not _core_op(value.C_HASH, B_HASH_ASET, ASET):
         return value.Q_UNDEF
+    # An existing static Symbol key: a store and its barrier, a plain call.
+    if (key & value.SYMBOL_MASK) == value.SYMBOL_FLAG \
+            and value.hash_ar_table(recv) \
+            and boot.hash_store_sym(recv, key, val) != 0:
+        return val
     if _hash_key_cannot_reenter(key) \
             and not value.heap_frozen(recv):
         boot.hash_aset_fast(recv, key, val)

@@ -9,6 +9,7 @@ from rpyyarv import debug
 from rpyyarv import dispatch
 from rpyyarv import fibers
 from rpyyarv import gcroots
+from rpyyarv import host_effects
 from rpyyarv import helpers
 from rpyyarv import interp
 from rpyyarv import loader
@@ -52,12 +53,20 @@ def _check_special_consts():
 
 
 def entry_point(argv):
+    status = _entry_point(argv)
+    host_effects.witness.report()
+    return status
+
+
+def _entry_point(argv):
     rgil.allocate()
     if len(argv) < 2:
         print 'usage: %s SCRIPT.rb' % argv[0]
         return 1
 
     _raise_stack_limit()
+    if os.environ.get('RPYYARV_CHECK_HOST_EFFECTS'):
+        host_effects.witness.enable()
 
     for name in debug.configure_from_env():
         debug.note('unknown RPYYARV_DEBUG channel %s; known: %s'
@@ -80,6 +89,12 @@ def entry_point(argv):
     if not arrays.check_array_layout():
         debug.note('libruby lays out RArray differently than value.py '
                    'assumes; the Array fast paths would misread it')
+        return 1
+
+    if not boot.check_string_layout():
+        debug.note('libruby lays out RString, Hash or Symbol headers '
+                   'differently than value.py assumes; the String/Hash/Symbol '
+                   'type tests would misread them')
         return 1
 
     if not objects.check_struct_layout():

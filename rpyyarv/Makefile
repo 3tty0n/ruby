@@ -90,7 +90,7 @@ GCENV ?=
 # Where gccheck finds rpyyarv and rpyyarv-jit.
 BIN       ?= .
 
-.PHONY: all test test-virtual test-host-callee microbench awfy bench bench-viz eval eval-test setup setup-gems
+.PHONY: all test test-virtual test-host-callee test-host-effects microbench awfy bench bench-viz eval eval-test setup setup-gems
 .PHONY: bench-bootstrap bench-setup
 .PHONY: gccheck gcscripts compactcheck stresscompactcheck timercompactcheck
 .PHONY: ractorcheck purgecheck coveragecompactcheck
@@ -144,7 +144,10 @@ test-virtual:
 test-host-callee:
 	PYTHONPATH=$(TOP) $(PYTHON) test/target_host_callee.py
 
-test: $(SHIM) test-virtual test-host-callee
+test-host-effects:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_host_effects.py
+
+test: $(SHIM) test-virtual test-host-callee test-host-effects
 	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_boot_ctypes.py $(SCRIPT)
 	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_gc_ctypes.py
 
@@ -243,6 +246,7 @@ GCSCRIPTS = benchmark/*.rb test/exceptions.rb test/coverage.rb \
             test/instanceeval.rb test/enumerators.rb test/loopiter.rb \
             test/classvars.rb test/scopedclass.rb test/trampolinekw.rb \
             test/moduleattrs.rb test/once.rb test/ranges.rb test/hasharef.rb \
+            test/symhash.rb \
             test/kindof.rb test/redefcache.rb test/lambdas.rb test/objops.rb \
             test/aliasnest.rb test/enumops.rb test/defaultgems.rb \
             test/modevalproc.rb test/strevallocals.rb test/refinements.rb \

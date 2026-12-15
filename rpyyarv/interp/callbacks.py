@@ -7,6 +7,7 @@ from rpyyarv.host import objects
 from rpyyarv import debug
 from rpyyarv import dispatch
 from rpyyarv import gcroots
+from rpyyarv import host_effects
 from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import threading
@@ -29,6 +30,7 @@ def _sub_self(handle, cruby_self):
 
 
 def block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
+    host_effects.witness.reentered()
     acquired = threading.enter_callback()
     try:
         return _block_callback(handle, argc, argv, cruby_self, bowner, bmid,
@@ -144,6 +146,7 @@ TRAMP_JUMPTAG = 4
 def trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
                         statusp, errp):
     eagerness_tick()
+    host_effects.witness.reentered()
     acquired = threading.enter_callback()
     try:
         return _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv,

@@ -3,6 +3,7 @@ from __future__ import absolute_import
 
 from rpyyarv import boot
 from rpyyarv import gcroots
+from rpyyarv import host_effects
 from rpyyarv import rubycall
 from rpyyarv.rlib import elidable, dont_look_inside
 from rpyyarv.dispatch.core import Version
@@ -186,6 +187,7 @@ def _drop_named(tab, mid):
 
 def invalidate_consts(rid):
     """CRuby's rb_clear_constant_cache_for_id, via the shim's const hook."""
+    host_effects.witness.invalidated()
     if const_invalidation_scope.global_:
         _invalidate_all_consts()
         return

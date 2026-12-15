@@ -7,17 +7,19 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 from rpyyarv.boot import _shim
 from rpyyarv.boot._core import _ext, VALUE
 from rpyyarv.boot._shim import shim
-from rpyyarv.value import Q_UNDEF
+from rpyyarv.boot.hash import hash_has_sym, hash_lookup_sym, hash_store_sym
+from rpyyarv.value import (Q_FALSE, Q_TRUE, Q_UNDEF, SYMBOL_FLAG, SYMBOL_MASK,
+                           hash_ar_table, is_hash)
 
 _MAX = 64
-_entries = []   # (cls, mid, argc, caller or None)
+_entries = []   # (cls, mid, argc, caller or None, fast path or None)
 
 _shim._c_defs.append('static void *rpyyarv_native_funcs[%d];\n' % _MAX)
 
 
 @not_rpython
 def native(cls, mid, argc, body=None, guard=None, gc=True, variadic=False,
-           reenters=False):
+           reenters=False, fast=None):
     """The boot-time C function of cls#mid, or body, under guard.
 
     body sees recv, a0..; Qundef falls back to a send.  Neither may raise,
@@ -25,6 +27,8 @@ def native(cls, mid, argc, body=None, guard=None, gc=True, variadic=False,
     Without a body the function itself is called, variadic as (argc, argv,
     self).  Entries may repeat cls#mid for other argcs.  argc < 0 only
     names the definition, for a caller that compares entry numbers.
+    fast, an RPython function of the same arguments, is tried first; its
+    Qundef leaves the call to the entry.
     """
     i = len(_entries)
     assert i < _MAX
@@ -45,7 +49,7 @@ def native(cls, mid, argc, body=None, guard=None, gc=True, variadic=False,
             body = 'if (!(%s)) return Qundef;\n    %s' % (guard, body)
         fn = shim('native_%d' % i, ', '.join('VALUE ' + n for n in names),
                   'VALUE', body, reenters=reenters, gc=gc)
-    _entries.append((cls, mid, argc, fn))
+    _entries.append((cls, mid, argc, fn, fast))
     return i
 
 
@@ -142,7 +146,7 @@ def finish():
     lines = ['def call(i, recv, argc, a0, a1):']
     ns = {'Q_UNDEF': Q_UNDEF}
     first = {}
-    for i, (cls, mid, argc, fn) in enumerate(_entries):
+    for i, (cls, mid, argc, fn, fast) in enumerate(_entries):
         if fn is None:
             continue
         ns['f%d' % i] = fn
@@ -150,6 +154,11 @@ def finish():
         head = first.setdefault((cls, mid), i)
         args = ', '.join(['recv', 'a0', 'a1'][:argc + 1])
         lines.append('    if i == %d and argc == %d:' % (head, argc))
+        if fast is not None:
+            ns['p%d' % i] = fast
+            lines.append('        v = p%d(%s)' % (i, args))
+            lines.append('        if v != Q_UNDEF:')
+            lines.append('            return v')
         lines.append('        return f%d(%s)' % (i, args))
     lines.append('    return Q_UNDEF')
     exec('\n'.join(lines) + '\n', ns)
@@ -164,17 +173,47 @@ _KEY = ('(SPECIAL_CONST_P(a0) || RB_TYPE_P(a0, T_SYMBOL) || '
 _WRITABLE = ('!OBJ_FROZEN(recv) && ((RBASIC(recv)->flags >> RHASH_LEV_SHIFT)'
              ' & RHASH_LEV_MAX) == 0')
 
+
+
+def _hash_aref_sym(recv, a0):
+    """A static Symbol in an all-Symbol ar table: no Ruby can run."""
+    if (a0 & SYMBOL_MASK) != SYMBOL_FLAG or not is_hash(recv) \
+            or not hash_ar_table(recv):
+        return Q_UNDEF
+    return hash_lookup_sym(recv, a0)
+
+
+def _hash_key_p_sym(recv, a0):
+    if (a0 & SYMBOL_MASK) != SYMBOL_FLAG or not is_hash(recv) \
+            or not hash_ar_table(recv):
+        return Q_UNDEF
+    found = hash_has_sym(recv, a0)
+    if found < 0:
+        return Q_UNDEF
+    return Q_TRUE if found else Q_FALSE
+
+
+def _hash_aset_sym(recv, a0, a1):
+    if (a0 & SYMBOL_MASK) != SYMBOL_FLAG or not is_hash(recv) \
+            or not hash_ar_table(recv):
+        return Q_UNDEF
+    if hash_store_sym(recv, a0, a1) != 0:
+        return a1
+    return Q_UNDEF
+
+
 # A miss falls back: the default may be a Proc or a Ruby #default.
 native('rb_cHash', '[]', 1, 'rb_hash_lookup2(recv, a0, Qundef)', guard=_KEY,
-       reenters=True)
+       reenters=True, fast=_hash_aref_sym)
 native('rb_cHash', '[]=', 2, '''
     rb_hash_aset(recv, a0, a1);
-    return a1;''', guard=_KEY + ' && ' + _WRITABLE, reenters=True)
+    return a1;''', guard=_KEY + ' && ' + _WRITABLE, reenters=True,
+       fast=_hash_aset_sym)
 native('rb_cHash', 'delete', 1, 'rb_hash_delete(recv, a0)',
        guard=_KEY + ' && !OBJ_FROZEN(recv)', reenters=True)
 native('rb_cHash', 'key?', 1,
        'rb_hash_lookup2(recv, a0, Qundef) == Qundef ? Qfalse : Qtrue',
-       guard=_KEY, reenters=True)
+       guard=_KEY, reenters=True, fast=_hash_key_p_sym)
 native('rb_cHash', 'empty?', 0, gc=False)
 # rb_obj_dup minus the initialize_copy send, when that is the core one.
 native('rb_mKernel', 'dup', 0, '''

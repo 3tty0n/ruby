@@ -6,6 +6,7 @@ from rpython.rlib import rgc
 from rpyyarv import boot
 from rpyyarv.boot import native
 from rpyyarv import debug
+from rpyyarv import host_effects
 from rpyyarv import gcroots
 from rpyyarv.host_callee import make_callee_cache
 from rpyyarv import symbols
@@ -88,6 +89,7 @@ def method_state_changed(klass, rid):
     invalidate_for has already run; anything else is someone else's change.
     A method_added hook can define or include under us, so only a report that
     names what we are installing may be skipped."""
+    host_effects.witness.invalidated()
     own_rid = boot.as_signed(rid)
     if own_hook.depth > 0 and own_rid != 0 and own_rid == own_hook.rid:
         owners.skipped += 1

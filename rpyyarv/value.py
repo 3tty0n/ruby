@@ -10,6 +10,8 @@ from rpyyarv.hostconsts import (
     FLONUM_MASK, FLONUM_FLAG, SYMBOL_MASK, SYMBOL_FLAG,
     FLAGS_WORD, KLASS_WORD, FLOAT_VALUE_WORD,
     T_MASK, T_OBJECT, T_CLASS, T_MODULE, T_STRING, T_ARRAY, T_STRUCT, T_DATA,
+    T_HASH, T_SYMBOL, STR_NOEMBED, STR_LEN_WORD, STR_HEAP_PTR_WORD,
+    STR_EMBED_BYTE, HASH_PASS_AS_KEYWORDS, HASH_ST_TABLE,
     FL_FREEZE, FL_SINGLETON, FL_SHAREABLE, FL_TYPED_DATA,
     SHAPE_SHIFT, SHAPE_ID_BITS, SHAPE_ID_IN_FLAGS, FIELDS_WORD,
     IV_HEAP_MASK, IV_HEAP_BITS, IV_HEAP_BASE, IV_HEAP_IS_OBJECT,
@@ -215,6 +217,52 @@ def is_array(v):
 def is_string(v):
     return (v != 0 and (v & IMMEDIATE_MASK) == 0
             and header_word(v, FLAGS_WORD) & T_MASK == T_STRING)
+
+
+def is_hash(v):
+    return (v != 0 and (v & IMMEDIATE_MASK) == 0
+            and header_word(v, FLAGS_WORD) & T_MASK == T_HASH)
+
+
+def is_kw_hash(v):
+    """A Hash flagged RHASH_PASS_AS_KEYWORDS (ruby2_keywords): one test."""
+    want = T_HASH | HASH_PASS_AS_KEYWORDS
+    return (v != 0 and (v & IMMEDIATE_MASK) == 0
+            and header_word(v, FLAGS_WORD) & (T_MASK | HASH_PASS_AS_KEYWORDS)
+            == want)
+
+
+def hash_ar_table(v):
+    """An ar table (RHASH_AR_TABLE_P); the caller has checked is_hash."""
+    return header_word(v, FLAGS_WORD) & HASH_ST_TABLE == 0
+
+
+def is_symbol(v):
+    """SYMBOL_P: a static Symbol's tag byte (never a heap pointer's, which
+    is 8-aligned), or a dynamic Symbol, T_SYMBOL on the heap."""
+    if (v & SYMBOL_MASK) == SYMBOL_FLAG:
+        return True
+    return (v != 0 and (v & IMMEDIATE_MASK) == 0
+            and header_word(v, FLAGS_WORD) & T_MASK == T_SYMBOL)
+
+
+def is_class_or_module(v):
+    if v == 0 or (v & IMMEDIATE_MASK) != 0:
+        return False
+    t = header_word(v, FLAGS_WORD) & T_MASK
+    return t == T_CLASS or t == T_MODULE
+
+
+def str_len(v):
+    """RSTRING_LEN; the caller has checked is_string."""
+    return raw_word(v, STR_LEN_WORD)
+
+
+def str_ptr(v):
+    """RSTRING_PTR as an address; the caller has checked is_string."""
+    if header_word(v, FLAGS_WORD) & STR_NOEMBED:
+        return raw_word(v, STR_HEAP_PTR_WORD)
+    return v + STR_EMBED_BYTE
 
 
 def is_plain_string(v):

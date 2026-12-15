@@ -2870,8 +2870,17 @@ rpyyarv_str_append(uintptr_t str, uintptr_t other)
         return (uintptr_t)rb_str_cat(s, &c, 1);
     }
     if (!RB_TYPE_P(o, T_STRING)) return (uintptr_t)Qundef;
-    /* Same encoding: rb_str_buf_append would negotiate one and can raise. */
-    if (ENCODING_GET(s) != ENCODING_GET(o)) return (uintptr_t)Qundef;
+    /* Same encoding, or a 7-bit argument onto a UTF-8, US-ASCII or binary
+       receiver: there rb_str_buf_append only copies bytes (string.c
+       str_enc_fastpath). Otherwise it negotiates an encoding and can raise. */
+    if (ENCODING_GET(s) != ENCODING_GET(o)) {
+        int e = ENCODING_GET(s);
+        if (e != rb_utf8_encindex() && e != rb_usascii_encindex() &&
+            e != rb_ascii8bit_encindex())
+            return (uintptr_t)Qundef;
+        if (rb_enc_str_coderange(o) != ENC_CODERANGE_7BIT)
+            return (uintptr_t)Qundef;
+    }
     return (uintptr_t)rb_str_buf_append(s, o);
 }
 

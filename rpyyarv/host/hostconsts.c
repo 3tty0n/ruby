@@ -10,6 +10,7 @@
 #include "shape.h"
 #include "internal/array.h"
 #include "internal/class.h"
+#include "internal/hash.h"
 #include "internal/imemo.h"
 #include "internal/numeric.h"
 #include "internal/struct.h"
@@ -52,6 +53,8 @@ main(void)
     C("T_ARRAY", RUBY_T_ARRAY);
     C("T_STRUCT", RUBY_T_STRUCT);
     C("T_DATA", RUBY_T_DATA);
+    C("T_HASH", RUBY_T_HASH);
+    C("T_SYMBOL", RUBY_T_SYMBOL);
     C("FL_FREEZE", RUBY_FL_FREEZE);
     C("FL_SINGLETON", RUBY_FL_SINGLETON);
     C("FL_SHAREABLE", RUBY_FL_SHAREABLE);
@@ -83,6 +86,16 @@ main(void)
     W("ARY_EMBED_WORD", struct RArray, as.ary);
     C("ARY_SHARED_FLAG", RARRAY_SHARED_FLAG);
     C("ARY_SHARED_ROOT_FLAG", RARRAY_SHARED_ROOT_FLAG);
+
+    /* rstring.h */
+    C("STR_NOEMBED", RSTRING_NOEMBED);
+    W("STR_LEN_WORD", struct RString, len);
+    W("STR_HEAP_PTR_WORD", struct RString, as.heap.ptr);
+    C("STR_EMBED_BYTE", offsetof(struct RString, as.embed.ary));
+
+    /* internal/hash.h */
+    C("HASH_PASS_AS_KEYWORDS", RHASH_PASS_AS_KEYWORDS);
+    C("HASH_ST_TABLE", RHASH_ST_TABLE_FLAG);
 
     /* internal/struct.h */
     C("STRUCT_EMBED_LEN_SHIFT", RSTRUCT_EMBED_LEN_SHIFT);

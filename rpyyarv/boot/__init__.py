@@ -17,6 +17,10 @@ from rpyyarv.boot.numeric import *
 from rpyyarv.boot.load import *
 from rpyyarv.boot.vm import *
 
+# A ruby2_keywords-forwarded Hash, tested on its header word: value.py's
+# one-word test of what boot.proc's kw_hash_p shim tests in C.
+from rpyyarv.value import is_kw_hash as kw_hash_p
+
 from rpyyarv.boot._core import (_HERE, _TOP, _BUILD, _ARCH,
     _arch_include_dir, _libruby_name, _link_extra, _ext, _v, _Nesting,
     _nesting, _enter_status, _leave_status,

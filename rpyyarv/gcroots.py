@@ -4,6 +4,7 @@ from rpython.rlib import jit
 
 from rpyyarv import boot
 from rpyyarv import debug
+from rpyyarv import host_effects
 from rpyyarv.error import errinfos
 from rpyyarv import threading
 from rpyyarv import value
@@ -290,6 +291,7 @@ mark_cost = _MarkCost()
 
 @dont_look_inside
 def mark_roots():
+    host_effects.witness.collected()
     acquired = threading.enter_callback()
     started = clock_ns()
     try:

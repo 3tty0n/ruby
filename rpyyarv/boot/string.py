@@ -7,6 +7,7 @@ from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
                                 _enter_status, _leave_status, _enter_argv,
                                 _leave_argv, _failed, RubyError)
 from rpyyarv.boot._shim import shim
+from rpyyarv import value as _value
 
 
 # No reenters: rb_str_eql_internal neither allocates nor raises.
@@ -15,9 +16,50 @@ str_eq = shim('str_eq', 'VALUE a, VALUE b', 'VALUE', '''
     if (!RB_TYPE_P(b, T_STRING)) return Qundef;
     return rb_str_eql_internal(a, b);''', reenters=False, gc=False)
 
-str_bytesize = shim('str_len', 'VALUE v', 'long', '''
+_c_str_bytesize = shim('str_len', 'VALUE v', 'long', '''
     if (!RB_TYPE_P(v, T_STRING)) return -1;
     return RSTRING_LEN(v);''', reenters=False, gc=False)
+
+
+def str_bytesize(v):
+    """RSTRING_LEN, or -1 for a non-String: the C twin above, by hand."""
+    if not _value.is_string(v):
+        return -1
+    return _value.str_len(v)
+
+# The header facts value.py's raw String/Hash/Symbol tests compile in,
+# read back from the linked libruby (check_string_layout).
+str_layout = shim('str_layout', 'int i', 'long', '''
+    switch (i) {
+      case 0: return T_STRING;
+      case 1: return T_HASH;
+      case 2: return T_SYMBOL;
+      case 3: return RSTRING_NOEMBED;
+      case 4: return offsetof(struct RString, len) / SIZEOF_VALUE;
+      case 5: return offsetof(struct RString, as.heap.ptr) / SIZEOF_VALUE;
+      case 6: return offsetof(struct RString, as.embed.ary);
+      case 7: return RHASH_PASS_AS_KEYWORDS;
+      case 8: return T_MASK;
+      case 9: return RHASH_ST_TABLE_FLAG;
+    }
+    return -1;''', reenters=False, gc=False)
+
+
+
+def check_string_layout():
+    """value.py tests String, Hash and Symbol headers by hand: refuse a
+    CRuby whose layout it would misread."""
+    want = [_value.T_STRING, _value.T_HASH, _value.T_SYMBOL,
+            _value.STR_NOEMBED, _value.STR_LEN_WORD, _value.STR_HEAP_PTR_WORD,
+            _value.STR_EMBED_BYTE, _value.HASH_PASS_AS_KEYWORDS,
+            _value.T_MASK, _value.HASH_ST_TABLE]
+    i = 0
+    while i < len(want):
+        if str_layout(i) != want[i]:
+            return False
+        i += 1
+    return True
+
 
 rb_str_ptr = shim('str_ptr', 'VALUE v', 'cstr', 'RSTRING_PTR(v)',
                   reenters=False, gc=False, raw=True)
@@ -58,10 +100,17 @@ str_length = shim('str_length', 'VALUE v', 'VALUE', '''
     if (!RB_TYPE_P(v, T_STRING)) return Qundef;
     return LONG2FIX(rb_str_strlen(v));''', reenters=False, gc=False)
 
-str_empty_p = shim('str_empty_p', 'VALUE v', 'VALUE', '''
+_c_str_empty_p = shim('str_empty_p', 'VALUE v', 'VALUE', '''
     if (!RB_TYPE_P(v, T_STRING)) return Qundef;
     return RSTRING_LEN(v) == 0 ? Qtrue : Qfalse;''',
                    reenters=False, gc=False)
+
+
+def str_empty_p(v):
+    """The C twin above, by hand: Qundef for a non-String."""
+    if not _value.is_string(v):
+        return _value.Q_UNDEF
+    return _value.newbool(_value.str_len(v) == 0)
 
 # String#-@: the deduplicated frozen copy, or the receiver if interned.
 str_uminus = shim('str_uminus', 'VALUE v', 'VALUE', '''
@@ -173,7 +222,7 @@ def str_of(v):
     n = str_bytesize(v)
     if n < 0:
         raise RubyError('to_s')
-    return rffi.charpsize2str(rb_str_ptr(_v(v)), n)
+    return rffi.charpsize2str(rffi.cast(rffi.CCHARP, _value.str_ptr(v)), n)
 
 
 def str_concat(parts):

@@ -1,0 +1,306 @@
+#+TITLE: Effect declarations for borrowed host entries
+
+* What the trace can remove
+
+The interpreter calls host C code for objects, collection and methods.
+The meta-tracer cannot see into it. What it keeps around each call
+therefore depends on what the call is declared to do. Each entry has
+one of four effect classes. They form a chain. A stronger declaration
+is always safe. A weaker one removes work from the trace and must be
+proved against the C code.
+
+| Class | Extern flags | Kept around the call in the optimized trace | Dropped relative to the class above |
+|-------+--------------+----------------------------------------------+-------------------------------------|
+| reentrant | random effects | frame commit (below); every heap fact forgotten; guard_not_invalidated again before the next quasi-immutable use | — |
+| marked | forces the virtualizable | collector guard (raw counter increment and decrement); frame commit: once per inlined frame a virtual_ref published as the top of the frame chain (=new_with_vtable=, two =setfield_gc=, =Registry.inst_top=), then force_token, vable_token store, call_may_force, guard_not_forced, guard_no_exception | forgetting GC heap facts; the second guard_not_invalidated |
+| unmarked | none | collector guard plus the may-allocate flag save and restore; a plain call | the frame commit: vref publication, force_token, vable_token, guard_not_forced, guard_no_exception |
+| leaf | none | a plain call | the collector guard and flag |
+
+Header facts (patch 0010) are forgotten at every call, whatever its
+class. In railsbench traces reentrant entries carry EF=7, marked ones
+EF=6, and unmarked and leaf ones EF=2. A marked =String#dup= in
+=zc.rb= shows the frame commit. The first escaping call of an inlined
+block frame creates and publishes its vref. The next marked call
+(=Symbol#to_s=) only stores the vable_token. A fifth class could keep
+header facts. It would need a proof that the C code writes no header
+word, and a way to tell the heap pass. This is not implemented.
+
+The CRuby build declares 261 entries: 125 reentrant, 63 marked,
+1 unmarked and 72 leaf. None currently releases the runtime lock
+through =_ext=. Such an entry would be called raw, outside this scheme.
+
+* Division of responsibilities
+
+| Layer | Owns |
+|-------+------|
+| =host_effects.py= | The chain, extern flags per class, wrapper selection, the witness |
+| =boot/_core.py= | CRuby's collector guards bound once (=_bind_entry=); =_ext= maps the historical flags onto a class |
+| =boot/_shim.py=, =boot/*.py=, =boot/native.py= | One declaration per C entry; the proof obligation sits next to its C body |
+| =interp/callbacks.py=, =gcroots.py=, =dispatch/caches.py=, =dispatch/consts.py= | Reporting re-entry, collection and invalidation to the witness |
+| =targetrpyyarv.py= | Enabling the witness from =RPYYARV_CHECK_HOST_EFFECTS= and reporting at exit |
+
+=host_effects.py= imports only =rpyyarv.rlib=. It names no Ruby class,
+no C type and no CRuby function. =boot/_shim.py= was already the
+declaration point. Only the meaning of its flags moved into the
+mechanism.
+
+* Contract
+
+- A declared class bounds what the host may do before the call
+  returns. The interpreter supplies no other protection.
+- leaf: no host allocation, so no collection; no call into guest code;
+  no raise or longjmp; no change to state that compiled code assumes
+  (method tables, constants, anything signalled through invalidation
+  hooks). Reads of host memory are allowed. So are writes that need
+  no allocation, such as a stored value and its write barrier.
+- unmarked: a leaf that may allocate and collect. Every guest value
+  live across the call is rooted outside the interpreter frame.
+  Collector hooks run while it is active and must not allocate in the
+  interpreter heap.
+- marked: may allocate and collect, and the collector reads the live
+  words of the interpreter frame. The frame is committed before the
+  call. No guest code, no raise, no invalidation.
+- reentrant: anything. A raise reaches the interpreter only through a
+  protect wrapper, which requires this class.
+- Every class may write host memory without allocating. Header facts
+  are therefore never kept across a call.
+- The binder runs at translation time. With the witness off, the
+  wrapper folds to the bare call plus the collector guard of its class.
+
+* Classifying a host function
+
+What to prove about the C code. Follow every callee, including macros
+and inline functions. "Could" means on any path, for any argument the
+guard admits.
+
+1. Can it run guest code? Method dispatch, =respond_to?=, =hash=,
+   =eql?=, =<=>=, =to_*= conversions, coercion, =method_missing=,
+   finalizers and =ObjectSpace= hooks, tracepoints, a block or Proc.
+   Yes: reentrant.
+2. Can it raise or longjmp? Type errors, frozen checks, encoding
+   negotiation, interrupts, memory errors, =throw=. Yes: reentrant,
+   behind a protect wrapper.
+3. Can it change what compiled code assumes? Method or constant
+   definition, include or extend, visibility, refinements, the global
+   method state. Yes: reentrant.
+4. Can it allocate in the host heap, or start a collection? Object or
+   string creation, table growth, inline caches, ID or Symbol
+   creation, a lazy conversion. Yes: marked, or unmarked if every live
+   guest value is rooted elsewhere.
+5. None of the above: leaf.
+
+A second host runtime applies the same questions. It maps "guest code"
+to its own call-in points and "collection" to its allocator. It also
+names its own invalidation signals.
+
+* Catching a wrong declaration
+
+A wrong declaration does not slow anything down. A missed re-entry
+runs guest code with a stale frame. A missed collection can free a
+value that only the jitframe held. A missed invalidation leaves a
+trace running past a broken assumption until its next
+guard_not_invalidated.
+
+The witness counts three host events. The two callback entries report
+=reentered()=. The root-marking hook reports =collected()=. The
+method-state and constant-cache hooks report =invalidated()=. With
+=RPYYARV_CHECK_HOST_EFFECTS=1= the wrapper of every non-reentrant
+entry compares the counts before and after the call:
+
+- leaf: none may change.
+- marked or unmarked: only collections.
+
+The witness notes each offending entry once. It writes nothing during
+the call, because an elidable caller must not gain random effects. At
+exit it prints each such entry, then the counts. The flag is
+quasi-immutable. Off, the check folds out of every trace.
+
+Limits. The witness sees only events that reach a hook. A collection
+that marks no interpreter roots goes unseen. So does a raise through
+an unprotected entry, which crashes anyway. Untaken paths are never
+checked. It therefore complements the proof per entry; it does not
+replace it.
+
+Result. Over the 191 test/*.rb scripts it found one wrong declaration:
+rpyyarv_cleanup was declared marked, but ruby_cleanup runs at_exit blocks
+(test/pinstat.rb), so it is now reentrant. After the fix, every script
+reports 0 violations: plain (2522 collections) and with
+RUBY_GC_MALLOC_LIMIT=16384 RPYYARV_GC_STRESS=compact
+RPYYARV_GC_STRESS_EVERY=4096 (4767 collections).
+
+* Layout projections
+
+Some predicate shims only test a header. They are now direct reads,
+with the same contract as the guards in [[file:evaluation/receiver_guards.org]].
+Flags and class words are read through =rlib.header_word=. Within
+straight-line code they are stable under the runtime lock. Calls, raw
+stores, allocations and flushes forget them.
+
+| Projection | Fact read | Former leaf shim |
+|------------+-----------+-------------------|
+| =value.is_hash=, =is_symbol=, =is_class_or_module= | T_MASK of the flags; the static Symbol tag | =is_hash=, =is_symbol=, =is_class= |
+| =value.is_kw_hash= | T_HASH and RHASH_PASS_AS_KEYWORDS in one test | =kw_hash_p= |
+| =value.hash_ar_table= | RHASH_ST_TABLE_FLAG | (new: skips the Symbol scan for an st table) |
+| =value.str_len=, =str_ptr= | RSTRING len word; NOEMBED flag, heap pointer word, embedded byte offset | =str_len=, =str_empty_p=, =str_ptr= in =str_of= |
+| =value.is_array=, =is_string= (existing) | T_MASK | =is_array=, =is_string= |
+
+Main's =host/objects.py= still reads flags with =raw_word= in six
+places. That code belongs to the ivar fast paths and is left alone.
+
+=host/hostconsts.c= emits the constants for each host version
+(=host/v4_0/consts.py=, =host/v4_1/consts.py=). At boot,
+=boot.check_string_layout= compares them with the linked libruby.
+=boot/object.py= and =boot/string.py= rebind the old names to the
+projections. The C twins remain for the ctypes tests. A second host
+supplies its own generator and boot check. The projections are
+CRuby-specific and not portable.
+
+* Symbol keys without a protected call
+
+~Hash#[]~, ~Hash#key?~ and ~Hash#[]=~ with a static Symbol key previously used
+=rb_hash_lookup2= through a reentrant entry. =rb_any_cmp= reaches
+=rb_eql= when a key with a matching hint is not a Symbol. =rb_eql= can
+dispatch =eql?=, and a call-cache miss allocates. That is why
+=hash_lookup_fast= stays reentrant.
+
+=hash_lookup_sym=, =hash_has_sym= and =hash_store_sym= are leaves. They
+scan an ar table in index order and compare keys by identity. If they
+meet a key that is neither the needle nor a Symbol, they return
+"unknown". Ahead of the match every key is then a Symbol, so
+=rb_any_cmp= would take its =SYMBOL_P= identity arm. An ar table finds
+its entry through =objhash=, and a static Symbol's hint comes from its
+ID. An st table is recognized from the flags word first and never
+scanned. A miss among Symbols only is definite. =opt_aref= then calls the
+protected =rb_hash_aref= at once for the default, skipping the
+reentrant =rb_hash_lookup2=. The default itself is not answered
+inline. =rb_hash_default_value= consults =ruby_vm_redefined_flag=,
+which libruby does not export. The remaining RPyYARV operator bits are
+full, and the projection mask is refreshed only at class bodies,
+alias and undef. The store requires an existing key, an unfrozen hash
+and, under a modular GC, an immediate value. It then runs only
+=RB_OBJ_WRITE=. An st table, a mixed table or a new key falls back to
+the reentrant path. This is Ruby and CRuby policy and not portable.
+The portable part is the classification above.
+
+* Conditions for reuse
+
+- Supply =make_entry_binder= with the host's guards for marked and
+  unmarked entries. Each =enter()= returns a token that =leave()=
+  restores.
+- Report re-entry at every callback entry, collection at the
+  root-marking hook and invalidation at every hook that changes
+  assumptions. Missing a report only makes the witness blind.
+- Declare each foreign function with a class proved by the criteria
+  above. Default to reentrant.
+- RPython specifics: reentrant needs random effects; marked needs patch
+  0004, so that the extern forces the virtualizable without random
+  effects. Elidable callers forbid I/O in the wrapper.
+
+* Host surface
+
+New C entries: =rpyyarv_hash_lookup_sym=, =rpyyarv_hash_has_sym=,
+=rpyyarv_hash_store_sym= (leaf) and =rpyyarv_str_layout= (leaf, boot
+check). =rpyyarv_str_append= now also accepts a 7-bit argument on a
+UTF-8, US-ASCII or binary receiver, as CRuby's =str_enc_fastpath=
+does. Its class is unchanged (reentrant). =host/hostconsts.c= emits
+T_HASH, T_SYMBOL, STR_NOEMBED, STR_LEN_WORD, STR_HEAP_PTR_WORD,
+STR_EMBED_BYTE, HASH_PASS_AS_KEYWORDS and HASH_ST_TABLE. The v4_1
+file was edited by hand and only the boot check guards it. host.patch
+is unchanged. The witness reported one wrong declaration:
+=rpyyarv_cleanup= (=ruby_cleanup=, which runs at_exit blocks) was
+marked and is now reentrant.
+
+Entries added by [[file:host_callee.org]] are declared reentrant: the
+calling entries =rpyyarv_call_entry3= and =rpyyarv_call_entryv= run the
+callee, and the resolver =rpyyarv_send_entry= (a shim with the default
+flags) runs off trace only, on a table miss.
+
+* Measurements
+
+All against 2f412c3921 (base) on CPUs 16-19.
+
+Per-bytecode IR ops in compiled loops (jit-log-opt, weighted by entry
+counts).  Micro benchmark:
+
+| bytecode               | base | new  |
+|------------------------+------+------|
+| all, ops/bytecode      | 5.36 | 5.34 |
+| opt_aref               | 18.4 | 17.8 |
+| opt_send_without_block | 46.3 | 45.0 |
+| opt_length             | 10.0 | 10.0 |
+| opt_eq                 |  8.3 |  8.3 |
+| opt_empty_p            | 14.1 | 16.1 |
+| send                   | 53.0 | 57.0 |
+
+opt_empty_p and send grow because a call (str_empty_p, kw_hash_p) became
+an inline header read plus its guards; railsbench shows the same (opt_empty_p
+11.4 -> 13.5, send 25.3 -> 27.0, opt_aset 21.6 -> 23.1, the last from the
+store_sym arm).
+
+railsbench (all, opt_aref, opt_send_without_block, opt_length, opt_eq,
+opt_ltlt): base 4.93, 24.3, 13.1, 11.6, 15.0, 33.4; new 4.99, 24.6, 13.2,
+11.5, 14.7, 24.9.  hexapdf all: 5.27 -> 5.20, opt_ltlt 39.4 -> 27.1.  Host
+calls per 1000 bytecodes, railsbench: hash_lookup_fast 10.7 -> 7.9, Hash#key?
+3.2 -> 2.5, str_push 0.85 -> 0, str_empty_p/is_symbol/kw_hash_p 3.2 -> 0;
+the new leaf entries add 5.8 (lookup_sym 3.0, has_sym 1.7, store_sym 1.1).
+
+Abstraction cost: in the zc.rb hot loop the op windows around the unchanged
+str_eq, str_length, str_dup and sym_to_s calls are identical between base and
+new; the loop is 381 ops / 16 calls -> 373 / 10, from the projections only.
+
+Apps, ruby-bench harness default warmup, alternating base/new processes,
+median of per-process medians of the measured iterations (ms):
+
+| app        | procs | base | new  | new/base |
+|------------+-------+------+------+----------|
+| railsbench |   3   | 2310 | 2310 | 1.000    |
+| lobsters   | 6/5   | 1206 | 1182 | 0.980    |
+| shipit     |   3   | 1949 | 1965 | 1.008    |
+| rubocop    |   6   |  357 |  359 | 1.006    |
+| hexapdf    |   9   | 3275 | 3066 | 0.936    |
+
+hexapdf: six pairs ran base first (3342 -> 3095), three ran new first
+(3227 -> 3066); new is lower in all nine.  The mechanism is visible in the
+IR: str_push is gone from String#<< (3.3 calls per 1000 bytecodes) and
+opt_ltlt falls from 39.4 to 27.1 ops.  rubocop drifts 320-430 ms with process
+order for both binaries; no difference is resolvable.  One new lobsters
+process stopped at request 47 with HTTP 500 on /replies/unread: Errno::ENOENT
+from File.rename in the file cache store under the shared checkout's
+tmp/cache, while another session's lobsters run was writing the same
+directory.  Four of that session's base runs stopped with the same exception;
+the five other new processes and all six base processes here completed.
+
+shipit runs with RPYYARV_NO_REQUIRE=1, which leaves every require to CRuby:
+the application code is CRuby's and only the driver is RPyYARV's, so its row
+says little about this change.
+
+Witness on whole apps (RPYYARV_CHECK_HOST_EFFECTS=1), 0 violations each:
+
+| app        | re-entries | collections | invalidations |
+|------------+------------+-------------+---------------|
+| railsbench |  7,031,480 |         284 |        71,348 |
+| lobsters   |  8,504,648 |         175 |       119,444 |
+| rubocop    |  2,491,316 |         114 |        58,825 |
+| hexapdf    | 52,176,591 |         265 |        12,840 |
+| shipit     |          0 |         160 |       103,506 |
+
+shipit's zero re-entries follow from NO_REQUIRE (no guest block reaches the
+host), so for shipit the check covers only the collecting entries.
+
+* Reproduce
+
+From =rpyyarv/=:
+
+#+begin_src sh
+make test-host-effects                     # fake host, no libruby
+make build-jit
+RPYYARV_CHECK_HOST_EFFECTS=1 ./rpyyarv-jit test/symhash.rb   # prints the witness summary
+make gccheck stresscompactcheck
+# whole-app witness (ruby-bench harness): add RPYYARV_CHECK_HOST_EFFECTS=1 and
+# look for the "host_effects:" line on stderr
+#+end_src
+
+=stresscompactcheck= reports app_aobench (jit) and so_binary_trees (jit,
+interp) as exit 142: that is the 60 s alarm, not a crash.  Under the same
+environment without the alarm the 2f412c3921 binary needs 207 s and 113 s,
+this one 209 s and 113 s, with identical output.

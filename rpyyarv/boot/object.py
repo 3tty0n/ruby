@@ -8,19 +8,19 @@ from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP,
 from rpyyarv.boot._shim import shim
 
 
-is_array = shim('is_array', 'VALUE v', 'bool', 'RB_TYPE_P(v, T_ARRAY)',
+_c_is_array = shim('is_array', 'VALUE v', 'bool', 'RB_TYPE_P(v, T_ARRAY)',
                 reenters=False, gc=False)
 
-is_symbol = shim('is_symbol', 'VALUE v', 'bool', 'SYMBOL_P(v)',
+_c_is_symbol = shim('is_symbol', 'VALUE v', 'bool', 'SYMBOL_P(v)',
                  reenters=False, gc=False)
 
 is_fixnum = shim('is_fixnum', 'VALUE v', 'bool', 'FIXNUM_P(v)',
                  reenters=False, gc=False)
 
-is_string = shim('is_string', 'VALUE v', 'bool', 'RB_TYPE_P(v, T_STRING)',
+_c_is_string = shim('is_string', 'VALUE v', 'bool', 'RB_TYPE_P(v, T_STRING)',
                  reenters=False, gc=False)
 
-is_hash = shim('is_hash', 'VALUE v', 'bool', 'RB_TYPE_P(v, T_HASH)',
+_c_is_hash = shim('is_hash', 'VALUE v', 'bool', 'RB_TYPE_P(v, T_HASH)',
                reenters=False, gc=False)
 
 is_nil = shim('is_nil', 'VALUE v', 'bool', 'NIL_P(v)',
@@ -32,10 +32,16 @@ is_true = shim('is_true', 'VALUE v', 'bool', 'v == Qtrue',
 is_false = shim('is_false', 'VALUE v', 'bool', 'v == Qfalse',
                 reenters=False, gc=False)
 
-is_class = shim('is_class', 'VALUE v', 'bool', '''
+_c_is_class = shim('is_class', 'VALUE v', 'bool', '''
     if (SPECIAL_CONST_P(v)) return 0;
     return RB_TYPE_P(v, T_CLASS) || RB_TYPE_P(v, T_MODULE);''',
                 reenters=False, gc=False)
+
+# The type tests the interpreter calls are value.py's raw header reads,
+# checked against libruby at boot (boot.check_string_layout); the C
+# twins above stay for the ctypes tests.
+from rpyyarv.value import is_array, is_symbol, is_string, is_hash
+from rpyyarv.value import is_class_or_module as is_class
 
 num2long = shim('num2long', 'VALUE v', 'long', '''
     if (!RB_INTEGER_TYPE_P(v)) return 0;

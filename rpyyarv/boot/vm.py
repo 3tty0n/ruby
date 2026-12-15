@@ -53,7 +53,9 @@ rb_boot = _ext('rpyyarv_boot', [rffi.INT, rffi.CCHARPP, INTP], VOIDP,
                reenters=False)
 
 
-rb_cleanup = _ext('rpyyarv_cleanup', [rffi.INT], rffi.INT, reenters=False)
+# ruby_cleanup runs at_exit blocks and finalizers: guest code
+# (host_effects witness, test/pinstat.rb).
+rb_cleanup = _ext('rpyyarv_cleanup', [rffi.INT], rffi.INT, reenters=True)
 
 
 rb_run_node = _ext('rpyyarv_run_node', [VOIDP], rffi.INT, reenters=True)

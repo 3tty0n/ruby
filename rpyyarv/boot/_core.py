@@ -11,6 +11,7 @@ from rpython.tool.sourcetools import func_with_new_name
 from rpython.translator.tool.cbuild import ExternalCompilationInfo
 
 from rpyyarv import host
+from rpyyarv import host_effects
 from rpyyarv import symbols
 from rpyyarv.error import RubyException
 from rpyyarv.rlib import gc_mark_state
@@ -112,38 +113,53 @@ nocollect = lltype.malloc(rffi.CArray(lltype.Signed), 1, flavor='raw',
                           zero=True, immortal=True)
 
 
+def _marked_enter():
+    nocollect[0] += 1
+    return 0
+
+
+def _marked_leave(token):
+    nocollect[0] -= 1
+
+
+def _unmarked_enter():
+    # Compiled as unable to collect: a mark inside must not allocate.
+    prev = gc_mark_state.may_allocate
+    gc_mark_state.may_allocate = False
+    nocollect[0] += 1
+    return 1 if prev else 0
+
+
+def _unmarked_leave(token):
+    nocollect[0] -= 1
+    gc_mark_state.may_allocate = token != 0
+
+
+# CRuby's guards for a collecting entry, bound once (host_effects.org).
+_bind_entry = host_effects.make_entry_binder(
+    _marked_enter, _marked_leave, _unmarked_enter, _unmarked_leave)
+
+
 def _ext(name, args, result, reenters=True, marks=None, releasegil=False,
          gc=True):
-    # reenters is the safe default: an extern that re-enters Ruby can run
-    # the RPython GC under us, and a forgotten annotation must not lie.
+    # The flags name a host_effects class; reenters is the safe default:
+    # an extern that re-enters Ruby can run the RPython GC under us, and a
+    # forgotten annotation must not lie. gc=False: its C side allocates
+    # nothing, so no host GC starts in it. A host GC marks this frame's
+    # live VALUEs, which may sit in the jitframe, unless marks=False.
     # Most shim calls keep GIL to preserve CRuby/RPython lock ordering.
-    # gc=False: its C side allocates nothing, so no host GC starts in it.
-    # A host GC marks this frame's live VALUEs, which may sit in the jitframe.
-    if marks is None:
-        marks = gc and not reenters
+    effect = host_effects.classify(reenters, gc, marks)
+    # Four classes only: marks qualifies a collecting, non-reentrant entry.
+    assert not marks or (gc and not reenters), name
+    random_effects, forces = host_effects.extern_flags(effect)
     fn = rffi.llexternal(name, args, result, compilation_info=eci,
                          releasegil=releasegil,
-                         random_effects_on_gcobjs=reenters,
-                         forces_virtualizable=marks)
-    if reenters or releasegil or not gc:
+                         random_effects_on_gcobjs=random_effects,
+                         forces_virtualizable=forces)
+    entry = _bind_entry(fn, name, effect, raw=releasegil)
+    if entry is fn:
         return fn
-
-    def call(*args):
-        nocollect[0] += 1
-        res = fn(*args)
-        nocollect[0] -= 1
-        return res
-
-    def call_unmarked(*args):
-        # Compiled as unable to collect: a mark inside must not allocate.
-        prev = gc_mark_state.may_allocate
-        gc_mark_state.may_allocate = False
-        nocollect[0] += 1
-        res = fn(*args)
-        nocollect[0] -= 1
-        gc_mark_state.may_allocate = prev
-        return res
-    return func_with_new_name(call if marks else call_unmarked, name)
+    return func_with_new_name(entry, name)
 
 
 HANDLE_MARK_HOOK = lltype.Ptr(lltype.FuncType([lltype.Signed], lltype.Void))
