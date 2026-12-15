@@ -1,0 +1,120 @@
+#+TITLE: RPython callback dispatch with the host JIT disabled
+
+* Scope
+
+The baseline is 34e300cde1. Both builds are make build-jit with default
+options. RubyVM::YJIT.enabled? is false. Require interception is active
+with no delegation overrides. The execution boundary and host object
+representation are unchanged. The changes affect RPython dispatch on a
+call from the host, including time outside compiled traces.
+
+The host supplies a method definition address with the arguments.
+RPython was doing a dictionary lookup with this aligned integer on
+every callback. A direct-mapped front cache of 1024 slots compares
+the entire address. Lookup on collision falls back to the original
+map. The same table handles installation and removal during singleton
+class cleanup. The existing method name and owner checks still run
+after a hit. No extra Ruby object or per-object field is needed.
+
+The fallback for attribute access now reads the host argument buffer
+directly. Only a block method requires a copied argument list. Normal
+host attr_reader methods already run inside CRuby and serve as a
+control in [[file:callback.rb]].
+
+* Measurements
+
+[[file:callback.csv]] uses the same ruby-bench revision, elapsed time and RSS
+protocol as [[file:ownership.org]], with PYPYLOG=jit-summary:- on each run.
+The process totals for tracing, backend time, loops and bridges include
+warmup and startup. perf CPU ms per iteration exclude both. The dict
+subset covers all ll_dict_lookup helpers, including unrelated tables.
+The callback subset covers _trampoline_callback and _from_cruby self
+samples. Neither subset is an inclusive cost. The host allocation count
+does not count RPython lists.
+
+The eight workloads ran in separate pinned processes with one fresh
+process per configuration and workload. Workloads ran concurrently.
+Fixed ordering and variable contention limit the interpretation of
+small changes. The two shorter trace limit experiments cover only
+the five non-Rails workloads in the CSV. These are exploratory runs,
+not additional observations of the final implementation.
+
+| Engine | Configuration |
+|--------+---------------|
+| base | Original code and defaults |
+| final | Callback changes and defaults |
+| nr | Original with RPYYARV_RESELECT_AT=0 |
+| slow | nr with function_threshold=500,trace_eagerness=100 |
+| l_N | Original with function_threshold=100,trace_eagerness=25,trace_limit=N |
+
+Explicit JIT settings use RPYYARV_JITPARAM, which also pins the
+thresholds instead of adapting to method cache invalidations. In
+the following table ratios are geometric means relative to base on
+matching workloads. Smaller is better.
+
+| Variant | Workloads | Iteration time | Peak RSS | Tracing time |
+|---------+-----------+----------------+----------+--------------|
+| nr | 8 | 1.007 | 0.982 | 0.826 |
+| slow | 8 | 0.990 | 0.979 | 0.702 |
+| l_2000 | 5 | 1.081 | 1.067 | 0.994 |
+| l_3500 | 5 | 1.027 | 1.048 | 1.083 |
+| l_10000 | 8 | 1.001 | 0.970 | 1.439 |
+
+Keep the existing tuning defaults. For example slow reduced RuboCop
+tracing time from 16.6 to 9.4 seconds but needed 57 warmup iterations
+instead of 47. Its median iteration took 358 ms versus 349 ms. A lower
+compilation cost does not guarantee better steady throughput.
+
+* Callback mechanism
+
+Run [[file:callback.rb]] with each binary. The host compiles the loop and
+calls a bound method whose body belongs to RPyYARV. The same loop also
+calls a native attribute reader as a control. Both check their sums.
+A separate coverage run on base counted 1100002 RPyYARV sends across
+the whole script, consistent with only the Ruby definition entering the
+trampoline for 100000 warmups plus a million measured calls.
+
+Medians of 16 fresh processes per binary on CPU 26, alternating order.
+
+| One million calls | Base ms | Final ms |
+|-------------------+---------+----------|
+| Ruby definition | 162.84 | 151.80 |
+| Host reader | 54.04 | 54.12 |
+
+In four additional perf runs per binary on CPU 27, dictionary lookup
+helpers accounted for 29 of 799 user samples before and 0 of 764 after.
+The small sample count cannot establish zero remaining lookups.
+The test exercises definition lookup. The native reader bypasses the
+callback and therefore does not measure the argument buffer fallback.
+
+The regression test in test/callback_cache.rb keeps old Method objects
+and aliases alive across redefinition and collection. A separate
+untranslated check installed colliding keys, discarded the entries
+and reused a key for a new entry. GC stress included callback_cache,
+redefinealias and superdup.
+
+* Application results
+
+The final change is 2469016973. With the original adaptive harness,
+the geometric mean final/base ratio was 0.999 for iteration time and
+0.967 for peak RSS. erubi-rails accounts for much of the RSS change.
+There is no clear speedup across all applications. The strongest
+evidence is in the cost the change targeted. In HexaPDF the estimated
+time in dictionary lookup helpers fell from 44.31 to 10.51 ms per
+iteration. In psych-load it fell from 16.52 ms to no observed samples.
+These are self samples, so they cannot explain all wall time variation.
+
+RuboCop initially regressed from 348.78 to 410.80 ms. The baseline
+warmed up for 47 iterations while final warmed up for 25. In final
+iteration 30 took 721 ms. Samples in that interval include Trace__encode,
+RegisterManager__check_invariants and Optimizer_send_extra_operation.
+The corresponding iteration in base was also slow (679 ms) but was
+excluded by the warmup cutoff. The earlier cutoff also admits more
+iterations before the code has settled.
+
+The fixed_final and fixed_base rows repeat RuboCop in reverse order
+with 60 warmups and 20 measured iterations, no time floors, and no
+other benchmarks running concurrently. Base took 288.78 ms and final
+289.85 ms, a 0.37% difference. This comparison did not reproduce the
+large regression. Keep it separate from the adaptive aggregate since
+both the warmup and concurrent load changed.
