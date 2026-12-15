@@ -54,7 +54,7 @@ def _concat(parts):
 
 
 @unroll_safe
-def _newarray(frame, n):
+def _array_values(frame, n):
     at = frame.sp - n
     if at < 0:
         raise UnsupportedOperation('newarray %d underflows the stack' % n)
@@ -64,9 +64,7 @@ def _newarray(frame, n):
     while i < n:
         values[i] = frame.slots[at + i]
         i += 1
-    v = arrays.new(values)
-    _drop(frame, at)
-    return v
+    return values
 
 
 # vm_opt_newarray_send_type (vm_core.h), indexed by method-1.

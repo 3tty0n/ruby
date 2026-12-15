@@ -253,8 +253,8 @@ def ary_set(v, i, val):
         set_raw_word(raw_word(v, ARY_HEAP_PTR_WORD), i, val)
 
 
-def ary_append_immediate(v, val):
-    """Append without CRuby when the existing RArray storage has room."""
+def ary_try_append(v, val):
+    """Initialise and publish one slot. The caller owns the write barrier."""
     flags = raw_word(v, FLAGS_WORD)
     if flags & (FL_FREEZE | ARY_SHARED_FLAG | ARY_SHARED_ROOT_FLAG):
         return False

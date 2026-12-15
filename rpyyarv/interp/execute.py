@@ -18,7 +18,7 @@ from rpyyarv.error import RubyException, UnsupportedOperation
 from rpyyarv.frame import Frame, PENDING_BREAK, PENDING_FOREIGN, PENDING_NEXT, PENDING_RAISE, PENDING_RETURN
 from rpyyarv.iseq import NO_BLOCK_ISEQ
 from rpyyarv.rlib import (JitDriver, clock_ns, dont_look_inside,
-                          set_user_param)
+                          set_user_param, we_are_jitted)
 
 from rpyyarv.interp.consts_ids import BANG, TO_S, BINDING, DUP, EACH_SLICE, EACH_WITH_INDEX, EVAL, MATCH, SEND, SEND2, STEP, SUCC, UNPACK1
 from rpyyarv.interp.cref import _cref_of
@@ -309,6 +309,10 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.PUTSTRING or opcode == insns.PUTCHILLEDSTRING:
             idx = code[pc]
             pc += 1
+            if we_are_jitted() and not debug.state.enabled and \
+                    borrow_string(frame, iseq, pc, iseq.consts[idx]):
+                pc += 1
+                continue
             # A literal is a fresh String on every evaluation; no dup is sent.
             frame.push(boot.str_resurrect(
                 iseq.consts[idx], int(opcode == insns.PUTCHILLEDSTRING)))
@@ -721,12 +725,24 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.NEWARRAY:
             n = code[pc]
             pc += 1
-            frame.push(_newarray(frame, n))
+            items = _array_values(frame, n)
+            if we_are_jitted() and not debug.state.enabled and n <= 8:
+                proxy_array = arrays.ArrayProxy(items, 0)
+                result, pc = consume_array(frame, iseq, pc, proxy_array)
+            else:
+                result = arrays.new(items)
+            _drop(frame, frame.sp - n)
+            frame.push(result)
         elif opcode == insns.DUPARRAY:
             idx = code[pc]
             pc += 1
-            # The literal in the pool is shared; every evaluation gets a copy.
-            frame.push(arrays.resurrect(iseq.consts[idx]))
+            # Copy the pooled literal only if its identity can escape.
+            if we_are_jitted() and not debug.state.enabled:
+                proxy_array = arrays.ArrayProxy(None, iseq.consts[idx])
+                result, pc = consume_array(frame, iseq, pc, proxy_array)
+                frame.push(result)
+            else:
+                frame.push(arrays.resurrect(iseq.consts[idx]))
         elif opcode == insns.NEWHASH:
             n = code[pc]
             pc += 1
@@ -914,5 +930,7 @@ from rpyyarv.interp.defs import define_method
 from rpyyarv.interp.blocks import _outer_frame, _to_proc, blocks, invoke_block
 from rpyyarv.interp.callbacks import block_callback, trampoline_callback
 from rpyyarv.interp.throws import Throw, _throw, _unwind
-from rpyyarv.interp.stackops import _adjuststack, _concat, _drop, _dupn, _expand, _local_frame, _newarray, _newarray_send, _newhash, _pushtoarray, _reverse
+from rpyyarv.interp.stackops import _adjuststack, _concat, _drop, _dupn, _expand, _local_frame, _array_values, _newarray_send, _newhash, _pushtoarray, _reverse
 from rpyyarv.interp.consts import _cbase, _checkmatch, _const_base, _const_lexical, _const_path, _cvar_get, _cvar_set, _defineclass, _defined, _definesingletonclass, _opt_new_alloc, _run_once
+
+from rpyyarv.interp.literals import borrow_string, consume_array
