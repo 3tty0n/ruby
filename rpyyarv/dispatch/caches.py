@@ -11,7 +11,7 @@ from rpyyarv import symbols
 from rpyyarv import rubycall
 from rpyyarv import threading
 from rpyyarv.rlib import (always_inline, dont_look_inside, elidable,
-                          not_in_trace, we_are_jitted)
+                          isconstant, not_in_trace, promote, we_are_jitted)
 from rpyyarv.dispatch.core import (lookup, registry, MethodEntry, Version,
                                    bump_name, name_version,
                                    bump_class, bump_singleton, class_version, class_cell,
@@ -217,12 +217,43 @@ def keep_core(klass, mid, entry):
     _remember(site.table, klass, entry)
 
 
+class _SharedTarget(object):
+    """A profile hint, never authority to call a previously seen method."""
+    _immutable_fields_ = ['left', 'right']
+
+    def __init__(self, left, right):
+        self.left = left
+        self.right = right
+
+    def match(self, klass, mid):
+        # Both lookups fold under the existing registry, name and class
+        # dependencies. A redefinition may split or reunite the targets.
+        entry = lookup(self.left, mid)
+        if entry is not None and entry is lookup(self.right, mid):
+            # One guard on membership. Short-circuiting would split paths.
+            if (klass == self.left) | (klass == self.right):
+                return entry
+        return None
+
+
 @always_inline
 def site_lookup(site, klass, mid):
-    """Only cache the fixed name. On trace lookup folds into the guards."""
-    if we_are_jitted() or mid != site.mid:
+    """Choose the specialization before promoting a receiver class."""
+    if we_are_jitted():
+        if mid == site.mid and not isconstant(klass):
+            pair = site.shared_target
+            if pair is not None:
+                entry = pair.match(klass, mid)
+                if entry is not None:
+                    return entry
+        return lookup(promote(klass), mid)
+    if mid != site.mid:
         return lookup(klass, mid)
+    return _cached_lookup(site, klass, mid)
 
+
+@always_inline
+def _cached_lookup(site, klass, mid):
     # Keep monomorphic sites allocation-free. None is a cached host lookup.
     if site.ic_version is registry.version and site.ic_name is name_version(mid):
         if site.ic_klass != klass:
@@ -257,6 +288,13 @@ def _other_receiver(site, klass):
     if entry is LOOKUP_PENDING:
         entry = lookup(klass, site.mid)
         _remember(table, klass, entry)
+        # Record once, independent of PIC collisions and refills. Never
+        # retain a weak singleton address for a future trace-time lookup.
+        if (site.shared_target is None and entry is not None and
+                entry is site.ic_entry and site.ic_cls is site.ic_cell.version
+                and not boot.weak_class_p(klass)
+                and not boot.weak_class_p(site.ic_klass)):
+            site.shared_target = _SharedTarget(site.ic_klass, klass)
     return entry
 
 

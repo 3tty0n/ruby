@@ -122,9 +122,10 @@ def invoke(frame, w_ci, w_block=None):
                 kw_splat = False
     rubycall.gc_stress_point()
     recv = frame.slots[recv_at]
-    klass = promote(value.class_of(recv))
+    klass = value.class_of(recv)
     # Keywords stay topmost, so only the name below them is shifted off.
     while mid == SEND or mid == SEND2 or mid == PUBLIC_SEND:
+        klass = promote(klass)
         public = mid == PUBLIC_SEND
         target = _send_target(frame, klass, mid, argc - len(w_ci.kw_names),
                               recv_at)
@@ -151,6 +152,7 @@ def invoke(frame, w_ci, w_block=None):
             if e.w_block is not w_block:
                 raise
             return e.value
+    klass = promote(klass)
     if not w_ci.simple:
         return _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid,
                             argc, fcall, entry, kw_splat)
@@ -1281,8 +1283,9 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
         trailing = 0
     rubycall.gc_stress_point()
     recv = frame.slots[recv_at]
-    klass = promote(value.class_of(recv))
+    klass = value.class_of(recv)
     while mid == SEND or mid == SEND2 or mid == PUBLIC_SEND:
+        klass = promote(klass)
         public = mid == PUBLIC_SEND
         if len(args) - trailing < 1:
             break
@@ -1309,6 +1312,7 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
             if e.w_block is not w_block:
                 raise
             return e.value
+    klass = promote(klass)
     if proxy.value != 0 and recv == proxy.value:
         _drop(frame, recv_at)
         return _block_send_args(mid, frame.block, args, kw_names,

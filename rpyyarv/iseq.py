@@ -131,7 +131,8 @@ class W_ISeq(object):
 
 class W_CallInfo(object):
     _immutable_fields_ = ['mid', 'argc', 'simple', 'fcall', 'is_super',
-                          'blockarg', 'kw_names[*]', 'kw_splat', 'splat']
+                          'blockarg', 'kw_names[*]', 'kw_splat', 'splat',
+                          'shared_target?']
 
     def __init__(self, mid, argc, simple=True, fcall=True, is_super=False,
                  blockarg=False, kw_names=None, kw_splat=False, splat=False):
@@ -151,6 +152,8 @@ class W_CallInfo(object):
         self.simple = simple
         # A receiverless call, or an explicit `self.`: may reach a private one.
         self.fcall = fcall
+        # One stable candidate pair. Dispatch validates both targets.
+        self.shared_target = None
         # Interpreter-only send cache. Additional classes share the name
         # and registry guards with the first receiver (dispatch.site_lookup).
         self.ic_klass = 0
