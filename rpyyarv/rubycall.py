@@ -267,8 +267,17 @@ def ary_store(ary, idx, val):
     boot.ary_store(ary, idx, val)
 
 
-@dont_look_inside
 def ary_new(values):
+    n = len(values)
+    if n <= 3:
+        return boot.ary_new_short(n, values[0] if n > 0 else 0,
+                                  values[1] if n > 1 else 0,
+                                  values[2] if n > 2 else 0)
+    return _ary_new_many(values)
+
+
+@dont_look_inside
+def _ary_new_many(values):
     return boot.ary_new(values)
 
 

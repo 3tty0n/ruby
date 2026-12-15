@@ -18,6 +18,18 @@ bsearch_sign = shim('bsearch_sign', 'VALUE v', 'VALUE', """
     VALUE cmp = rb_funcallv(v, rb_intern("<=>"), 1, &zero);
     return INT2FIX(rb_cmpint(cmp, v, zero));""", protect='Array#bsearch_index')
 
+cmp_sign = shim('cmp_sign', 'VALUE cmp, VALUE lhs, VALUE rhs', 'VALUE', """
+    return INT2FIX(rb_cmpint(cmp, lhs, rhs));""", protect='rb_cmpint')
+
+
+# Short literals can stay in registers until their elements are on the
+# machine stack, where a GC during allocation sees them.
+ary_new_short = shim('ary_new_short', 'int n, VALUE a, VALUE b, VALUE c',
+                     'VALUE', """
+    const VALUE values[3] = {a, b, c};
+    return rb_ary_new_from_values(n, values);""")
+
+
 ary_len = shim('ary_len', 'VALUE v', 'long', '''
     if (!RB_TYPE_P(v, T_ARRAY)) return -1;
     return RARRAY_LEN(v);''', reenters=False, gc=False)

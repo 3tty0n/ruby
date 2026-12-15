@@ -11,7 +11,7 @@ from rpyyarv.rlib import INFINITY, LONG_BIT, NAN, ovfcheck
 from rpyyarv.helpers.core import *
 from rpyyarv.helpers.core import (_ary_op, _core_op, _cruby_owns, _dbl,
                                   _fix2, _flt2, _flt_owns, _from_dbl,
-                                  _from_int, _int_op, _int_owns,
+                                  _from_int, _int_op, _int_owns, _mixable,
                                   _owned_by_core)
 from rpyyarv.helpers.string import str_concat
 
@@ -156,6 +156,31 @@ def math_sqrt(recv, arg):
     if d == 0.0:
         return _from_dbl(0.0)
     return _from_dbl(math.sqrt(d))
+
+
+def pair_minmax(a, b, mid):
+    """vm_opt_newarray_{max,min} compares b <=> a, keeping a on ties."""
+    if value.is_fixnum(b):
+        if not _core_op(value.C_INTEGER, B_INT_CMP, SPACESHIP):
+            return value.Q_UNDEF
+        if value.is_fixnum(a):
+            take_b = b > a if mid == MAX else b < a
+            return b if take_b else a
+        if not value.is_float(a) or not _mixable(b, True):
+            return value.Q_UNDEF
+    elif value.is_float(b):
+        if not _core_op(value.C_FLOAT, B_FLT_CMP, SPACESHIP):
+            return value.Q_UNDEF
+        if not value.is_float(a) and not _mixable(a, True):
+            return value.Q_UNDEF
+    else:
+        return value.Q_UNDEF
+    x = _dbl(a)
+    y = _dbl(b)
+    if x != x or y != y:
+        return value.Q_UNDEF  # NaN raises in rb_cmpint.
+    take_b = y > x if mid == MAX else y < x
+    return b if take_b else a
 
 
 def spaceship(recv, arg):

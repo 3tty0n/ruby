@@ -165,7 +165,11 @@ B_HASH_ASET = 56
 B_STR_EQQ = 57
 B_STR_START_WITH = 58
 B_KERNEL_PUBLIC_SEND = 59
-B_COUNT = 60
+B_ARY_MAX = 60
+B_ARY_MIN = 61
+B_INT_CMP = 62
+B_FLT_CMP = 63
+B_COUNT = 64
 
 
 _INT_MID = [PLUS, MINUS, MULT, DIV, MOD, EQ, LT, LE, GT, GE, AND, OR, XOR,
@@ -223,7 +227,7 @@ def refresh():
 
 
 def _cruby_owns(bit):
-    return bops.mask & (1 << bit) == 0
+    return (bops.mask >> bit) & 1 == 0
 
 
 def kernel_send_pristine():

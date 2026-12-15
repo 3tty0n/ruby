@@ -2695,6 +2695,10 @@ rpyyarv_bop_mask(int *count)
     BOP(rb_cString, "===");
     BOP(rb_cString, "start_with?");
     BOP(rb_mKernel, "public_send");
+    BOP(rb_cArray, "max");
+    BOP(rb_cArray, "min");
+    BOP(rb_cInteger, "<=>");
+    BOP(rb_cFloat, "<=>");
 #undef BOP
 
     /* The count is an out-parameter, so every bit stays free for the mask. */

@@ -4,6 +4,7 @@ from __future__ import absolute_import
 from rpyyarv import boot
 from rpyyarv import debug
 from rpyyarv import dispatch
+from rpyyarv import gcroots
 from rpyyarv import helpers
 from rpyyarv import optable
 from rpyyarv import rubycall
@@ -72,6 +73,22 @@ NEWARRAY_SEND_MID = [helpers.MAX, helpers.MIN, helpers.HASH, helpers.PACK,
                      helpers.PACK, helpers.INCLUDE_P]
 
 
+def _compare_pair(frame, a, b, mid):
+    # The callee can overwrite its arguments and trigger GC.
+    gcroots.hold(a)
+    gcroots.hold(b)
+    try:
+        cmp = _opt_send(frame, helpers.SPACESHIP, 1)
+        if not value.is_fixnum(cmp):
+            cmp = boot.cmp_sign(cmp, b, a)
+        sign = value.fix2int(cmp)
+        take_b = sign > 0 if mid == helpers.MAX else sign < 0
+        return b if take_b else a
+    finally:
+        gcroots.release(b)
+        gcroots.release(a)
+
+
 @unroll_safe
 def _newarray_send(frame, n, meth):
     """vm_opt_newarray_send's fallback: build the array, send the method."""
@@ -107,6 +124,20 @@ def _newarray_send(frame, n, meth):
     if at < 0 or m < 0:
         raise UnsupportedOperation('opt_newarray_send %d underflows the stack'
                                    % n)
+    mid = NEWARRAY_SEND_MID[meth - 1]
+    if n == 2 and (mid == helpers.MAX or mid == helpers.MIN):
+        bit = helpers.B_ARY_MAX if mid == helpers.MAX else helpers.B_ARY_MIN
+        if helpers._core_op(value.C_ARRAY, bit, mid):
+            a = frame.slots[at]
+            b = frame.slots[at + 1]
+            result = helpers.pair_minmax(a, b, mid)
+            if result == value.Q_UNDEF:
+                frame.slots[at] = b
+                frame.slots[at + 1] = a
+                return _compare_pair(frame, a, b, mid)
+            _drop(frame, at)
+            debug.count_native()
+            return result
     values = [0] * m
     i = 0
     while i < m:
@@ -122,7 +153,7 @@ def _newarray_send(frame, n, meth):
     frame.push(v_ary)
     if argc == 1:
         frame.push(arg)
-    return _opt_send(frame, NEWARRAY_SEND_MID[meth - 1], argc)
+    return _opt_send(frame, mid, argc)
 
 
 @unroll_safe
