@@ -10,11 +10,12 @@ from rpyyarv import gcroots
 from rpyyarv import symbols
 from rpyyarv import rubycall
 from rpyyarv import threading
-from rpyyarv.rlib import elidable, dont_look_inside, not_in_trace
+from rpyyarv.rlib import (always_inline, dont_look_inside, elidable,
+                          not_in_trace, we_are_jitted)
 from rpyyarv.dispatch.core import (lookup, registry, MethodEntry, Version,
                                    bump_name, name_version,
                                    bump_class, bump_singleton, class_version, class_cell,
-                                   singleton_cells)
+                                   singleton_cells, _class_bucket)
 
 
 class _Owners(object):
@@ -172,22 +173,62 @@ def keep_core(klass, mid, entry):
     _note_key(owners.cres_by_mid, mid, klass)
 
 
+class _Receiver(object):
+    def __init__(self, klass, entry):
+        self.update(klass, entry)
+
+    def update(self, klass, entry):
+        self.klass = klass
+        self.entry = entry
+        self.cell = class_cell(klass)
+        self.version = self.cell.version
+
+
+@always_inline
 def site_lookup(site, klass, mid):
-    """lookup(), but a repeat send from the same site is two compares.
-    Off-trace only: inside one the lookup folds into the class guard."""
-    if site.ic_klass == klass and site.ic_version is registry.version \
-            and site.ic_name is name_version(mid) \
-            and site.ic_cls is site.ic_cell.version:
-        got = site.ic_entry
-        return None if got is LOOKUP_MISS else got
+    """Only cache the fixed name. On trace lookup folds into the guards."""
+    if we_are_jitted() or mid != site.mid:
+        return lookup(klass, mid)
+
+    # Keep monomorphic sites allocation-free. None is a cached host lookup.
+    if site.ic_version is registry.version and site.ic_name is name_version(mid):
+        if site.ic_klass != klass:
+            return _other_receiver(site, klass)
+        if site.ic_cls is site.ic_cell.version:
+            return site.ic_entry
+
+    return _fill_site(site, klass)
+
+
+def _fill_site(site, klass):
+    mid = site.mid
     entry = lookup(klass, mid)
-    # A dead class bumps its cell, so its recycled address misses here.
-    site.ic_entry = LOOKUP_MISS if entry is None else entry
+    site.ic_more = None
+    site.ic_entry = entry
     site.ic_klass = klass
     site.ic_version = registry.version
     site.ic_name = name_version(mid)
     site.ic_cell = class_cell(klass)
     site.ic_cls = site.ic_cell.version
+    return entry
+
+
+def _other_receiver(site, klass):
+    # A small direct-mapped table bounds both miss cost and retention.
+    # A dead singleton bumps its cell before its address can be reused.
+    table = site.ic_more
+    if table is None:
+        table = [None] * 8
+        site.ic_more = table
+    index = _class_bucket(klass) & (len(table) - 1)
+    slot = table[index]
+    if slot is not None and slot.klass == klass and slot.version is slot.cell.version:
+        return slot.entry
+    entry = lookup(klass, site.mid)
+    if slot is None:
+        table[index] = _Receiver(klass, entry)
+    else:
+        slot.update(klass, entry)
     return entry
 
 

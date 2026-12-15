@@ -97,51 +97,66 @@ def invoke(frame, w_ci, w_block=None):
         raise UnsupportedOperation(
             "call to '%s' with %d argument(s) underflows the stack"
             % (symbols.name_of(mid), argc))
+    kw_splat = False
     if not w_ci.simple:
         if len(w_ci.kw_names) == 0 and not w_ci.kw_splat and not w_ci.splat:
             raise UnsupportedOperation(
                 "call to '%s' passes arguments RPyYARV does not support"
                 % symbols.name_of(mid))
-        return _kw_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall)
-
+        if w_ci.kw_splat:
+            _kw_splat_hash(frame, recv_at + argc)
+        if w_ci.splat:
+            return _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall)
+        kw_splat = w_ci.kw_splat
+        if kw_splat:
+            # Restated so the codewriter sees the stack index as non-negative.
+            at = recv_at + argc
+            assert at >= 0
+            if _empty_kw(frame.slots[at]):
+                frame.pop()
+                argc -= 1
+                kw_splat = False
     rubycall.gc_stress_point()
     recv = frame.slots[recv_at]
-    # Promoted: the class-word guard is the inline cache; lookup folds away.
     klass = promote(value.class_of(recv))
+    # Keywords stay topmost, so only the name below them is shifted off.
     while mid == SEND or mid == SEND2 or mid == PUBLIC_SEND:
-        # public_send resolves the same way, but the callee stays public.
         public = mid == PUBLIC_SEND
-        target = _send_target(frame, klass, mid, argc, recv_at)
+        target = _send_target(frame, klass, mid, argc - len(w_ci.kw_names),
+                              recv_at)
         if target == rubycall.NO_MID:
             break
         _shift_off(frame, recv_at)
         argc -= 1
         mid = target
         fcall = not public
-    if mid == w_ci.mid and not we_are_jitted():
-        entry = dispatch.site_lookup(w_ci, klass, mid)
-    else:
-        entry = dispatch.lookup(klass, mid)
-    callee_iseq = None
+    entry = dispatch.site_lookup(w_ci, klass, mid)
     if _protected_ok(frame, entry, fcall):
         fcall = True
     if entry is not None and (fcall or not (entry.private or entry.prot)):
         if entry.kind != dispatch.KIND_ISEQ:
-            return _attr_send(frame, entry, recv, recv_at, argc, w_block)
-        callee_iseq = entry.w_iseq
-
-    if callee_iseq is not None:
+            return _attr_send(frame, entry, recv, recv_at, argc, w_block,
+                              w_ci.kw_names, kw_splat)
         if w_block is None or w_ci.blockarg:
-            # A break unwinds to the send the block was written at.
-            return _enter(frame, entry, recv, recv_at, argc, mid, w_block)
+            return _enter(frame, entry, recv, recv_at, argc, mid,
+                          w_block, w_ci.kw_names, kw_splat)
         try:
             return _enter(frame, entry, recv, recv_at, argc, mid,
-                          w_block)
+                          w_block, w_ci.kw_names, kw_splat)
         except block_mod.BlockBreak, e:
             if e.w_block is not w_block:
                 raise
             return e.value
+    if not w_ci.simple:
+        return _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid,
+                            argc, fcall, entry, kw_splat)
+    return _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid,
+                            argc, fcall, entry)
 
+
+@unroll_safe
+def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
+                     fcall, entry):
     v = _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
                      fcall, entry)
     if v != value.Q_UNDEF:
@@ -502,7 +517,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             debug.count_native()
             return v
     # Struct#initialize is a C method, so a send would leave for CRuby.
-    # Only reached for a simple call: keywords route through _kw_invoke, and
+    # Only reached for a simple call: keywords route through _kw_fallback, and
     # a positional Struct takes those as members (struct.c:315).
     if mid == NEW and entry is None and w_block is None \
             and send_owners.struct_class != 0 \
@@ -1090,53 +1105,8 @@ def _makes_class(recv, mid):
 
 
 @unroll_safe
-def _kw_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
-    """A send with VM_CALL_KWARG keywords or a VM_CALL_KW_SPLAT Hash on top."""
-    if w_ci.kw_splat:
-        _kw_splat_hash(frame, recv_at + argc)
-    if w_ci.splat:
-        return _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall)
-    kw_splat = w_ci.kw_splat
-    if kw_splat:
-        # Restated so the codewriter sees the stack index as non-negative.
-        at = recv_at + argc
-        assert at >= 0
-        if _empty_kw(frame.slots[at]):
-            frame.pop()
-            argc -= 1
-            kw_splat = False
-    rubycall.gc_stress_point()
-    recv = frame.slots[recv_at]
-    klass = promote(value.class_of(recv))
-    # Keywords stay topmost, so only the name below them is shifted off.
-    while mid == SEND or mid == SEND2 or mid == PUBLIC_SEND:
-        public = mid == PUBLIC_SEND
-        target = _send_target(frame, klass, mid, argc - len(w_ci.kw_names),
-                              recv_at)
-        if target == rubycall.NO_MID:
-            break
-        _shift_off(frame, recv_at)
-        argc -= 1
-        mid = target
-        fcall = not public
-    entry = dispatch.lookup(klass, mid)
-    if _protected_ok(frame, entry, fcall):
-        fcall = True
-    if entry is not None and (fcall or not (entry.private or entry.prot)):
-        if entry.kind != dispatch.KIND_ISEQ:
-            # attr_* takes no keywords: only the arity error CRuby raises.
-            return _attr_send(frame, entry, recv, recv_at, argc, w_block,
-                              w_ci.kw_names, kw_splat)
-        if w_block is None or w_ci.blockarg:
-            return _enter(frame, entry, recv, recv_at, argc, mid,
-                          w_block, w_ci.kw_names, kw_splat)
-        try:
-            return _enter(frame, entry, recv, recv_at, argc, mid,
-                          w_block, w_ci.kw_names, kw_splat)
-        except block_mod.BlockBreak, e:
-            if e.w_block is not w_block:
-                raise
-            return e.value
+def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
+                 fcall, entry, kw_splat):
     # String#unpack1's one keyword shape, without building the Hash.
     if entry is None and w_block is None and argc == 2 and mid == UNPACK1 \
             and len(w_ci.kw_names) == 1 and w_ci.kw_names[0] == OFFSET \
@@ -1329,7 +1299,7 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
         args = args[1:]
         mid = target
         fcall = not public
-    entry = dispatch.lookup(klass, mid)
+    entry = dispatch.site_lookup(w_ci, klass, mid)
     if _protected_ok(frame, entry, fcall):
         fcall = True
     if entry is not None and (fcall or not (entry.private or entry.prot)):
