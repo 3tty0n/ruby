@@ -2,6 +2,7 @@
 from __future__ import absolute_import
 
 from rpyyarv import boot
+from rpyyarv.host import arrays
 from rpyyarv import debug
 from rpyyarv import dispatch
 from rpyyarv import gcroots
@@ -42,7 +43,7 @@ def _pushtoarray(frame, n):
     while i < n:
         j = at + i
         assert j >= 0
-        rubycall.ary_store(ary, base + i, frame.slots[j])
+        arrays.store(ary, base + i, frame.slots[j])
         i += 1
     _drop(frame, at)
 
@@ -63,7 +64,7 @@ def _newarray(frame, n):
     while i < n:
         values[i] = frame.slots[at + i]
         i += 1
-    v = rubycall.ary_new(values)
+    v = arrays.new(values)
     _drop(frame, at)
     return v
 
@@ -106,7 +107,7 @@ def _newarray_send(frame, n, meth):
         while i < count:
             values[i] = frame.slots[at + i]
             i += 1
-        v_ary = rubycall.ary_new(values)
+        v_ary = arrays.new(values)
         _drop(frame, at)
         # Before the keyword Hash exists: the fused instruction allocates none.
         if send_owners.array_pack != 0 \
@@ -148,7 +149,7 @@ def _newarray_send(frame, n, meth):
         top = frame.sp - 1
         assert top >= 0
         arg = frame.slots[top]
-    v_ary = rubycall.ary_new(values)
+    v_ary = arrays.new(values)
     _drop(frame, at)
     frame.push(v_ary)
     if argc == 1:

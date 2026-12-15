@@ -3,6 +3,7 @@ from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
 from rpyyarv import boot
+from rpyyarv.host import objects
 from rpyyarv import debug
 from rpyyarv import dispatch
 from rpyyarv import helpers
@@ -11,7 +12,7 @@ from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
-from rpyyarv.rlib import dont_look_inside, promote, raw_word, unroll_safe
+from rpyyarv.rlib import dont_look_inside, promote, unroll_safe
 
 from rpyyarv.interp.consts_ids import AREF, ARITY, CALL, EQQ_, LAMBDA_P, TO_PROC, YIELD
 from rpyyarv.interp.args import NO_KEYWORDS, _iseq_arity, _kw_to_positional, setup_params
@@ -99,7 +100,7 @@ def _proc_block_of(recv):
     """The live block a proxyable receiver stands for; the proc itself says.
     A VALUE-keyed map could hit a stale entry once the address was recycled."""
     if value.is_immediate(recv) or \
-            (raw_word(recv, value.FLAGS_WORD) & value.T_MASK) != value.T_DATA:
+            value.heap_type(recv) != value.T_DATA:
         return None
     h = boot.proc_handle(recv)
     if h < 0 or h >= len(blocks.table):
@@ -355,7 +356,7 @@ def _sym_send(recv, mid, args):
     elif not (entry.private or entry.prot):
         if entry.kind == dispatch.KIND_ATTR_READER and len(args) == 0:
             debug.count_native()
-            return dispatch.ivar_get(recv, entry.ivar)
+            return objects.ivar_get(recv, entry.ivar)
         if entry.kind == dispatch.KIND_ISEQ and entry.w_iseq.simple_params \
                 and len(args) == entry.w_iseq.nparams:
             callee = Frame(entry.w_iseq, recv, None, entry)

@@ -120,6 +120,26 @@ def core_class(i):
     return classes.tab[i]
 
 
+def heap_type(v):
+    """The caller has already excluded immediates."""
+    return raw_word(v, FLAGS_WORD) & T_MASK
+
+
+def heap_frozen(v):
+    return (raw_word(v, FLAGS_WORD) & FL_FREEZE) != 0
+
+
+def is_class(v, singleton):
+    if is_immediate(v):
+        return False
+    kind = raw_word(v, FLAGS_WORD) & (T_MASK | FL_SINGLETON)
+    return kind == (T_CLASS | FL_SINGLETON if singleton else T_CLASS)
+
+
+def is_plain_hash(v):
+    return not is_immediate(v) and raw_word(v, KLASS_WORD) == core_class(C_HASH)
+
+
 def class_of(v):
     """The receiver's class VALUE, without an rb_* call."""
     if v != 0 and (v & IMMEDIATE_MASK) == 0:

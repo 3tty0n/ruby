@@ -661,25 +661,7 @@ def struct_arity(klass):
     return got
 
 
-class _Slots(object):
-    def __init__(self):
-        self.tab = {}       # (shape_id, CRuby ID) -> slot, -1 absent, -2 bail
-
-
-slots = _Slots()
-
 IV_UNKNOWN = -3
-
-
-@elidable
-def iv_slot(shape_id, rid):
-    """Elidable: a shape never changes; a new ivar means a new shape_id."""
-    key = (shape_id, rid)
-    got = slots.tab.get(key, IV_UNKNOWN)
-    if got == IV_UNKNOWN:
-        got = boot.shape_iv_index(shape_id, rid)
-        slots.tab[key] = got
-    return got
 
 
 @dont_look_inside

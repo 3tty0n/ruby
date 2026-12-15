@@ -3,6 +3,7 @@ from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
 from rpyyarv import boot
+from rpyyarv.host import objects
 from rpyyarv import debug
 from rpyyarv import dispatch
 from rpyyarv import helpers
@@ -12,7 +13,7 @@ from rpyyarv import value
 from rpyyarv.boot import native as natives
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
-from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, raw_word, unroll_safe, we_are_jitted
+from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, unroll_safe, we_are_jitted
 
 from rpyyarv.interp.consts_ids import (ARRAY_ENTRY_PRIM, ARRAY_LENGTH_PRIM,
                                        BSEARCH_SIGN_PRIM)
@@ -575,8 +576,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
                 raise
             return e.value
     if entry is None and w_block is None and not value.is_immediate(recv) \
-            and (raw_word(recv, value.FLAGS_WORD) & value.T_MASK) == \
-            value.T_STRUCT:
+            and value.heap_type(recv) == value.T_STRUCT:
         writer = _is_setter(mid)
         if (argc == 1 and writer) or (argc == 0 and not writer):
             index = dispatch.struct_member_index(klass, mid)
@@ -584,7 +584,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
                 if argc == 0 and index < value.struct_len(recv):
                     _drop(frame, recv_at)
                     return value.struct_at(recv, index)
-                elif (raw_word(recv, value.FLAGS_WORD) & value.FL_FREEZE) == 0:
+                elif not value.heap_frozen(recv):
                     out = frame.slots[recv_at + 1]
                     boot.struct_set(recv, index, out)
                     _drop(frame, recv_at)
@@ -661,9 +661,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
     if vm_core.value != 0 and recv == vm_core.value \
             and (mid == vm_core.merge_in_place or mid == HASH_MERGE_PTR) \
             and argc >= 1 and (argc & 1) == 1 \
-            and not value.is_immediate(frame.slots[recv_at + 1]) \
-            and raw_word(frame.slots[recv_at + 1], value.KLASS_WORD) == \
-            value.core_class(value.C_HASH):
+            and value.is_plain_hash(frame.slots[recv_at + 1]):
         if mid != vm_core.merge_in_place:
             # The copying merge (4.1): the host copies, the pairs go in here.
             frame.slots[recv_at + 1] = rubycall.call1(
@@ -918,7 +916,7 @@ def _native_binop(recv, arg, mid):
         return helpers.str_index(recv, arg)
     if mid == helpers.MATCH_P:
         if regexp_class.value != 0 and not value.is_immediate(recv) \
-                and raw_word(recv, value.KLASS_WORD) == regexp_class.value:
+                and value.class_of(recv) == regexp_class.value:
             return helpers.reg_match_p(recv, arg, regexp_class.value)
         return helpers.str_match_p(recv, arg)
     if mid == helpers.END_WITH_P:
@@ -994,9 +992,9 @@ def _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, fcall):
     debug.count_native()
     if argc == 0:
         _drop(frame, recv_at)
-        return dispatch.ivar_get(recv, ivar)
+        return objects.ivar_get(recv, ivar)
     v = frame.slots[recv_at + 1]
-    dispatch.ivar_set(recv, ivar, v)
+    objects.ivar_set(recv, ivar, v)
     _drop(frame, recv_at)
     return v
 
@@ -1019,12 +1017,12 @@ def _attr_send(frame, entry, recv, recv_at, argc, w_block=None,
             _arity_error(argc, 0, 0)
         _drop(frame, recv_at)
         debug.count_native()
-        return dispatch.ivar_get(recv, entry.ivar)
+        return objects.ivar_get(recv, entry.ivar)
     if argc != 1:
         _arity_error(argc, 1, 1)
     # Stored before the drop: ivar_set may allocate, and the frame marks it.
     v = frame.slots[recv_at + 1]
-    dispatch.ivar_set(recv, entry.ivar, v)
+    objects.ivar_set(recv, entry.ivar, v)
     _drop(frame, recv_at)
     debug.count_native()
     return v
@@ -1084,7 +1082,7 @@ def _struct_new(frame, recv, recv_at, argc):
 
 def _new_with_block(frame, entry, klass, recv_at, argc, w_block):
     """Klass.new { }: CRuby's Class#new gives initialize a dying handle."""
-    obj = dispatch.alloc(klass)
+    obj = objects.alloc(klass)
     # Into the caller's marked slot; _enter drops it after placing args.
     frame.slots[recv_at] = obj
     _enter(frame, entry, obj, recv_at, argc, INITIALIZE, w_block)
@@ -1384,11 +1382,11 @@ def _attr_send_args(frame, entry, recv, recv_at, args, w_block=None,
             _arity_error(argc, 0, 0)
         _drop(frame, recv_at)
         debug.count_native()
-        return dispatch.ivar_get(recv, entry.ivar)
+        return objects.ivar_get(recv, entry.ivar)
     if argc != 1:
         _arity_error(argc, 1, 1)
     v = args[0]
-    dispatch.ivar_set(recv, entry.ivar, v)
+    objects.ivar_set(recv, entry.ivar, v)
     _drop(frame, recv_at)
     debug.count_native()
     return v

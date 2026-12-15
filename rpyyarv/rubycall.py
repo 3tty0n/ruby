@@ -257,47 +257,6 @@ def call_with_block(recv, mid, args, handle, native, native_cref, kw=False):
 
 
 @dont_look_inside
-def ary_resurrect(ary):
-    return boot.ary_resurrect(ary)
-
-
-@dont_look_inside
-def ary_store(ary, idx, val):
-    # A call, not a raw store: rb_ary_store runs the write barrier.
-    boot.ary_store(ary, idx, val)
-
-
-def ary_new(values):
-    n = len(values)
-    if n <= 3:
-        return boot.ary_new_short(n, values[0] if n > 0 else 0,
-                                  values[1] if n > 1 else 0,
-                                  values[2] if n > 2 else 0)
-    return _ary_new_many(values)
-
-
-@dont_look_inside
-def _ary_new_many(values):
-    return boot.ary_new(values)
-
-
-@dont_look_inside
-def ary_store_fresh(ary, idx, val):
-    # rb_ary_store still, for the write barrier; only rb_protect is dropped.
-    boot.ary_store_fresh(ary, idx, val)
-
-
-@dont_look_inside
-def ary_new_capa(capa):
-    return boot.ary_new_capa_fast(capa)
-
-
-@dont_look_inside
-def ary_new_filled(n, val):
-    return boot.ary_new_filled_fast(n, val)
-
-
-@dont_look_inside
 def hash_new(capa):
     return boot.hash_new(capa)
 

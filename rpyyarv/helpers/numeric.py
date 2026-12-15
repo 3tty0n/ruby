@@ -4,8 +4,8 @@ from __future__ import absolute_import
 import math
 
 from rpyyarv import boot
+from rpyyarv.host import arrays
 from rpyyarv import dispatch
-from rpyyarv import rubycall
 from rpyyarv import value
 from rpyyarv.rlib import INFINITY, LONG_BIT, NAN, ovfcheck
 from rpyyarv.helpers.core import *
@@ -308,9 +308,7 @@ def int_bitref(a, b):
 def lshift(a, b):
     """The Integer, Array and String arms of vm_opt_ltlt."""
     if value.is_plain_array(a) and _ary_op(B_ARY_LTLT):
-        if value.is_immediate(b) and value.ary_append_immediate(a, b):
-            return a
-        rubycall.ary_store(a, value.ary_len(a), b)
+        arrays.append(a, b)
         return a
     if not (value.is_fixnum(a) and value.is_fixnum(b)) or not _int_owns(LTLT):
         return str_concat(a, b)

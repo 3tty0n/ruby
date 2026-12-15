@@ -20,7 +20,7 @@ from rpyyarv.frame import (Frame, PENDING_BREAK, PENDING_NEXT, PENDING_NONE,
 from rpyyarv.iseq import (CATCH_ENSURE, CATCH_RESCUE, CATCH_RETRY,
                           NO_BLOCK_ISEQ, W_CallInfo)
 from rpyyarv.rlib import (JitDriver, StackOverflow, always_inline, check_stack_overflow,
-                  dont_look_inside, on_foreign_stack, promote, raw_word, set_user_param,
+                  dont_look_inside, on_foreign_stack, promote, set_user_param,
                   unchecked_stack_start, unchecked_stack_stop, unroll_safe)
 
 TO_S = symbols.intern('to_s')

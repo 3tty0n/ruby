@@ -3,6 +3,7 @@ from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
 from rpyyarv import boot
+from rpyyarv.host import objects
 from rpyyarv import debug
 from rpyyarv import dispatch
 from rpyyarv import gcroots
@@ -310,10 +311,10 @@ def _attr_from_cruby(entry, recv, args, w_block=None):
         if len(args) != 0:
             _arity_error(len(args), 0, 0)
         debug.count_native()
-        return dispatch.ivar_get(recv, entry.ivar)
+        return objects.ivar_get(recv, entry.ivar)
     if len(args) != 1:
         _arity_error(len(args), 1, 1)
-    dispatch.ivar_set(recv, entry.ivar, args[0])
+    objects.ivar_set(recv, entry.ivar, args[0])
     debug.count_native()
     return args[0]
 

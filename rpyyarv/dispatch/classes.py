@@ -6,7 +6,7 @@ from rpyyarv import gcroots
 from rpyyarv import rubycall
 from rpyyarv import value
 from rpyyarv.error import RubyException
-from rpyyarv.rlib import dont_look_inside, raw_word
+from rpyyarv.rlib import dont_look_inside
 from rpyyarv.dispatch.core import registry, record_class, Version
 from rpyyarv.dispatch.trampoline import _record_ancestry, flush_trampoline_cache
 
@@ -19,7 +19,7 @@ def _reopened(cbase, rid):
     except RubyException:
         return 0
     if value.is_immediate(v) or v == value.Q_UNDEF \
-            or raw_word(v, value.FLAGS_WORD) & value.T_MASK != value.T_CLASS:
+            or value.heap_type(v) != value.T_CLASS:
         return 0
     return v
 
@@ -62,7 +62,7 @@ def define_module(cbase, mid):
 @dont_look_inside
 def adopt(mod):
     """Adopt a CRuby-made class/module, exactly as reopening it would."""
-    kind = raw_word(mod, value.FLAGS_WORD) & value.T_MASK
+    kind = value.heap_type(mod)
     if kind == value.T_CLASS:
         boot.gc_register(mod)
         parent = boot.class_superclass(mod)
@@ -78,9 +78,3 @@ def adopt(mod):
         boot.gc_register(mod)
         gcroots.register_class(mod)
         _record_ancestry(boot.singleton_class(mod))
-
-
-@dont_look_inside
-def alloc(klass):
-    # The unprotected shim call: every caller checked is_known_class first.
-    return boot.obj_alloc_fast(klass)

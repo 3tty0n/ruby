@@ -3,6 +3,7 @@
 import os
 
 from rpyyarv import boot
+from rpyyarv.host import arrays, objects
 from rpyyarv import bootiseq
 from rpyyarv import debug
 from rpyyarv import dispatch
@@ -70,17 +71,17 @@ def entry_point(argv):
 
     threading.install()
 
-    if not dispatch.check_object_layout():
+    if not objects.check_object_layout():
         debug.note('libruby lays out RObject/shape ids differently than '
                    'value.py assumes; the ivar fast path would misread it')
         return 1
 
-    if not helpers.check_array_layout():
+    if not arrays.check_array_layout():
         debug.note('libruby lays out RArray differently than value.py '
                    'assumes; the Array fast paths would misread it')
         return 1
 
-    if not helpers.check_struct_layout():
+    if not objects.check_struct_layout():
         debug.note('libruby lays out RStruct differently than value.py '
                    'assumes; the Struct fast paths would misread it')
         return 1
@@ -95,6 +96,7 @@ def entry_point(argv):
         dispatch.invalidation_scope.class_global = True
     if os.environ.get('RPYYARV_CONSTANT_INVALIDATION') == 'global':
         dispatch.const_invalidation_scope.global_ = True
+    objects.install()
     dispatch.install()
 
     if not helpers.check_float_layout():

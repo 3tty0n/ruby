@@ -3,6 +3,7 @@ from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
 from rpyyarv import boot
+from rpyyarv.host import arrays, objects
 from rpyyarv import debug
 from rpyyarv import dispatch
 from rpyyarv import gcroots
@@ -484,11 +485,11 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.GETINSTANCEVARIABLE:
             mid = code[pc]
             pc += 1
-            frame.push(dispatch.ivar_get(frame.self_val, mid))
+            frame.push(objects.ivar_get(frame.self_val, mid))
         elif opcode == insns.SETINSTANCEVARIABLE:
             mid = code[pc]
             pc += 1
-            dispatch.ivar_set(frame.self_val, mid, frame.pop())
+            objects.ivar_set(frame.self_val, mid, frame.pop())
         elif opcode == insns.ONCE:
             idx = code[pc]
             pc += 1
@@ -516,8 +517,8 @@ def _execute(iseq, frame, pc):
             mid = code[pc]
             pushval = iseq.consts[code[pc + 1]]
             pc += 2
-            frame.push(pushval if boot.ivar_defined(
-                frame.self_val, rubycall.rid(mid)) else value.Q_NIL)
+            frame.push(pushval if objects.ivar_defined(
+                frame.self_val, mid) else value.Q_NIL)
         elif opcode == insns.GETCONSTANT:
             mid = code[pc]
             pc += 1
@@ -725,7 +726,7 @@ def _execute(iseq, frame, pc):
             idx = code[pc]
             pc += 1
             # The literal in the pool is shared; every evaluation gets a copy.
-            frame.push(rubycall.ary_resurrect(iseq.consts[idx]))
+            frame.push(arrays.resurrect(iseq.consts[idx]))
         elif opcode == insns.NEWHASH:
             n = code[pc]
             pc += 1
@@ -884,7 +885,7 @@ def _execute(iseq, frame, pc):
             pc += 3
             arg = frame.pop()
             frame.push(rubycall.call1(
-                rubycall.ary_resurrect(iseq.consts[idx]), mid, arg))
+                arrays.resurrect(iseq.consts[idx]), mid, arg))
         else:
             raise UnsupportedOperation(
                 'unknown opcode %d in %s (%s) at pc %d'

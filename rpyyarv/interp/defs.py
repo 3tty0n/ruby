@@ -9,7 +9,7 @@ from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
-from rpyyarv.rlib import dont_look_inside, raw_word, unroll_safe
+from rpyyarv.rlib import dont_look_inside, unroll_safe
 
 from rpyyarv.interp.consts_ids import ALIAS_METHOD, NEW, PROTECTED, ATTR_READER, ATTR_WRITER, CORE_ALIAS, CORE_UNDEF, INSTANCE_EXEC, MODULE_FUNCTION, PRIVATE, PRIVATE_CLASS_METHOD, UNDEF_METHOD
 from rpyyarv.interp.cref import (_cref_of, _materialize, _push_cref,
@@ -92,7 +92,7 @@ def _attr_name(v):
 def _is_class_or_module(v):
     if value.is_immediate(v):
         return False
-    kind = raw_word(v, value.FLAGS_WORD) & value.T_MASK
+    kind = value.heap_type(v)
     return kind == value.T_CLASS or kind == value.T_MODULE
 
 

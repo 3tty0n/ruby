@@ -2,6 +2,7 @@
 from __future__ import absolute_import
 
 from rpyyarv import boot
+from rpyyarv.host import arrays
 from rpyyarv import debug
 from rpyyarv import gcroots
 from rpyyarv import helpers
@@ -30,7 +31,7 @@ def _array_new(size, fill, argc):
     if argc > 2:
         return value.Q_UNDEF
     if argc == 0:
-        return rubycall.ary_new_capa(0)
+        return arrays.new_capa(0)
     # FIXNUM_P: to_int, to_ary and Bignum take rb_ary_initialize's slow paths.
     if not value.is_fixnum(size):
         return value.Q_UNDEF
@@ -39,7 +40,7 @@ def _array_new(size, fill, argc):
         return value.Q_UNDEF
     if argc == 2 and n > ARY_NEW_FILL_MAX:
         return value.Q_UNDEF
-    return rubycall.ary_new_filled(n, fill)
+    return arrays.new_filled(n, fill)
 
 
 @unroll_safe
@@ -54,14 +55,14 @@ def _array_new_block(frame, recv_at, argc, w_block):
     n = value.fix2int(size)
     if n < 0 or n > ARY_NEW_BLOCK_MAX:
         return value.Q_UNDEF
-    ary = rubycall.ary_new_capa(n)
+    ary = arrays.new_capa(n)
     # Into the receiver's slot: the frame marks it, nothing else holds it.
     frame.slots[recv_at] = ary
     i = 0
     while i < n:
         v = call_block(w_block, [value.int2fix(i)])
         # rb_ary_store, so a block that raises leaves the length CRuby would.
-        rubycall.ary_store_fresh(ary, i, v)
+        arrays.store_fresh(ary, i, v)
         i += 1
     _drop(frame, recv_at)
     return ary
@@ -97,9 +98,9 @@ def _local_name(w_iseq, slot):
 def _param(out, kind, name):
     """An anonymous parameter is one element, as rb_iseq_parameters emits."""
     if name == '':
-        boot.ary_push1(out, rubycall.ary_new([rubycall.sym_value(kind)]))
+        boot.ary_push1(out, arrays.new([rubycall.sym_value(kind)]))
     else:
-        boot.ary_push1(out, rubycall.ary_new(
+        boot.ary_push1(out, arrays.new(
             [rubycall.sym_value(kind),
              rubycall.sym_value(symbols.intern(name))]))
 
@@ -107,7 +108,7 @@ def _param(out, kind, name):
 def _iseq_parameters(w_iseq, is_proc):
     """rb_iseq_parameters (iseq.c): the ISeq table, not CRuby's cfunc view."""
     lead = P_OPT if is_proc else P_REQ
-    out = rubycall.ary_new([])
+    out = arrays.new([])
     gcroots.hold(out)
     try:
         i = 0
@@ -189,7 +190,7 @@ def _running_method(frame):
 @dont_look_inside
 def _backtrace():
     """path, line and label of every live RPyYARV frame, innermost first."""
-    ary = rubycall.ary_new([])
+    ary = arrays.new([])
     # Held: the strings below allocate, and an RPython list is no GC root.
     gcroots.hold(ary)
     try:
@@ -203,10 +204,10 @@ def _backtrace():
             path = w_iseq.path
             if path == COMPILED_PATH or path == '':
                 continue
-            rubycall.ary_store(ary, at, boot.str_new(path))
-            rubycall.ary_store(ary, at + 1,
-                               value.int2fix(w_iseq.line_for(f.pc)))
-            rubycall.ary_store(ary, at + 2, boot.str_new(w_iseq.name))
+            arrays.store(ary, at, boot.str_new(path))
+            arrays.store(ary, at + 1,
+                         value.int2fix(w_iseq.line_for(f.pc)))
+            arrays.store(ary, at + 2, boot.str_new(w_iseq.name))
             at += 3
     finally:
         gcroots.release(ary)
@@ -239,14 +240,14 @@ def _r1_stats():
         for st in registry.states.values():
             if not st.dead:
                 live_fibers += 1
-    ary = rubycall.ary_new([])
+    ary = arrays.new([])
     gcroots.hold(ary)
     try:
-        rubycall.ary_store(ary, 0, value.int2fix(live_handles))
-        rubycall.ary_store(ary, 1, value.int2fix(len(block_table.table)))
-        rubycall.ary_store(ary, 2, value.int2fix(boot.dead_handle_count()))
-        rubycall.ary_store(ary, 3, value.int2fix(live_fibers))
-        rubycall.ary_store(ary, 4, value.int2fix(rpython_heap_bytes()))
+        arrays.store(ary, 0, value.int2fix(live_handles))
+        arrays.store(ary, 1, value.int2fix(len(block_table.table)))
+        arrays.store(ary, 2, value.int2fix(boot.dead_handle_count()))
+        arrays.store(ary, 3, value.int2fix(live_fibers))
+        arrays.store(ary, 4, value.int2fix(rpython_heap_bytes()))
     finally:
         gcroots.release(ary)
     return ary

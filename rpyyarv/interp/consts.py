@@ -2,6 +2,7 @@
 from __future__ import absolute_import
 
 from rpyyarv import boot
+from rpyyarv.host import objects
 from rpyyarv.boot import native as natives
 from rpyyarv import dispatch
 from rpyyarv import helpers
@@ -132,9 +133,9 @@ def _defined(frame, kind, obj, recv):
     mid = _name_mid(obj)
     if mid == rubycall.NO_MID:
         return False
-    rid = rubycall.rid(mid)
     if kind == DEFINED_IVAR:
-        return boot.ivar_defined(frame.self_val, rid)
+        return objects.ivar_defined(frame.self_val, mid)
+    rid = rubycall.rid(mid)
     if kind == DEFINED_CVAR:
         return boot.cvar_defined(_cvar_base(_cref_of(frame)), rid)
     if kind == DEFINED_CONST:
@@ -183,7 +184,7 @@ def _opt_new_alloc(klass):
             dispatch.NATIVE_BASE - natives.STR_S_NEW * 4:
         if klass == value.core_class(value.C_STRING) \
                 or dispatch.is_known_class(klass):
-            return dispatch.alloc(klass)
+            return objects.alloc(klass)
         return 0
     if not dispatch.is_known_class(klass):
         return 0
@@ -193,7 +194,7 @@ def _opt_new_alloc(klass):
     # A `def self.new` (liquid-c's ResourceLimits) must win over the alloc.
     if dispatch.owner_of(meta, NEW) != value.core_class(value.C_CLASS):
         return 0
-    return dispatch.alloc(klass)
+    return objects.alloc(klass)
 
 
 @dont_look_inside

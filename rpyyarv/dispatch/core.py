@@ -5,7 +5,7 @@ from rpyyarv import boot
 from rpyyarv import gcroots
 from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
-from rpyyarv.rlib import (elidable, dont_look_inside, isconstant, raw_word,
+from rpyyarv.rlib import (elidable, dont_look_inside, isconstant,
                           we_are_jitted)
 
 
@@ -89,9 +89,7 @@ singleton_cells = _SingletonCells()
 @elidable
 def _is_weak(klass):
     # The flag first: most classes are not singletons, and it needs no call.
-    return (not value.is_immediate(klass) and raw_word(klass, value.FLAGS_WORD)
-            & (value.T_MASK | value.FL_SINGLETON)
-            == value.T_CLASS | value.FL_SINGLETON and boot.weak_class_p(klass))
+    return value.is_class(klass, True) and boot.weak_class_p(klass)
 
 
 # Its own cell, not a bucket: its death then kills only its own traces.

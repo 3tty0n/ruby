@@ -2,10 +2,10 @@
 from __future__ import absolute_import
 
 from rpyyarv import boot
+from rpyyarv.host import arrays
 from rpyyarv import dispatch
-from rpyyarv import rubycall
 from rpyyarv import value
-from rpyyarv.rlib import promote, raw_word
+from rpyyarv.rlib import promote
 from rpyyarv.helpers.core import *
 from rpyyarv.helpers.core import (_ary_op, _core_op, _cruby_owns, _dbl,
                                   _fix2, _flt2, _int_op, _owned_by_core)
@@ -88,9 +88,7 @@ def _real_class_of(recv, mid):
     if klass == 0:
         return 0
     klass = promote(klass)
-    flags = raw_word(klass, value.FLAGS_WORD)
-    if flags & value.T_MASK != value.T_CLASS \
-            or flags & value.FL_SINGLETON != 0:
+    if not value.is_class(klass, False):
         return 0
     if dispatch.lookup(klass, mid) is not None:
         return 0
@@ -108,7 +106,7 @@ def instance_of(recv, target):
         return value.Q_TRUE
     if value.is_immediate(target):
         return value.Q_UNDEF
-    t = raw_word(target, value.FLAGS_WORD) & value.T_MASK
+    t = value.heap_type(target)
     if t != value.T_CLASS and t != value.T_MODULE:
         return value.Q_UNDEF
     return value.Q_FALSE
@@ -127,8 +125,7 @@ def frozen_p(recv):
         return value.Q_UNDEF
     if _real_class_of(recv, FROZEN_P) == 0:
         return value.Q_UNDEF
-    return value.newbool(
-        raw_word(recv, value.FLAGS_WORD) & value.FL_FREEZE != 0)
+    return value.newbool(value.heap_frozen(recv))
 
 
 def str_eqq(a, b):
@@ -150,7 +147,7 @@ def mod_eqq(a, b):
     """Module#=== is kind_of? with the operands swapped, from the classes."""
     if value.is_immediate(a):
         return value.Q_UNDEF
-    t = raw_word(a, value.FLAGS_WORD) & value.T_MASK
+    t = value.heap_type(a)
     if t != value.T_CLASS and t != value.T_MODULE:
         return value.Q_UNDEF
     ka = promote(value.class_of(a))
@@ -224,7 +221,7 @@ def range_part(recv, mid):
 def range_include(recv, arg, mid):
     """r_cover_p over Integers; a numeric Range never iterates (range.c)."""
     if value.is_immediate(recv) or not value.is_fixnum(arg) \
-            or (raw_word(recv, value.FLAGS_WORD) & value.T_MASK) \
+            or value.heap_type(recv) \
             != value.T_STRUCT:
         return value.Q_UNDEF
     beg = boot.range_part(recv, boot.RANGE_BEG)
@@ -334,18 +331,7 @@ def aset(recv, idx, val):
     """In-place store; growth, sharing and FrozenError go to rb_ary_store."""
     if value.is_plain_array(recv) and value.is_fixnum(idx) \
             and _ary_op(B_ARY_ASET):
-        immediate = value.is_immediate(val)
-        if immediate or dispatch.barrier.direct:
-            n = value.ary_len(recv)
-            i = value.fix2int(idx)
-            if i < 0:
-                i += n
-            if i >= 0 and i < n and value.ary_writable(recv):
-                value.ary_set(recv, i, val)
-                if not immediate:
-                    boot.obj_written(recv, val)
-                return val
-        rubycall.ary_store(recv, value.fix2int(idx), val)
+        arrays.store(recv, value.fix2int(idx), val)
         return val
     v = hash_aset(recv, idx, val)
     if v != value.Q_UNDEF:

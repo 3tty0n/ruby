@@ -2,6 +2,7 @@
 from __future__ import absolute_import
 
 from rpyyarv import boot
+from rpyyarv.host import arrays
 from rpyyarv import debug
 from rpyyarv import gcroots
 from rpyyarv import rubycall
@@ -134,7 +135,7 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
             values[i] = args[lead + filled + i]
             i += 1
         # The caller's frame holds these while the shim copies them.
-        ary = rubycall.ary_new(values)
+        ary = arrays.new(values)
         # The callee is not on the mark chain yet; only this hold roots it.
         gcroots.hold(ary)
         held_ary = ary
@@ -294,7 +295,7 @@ def _keyword_error(kind, names):
     for mid in names:
         keys.append(rubycall.sym_value(mid))
     raise RubyException(
-        rubycall.keyword_error(kind, rubycall.ary_new(keys)), 'ArgumentError')
+        rubycall.keyword_error(kind, arrays.new(keys)), 'ArgumentError')
 
 
 @dont_look_inside

@@ -7,8 +7,7 @@ from rpyyarv import debug
 from rpyyarv.error import errinfos
 from rpyyarv import threading
 from rpyyarv import value
-from rpyyarv.rlib import (clock_ns, dont_look_inside, gc_mark_state,
-                          raw_word)
+from rpyyarv.rlib import clock_ns, dont_look_inside, gc_mark_state
 
 
 class Registry(object):
@@ -159,7 +158,7 @@ tags = _MarkTags()
 
 def _mark(v, tag):
     """A swept slot is reported and skipped, not handed to rb_gc_mark."""
-    if tags.on and raw_word(v, value.FLAGS_WORD) & value.T_MASK == 0:
+    if tags.on and value.heap_type(v) == 0:
         debug.note('corpse in %s' % tag)
         return
     boot.gc_mark_value(v)

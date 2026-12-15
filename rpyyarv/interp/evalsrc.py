@@ -10,7 +10,7 @@ from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv.error import RPyYarvError, RubyException
 from rpyyarv.frame import Frame
-from rpyyarv.rlib import dont_look_inside, raw_word
+from rpyyarv.rlib import dont_look_inside
 
 from rpyyarv.interp.consts_ids import COMPILE, EVAL, INSTANCE_EVAL, LOCAL_VARIABLE_SET
 from rpyyarv.interp.cref import _cref_of, _push_cref
@@ -50,7 +50,7 @@ def _eval_receiver(recv):
         return True
     if value.is_immediate(recv):
         return False
-    kind = raw_word(recv, value.FLAGS_WORD) & value.T_MASK
+    kind = value.heap_type(recv)
     if kind != value.T_CLASS and kind != value.T_MODULE:
         return False
     dispatch.adopt(recv)
