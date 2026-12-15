@@ -6,7 +6,7 @@ pointer are retained. The caller consumes it once before changing the source.
 """
 from __future__ import absolute_import
 
-from rpyyarv.rlib import always_inline, unroll_safe
+from rpyyarv.rlib import always_inline, newlist_hint, unroll_safe
 
 
 @always_inline
@@ -22,10 +22,11 @@ def short_slots(frame, start, count):
 @unroll_safe
 def copy_slots(frame, start, count):
     assert start >= 0
-    items = [0] * count
+    # Reserve the full range without zero-filling a list before overwriting it.
+    items = newlist_hint(count)
     i = 0
     while i < count:
-        items[i] = frame.slots[start + i]
+        items.append(frame.slots[start + i])
         i += 1
     return items
 
