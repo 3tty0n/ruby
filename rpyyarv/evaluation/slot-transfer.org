@@ -1,0 +1,84 @@
+#+TITLE: Slot transfer across the host boundary
+
+Compare =de24709396= (before) with =a7170fac8e= (after).
+=slot-transfer.csv= uses the [[file:virtual-literals.org][previous experiment's method]] and a fresh
+YJIT run on the same ruby-bench revision. Both RPyYARV binaries use
+their default translation policy. Times in the CSV are per-iteration
+medians in milliseconds. Peak RSS includes warmup and initialization.
+
+* Isolated operations
+
+At the intermediate commit =de51fe4622= the following loops exercise host allocation and a call with more
+arguments than the scalar ABI supports. Whole-process medians of four
+alternating runs on CPU 27 using the translated non-JIT interpreter
+were 269.52 to 230.10 ms for allocation and 254.42 to 245.05 ms for
+the call. =benchmark/literal_loop.rb= went from 587.60 to 521.01 ms.
+These runs isolate the cost of interpreting the transfer operations.
+The JIT can independently remove some temporary storage.
+
+#+begin_src ruby
+i = 0
+out = [nil]
+while i < 1500000
+  out[0] = [i, i + 1]
+  i += 1
+end
+puts out[0][1]
+#+end_src
+
+#+begin_src ruby
+s = "host".freeze
+a = "a".freeze
+b = "b".freeze
+c = "c".freeze
+d = "d".freeze
+i = 0
+while i < 500000
+  raise if s.start_with?(a,b,c,d,a,b)
+  i += 1
+end
+puts i
+#+end_src
+
+On the six-argument call the original JIT trace used =new_array(8)=.
+An initial exact-length implementation at =c9aefd15d6= emitted
+=new_array_clear(6)= and increased the median from 147.81 to 159.88 ms.
+Reserving capacity with =newlist_hint= yielded =new_array(6)= and
+143.45 ms against 147.13 ms for the original binary in a new run.
+Both comparisons used ten alternating processes per binary on CPU 28.
+The call still allocates argument storage. The scalar path only covers
+up to three words.
+
+* Template projections
+
+Run =test/literal_reads_loop.rb= with the binaries in the table. These
+are whole-process medians over eight alternating runs on CPU 28 with
+the same CRuby build as the application comparison.
+
+| Engine                         | ms    |
+|--------------------------------+-------|
+| RPyYARV before                 | 168.89 |
+| RPyYARV after, no virtualization | 130.36 |
+| RPyYARV after, default         |  35.90 |
+| YJIT                           | 115.53 |
+
+The checksum was 4200000 in each case. With the new guards shared by
+plain and virtual receivers, the off build also avoids some general
+method calls. Compare the last two RPyYARV rows to isolate the effect
+of enabling literal virtualization. In a separate =jit-log-opt= run,
+the off build still called string and hash resurrection, hash creation,
+array resurrection and short array creation. The default loop retained
+only =rpyyarv_str_length=, =rpyyarv_str_empty_p= and =rpyyarv_hash_size=
+as named host calls. Dynamic nonempty hash construction, argument-taking
+array methods and overridden methods are tested by =test/literal_reads.rb=.
+
+* Application results
+
+Geometric means of after/before ratios across 16 workloads were 0.997
+for median time and 0.980 for peak RSS. Relative to YJIT, the ratios
+were 1.686 and 3.887. These single-process results do not establish
+an overall speedup. Shipit and lobsters took 13.7% and 7.5% less time,
+while HexaPDF took 3.8% more time. Rubocop regressed from 342.15 to
+414.7 ms. A separate sequential repeat on the same CPU in reverse order
+also showed a regression (362.22 ms after, 311.16 ms before). The cause
+remains unresolved. The CSV retains the original run for all workloads.
