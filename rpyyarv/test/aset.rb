@@ -210,3 +210,21 @@ puts seen
 puts bigold[0].inspect
 puts bigold[63].inspect
 puts bigold.map { |p| p[0] }.reduce(:+)
+
+# opt_aset falls through to a two-argument host send for String.
+# Preserve both the expression value and the exception on the slow path.
+text = "123".dup
+replacement = "x"
+i = 0
+while i < 3000
+  result = (text[1] = replacement)
+  raise unless result.equal?(replacement)
+  i += 1
+end
+raise unless text == "1x3"
+begin
+  text[99] = replacement
+  raise "missing IndexError"
+rescue IndexError
+  raise unless text == "1x3"
+end

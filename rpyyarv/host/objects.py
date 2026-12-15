@@ -33,25 +33,32 @@ def written(owner, v):
         boot.obj_written(owner, v)
 
 
+# A collision costs one host lookup. Keep both tags so hits need no
+# tuple allocation in the interpreter, including after a guard failure.
+_SLOT_COUNT = 4096
+
+
 class _Slots(object):
     def __init__(self):
-        self.tab = {}       # (shape_id, CRuby ID) -> slot, -1 absent, -2 bail
+        self.shapes = [-1] * _SLOT_COUNT
+        self.ids = [0] * _SLOT_COUNT
+        self.indices = [0] * _SLOT_COUNT
 
 
 slots = _Slots()
 
-IV_UNKNOWN = -3
-
 
 @elidable
 def iv_slot(shape_id, rid):
-    """Elidable: a shape never changes; a new ivar means a new shape_id."""
-    key = (shape_id, rid)
-    got = slots.tab.get(key, IV_UNKNOWN)
-    if got == IV_UNKNOWN:
-        got = boot.shape_iv_index(shape_id, rid)
-        slots.tab[key] = got
-    return got
+    """A shape fixes the slot, including absent (-1) and unsupported (-2)."""
+    i = (shape_id ^ (rid >> 4) ^ (rid >> 11)) & (_SLOT_COUNT - 1)
+    if slots.shapes[i] == shape_id and slots.ids[i] == rid:
+        return slots.indices[i]
+    index = boot.shape_iv_index(shape_id, rid)
+    slots.shapes[i] = shape_id
+    slots.ids[i] = rid
+    slots.indices[i] = index
+    return index
 
 
 def _data_fields(obj, flags):

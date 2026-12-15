@@ -220,19 +220,19 @@ def call_kw(recv, mid, args, public_only=False):
 @dont_look_inside
 def call1(recv, mid, arg):
     debug.count_foreign_site(mid, recv, arg)
-    return boot.funcallv(recv, rid(mid), [arg], mid)
+    return boot.funcalln(recv, rid(mid), arg, 0, 0, 1, mid)
 
 
 @dont_look_inside
 def call0(recv, mid):
     debug.count_foreign_site(mid, recv, value.Q_UNDEF, '0 ')
-    return boot.funcallv(recv, rid(mid), [], mid)
+    return boot.funcalln(recv, rid(mid), 0, 0, 0, 0, mid)
 
 
 @dont_look_inside
 def call2(recv, mid, a, b):
     debug.count_foreign_site(mid, recv, value.Q_UNDEF, '2 ')
-    return boot.funcallv(recv, rid(mid), [a, b], mid)
+    return boot.funcalln(recv, rid(mid), a, b, 0, 2, mid)
 
 
 @dont_look_inside
