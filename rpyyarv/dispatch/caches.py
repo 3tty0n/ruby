@@ -236,13 +236,44 @@ class _SharedTarget(object):
         return None
 
 
+_BY_CLASS = _SharedTarget(0, 0)
+
+
+@elidable
+def _specialization(site):
+    """Freeze a hint at the first trace. Later PIC writes never kill code."""
+    if site.shared_target is None:
+        choice = _BY_CLASS
+        table = site.ic_more
+        if (table is not None and site.ic_entry is not None and
+                site.ic_version is registry.version and
+                site.ic_name is name_version(site.mid) and
+                site.ic_cls is site.ic_cell.version and
+                not boot.weak_class_p(site.ic_klass)):
+            other = None
+            for slot in table:
+                # Check lifetime before inspecting a possibly dead singleton.
+                if slot is None or slot.version is not slot.cell.version:
+                    continue
+                if other is not None or slot.entry is not site.ic_entry:
+                    # More than two classes or a different target already
+                    # observed. A pair would add a branch to the miss path.
+                    other = None
+                    break
+                other = slot
+            if other is not None and not boot.weak_class_p(other.klass):
+                choice = _SharedTarget(site.ic_klass, other.klass)
+        site.shared_target = choice
+    return site.shared_target
+
+
 @always_inline
 def site_lookup(site, klass, mid):
     """Choose the specialization before promoting a receiver class."""
     if we_are_jitted():
-        if mid == site.mid and not isconstant(klass):
-            pair = site.shared_target
-            if pair is not None:
+        if isconstant(site) and mid == site.mid and not isconstant(klass):
+            pair = _specialization(site)
+            if pair is not _BY_CLASS:
                 entry = pair.match(klass, mid)
                 if entry is not None:
                     return entry
@@ -288,13 +319,6 @@ def _other_receiver(site, klass):
     if entry is LOOKUP_PENDING:
         entry = lookup(klass, site.mid)
         _remember(table, klass, entry)
-        # Record once, independent of PIC collisions and refills. Never
-        # retain a weak singleton address for a future trace-time lookup.
-        if (site.shared_target is None and entry is not None and
-                entry is site.ic_entry and site.ic_cls is site.ic_cell.version
-                and not boot.weak_class_p(klass)
-                and not boot.weak_class_p(site.ic_klass)):
-            site.shared_target = _SharedTarget(site.ic_klass, klass)
     return entry
 
 
