@@ -82,3 +82,36 @@ establish that no site fired. The 19–20% extra host objects versus
 YJIT are not a measure of the share of runtime spent allocating.
 Separate call-boundary overhead, trace exit cost and retained memory
 from allocations before attributing the time gap to a specific cause.
+
+* Single-use local implementation
+
+Compare =d1ecf73d42= (before) and =ca677f5edf= (after). Use the same
+measurement protocol above with all four modes of the updated driver.
+The mixed case reads a local pair by index, measures a local multibyte
+string and reads a local constant hash length. It sums to 5000000.
+
+| Mode | Before ms | After ms | After off ms | YJIT ms | Before objects | After objects |
+|------+-----------+----------+--------------+---------+----------------+---------------|
+| direct | 2.45 | 2.45 | 34.41 | 50.69 | 2 | 2 |
+| local | 34.92 | 2.45 | 34.76 | 52.72 | 1000001 | 2 |
+| mixed | 129.75 | 21.89 | 129.34 | 146.31 | 3000001 | 1 |
+| stored | 39.64 | 38.38 | 39.76 | 74.20 | 1000002 | 1000002 |
+
+The optimized local trace contains no array constructor. The mixed trace
+retains the host character count and hash size calls. The stored trace
+retains array construction and a write barrier.
+
+Repeat the instrumented application comparison above with the default
+policy before and after. Both runs use 15 measured iterations for Rubocop
+and five for each other workload. Peak RSS is GNU time %M in KiB.
+
+| Workload | Before ms | After ms | Before objects | After objects | Before RSS | After RSS |
+|----------+-----------+----------+----------------+---------------+------------+-----------|
+| Rubocop | 349.27 | 336.88 | 199674 | 199674 | 764180 | 763156 |
+| HexaPDF | 3288.86 | 3162.97 | 2321884 | 2321884 | 1093608 | 870276 |
+| railsbench (provisional) | 2316.20 | 2325.14 | 2115016 | 2115046 | 710360 | 711996 |
+
+Railsbench again reported ThreadError in both runs. There is no clear
+net reduction in application allocations. Each application comparison
+uses a single process per configuration. Neither the timing differences
+nor the change in HexaPDF peak RSS establish a causal improvement.
