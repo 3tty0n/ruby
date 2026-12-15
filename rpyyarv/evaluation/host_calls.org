@@ -1,0 +1,52 @@
+#+TITLE: Host call boundary
+
+See [[file:../virtualization.org]] for the argument lifetime and re-entry
+contract. The baseline is a57a9693dc. Both binaries use the default
+RPyYARV translation with host YJIT disabled and normal require
+interception. The host owns object storage throughout.
+
+* Protocol
+
+[[file:host_calls.csv]] uses the same ruby-bench revision, harness and perf
+settings as [[file:callback.org]]. One fresh process per engine and workload,
+pinned by workload. Different workloads ran concurrently. RuboCop uses
+60 warmups and 20 measured iterations because the earlier adaptive
+cutoff sometimes included recompilation. Other workloads use the
+adaptive protocol. The baseline ran first. Compilation jobs overlapped
+some runs. Small changes in individual medians are inconclusive.
+
+Times for funcall3 and funcallv are sampled CPU ms per measured
+iteration in the two shim entry points themselves. They do not include
+the callee. They are neither call counts nor total crossing costs.
+Host object counts cannot detect copies in the raw argv pool.
+
+The separate [[file:host_calls.rb]] probe calls the same host-owned method
+and checks the sum after 20000 warmup and 200000 measured calls.
+The first two cases exercise the new short path for prepared vectors.
+The last two are controls. Each number is a median over 12 fresh
+processes per engine in alternating order on CPU 26.
+
+* Results for 356d73cf1c
+
+A second set of 12 processes reversed the starting order.
+
+| Arguments | Base ms | Final ms | Repeat base ms | Repeat final ms |
+|-----------+---------+----------+----------------+-----------------|
+| two positional and one keyword | 72.11 | 73.45 | 72.04 | 73.47 |
+| three from a splat | 50.66 | 48.21 | 50.66 | 48.22 |
+| three positional | 34.31 | 35.17 | 34.32 | 35.18 |
+| four positional | 44.45 | 46.27 | 44.42 | 46.30 |
+
+The splat probe improved by about 4.8%. Keyword and plain controls
+slowed by 1.9 to 4.1% in the first set and showed the same direction
+on repeat. A scalar ABI can save packing without removing Ruby keyword
+hash allocation. The data do not isolate the cost of each policy
+branch or the effect of generated code layout.
+
+Across the eight ruby-bench workloads the geometric mean final/base
+ratio was 0.956 for median wall time and 0.999 for peak RSS. Railsbench
+was essentially flat (+0.2%). HexaPDF and shipit measured 7.9% and
+9.8% lower elapsed time. With one process per row and concurrent build
+activity, these figures are observations rather than a causal estimate
+of the effect of the refactoring. All rows completed without the
+whole-program fallback or a worker ThreadError.
