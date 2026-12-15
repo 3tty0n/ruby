@@ -72,12 +72,16 @@ Both runs inside the VM must compute 200430000. The eager path creates
 exported vectors and checks that the template is unchanged. This tests
 the adapter contract. It does not model another production runtime's GC.
 
-With the CRuby build environment set up, compare the same translated
-binary with and without adjacent literal consumption.
+The RPython target accepts =--virtual-literals= (default) and
+=--no-virtual-literals= after =targetrpyyarv.py=. The translator sees a
+constant before annotation. Changing the policy requires rebuilding.
+With the CRuby build environment set up, compare the two binaries.
 
 #+begin_src sh
-RPYYARV_VIRTUAL_LITERALS=0 ./rpyyarv-jit benchmark/literal_loop.rb
-RPYYARV_VIRTUAL_LITERALS=1 ./rpyyarv-jit benchmark/literal_loop.rb
+make build-jit RPYYARV_TRANSLATION_FLAGS=--no-virtual-literals
+PYPYLOG=jit-log-opt:/tmp/eager.log ./rpyyarv-jit benchmark/literal_loop.rb
+make build-jit
+PYPYLOG=jit-log-opt:/tmp/virtual.log ./rpyyarv-jit benchmark/literal_loop.rb
 make stresscompactcheck GCSCRIPTS="test/literal_proxy.rb test/pairminmax.rb test/strwire.rb"
 #+end_src
 

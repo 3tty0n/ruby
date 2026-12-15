@@ -169,7 +169,33 @@ def entry_point(argv):
     return boot.cleanup(0)
 
 
+take_options = True
+
+
+def get_additional_config_options():
+    from rpython.config.config import BoolOption, OptionDescription
+    return OptionDescription('rpyyarv', 'RPyYARV translation options', [
+        BoolOption('virtual_literals', 'Fuse non-escaping literals on traces',
+                   default=True, cmdline='--virtual-literals'),
+    ])
+
+
+def _target_parser(config):
+    from rpython.config.config import to_optparse
+    return to_optparse(config, useoptions=['rpyyarv.*'])
+
+
+def print_help(config):
+    _target_parser(config).print_help()
+
+
 def target(driver, args):
+    from rpyyarv.interp import literals
+    parser = _target_parser(driver.config)
+    _, extra = parser.parse_args(args)
+    if extra:
+        parser.error("unexpected target arguments: " + ' '.join(extra))
+    literals.VIRTUAL_LITERALS = driver.config.rpyyarv.virtual_literals
     driver.exe_name = 'rpyyarv'
     # The shadowstack copy a fiber switch saves is generated only under this.
     driver.config.translation.continuation = True

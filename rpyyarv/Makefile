@@ -69,6 +69,8 @@ PYTHON  ?= python3
 PYTHONPATH ?= $(TOP)
 # RPython needs a Python 2; Linux distributions now ship pypy2, not python2.
 PYTHON2 ?= $(shell command -v python2 || command -v pypy2 || echo python2)
+# Target options follow targetrpyyarv.py, e.g. --no-virtual-literals.
+RPYYARV_TRANSLATION_FLAGS ?=
 RPYTHON ?= $(PYTHON2) $(PYPY)/rpython/bin/rpython
 RUBY    ?= $(BUILD)/ruby
 # Run benchmark drivers with the same local CRuby build as their child jobs.
@@ -338,11 +340,11 @@ ractorcheck:
 	 [ "$$io" = "$$co" ] && [ "$$jo" = "$$co" ] && echo "ok ractors"
 
 build-interp: pypy-patch
-	RPYYARV_BUILD=$(BUILD) PYTHONPATH=$(PYTHONPATH) $(RPYTHON) --output=rpyyarv targetrpyyarv.py
+	RPYYARV_BUILD=$(BUILD) PYTHONPATH=$(PYTHONPATH) $(RPYTHON) --output=rpyyarv targetrpyyarv.py $(RPYYARV_TRANSLATION_FLAGS)
 	$(call fix_install_name,rpyyarv)
 
 build-jit: pypy-patch
-	RPYYARV_BUILD=$(BUILD) PYTHONPATH=$(PYTHONPATH) $(RPYTHON) -Ojit --output=rpyyarv-jit targetrpyyarv.py
+	RPYYARV_BUILD=$(BUILD) PYTHONPATH=$(PYTHONPATH) $(RPYTHON) -Ojit --output=rpyyarv-jit targetrpyyarv.py $(RPYYARV_TRANSLATION_FLAGS)
 	$(call fix_install_name,rpyyarv-jit)
 
 # Clone does not re-run once ./pypy exists; apply any patch that is still

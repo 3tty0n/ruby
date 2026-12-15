@@ -6,8 +6,6 @@ A miss produces a fresh VALUE and leaves the consumer PC unchanged.
 """
 from __future__ import absolute_import
 
-import os
-
 from rpyyarv import boot, debug, dispatch, gcroots, helpers, insns, optable
 from rpyyarv import rubycall, value
 from rpyyarv.error import UnsupportedOperation
@@ -23,22 +21,12 @@ ArrayProxy = make_virtual_sequence(arrays)
 MAX_VIRTUAL_ITEMS = 8
 
 
-class _Policy(object):
-    _immutable_fields_ = ['enabled?']
-
-    def __init__(self):
-        self.enabled = True
-
-
-_policy = _Policy()
-
-
-def configure():
-    _policy.enabled = os.environ.get('RPYYARV_VIRTUAL_LITERALS') != '0'
+# Set by target() before annotation. Constant-fold the entire disabled path.
+VIRTUAL_LITERALS = True
 
 
 def _can_fuse():
-    return we_are_jitted() and _policy.enabled and not debug.state.enabled
+    return VIRTUAL_LITERALS and we_are_jitted() and not debug.state.enabled
 
 
 def put_string(frame, iseq, pc, opcode):

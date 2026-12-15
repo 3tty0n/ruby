@@ -102,7 +102,6 @@ def disable_jit_for_ractor():
 
 
 def install():
-    literals.configure()
     configure_reselection()
     configure_jitparams()
     boot.rb_patch_method_equality()
