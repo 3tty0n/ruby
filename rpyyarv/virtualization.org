@@ -1,0 +1,87 @@
+#+TITLE: Virtualizing host objects in a runtime-preserving meta-tracer
+
+* What the trace can remove
+
+The host owns identity, object layout and collection. A call to its allocator
+is opaque to the meta-tracer. Delay that call until an operation needs the
+object. In the meantime, describe the value using ordinary RPython fields.
+When the consumer is visible in the same trace, the optimizer can remove
+the descriptor itself.
+
+For example, consider =[a, b][i]=. Both expressions producing the elements
+run in order. The frame still roots their results. With a local fixnum index
+and the built-in Array reader, the trace can select one slot, discard both
+input slots and push the result. A range index or a replaced reader requires
+a fresh array. The interpreter materializes it and resumes at the instruction
+that supplies the index. Neither element expression runs twice.
+
+* Division of responsibilities
+
+| Layer | Owns |
+|-------+------|
+| =virtual.py= | A single-use description of a slot range or constant template |
+| =host/arrays.py= | Operations on actual CRuby arrays and their write barriers |
+| =interp/literals.py= | Ruby semantics, guards, PC advancement and fallback |
+| =interp/execute.py= | Dispatch and the JIT merge point |
+
+The instruction sequence and PC are green. Looking at the next instruction
+therefore specializes the trace without a runtime bytecode search. The frame
+is virtualizable. Keep it out of the descriptor and pass it explicitly when
+reading slots. Short dynamic choices are unrolled to keep the slot numbers
+constant. The eight-element bound is a Ruby adapter policy.
+
+A string literal can also be borrowed directly from the constant pool when
+the selected operation only reads it. The native append operation may mutate
+the receiver. It must decline before mutation if it cannot finish. Ordinary
+Ruby calls get fresh arguments. The separate fused array-send bytecodes
+already specify their consumer and share the same slot-copy primitive.
+
+* Conditions for reuse
+
+- Bind a storage adapter with =make_virtual_sequence= before translation.
+  =new(words)= creates an independent host sequence, =resurrect(template)=
+  copies a template, and =length= and =at= read the template. Handles and
+  elements here are machine words. The frame exposes a =slots= list.
+- Retain the source roots until the operation commits, including during
+  allocation. A descriptor owns neither a root nor a raw pointer. A moving
+  collector needs pinned roots, updated slots or stable handles.
+- The guest adapter checks types, overrides, bounds, observable effects and
+  error behavior. Keep the producer PC and input stack recoverable through
+  every guard. Do not replay a partially completed operation.
+- Materialize before identity observation, mutation of the borrowed source,
+  callbacks, unrecognized consumers or escape. Never put a descriptor in a
+  host slot. Each descriptor is consumed once. Aliases across instructions
+  would require shared materialization and explicit side-exit reconstruction.
+- This scheme fits transient tuples, argument vectors and read-only literal
+  uses. Constructors with user code, allocation hooks, weak references and
+  mandatory allocation accounting need additional checks or eager allocation.
+  GC allocation counts and collection timing can change.
+
+* Reproduce
+
+From =rpyyarv/=, run =make test-virtual= for the independent vector VM.
+To exercise the translator with the project's patched PyPy checkout, run
+
+#+begin_src sh
+PYTHONPATH=.. python2 pypy/rpython/bin/rpython -Ojit --output=vector-vm test/target_virtual.py
+./vector-vm
+#+end_src
+
+Both runs inside the VM must compute 200430000. The eager path creates
+80000 host vectors and the borrowing path creates 40000. The VM mutates
+exported vectors and checks that the template is unchanged. This tests
+the adapter contract. It does not model another production runtime's GC.
+
+With the CRuby build environment set up, compare the same translated
+binary with and without adjacent literal consumption.
+
+#+begin_src sh
+RPYYARV_VIRTUAL_LITERALS=0 ./rpyyarv-jit benchmark/literal_loop.rb
+RPYYARV_VIRTUAL_LITERALS=1 ./rpyyarv-jit benchmark/literal_loop.rb
+make stresscompactcheck GCSCRIPTS="test/literal_proxy.rb test/pairminmax.rb test/strwire.rb"
+#+end_src
+
+The switch leaves ordinary JIT compilation, existing fused bytecodes and
+array write barriers unchanged. Compare the checksums and inspect
+=PYPYLOG= output for allocation calls in the optimized loop. Use application
+benchmarks separately to assess how often those operations matter.

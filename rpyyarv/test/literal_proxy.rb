@@ -4,6 +4,10 @@ def pick(a, b, i)
   [a, b][i]
 end
 
+def with_effects(log, i)
+  [log << 1, log << 2][i]
+end
+
 def choose(i)
   [1, 2][i]
 end
@@ -36,6 +40,13 @@ items = []
   raise unless compare("token") && !compare("other")
   write(out)
   items << escape(i)
+  # A consumer taking a single element still evaluates all producers.
+  log = []
+  raise unless with_effects(log, index).equal?(log) && log == [1, 2]
+  last_pair = index + 6
+  raise unless [a, b, a, b, a, b, a, b][last_pair].equal?(index == 0 ? a : b)
+  raise unless [a, b, a, b, a, b, a, b, a].size == 9
+  raise unless [][index].nil?
 end
 p out.length, items.first, items.last
 p pick(a, b, -1).equal?(b), pick(a, b, -3), choose(2), choose(-2)

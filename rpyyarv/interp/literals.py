@@ -1,40 +1,56 @@
-"""Consume a literal before it escapes to the host.
+"""Literal instructions and their materialization boundaries.
 
-The PC and instruction stream are green. Only fuse adjacent operations with
-no Ruby callbacks, branches or observable intermediate stack. On a guard
-miss resume with the normal fresh object and the original consumer PC.
+The interpreter supplies a frame and the first operand PC. A successful
+trace-local consumer commits the stack effect and advances past the consumer.
+A miss produces a fresh VALUE and leaves the consumer PC unchanged.
 """
 from __future__ import absolute_import
 
-from rpyyarv import boot, helpers, insns, optable, value
+import os
+
+from rpyyarv import boot, debug, dispatch, gcroots, helpers, insns, optable
+from rpyyarv import rubycall, value
+from rpyyarv.error import UnsupportedOperation
+from rpyyarv.host import arrays
+from rpyyarv.virtual import copy_slots, make_virtual_sequence
+from rpyyarv.rlib import we_are_jitted
+from rpyyarv.interp.consts_ids import BUFFER
+from rpyyarv.interp.stackops import _drop
+from rpyyarv.interp.sends import _opt_send, send_owners
+
+ArrayProxy = make_virtual_sequence(arrays)
+# Bound the number of guards emitted for a dynamic index into frame slots.
+MAX_VIRTUAL_ITEMS = 8
 
 
-def consume_array(frame, iseq, pc, proxy):
-    code = iseq.code
-    op = code[pc]
-    if op == insns.OPT_LENGTH and helpers._ary_op(helpers.B_ARY_LENGTH):
-        return value.int2fix(proxy.length()), pc + 1
-    if op == insns.OPT_SIZE and helpers._ary_op(helpers.B_ARY_SIZE):
-        return value.int2fix(proxy.length()), pc + 1
-    if op == insns.OPT_EMPTY_P and helpers._ary_op(helpers.B_ARY_EMPTY_P):
-        return value.newbool(proxy.length() == 0), pc + 1
-    if (op == insns.PUTOBJECT or op == insns.GETLOCAL) and pc + 2 < len(code) \
-            and code[pc + 2] == insns.OPT_AREF:
-        operand = code[pc + 1]
-        index = value.Q_UNDEF
-        if op == insns.PUTOBJECT:
-            index = iseq.consts[operand]
-        elif operand == (operand & optable.LOCAL_SLOT_MASK):
-            assert operand >= 0
-            index = frame.local_get(operand)
-        if value.is_fixnum(index) and helpers._ary_op(helpers.B_ARY_AREF):
-            return proxy.entry(value.fix2int(index)), pc + 3
-    return proxy.materialize(), pc
+class _Policy(object):
+    _immutable_fields_ = ['enabled?']
+
+    def __init__(self):
+        self.enabled = True
 
 
-def borrow_string(frame, iseq, pc, literal):
-    """The RHS of native String comparison/append is only read, never kept."""
-    op = iseq.code[pc]
+_policy = _Policy()
+
+
+def configure():
+    _policy.enabled = os.environ.get('RPYYARV_VIRTUAL_LITERALS') != '0'
+
+
+def _can_fuse():
+    return we_are_jitted() and _policy.enabled and not debug.state.enabled
+
+
+def put_string(frame, iseq, pc, opcode):
+    literal = iseq.consts[iseq.code[pc]]
+    pc += 1
+    if _can_fuse() and _borrow_string(frame, iseq.code[pc], literal):
+        return pc + 1
+    frame.push(boot.str_resurrect(literal, int(opcode == insns.PUTCHILLEDSTRING)))
+    return pc
+
+
+def _borrow_string(frame, op, literal):
     if op != insns.OPT_EQ and op != insns.OPT_LTLT:
         return False
     top = frame.sp - 1
@@ -50,10 +66,156 @@ def borrow_string(frame, iseq, pc, literal):
     else:
         if not helpers._core_op(value.C_STRING, helpers.B_STR_LTLT, helpers.LTLT):
             return False
-        # The shim declines frozen receivers and encoding negotiation before
-        # changing anything. The ordinary send then owns errors and its PC.
+        # Frozen receivers and encoding negotiation decline before mutation.
         result = boot.str_append(recv, literal)
     if result == value.Q_UNDEF:
         return False
     frame.slots[top] = result
     return True
+
+
+def new_array(frame, iseq, pc):
+    n = iseq.code[pc]
+    at = frame.sp - n
+    if at < 0 or n < 0:
+        raise UnsupportedOperation('newarray %d underflows the stack' % n)
+    if _can_fuse() and n <= MAX_VIRTUAL_ITEMS:
+        return _consume_array(frame, iseq, pc + 1, ArrayProxy.from_stack(at, n))
+    result = arrays.new(copy_slots(frame, at, n))
+    _drop(frame, at)
+    frame.push(result)
+    return pc + 1
+
+
+def dup_array(frame, iseq, pc):
+    template = iseq.consts[iseq.code[pc]]
+    if _can_fuse():
+        return _consume_array(frame, iseq, pc + 1, ArrayProxy.from_template(template))
+    frame.push(arrays.resurrect(template))
+    return pc + 1
+
+
+def _consume_array(frame, iseq, pc, proxy):
+    result, next_pc = _try_array_read(frame, iseq, pc, proxy)
+    if result == value.Q_UNDEF:
+        result = proxy.materialize(frame)
+    if proxy.start >= 0:
+        _drop(frame, proxy.start)
+    frame.push(result)
+    return next_pc
+
+
+def _try_array_read(frame, iseq, pc, proxy):
+    code = iseq.code
+    op = code[pc]
+    if op == insns.OPT_LENGTH and helpers._ary_op(helpers.B_ARY_LENGTH):
+        return value.int2fix(proxy.count), pc + 1
+    if op == insns.OPT_SIZE and helpers._ary_op(helpers.B_ARY_SIZE):
+        return value.int2fix(proxy.count), pc + 1
+    if op == insns.OPT_EMPTY_P and helpers._ary_op(helpers.B_ARY_EMPTY_P):
+        return value.newbool(proxy.count == 0), pc + 1
+    if (op == insns.PUTOBJECT or op == insns.GETLOCAL) and pc + 2 < len(code) \
+            and code[pc + 2] == insns.OPT_AREF:
+        operand = code[pc + 1]
+        index = value.Q_UNDEF
+        if op == insns.PUTOBJECT:
+            index = iseq.consts[operand]
+        elif operand == (operand & optable.LOCAL_SLOT_MASK):
+            assert operand >= 0
+            index = frame.local_get(operand)
+        if value.is_fixnum(index) and helpers._ary_op(helpers.B_ARY_AREF):
+            i = value.fix2int(index)
+            if i < 0:
+                i += proxy.count
+            if 0 <= i < proxy.count:
+                return proxy.at(frame, i), pc + 3
+            return value.Q_NIL, pc + 3
+    return value.Q_UNDEF, pc
+
+
+# vm_opt_newarray_send_type (vm_core.h), indexed by method-1.
+NEWARRAY_SEND_MID = [helpers.MAX, helpers.MIN, helpers.HASH, helpers.PACK,
+                     helpers.PACK, helpers.INCLUDE_P]
+
+
+def _compare_pair(frame, a, b, mid):
+    # The callee can overwrite its arguments and trigger GC.
+    gcroots.hold(a)
+    gcroots.hold(b)
+    try:
+        cmp = _opt_send(frame, helpers.SPACESHIP, 1)
+        if not value.is_fixnum(cmp):
+            cmp = boot.cmp_sign(cmp, b, a)
+        sign = value.fix2int(cmp)
+        take_b = sign > 0 if mid == helpers.MAX else sign < 0
+        return b if take_b else a
+    finally:
+        gcroots.release(b)
+        gcroots.release(a)
+
+
+def dup_array_send(frame, template, mid):
+    # The argument must remain rooted while the receiver is allocated.
+    recv = arrays.resurrect(template)
+    return rubycall.call1(recv, mid, frame.pop())
+
+
+def new_array_send(frame, n, meth):
+    """CRuby already fused this send. Retain all inputs until allocation."""
+    argc = optable.NEWARRAY_SEND_ARGC[meth - 1]
+    at = frame.sp - n
+    count = n - argc
+    if at < 0 or count < 0:
+        raise UnsupportedOperation('opt_newarray_send %d underflows the stack' % n)
+    mid = NEWARRAY_SEND_MID[meth - 1]
+    if count == 2 and (mid == helpers.MAX or mid == helpers.MIN):
+        bit = helpers.B_ARY_MAX if mid == helpers.MAX else helpers.B_ARY_MIN
+        if helpers._core_op(value.C_ARRAY, bit, mid):
+            a = frame.slots[at]
+            b = frame.slots[at + 1]
+            result = helpers.pair_minmax(a, b, mid)
+            if result == value.Q_UNDEF:
+                frame.slots[at] = b
+                frame.slots[at + 1] = a
+                return _compare_pair(frame, a, b, mid)
+            _drop(frame, at)
+            debug.count_native()
+            return result
+
+    recv = arrays.new(copy_slots(frame, at, count))
+    if argc == 2:
+        result = _pack_buffer(recv, frame.slots[at + count],
+                              frame.slots[at + count + 1])
+        _drop(frame, at)
+        return result
+    arg = 0
+    if argc == 1:
+        arg = frame.slots[at + count]
+    _drop(frame, at)
+    frame.push(recv)
+    if argc == 1:
+        frame.push(arg)
+    return _opt_send(frame, mid, argc)
+
+
+def _pack_buffer(recv, fmt, buffer):
+    # fmt and buffer stay in the frame. The newly created array has no slot.
+    gcroots.hold(recv)
+    try:
+        if send_owners.array_pack != 0 \
+                and dispatch.owner_of(value.class_of(recv), helpers.PACK) \
+                == send_owners.array_pack:
+            result = boot.pack_double_into(recv, fmt, buffer)
+            if result != value.Q_UNDEF:
+                debug.count_native()
+                return result
+        key = rubycall.sym_value(BUFFER)
+        kwargs = boot.hash_new(1)
+        gcroots.hold(kwargs)
+        try:
+            boot.hash_aset(kwargs, key, buffer)
+            return rubycall.call_kw(recv, helpers.PACK, [fmt, kwargs])
+        finally:
+            gcroots.release(kwargs)
+    finally:
+        gcroots.release(recv)

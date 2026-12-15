@@ -4,7 +4,8 @@ from __future__ import absolute_import
 from rpyyarv import boot
 from rpyyarv import value
 from rpyyarv.host import objects
-from rpyyarv.rlib import dont_look_inside, unroll_safe
+from rpyyarv.rlib import dont_look_inside
+from rpyyarv.value import ary_at as at, ary_len as length
 
 
 def check_array_layout():
@@ -104,43 +105,3 @@ def copy_into(recv, i, src, n):
         objects.written(recv, v)
         j += 1
     return True
-
-
-class ArrayProxy(object):
-    """A single-use literal, virtual in a trace. Never store it in a VALUE.
-
-    Either the source frame still roots the items or the ISeq owns the
-    template. No reference to this proxy survives the consuming operation.
-    """
-    _immutable_fields_ = ['items', 'template']
-
-    def __init__(self, items, template):
-        self.items = items
-        self.template = template
-
-    def length(self):
-        if self.items is None:
-            return value.ary_len(self.template)
-        return len(self.items)
-
-    @unroll_safe
-    def entry(self, index):
-        n = self.length()
-        if index < 0:
-            index += n
-        if index < 0 or index >= n:
-            return value.Q_NIL
-        if self.items is None:
-            return value.ary_at(self.template, index)
-        # A dynamic list index forces a virtual list. Keep each read static.
-        i = 0
-        while i < n:
-            if i == index:
-                return self.items[i]
-            i += 1
-        return value.Q_NIL
-
-    def materialize(self):
-        if self.items is None:
-            return resurrect(self.template)
-        return new(self.items)
