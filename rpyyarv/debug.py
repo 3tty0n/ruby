@@ -54,6 +54,7 @@ class _Coverage(object):
         self.iseqs_native = 0
         self.delegated = []     # 'path: why RPyYARV would not run it'
         self.by_name = {}       # method name -> foreign sends of it
+        self.report_classes = {}  # pinned while coverage retains raw class keys
         self.by_site = {}       # (mid, receiver class, arg class) -> the same
         self.by_inval = {}      # (klass, rid) -> method-cache flushes it caused
 
@@ -82,11 +83,21 @@ def count_foreign_site(mid, recv, arg, kind=''):
         _count_foreign_site(mid, recv, arg, kind)
 
 
+def _report_class(klass):
+    # Report formatting calls inspect after arbitrary collections. These
+    # addresses must remain valid even for anonymous refinement modules.
+    from rpyyarv import gcroots
+    if klass != 0 and klass not in coverage.report_classes:
+        coverage.report_classes[klass] = None
+        gcroots.pin_forever(klass)
+    return klass
+
+
 @dont_look_inside
 def _count_foreign_site(mid, recv, arg, kind):
     count_foreign(mid)
-    key = (mid, value.class_of(recv),
-           0 if arg == value.Q_UNDEF else value.class_of(arg), kind)
+    key = (mid, _report_class(value.class_of(recv)),
+           0 if arg == value.Q_UNDEF else _report_class(value.class_of(arg)), kind)
     coverage.by_site[key] = coverage.by_site.get(key, 0) + 1
 
 
@@ -94,7 +105,7 @@ def _count_foreign_site(mid, recv, arg, kind):
 def count_invalidation(klass, rid):
     """Who keeps flushing the method cache; named at report, not here."""
     if coverage.enabled:
-        key = (klass, rid)
+        key = (_report_class(klass), rid)
         coverage.by_inval[key] = coverage.by_inval.get(key, 0) + 1
 
 

@@ -93,7 +93,7 @@ BIN       ?= .
 .PHONY: all test test-virtual microbench awfy bench bench-viz eval eval-test setup setup-gems
 .PHONY: bench-bootstrap bench-setup
 .PHONY: gccheck gcscripts compactcheck stresscompactcheck timercompactcheck
-.PHONY: ractorcheck purgecheck
+.PHONY: ractorcheck purgecheck coveragecompactcheck
 .PHONY: ae-smoke ae-quick ae-full
 .PHONY: build build-cruby build-interp build-jit link clean
 .PHONY: pypy-patch host
@@ -323,6 +323,12 @@ compactcheck:
 stresscompactcheck:
 	$(MAKE) gccheck GCENV='RPYYARV_GC_STRESS=compact \
 	  RPYYARV_GC_STRESS_EVERY=4096'
+
+# Formatting coverage after compaction must still be able to name the
+# refinement module that invalidated the host method cache during require.
+coveragecompactcheck:
+	$(MAKE) gccheck GCENV='RPYYARV_COVERAGE=1 RPYYARV_GC_STRESS=compact' \
+	  GCSCRIPTS=test/host_calls.rb
 
 # gccheck with every GC a major one and an RPython minor GC in each purge.
 purgecheck:
