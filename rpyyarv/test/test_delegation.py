@@ -3,6 +3,8 @@
 test_boot_ctypes.py drives the C side of a delegated call on a real CRuby.
 """
 
+import gc
+
 import pytest
 
 from rpyyarv import delegation
@@ -726,13 +728,11 @@ def test_a_cruby_proxy_goes_back_as_the_same_object(cruby, ruby_program):
     assert ruby_program(source) == '3\n'
 
 
-def test_a_cruby_proxy_frees_its_place_when_collected(cruby, monkeypatch):
+def test_a_cruby_proxy_frees_its_place_when_collected(cruby):
     w_proxy = delegation.from_value(symbols.intern('make'), cruby.new([1]))
     assert cruby.held[w_proxy.index] is not None
-    dead = [w_proxy]
-    monkeypatch.setattr(delegation.cruby_proxies, 'next_dead',
-                        lambda: dead.pop() if dead else None)
-    delegation.cruby_proxies.finalizer_trigger()
+    del w_proxy
+    gc.collect()
     assert cruby.held == [None]
 
 

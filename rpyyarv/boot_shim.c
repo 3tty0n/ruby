@@ -602,11 +602,18 @@ index_pop(struct index_stack *st)
 
 static struct index_stack held_free;
 static struct index_stack dropped;
+static struct index_stack released;
 
 long
 rpyyarv_hold(uintptr_t v)
 {
-    long i = index_pop(&held_free);
+    long i;
+    while ((i = index_pop(&released)) >= 0) {
+        rb_ary_store(held, i, Qnil);
+        if (!index_push(&held_free, i))
+            rb_bug("rpyyarv: out of memory releasing a held VALUE");
+    }
+    i = index_pop(&held_free);
     if (i < 0) {
         i = RARRAY_LEN(held);
         rb_ary_push(held, (VALUE)v);
@@ -623,11 +630,11 @@ rpyyarv_held(long i)
     return (uintptr_t)RARRAY_AREF(held, i);
 }
 
+/* Runs inside RPython's GC, so CRuby's heap is left to the next hold */
 void
 rpyyarv_release(long i)
 {
-    rb_ary_store(held, i, Qnil);
-    if (!index_push(&held_free, i))
+    if (!index_push(&released, i))
         rb_bug("rpyyarv: out of memory releasing a held VALUE");
 }
 

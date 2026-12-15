@@ -33,8 +33,8 @@ from rpyyarv.objects.string import ENC_BINARY, ENC_UTF8, W_String
 from rpyyarv.objects.symbol import W_Symbol, newsymbol
 from rpyyarv.objects.transparent import (W_Bignum, W_Integer, newbig, newint,
                                          w_false, w_nil, w_true)
-from rpyyarv.rlib import (FinalizerQueue, StackOverflow, elidable, rbigint,
-                          unroll_safe)
+from rpyyarv.rlib import (StackOverflow, elidable, must_be_light_finalizer,
+                          rbigint, unroll_safe)
 
 # Special constants of a 64-bit CRuby with flonums (special_consts.h),
 # checked against the running libruby by init()
@@ -416,9 +416,7 @@ def from_value(mid, v):
             "the delegated call to '%s' returned a String in %s; only UTF-8, "
             "US-ASCII and binary Strings cross yet"
             % (symbols.name_of(mid), encoding_name(v)))
-    w_proxy = W_CRubyProxy(hold(v))
-    cruby_proxies.register_finalizer(w_proxy)
-    return w_proxy
+    return W_CRubyProxy(hold(v))
 
 
 def block_value(mid, w_block):
@@ -504,6 +502,10 @@ class W_CRubyProxy(W_Root):
     def __init__(self, index):
         self.index = index
 
+    @must_be_light_finalizer
+    def __del__(self):
+        release(self.index)
+
     def getclass(self):
         return w_cruby_object_class
 
@@ -545,20 +547,6 @@ def cruby_send(mid):
         w_send = W_CRubySend(mid, -1)
         _sends[mid] = w_send
     return w_send
-
-
-class CRubyProxies(FinalizerQueue):
-    Class = W_CRubyProxy
-
-    def finalizer_trigger(self):
-        while True:
-            w_proxy = self.next_dead()
-            if w_proxy is None:
-                break
-            release(w_proxy.index)
-
-
-cruby_proxies = CRubyProxies()
 
 
 @elidable

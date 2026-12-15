@@ -600,7 +600,9 @@ def test_proxies_call_back_and_are_dropped_by_cruby_gc(booted, tmpdir):
         h = lib.rpyyarv_dropped_pop()
     assert 8 in dropped
     assert call("size_of", lib.rpyyarv_held(i)) == fix(2)
+    a = lib.rpyyarv_held(i)
     lib.rpyyarv_release(i)
+    assert lib.rpyyarv_held(i) == a
     assert lib.rpyyarv_hold(fix(5)) == i
 
 def test_many_arguments_cross_through_the_argv_slots(booted, tmpdir):
