@@ -1,7 +1,7 @@
 """VALUEs are signed machine words: FIX2LONG is an arithmetic right shift."""
 
 from rpyyarv.rlib import (LONG_BIT, bits2float, elidable, float2bits, intmask,
-                  r_uint, raw_word, set_raw_word)
+                  r_uint, header_word, raw_word, set_raw_word)
 
 # Header constants and struct offsets of the host CRuby, generated per
 # version (host/hostconsts.c); the boot checks re-read them from libruby.
@@ -34,7 +34,7 @@ IV_SET_HEADER_MASK = IV_HEADER_MASK | FL_FREEZE
 
 
 def struct_len(v):
-    flags = raw_word(v, FLAGS_WORD)
+    flags = header_word(v, FLAGS_WORD)
     n = (flags & STRUCT_EMBED_LEN_MASK) >> STRUCT_EMBED_LEN_SHIFT
     if n != 0:
         return n
@@ -43,7 +43,7 @@ def struct_len(v):
 
 def struct_at(v, i):
     """Caller has checked 0 <= i < struct_len(v)."""
-    flags = raw_word(v, FLAGS_WORD)
+    flags = header_word(v, FLAGS_WORD)
     if flags & STRUCT_EMBED_LEN_MASK:
         return raw_word(v, STRUCT_EMBED_WORD + i)
     return raw_word(raw_word(v, STRUCT_HEAP_PTR_WORD), i)
@@ -122,28 +122,28 @@ def core_class(i):
 
 def heap_type(v):
     """The caller has already excluded immediates."""
-    return raw_word(v, FLAGS_WORD) & T_MASK
+    return header_word(v, FLAGS_WORD) & T_MASK
 
 
 def heap_frozen(v):
-    return (raw_word(v, FLAGS_WORD) & FL_FREEZE) != 0
+    return (header_word(v, FLAGS_WORD) & FL_FREEZE) != 0
 
 
 def is_class(v, singleton):
     if is_immediate(v):
         return False
-    kind = raw_word(v, FLAGS_WORD) & (T_MASK | FL_SINGLETON)
+    kind = header_word(v, FLAGS_WORD) & (T_MASK | FL_SINGLETON)
     return kind == (T_CLASS | FL_SINGLETON if singleton else T_CLASS)
 
 
 def is_plain_hash(v):
-    return not is_immediate(v) and raw_word(v, KLASS_WORD) == core_class(C_HASH)
+    return not is_immediate(v) and header_word(v, KLASS_WORD) == core_class(C_HASH)
 
 
 def class_of(v):
     """The receiver's class VALUE, without an rb_* call."""
     if v != 0 and (v & IMMEDIATE_MASK) == 0:
-        return raw_word(v, KLASS_WORD)
+        return header_word(v, KLASS_WORD)
     if (v & FIXNUM_FLAG) != 0:
         return core_class(C_INTEGER)
     if (v & FLONUM_MASK) == FLONUM_FLAG:
@@ -166,7 +166,7 @@ def is_flonum(v):
 def is_heap_float(v):
     """A heap Float, as vm_opt_plus tests it (vm_insnhelper.c:6893)."""
     return (v != 0 and (v & IMMEDIATE_MASK) == 0
-            and raw_word(v, KLASS_WORD) == core_class(C_FLOAT))
+            and header_word(v, KLASS_WORD) == core_class(C_FLOAT))
 
 
 def is_float(v):
@@ -204,27 +204,27 @@ def dbl2flonum(v):
 def is_plain_array(v):
     """A direct Array instance: a subclass may have redefined #[]."""
     return (v != 0 and (v & IMMEDIATE_MASK) == 0
-            and raw_word(v, KLASS_WORD) == core_class(C_ARRAY))
+            and header_word(v, KLASS_WORD) == core_class(C_ARRAY))
 
 
 def is_array(v):
     return (v != 0 and (v & IMMEDIATE_MASK) == 0
-            and raw_word(v, FLAGS_WORD) & T_MASK == T_ARRAY)
+            and header_word(v, FLAGS_WORD) & T_MASK == T_ARRAY)
 
 
 def is_string(v):
     return (v != 0 and (v & IMMEDIATE_MASK) == 0
-            and raw_word(v, FLAGS_WORD) & T_MASK == T_STRING)
+            and header_word(v, FLAGS_WORD) & T_MASK == T_STRING)
 
 
 def is_plain_string(v):
     """A direct String instance: a subclass may have redefined #==."""
     return (v != 0 and (v & IMMEDIATE_MASK) == 0
-            and raw_word(v, KLASS_WORD) == core_class(C_STRING))
+            and header_word(v, KLASS_WORD) == core_class(C_STRING))
 
 
 def ary_len(v):
-    flags = raw_word(v, FLAGS_WORD)
+    flags = header_word(v, FLAGS_WORD)
     if flags & ARY_EMBED_FLAG:
         return (flags & ARY_EMBED_LEN_MASK) >> ARY_EMBED_LEN_SHIFT
     return raw_word(v, ARY_HEAP_LEN_WORD)
@@ -232,7 +232,7 @@ def ary_len(v):
 
 def ary_at(v, i):
     """Caller has checked 0 <= i < ary_len(v)."""
-    flags = raw_word(v, FLAGS_WORD)
+    flags = header_word(v, FLAGS_WORD)
     if flags & ARY_EMBED_FLAG:
         return raw_word(v, ARY_EMBED_WORD + i)
     return raw_word(raw_word(v, ARY_HEAP_PTR_WORD), i)
@@ -240,13 +240,13 @@ def ary_at(v, i):
 
 def ary_writable(v):
     """What ARY_SET asserts (array.c:177), plus the shared root a view reads."""
-    flags = raw_word(v, FLAGS_WORD)
+    flags = header_word(v, FLAGS_WORD)
     return (flags & (FL_FREEZE | ARY_SHARED_FLAG | ARY_SHARED_ROOT_FLAG)) == 0
 
 
 def ary_set(v, i, val):
     """Caller checked ary_writable and bounds; the barrier is the caller's."""
-    flags = raw_word(v, FLAGS_WORD)
+    flags = header_word(v, FLAGS_WORD)
     if flags & ARY_EMBED_FLAG:
         set_raw_word(v, ARY_EMBED_WORD + i, val)
     else:
@@ -255,7 +255,7 @@ def ary_set(v, i, val):
 
 def ary_try_append(v, val):
     """Initialise and publish one slot. The caller owns the write barrier."""
-    flags = raw_word(v, FLAGS_WORD)
+    flags = header_word(v, FLAGS_WORD)
     if flags & (FL_FREEZE | ARY_SHARED_FLAG | ARY_SHARED_ROOT_FLAG):
         return False
     n = ary_len(v)

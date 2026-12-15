@@ -49,6 +49,14 @@ try:
     def unchecked_stack_stop():
         rstack._stack_criticalcode_stop()
 
+    # Only host headers protected by the VM lock opt in. The heap pass
+    # forgets these reads at calls and writes, even through other aliases.
+    _HEADERP = lltype.Ptr(lltype.Array(rffi.LONG, hints={
+        'nolength': True, 'cache_raw_reads': True}))
+
+    def header_word(addr, index):
+        return rffi.cast(lltype.Signed, rffi.cast(_HEADERP, addr)[index])
+
     _WORDP = rffi.CArrayPtr(rffi.LONG)
     _SHORTP = rffi.CArrayPtr(rffi.SHORT)
 
@@ -182,6 +190,8 @@ except ImportError:
 
     def raw_word(addr, index):
         raise NotImplementedError('raw_word needs the RPython backend')
+
+    header_word = raw_word
 
     def set_raw_word(addr, index, v):
         raise NotImplementedError('set_raw_word needs the RPython backend')
