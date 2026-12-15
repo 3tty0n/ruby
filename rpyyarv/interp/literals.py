@@ -7,26 +7,22 @@ A miss produces a fresh VALUE and leaves the consumer PC unchanged.
 from __future__ import absolute_import
 
 from rpyyarv import boot, debug, dispatch, gcroots, helpers, insns, optable
-from rpyyarv import rubycall, value
+from rpyyarv import rubycall, translation, value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.host import arrays
-from rpyyarv.virtual import copy_slots, make_virtual_sequence
+from rpyyarv.virtual import make_virtual_sequence
 from rpyyarv.rlib import we_are_jitted
 from rpyyarv.interp.consts_ids import BUFFER
 from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp.sends import _opt_send, send_owners
 
-ArrayProxy = make_virtual_sequence(arrays)
+ArrayProxy = make_virtual_sequence(arrays, arrays.new_short)
 # Bound the number of guards emitted for a dynamic index into frame slots.
 MAX_VIRTUAL_ITEMS = 8
 
 
-# Set by target() before annotation. Constant-fold the entire disabled path.
-VIRTUAL_LITERALS = True
-
-
 def _can_fuse():
-    return VIRTUAL_LITERALS and we_are_jitted() and not debug.state.enabled
+    return translation.VIRTUAL_LITERALS and we_are_jitted() and not debug.state.enabled
 
 
 def put_string(frame, iseq, pc, opcode):
@@ -69,7 +65,7 @@ def new_array(frame, iseq, pc):
         raise UnsupportedOperation('newarray %d underflows the stack' % n)
     if _can_fuse() and n <= MAX_VIRTUAL_ITEMS:
         return _consume_array(frame, iseq, pc + 1, ArrayProxy.from_stack(at, n))
-    result = arrays.new(copy_slots(frame, at, n))
+    result = ArrayProxy.allocate(frame, at, n)
     _drop(frame, at)
     frame.push(result)
     return pc + 1
@@ -170,7 +166,7 @@ def new_array_send(frame, n, meth):
             debug.count_native()
             return result
 
-    recv = arrays.new(copy_slots(frame, at, count))
+    recv = ArrayProxy.allocate(frame, at, count)
     if argc == 2:
         result = _pack_buffer(recv, frame.slots[at + count],
                               frame.slots[at + count + 1])

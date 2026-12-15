@@ -19,7 +19,9 @@ that supplies the index. Neither element expression runs twice.
 
 | Layer | Owns |
 |-------+------|
-| =virtual.py= | A single-use description of a slot range or constant template |
+| =translation.py= | RPyYARV target options, frozen before annotation |
+| =virtual.py= | Borrowed ranges, template descriptors and transfer of slot values |
+| =interp/sends.py= | Call semantics and stack commit before host entry |
 | =host/arrays.py= | Operations on actual CRuby arrays and their write barriers |
 | =interp/literals.py= | Ruby semantics, guards, PC advancement and fallback |
 | =interp/execute.py= | Dispatch and the JIT merge point |
@@ -34,7 +36,29 @@ A string literal can also be borrowed directly from the constant pool when
 the selected operation only reads it. The native append operation may mutate
 the receiver. It must decline before mutation if it cannot finish. Ordinary
 Ruby calls get fresh arguments. The separate fused array-send bytecodes
-already specify their consumer and share the same slot-copy primitive.
+already specify their consumer and share the same allocation path.
+
+** Crossing the boundary
+
+There are three outcomes for a borrowed range.
+
+1. A guarded read can use the slots directly. No host allocation occurs.
+2. A consumer needs a host object. =allocate(frame, start, count)= is
+   shared by eager creation and materialization. Hosts may supply
+   =new_short(count, a, b, c)= to =make_virtual_sequence=. For zero to
+   three words the adapter passes scalars and pads unused arguments with
+   zero. The host must ignore the padding. Other calls receive a fresh
+   exact-length list through =new=. The adapter is fixed at translation.
+3. A call needs the words as arguments. Short sends use the same
+   =short_slots= extraction. Other simple sends use =copy_slots= to
+   allocate the argument list once. The interpreter drops the operands
+   before entering the callee. The host call ABI must keep the arguments
+   live across allocation and callbacks.
+
+The scalar path targets temporary argument storage in the interpreter
+and on trace exits. A trace may already remove the list. The host still
+owns any observable allocation, method dispatch and exceptions. In
+particular this does not remove the cost of =rb_funcallv= itself.
 
 * Conditions for reuse
 
@@ -72,7 +96,8 @@ Both runs inside the VM must compute 200430000. The eager path creates
 exported vectors and checks that the template is unchanged. This tests
 the adapter contract. It does not model another production runtime's GC.
 
-The RPython target accepts =--virtual-literals= (default) and
+RPyYARV defines its own options in =translation.py=. The RPython target
+accepts =--virtual-literals= (default) and
 =--no-virtual-literals= after =targetrpyyarv.py=. The translator sees a
 constant before annotation. Changing the policy requires rebuilding.
 With the CRuby build environment set up, compare the two binaries.

@@ -81,7 +81,41 @@ def run(n, borrow):
             driver.can_enter_jit(pc=pc, borrow=borrow, frame=frame, n=n, total=total)
 
 
+# A second adapter can take scalar arguments. The original Vector above
+# exercises hosts which only accept a list.
+class ScalarHeap(VectorHeap):
+    def __init__(self):
+        VectorHeap.__init__(self)
+        self.calls = 0
+
+    def new_short(self, count, a, b, c):
+        self.calls += 1
+        words = [a, b, c]
+        assert words[count:] == [0] * (3 - count)
+        return self.new(words[:count])
+
+
+scalar_heap = ScalarHeap()
+ScalarVector = make_virtual_sequence(scalar_heap, scalar_heap.new_short)
+
+
+def check_materialization():
+    frame = Frame()
+    for count in range(6):
+        # An exact end boundary catches speculative reads of unused slots.
+        frame.slots = [99] + [i + 1 for i in range(count)]
+        expected = frame.slots[1:]
+        proxy = ScalarVector.from_stack(1, count)
+        handle = proxy.materialize(frame)
+        assert scalar_heap.vectors[handle] == expected
+        if count:
+            frame.slots[1] = 0
+        assert scalar_heap.vectors[handle] == expected
+    assert scalar_heap.calls == 4
+
+
 def entry_point(argv):
+    check_materialization()
     n = 20000
     for borrow in [False, True]:
         before = len(heap.vectors)

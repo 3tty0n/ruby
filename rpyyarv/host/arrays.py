@@ -30,12 +30,15 @@ def _store_slow(ary, idx, val):
     boot.ary_store(ary, idx, val)
 
 
+new_short = boot.ary_new_short
+
+
 def new(values):
     n = len(values)
     if n <= 3:
-        return boot.ary_new_short(n, values[0] if n > 0 else 0,
-                                  values[1] if n > 1 else 0,
-                                  values[2] if n > 2 else 0)
+        return new_short(n, values[0] if n > 0 else 0,
+                         values[1] if n > 1 else 0,
+                         values[2] if n > 2 else 0)
     return _ary_new_many(values)
 
 

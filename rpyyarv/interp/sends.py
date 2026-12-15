@@ -13,6 +13,7 @@ from rpyyarv import value
 from rpyyarv.boot import native as natives
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
+from rpyyarv.virtual import short_slots, copy_slots
 from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, unroll_safe, we_are_jitted
 
 from rpyyarv.interp.consts_ids import (ARRAY_ENTRY_PRIM, ARRAY_LENGTH_PRIM,
@@ -179,11 +180,7 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
                           entry is not None and not fcall)
         _check_block_error()
         return ret
-    args = []
-    i = 0
-    while i < argc:
-        args.append(frame.slots[recv_at + 1 + i])
-        i += 1
+    args = copy_slots(frame, recv_at + 1, argc)
     _drop(frame, recv_at)
     if w_block is not None:
         if w_ci.blockarg:
@@ -1497,10 +1494,7 @@ def _opt_send(frame, mid, argc):
 
 def _call_short(frame, recv, recv_at, mid, argc, public_only):
     """Pass up to three VALUEs directly across the host boundary."""
-    assert recv_at >= 0 and 0 <= argc <= 3
-    a0 = frame.slots[recv_at + 1] if argc > 0 else 0
-    a1 = frame.slots[recv_at + 2] if argc > 1 else 0
-    a2 = frame.slots[recv_at + 3] if argc > 2 else 0
+    a0, a1, a2 = short_slots(frame, recv_at + 1, argc)
     _drop(frame, recv_at)
     return rubycall.calln(recv, mid, a0, a1, a2, argc, public_only)
 

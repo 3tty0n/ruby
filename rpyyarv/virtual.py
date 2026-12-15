@@ -6,7 +6,17 @@ pointer are retained. The caller consumes it once before changing the source.
 """
 from __future__ import absolute_import
 
-from rpyyarv.rlib import unroll_safe
+from rpyyarv.rlib import always_inline, unroll_safe
+
+
+@always_inline
+def short_slots(frame, start, count):
+    """Read a short operand range before dropping slots or entering the host."""
+    assert start >= 0 and 0 <= count <= 3
+    a = frame.slots[start] if count else 0
+    b = frame.slots[start + 1] if count > 1 else 0
+    c = frame.slots[start + 2] if count > 2 else 0
+    return a, b, c
 
 
 @unroll_safe
@@ -20,10 +30,18 @@ def copy_slots(frame, start, count):
     return items
 
 
-def make_virtual_sequence(storage):
+def make_virtual_sequence(storage, new_short=None):
     """Bind new, resurrect, length and at statically, outside the trace."""
     class VirtualSequence(object):
         _immutable_fields_ = ['start', 'count', 'template']
+
+        @staticmethod
+        def allocate(frame, start, count):
+            # The optional scalar ABI is selected when building the adapter.
+            if new_short is not None and count <= 3:
+                a, b, c = short_slots(frame, start, count)
+                return new_short(count, a, b, c)
+            return storage.new(copy_slots(frame, start, count))
 
         def __init__(self, start, count, template):
             self.start = start
@@ -57,6 +75,6 @@ def make_virtual_sequence(storage):
         def materialize(self, frame):
             if self.start < 0:
                 return storage.resurrect(self.template)
-            return storage.new(copy_slots(frame, self.start, self.count))
+            return VirtualSequence.allocate(frame, self.start, self.count)
 
     return VirtualSequence
