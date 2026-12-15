@@ -90,7 +90,7 @@ GCENV ?=
 # Where gccheck finds rpyyarv and rpyyarv-jit.
 BIN       ?= .
 
-.PHONY: all test test-virtual microbench awfy bench bench-viz eval eval-test setup setup-gems
+.PHONY: all test test-virtual test-host-callee microbench awfy bench bench-viz eval eval-test setup setup-gems
 .PHONY: bench-bootstrap bench-setup
 .PHONY: gccheck gcscripts compactcheck stresscompactcheck timercompactcheck
 .PHONY: ractorcheck purgecheck coveragecompactcheck
@@ -141,7 +141,10 @@ $(SHIM): boot_shim.c boot_shim.h boot_gen.h boot_gen.inc
 test-virtual:
 	PYTHONPATH=$(TOP) $(PYTHON) test/target_virtual.py
 
-test: $(SHIM) test-virtual
+test-host-callee:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_host_callee.py
+
+test: $(SHIM) test-virtual test-host-callee
 	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_boot_ctypes.py $(SCRIPT)
 	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_gc_ctypes.py
 
@@ -263,7 +266,7 @@ GCSCRIPTS = benchmark/*.rb test/exceptions.rb test/coverage.rb \
             test/definedgvar.rb test/blockraise.rb test/defmethodsuper.rb \
             test/includelate.rb test/threads.rb test/worker.rb test/callback_cache.rb test/methodintro.rb \
             test/stalebh.rb test/singletongc.rb test/purgegc.rb \
-            test/procdup.rb test/procdupcref.rb \
+            test/procdup.rb test/procdupcref.rb test/cfunc_direct.rb \
             $(HOST_SRC)/benchmark/app_*.rb $(HOST_SRC)/benchmark/so_*.rb
 
 gcscripts:

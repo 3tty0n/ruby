@@ -744,6 +744,50 @@ rpyyarv_funcall3_id(uintptr_t recv, uintptr_t mid, int argc, uintptr_t a0,
     return funcallv_buf((VALUE)recv, (ID)mid, argc, buf, flags, state);
 }
 
+/* A send dispatch.send_target resolved to cme: the host enters the method
+   itself. RPYYARV_CALL_PUBLIC here means an explicit receiver. */
+static uintptr_t
+call_entry_buf(VALUE recv, ID mid, VALUE klass, const void *cme, int argc,
+               const VALUE *buf, int flags, int *state)
+{
+    VALUE r;
+    *state = 0;
+    r = rb_rpyyarv_call_entry(recv, mid, klass, cme, argc, buf,
+                              (flags & RPYYARV_CALL_PUBLIC) != 0,
+                              (flags & RPYYARV_CALL_KW) != 0, state);
+    absorb_unwind(state);
+    if (*state) return (uintptr_t)Qnil;
+    return (uintptr_t)r;
+}
+
+uintptr_t
+rpyyarv_call_entry3(uintptr_t recv, uintptr_t mid, uintptr_t klass,
+                    uintptr_t cme, int argc, uintptr_t a0, uintptr_t a1,
+                    uintptr_t a2, int flags, int *state)
+{
+    VALUE buf[3] = { (VALUE)a0, (VALUE)a1, (VALUE)a2 };
+    return call_entry_buf((VALUE)recv, (ID)mid, (VALUE)klass,
+                          (const void *)cme, argc, buf, flags, state);
+}
+
+uintptr_t
+rpyyarv_call_entryv(uintptr_t recv, uintptr_t mid, uintptr_t klass,
+                    uintptr_t cme, int argc, const uintptr_t *argv, int flags,
+                    int *state)
+{
+    /* On the machine stack, as in rpyyarv_funcallv_id. */
+    VALUE buf[RPYYARV_MAX_ARGC];
+    int i;
+
+    if (argc < 0 || argc > RPYYARV_MAX_ARGC) {
+        *state = -1;
+        return (uintptr_t)Qnil;
+    }
+    for (i = 0; i < argc; i++) buf[i] = (VALUE)argv[i];
+    return call_entry_buf((VALUE)recv, (ID)mid, (VALUE)klass,
+                          (const void *)cme, argc, buf, flags, state);
+}
+
 uintptr_t
 rpyyarv_top_self(void)
 {

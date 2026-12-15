@@ -1,0 +1,201 @@
+#+TITLE: Reusing a resolved host callee from a trace
+
+* What the trace can remove
+
+[[file:virtualization.org]] ("Calls that can re-enter the interpreter")
+separates three decisions on a plain send: the stack snapshot, the
+Ruby send policy and the CRuby ABI. That section ends noting that the
+cost of =rb_funcallv= itself remains. Most of that cost is the host
+repeating a lookup the trace has already specialized: the receiver
+class and the method name are trace constants. =rb_funcallv= still
+searches the global call cache, falls back to the class's method
+table, builds an on-stack call cache and goes through =rb_call0= and
+=vm_call0_body= before it enters the method.
+
+Host callee reuse resolves the pair once, off trace, to the host's own
+callee handle (a CRuby =rb_callable_method_entry_t=). The trace then
+holds the handle as a constant and calls one host entry. That entry
+skips the lookup and enters the method like the generic path does.
+The host still pushes the method frame, so backtraces, =__method__=,
+=c_call=/=c_return= hooks, interrupts and exceptions behave as before.
+
+For example, =a.max= on an Array in a hot loop becomes one residual
+call =rpyyarv_call_entry3(recv, mid, klass, cme, ...)= with =klass=
+and =cme= constant. Previously the trace called
+=rpyyarv_funcall3_id(recv, mid, ...)=, and CRuby looked the method up
+on every iteration.
+
+* Division of responsibilities
+
+| Layer | Owns |
+|-------+------|
+| =host_callee.py= | Table of (class, name) -> handle, its trace-constant fold and the drop signals. Imports only =rpyyarv.rlib= |
+| =virtual.make_stack_call= | Operand snapshot and stack drop before the re-entrant call, reused unchanged |
+| =interp/sends.py= =_host_callee= | Which sites may ask: no RPyYARV method for the name, no block, no debug tracing |
+| =rubycall.py= | =has_send_policy= (require, raise, Ractor waits keep =_invoke=), =callee_mode=, the bound host entries |
+| =dispatch/caches.py= | Binding: version cells passed as epochs, the invalidation edges that call =forget=, =clear=, =forget_keys=, pinning |
+| =boot/klass.py=, =boot/proc.py=, =boot_shim.c= | CRuby ABI: =send_entry=, =call_entryn=, =call_entryv= and their status protocol |
+| =vm_eval.c= | =rb_rpyyarv_send_entry= decides which entries may be handed out; =rb_rpyyarv_call_entry= enters one |
+
+The table is separate from =owners.tab= because its value is a host
+handle with a different lifetime. Everything else is reused: the version
+cells, the invalidation edges, =gcroots.register_class=, =pin_forever=
+and the pinned name IDs (=rubycall.rid=). =resolve= takes no call mode:
+the handle does not depend on it, and the host entry checks visibility
+per call from the mode word.
+
+The send site is a few lines. It asks the policy, then either uses
+=_callee_send= or the existing =_host_send=. Both are
+=make_stack_call= bindings over the same stack discipline. The method
+token that adapter passes through unchanged is the =Callee=.
+
+* Contract
+
+- Trace-constant: the =Callee= returned by =find(key, name, e1, e2,
+  e3)=. The lookup is elidable in all five arguments and the object
+  is immutable. RPyYARV passes the class VALUE (promoted), the method
+  id, and its three quasi-immutable version cells (global, per name,
+  per class), so a hit costs no operation in the optimized loop.
+- Invalidation: the adapter never decides validity. RPyYARV's
+  =rb_clear_method_cache= hook (=method_state_changed=) already
+  replaces a version cell and drops cached answers on every def, undef,
+  alias, visibility change, include, prepend, extend and refinement.
+  The same edges (=invalidate_for=, =_purge_tables=, =classes_gone=)
+  now also call =forget=, =clear= and =forget_keys=. A replaced cell
+  kills the traces that folded an answer; the dropped entry makes the
+  interpreter resolve again.
+- Host check: =rb_rpyyarv_call_entry= still compares =CLASS_OF(recv)=
+  with the key and tests =METHOD_ENTRY_INVALIDATED=. If either check
+  fails, it performs the generic send. The check is weaker than a
+  global call cache hit (a def in a leaf class leaves a superclass's
+  entry valid), so correctness depends on the invalidation signals,
+  not on this check.
+- Lifetime: =retain= pins each handle forever (=rb_gc_mark=, which also
+  pins against compaction). A trace may embed it after the table drops
+  it. The leak is bounded by the number of distinct method entries ever
+  resolved, so redefinition churn of a hot name grows it. The host refuses entries owned by a plain object's
+  singleton class or by an iclass of one; pinning those would keep the
+  object alive. Every key the table holds is registered with
+  =gcroots.register_class=, so a recycled class VALUE cannot read as a
+  hit, and a dead singleton is dropped through =forget_keys=.
+- No signal needed: enabling a TracePoint (hooks fire inside the host
+  frame the entry pushes) and compaction (the handle is pinned; keys
+  are class VALUEs that =register_class= already keeps unmoved).
+- Miss: =find= returns None. The only work done is a host lookup that
+  may allocate a complemented method entry. It runs no Ruby code and
+  touches no operand. The site then performs its ordinary send.
+- Raise, re-entry and non-local exit: the operands are dropped before
+  the call, exactly as for =_host_send=. The host entry runs under its
+  own tag. It rewinds the control frame on any jump and reports the
+  tag through the same status cell, which =absorb_unwind=, =ForeignJump=
+  and =_failed_mid= translate. A raise or a throw leaves the table
+  unchanged. A callee that redefines methods or calls back into
+  RPyYARV triggers the ordinary invalidation.
+- Observation: the CFUNC path is =vm_call0_cfunc_with_frame= (frame
+  push, =c_call=/=c_return= hooks, the passed block handler, interrupt
+  check). The ISeq path is =vm_call0_cc=, as =rb_call0= would run it.
+  =method_missing= cannot happen on a hit: an undefined, refined,
+  aliased, zsuper, attr, bmethod or optimized entry is never handed
+  out, and a private entry with an explicit receiver declines to the
+  generic send (Visibility, below).
+
+* Visibility
+
+RPyYARV's generic host send (=rubycall._invoke=, =rb_funcallv=) is
+=CALL_FCALL= for every send with no RPyYARV entry, so an explicit
+receiver reaches a private C method that CRuby would refuse with
+NoMethodError: =Object.new.puts("x")= prints =x=, and so does
+=o.public_send(:puts, "x")=, which RPyYARV turns into an explicit-receiver
+send of =puts=. That leniency is a pre-existing divergence, and the
+callee path deliberately does not change it. When =rb_rpyyarv_call_entry= finds a private entry and an
+explicit receiver, it declines before doing anything guest-visible and
+performs exactly that generic send (=rb_funcallv_scope= with
+=CALL_FCALL=, or =rb_call0= with =CALL_FCALL_KW= for keywords).
+
+Why: making only this path strict unmasked another divergence that
+the leniency hides. A string =eval("def m ...")= inside an
+=instance_exec= block RPyYARV runs compiles against CRuby's toplevel
+cref, so =m= lands on Object as a private method instead of on the
+receiver's singleton class. =test/instanceeval.rb= then raised on
+=e.via_eval=. Fixing that needs the eval to see RPyYARV's cref, which
+is feature work. The repros, kept from the integration as
+=int/probes/ie2.rb= and =int/probes/pv.rb=:
+
+#+begin_src ruby
+# ie2.rb: CRuby prints [:via_eval], false, 1. RPyYARV, with or without the
+# callee path: [], true, 1 (strict entry: NoMethodError).
+class Box; end
+e = Box.new
+e.instance_exec { eval("def via_eval = 1") }
+p e.singleton_methods, Object.private_method_defined?(:via_eval)
+p((e.via_eval rescue $!.class))
+
+# pv.rb: CRuby raises NoMethodError; RPyYARV prints x.
+begin; Object.new.puts("x"); rescue NoMethodError => e; p e.message; end
+#+end_src
+
+The CRuby-conformant check stays available: build libruby with
+=-DRPYYARV_CALLEE_STRICT_VISIBILITY=1= (=vm_eval.c=). A hit with an
+explicit receiver then takes =rb_funcallv_public='s path to
+NoMethodError or =method_missing=. It should become the default
+together with a strict generic send, once the eval cref is fixed.
+
+* Conditions for reuse
+
+A second guest language or host runtime has to supply:
+
+- =resolve(key, name)=: a stable handle for the callee, or 0. It must
+  not run guest code. It decides which callee kinds can be entered
+  directly.
+- =call_words= and =call_vector=: an entry that observes what the
+  generic send would, or that falls back to that send when its own
+  cheap check fails. The mode word passes through unchanged.
+- =retain=: a handle must stay valid and unmoved while a trace can
+  embed it. A runtime that frees or moves method entries needs a
+  handle table or a pin.
+- Epochs: objects whose replacement kills dependent traces, plus a
+  complete set of change signals. Without a complete method-state hook,
+  only the weaker host check protects a stale handle, and for CRuby
+  that check is insufficient.
+
+Ruby- and CRuby-specific, not portable: the policy that only sends
+without an RPyYARV entry or a block may ask, the names excluded by
+=has_send_policy=, the weak singleton rule, and the explicit-receiver
+visibility rule. These are policy, not part of the mechanism. They
+stay in =interp/sends.py=, =rubycall.py= and =vm_eval.c=.
+
+Not covered: sends with a block, splat sends, =send=/=public_send= with a
+name the trace does not know, super, and protected methods called with
+an explicit receiver (still an fcall, as before). All of these keep
+using =rb_funcallv=.
+
+* Host surface
+
+| Symbol | Where | Role |
+|--------+-------+------|
+| =rb_rpyyarv_send_entry(klass, mid)= | =vm_eval.c=, =rpyyarv.h= | resolve: a CFUNC or ISEQ cme, or NULL |
+| =rb_rpyyarv_call_entry(recv, mid, klass, cme, argc, argv, with_recv, kw_splat, pstate)= | =vm_eval.c=, =rpyyarv.h= | protect and enter, falling back to =rb_funcallv_scope= / =rb_call0= |
+| =rpyyarv_call_entry3=, =rpyyarv_call_entryv= | =boot_shim.c=, =boot_shim.h= | scalar and vector ABI, =absorb_unwind= |
+| =rpyyarv_send_entry= | generated shim (=boot/klass.py=) | resolve wrapper |
+
+=host/v4_0/host.patch= carries the =vm_eval.c= and =rpyyarv.h= hunks.
+
+* Reproduce
+
+From =rpyyarv/=:
+
+#+begin_src sh
+make test-host-callee        # libruby-free: hit, miss, invalidation, raise
+PYTHONPATH=.. python2 pypy/rpython/bin/rpython -Ojit --output=callee-vm test/target_host_callee.py
+PYPYLOG=jit-log-opt:callee.log ./callee-vm   # factored and hand-written loops match
+make build-jit
+./rpyyarv-jit test/cfunc_direct.rb           # must match ../build/ruby --disable-gems
+make gccheck stresscompactcheck
+#+end_src
+
+=test/cfunc_direct.rb= changes each property after its site is hot:
+redefinition, removal, a host alias, singleton methods, prepend,
+include, extend, visibility, =method_missing=, exceptions, =throw=,
+callbacks, keywords, arity errors, many arguments, backtraces,
+=__method__=, =TracePoint :c_call=, class churn, =GC.start= and
+=GC.compact=.

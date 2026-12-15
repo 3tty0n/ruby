@@ -46,6 +46,14 @@ rb_funcall3_id = _ext('rpyyarv_funcall3_id',
                       [VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE, rffi.INT,
                        INTP], VALUE, reenters=True)
 
+rb_call_entry3 = _ext('rpyyarv_call_entry3',
+                      [VALUE, VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE,
+                       VALUE, rffi.INT, INTP], VALUE, reenters=True)
+
+rb_call_entryv = _ext('rpyyarv_call_entryv',
+                      [VALUE, VALUE, VALUE, VALUE, rffi.INT, VALUEP, rffi.INT,
+                       INTP], VALUE, reenters=True)
+
 rb_set_block_callback = _ext('rpyyarv_set_block_callback', [BLOCK_HOOK],
                              lltype.Void, reenters=False)
 
@@ -202,6 +210,36 @@ def funcalln(recv, rid, a0, a1, a2, argc, mid, public_only=False,
     v = rb_funcall3_id(_v(recv), _v(rid), rffi.cast(rffi.INT, argc),
                        _v(a0), _v(a1), _v(a2), rffi.cast(rffi.INT, flags), state)
     return _finish_call(nesting, lltype.nullptr(VALUEP.TO), state, v, mid)
+
+
+def callee_flags(explicit, kw):
+    """An explicit receiver refuses a private callee; kw as for funcallv."""
+    return _call_flags(explicit, False, kw)
+
+
+def call_entryn(recv, rid, klass, cme, a0, a1, a2, argc, mid, flags):
+    """funcalln into the method entry klass resolved rid to: the host skips
+    its lookup, and redoes the generic send if klass or cme went stale."""
+    assert 0 <= argc <= 3
+    nesting = _current_nesting()
+    state = _enter_status_at(nesting)
+    v = rb_call_entry3(_v(recv), _v(rid), _v(klass), _v(cme),
+                       rffi.cast(rffi.INT, argc), _v(a0), _v(a1), _v(a2),
+                       rffi.cast(rffi.INT, flags), state)
+    return _finish_call(nesting, lltype.nullptr(VALUEP.TO), state, v, mid)
+
+
+def call_entryv(recv, rid, klass, cme, args, mid, flags):
+    """call_entryn for an argument list; with CALL_KW args[-1] is keywords."""
+    if (flags & CALL_KW) and len(args) == 0:
+        raise RubyError(symbols.name_of(mid))
+    nesting = _current_nesting()
+    argv = _begin_call(nesting, args, mid)
+    state = _enter_status_at(nesting)
+    v = rb_call_entryv(_v(recv), _v(rid), _v(klass), _v(cme),
+                       rffi.cast(rffi.INT, len(args)), argv,
+                       rffi.cast(rffi.INT, flags), state)
+    return _finish_call(nesting, argv, state, v, mid)
 
 
 def call_with_proc(recv, rid, args, proc, mid, kw=False):

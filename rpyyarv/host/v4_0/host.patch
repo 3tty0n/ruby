@@ -301,10 +301,10 @@ index 6679ad1588..831ff97878 100644
  
 diff --git a/rpyyarv.h b/rpyyarv.h
 new file mode 100644
-index 0000000000..da387acc30
+index 0000000000..0db13a72b8
 --- /dev/null
 +++ b/rpyyarv.h
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,66 @@
 +#ifndef RPYYARV_H
 +#define RPYYARV_H 1
 +// Definitions rpyyarv exposes to the CRuby codebase.
@@ -337,6 +337,11 @@ index 0000000000..da387acc30
 +void rb_rpyyarv_set_fiber_hooks(const rb_rpyyarv_fiber_hooks_t *hooks);
 +void rb_rpyyarv_fiber_kill_rethrow(void);
 +VALUE rb_rpyyarv_frame_owner(void);
++VALUE rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate);
++const void *rb_rpyyarv_send_entry(VALUE klass, ID mid);
++VALUE rb_rpyyarv_call_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
++                            int argc, const VALUE *argv, int with_recv,
++                            int kw_splat, int *pstate);
 +const void *rb_rpyyarv_frame_method_def(void);
 +int rb_rpyyarv_frame_bmethod(VALUE *owner_out, ID *mid_out, VALUE *proc_out);
 +const void *rb_rpyyarv_method_def(VALUE klass, ID mid);
@@ -345,6 +350,8 @@ index 0000000000..da387acc30
 +VALUE rb_rpyyarv_proc_new(rb_block_call_func_t func, VALUE data, VALUE self_v);
 +VALUE rb_rpyyarv_ifunc_data(VALUE procval, rb_block_call_func_t func);
 +int rb_rpyyarv_handle_proc_p(VALUE procval);
++void rb_rpyyarv_set_escape_hook(void (*fn)(VALUE));
++void rb_rpyyarv_block_escaped(VALUE procval);
 +VALUE rb_rpyyarv_block_call_kw(VALUE obj, ID mid, int argc, const VALUE *argv,
 +                               rb_block_call_func_t bl_proc, VALUE data2,
 +                               int kw_splat, VALUE block_self);
@@ -529,7 +536,7 @@ index b4ad304429..fd7aeac01a 100644
          if (block->type != block_type_symbol) rb_raise(rb_eRuntimeError, "not supported yet");
  
 diff --git a/vm_eval.c b/vm_eval.c
-index 34560d704a..c21c5b896b 100644
+index 34560d704a..25026844d9 100644
 --- a/vm_eval.c
 +++ b/vm_eval.c
 @@ -29,7 +29,7 @@ static VALUE rb_eUncaughtThrow;
@@ -584,7 +591,7 @@ index 34560d704a..c21c5b896b 100644
  }
  
  /*
-@@ -1566,6 +1573,29 @@ rb_block_call(VALUE obj, ID mid, int argc, const VALUE * argv,
+@@ -1566,6 +1573,173 @@ rb_block_call(VALUE obj, ID mid, int argc, const VALUE * argv,
      return rb_block_call_kw(obj, mid, argc, argv, bl_proc, data2, RB_NO_KEYWORDS);
  }
  
@@ -609,6 +616,150 @@ index 34560d704a..c21c5b896b 100644
 +        vm_passed_block_handler_set(GET_EC(), proc);
 +    }
 +    return rb_call(obj, mid, argc, argv, kw_splat ? CALL_FCALL_KW : CALL_FCALL);
++}
++
++// rb_protect that leaves $! as it found it on a normal return; one ec lookup.
++VALUE
++rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate)
++{
++    volatile VALUE result = Qnil;
++    volatile enum ruby_tag_type state;
++    rb_execution_context_t * volatile ec = GET_EC();
++    rb_control_frame_t *volatile cfp = ec->cfp;
++    volatile VALUE saved = ec->errinfo;
++
++    EC_PUSH_TAG(ec);
++    if ((state = EC_EXEC_TAG()) == TAG_NONE) {
++        result = (*proc)(data);
++    }
++    else {
++        rb_vm_rewind_cfp(ec, cfp);
++    }
++    EC_POP_TAG();
++
++    if (state == TAG_NONE) ec->errinfo = saved;
++    *pstate = state;
++    return result;
++}
++
++static inline int
++rpyyarv_weak_class_p(VALUE k)
++{
++    VALUE o;
++    // A module extended into one object: its iclass marks that object's class.
++    if (RB_TYPE_P(k, T_ICLASS)) k = RCLASS_INCLUDER(k);
++    if (!RB_TYPE_P(k, T_CLASS) || !FL_TEST_RAW(k, FL_SINGLETON)) return 0;
++    o = RCLASS_ATTACHED_OBJECT(k);
++    return !RB_TYPE_P(o, T_CLASS) && !RB_TYPE_P(o, T_MODULE);
++}
++
++// The method a send of mid to an instance of klass reaches, or NULL: a C
++// method, or an ISeq one (CRuby's own, e.g. <internal:numeric>), found
++// without refinements, as gccct_method_search finds it. The caller marks
++// the entry for as long as it may pass it to rb_rpyyarv_call_entry.
++const void *
++rb_rpyyarv_send_entry(VALUE klass, ID mid)
++{
++    const rb_callable_method_entry_t *cme;
++
++    if (rb_box_available() || !RB_TYPE_P(klass, T_CLASS)) return NULL;
++    cme = rb_callable_method_entry(klass, mid);
++    if (UNDEFINED_METHOD_ENTRY_P(cme) || METHOD_ENTRY_INVALIDATED(cme) ||
++        cme->called_id != mid || (cme->def->type != VM_METHOD_TYPE_CFUNC &&
++                                  cme->def->type != VM_METHOD_TYPE_ISEQ)) {
++        return NULL;
++    }
++    // Marking it would pin a plain object's singleton class, and so the object.
++    if (rpyyarv_weak_class_p(cme->owner) ||
++        rpyyarv_weak_class_p(cme->defined_class)) {
++        return NULL;
++    }
++    return cme;
++}
++
++// rb_funcallv_scope past its lookup: vm_call0_cfunc_with_frame for a C
++// method, vm_call0_cc (so vm_exec) for an ISeq one. The
++// caller drops cme on every method-state change (rb_clear_method_cache's
++// hook); the class and invalidation checks here only send a stale caller to
++// the generic path. They are weaker than a gccct hit: a def in a leaf class
++// clears its ccs but leaves a superclass's cme valid. with_recv is a send
++// with an explicit receiver: a private entry declines to the generic path.
++// That path is rpyyarv's ordinary host send, rb_funcallv's CALL_FCALL, which
++// calls the private method where CRuby raises NoMethodError: a divergence
++// this entry keeps rather than changes (host_callee.org, Visibility). With
++// RPYYARV_CALLEE_STRICT_VISIBILITY it takes rb_funcallv_public's path to
++// NoMethodError or method_missing instead. A protected one stays an fcall,
++// as rb_funcallv is, since ec->cfp->self is no RPyYARV caller's self.
++#ifndef RPYYARV_CALLEE_STRICT_VISIBILITY
++#define RPYYARV_CALLEE_STRICT_VISIBILITY 0
++#endif
++static VALUE
++rpyyarv_call_entry_body(rb_execution_context_t *ec, VALUE recv, ID mid,
++                        VALUE klass, const rb_callable_method_entry_t *cme,
++                        int argc, const VALUE *argv, int with_recv, int kw_splat)
++{
++    if (UNLIKELY(CLASS_OF(recv) != klass || METHOD_ENTRY_INVALIDATED(cme) ||
++                 (with_recv && METHOD_ENTRY_VISI(cme) == METHOD_VISI_PRIVATE))) {
++        call_type scope = CALL_FCALL;
++        if (RPYYARV_CALLEE_STRICT_VISIBILITY && with_recv &&
++            !METHOD_ENTRY_INVALIDATED(cme) && CLASS_OF(recv) == klass) {
++            scope = CALL_PUBLIC;
++        }
++        if (kw_splat) {
++            scope = scope == CALL_PUBLIC ? CALL_PUBLIC_KW : CALL_FCALL_KW;
++            return rb_call0(ec, recv, mid, argc, argv, scope, ec->cfp->self);
++        }
++        return rb_funcallv_scope(recv, mid, argc, argv, scope);
++    }
++    const struct rb_callcache cc =
++        VM_CC_ON_STACK(Qundef, vm_call_general, {{ 0 }}, cme);
++
++    stack_check(ec);
++    if (UNLIKELY(cme->def->type != VM_METHOD_TYPE_CFUNC)) {
++        return vm_call0_cc(ec, recv, mid, argc, argv, &cc, kw_splat);
++    }
++    struct rb_calling_info calling = {
++        .cd = &(struct rb_call_data) {
++            .ci = &VM_CI_ON_STACK(mid, kw_splat ? VM_CALL_KW_SPLAT : 0, argc, NULL),
++            .cc = NULL,
++        },
++        .cc = &cc,
++        .block_handler = vm_passed_block_handler(ec),
++        .recv = recv,
++        .argc = argc,
++        .kw_splat = kw_splat,
++    };
++    VALUE val = vm_call0_cfunc_with_frame(ec, &calling, argv);
++    RUBY_VM_CHECK_INTS(ec);
++    return val;
++}
++
++// rb_rpyyarv_protect around a send rb_rpyyarv_send_entry resolved, in one
++// frame: no lookup, no argument struct, no body callback.
++VALUE
++rb_rpyyarv_call_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
++                      int argc, const VALUE *argv, int with_recv, int kw_splat,
++                      int *pstate)
++{
++    volatile VALUE result = Qnil;
++    volatile enum ruby_tag_type state;
++    rb_execution_context_t * volatile ec = GET_EC();
++    rb_control_frame_t *volatile cfp = ec->cfp;
++    volatile VALUE saved = ec->errinfo;
++
++    EC_PUSH_TAG(ec);
++    if ((state = EC_EXEC_TAG()) == TAG_NONE) {
++        result = rpyyarv_call_entry_body(ec, recv, mid, klass, cme, argc, argv,
++                                         with_recv, kw_splat);
++    }
++    else {
++        rb_vm_rewind_cfp(ec, cfp);
++    }
++    EC_POP_TAG();
++
++    if (state == TAG_NONE) ec->errinfo = saved;
++    *pstate = state;
++    return result;
 +}
 +
  VALUE

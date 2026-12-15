@@ -241,6 +241,35 @@ def call_kw(recv, mid, args, public_only=False):
     return _invoke(recv, mid, args, len(args), 0, 0, 0, public_only, True)
 
 
+def has_send_policy(mid):
+    """_invoke does more than dispatch for mid: a require hook, a Ractor
+    wait or a borrowed $!, so a send of it never skips _invoke."""
+    return (mid == REQUIRE or mid == REQUIRE_RELATIVE or mid == RAISE
+            or mid == RACTOR_VALUE or mid == RACTOR_TAKE)
+
+
+def callee_mode(explicit, kw):
+    """The host entry's flags: an explicit receiver refuses private."""
+    return boot.callee_flags(explicit, kw)
+
+
+# The host entries dispatch.callees binds. mode is callee_mode's.
+@dont_look_inside
+def call_entry_words(recv, klass, mid, cme, a0, a1, a2, argc, mode):
+    if debug.coverage.enabled:
+        debug.count_foreign_site(mid, recv, a0 if argc == 1 else value.Q_UNDEF,
+                                 'direct ')
+    return boot.call_entryn(recv, rid(mid), klass, cme, a0, a1, a2, argc, mid,
+                            mode)
+
+
+@dont_look_inside
+def call_entry_vector(recv, klass, mid, cme, args, mode):
+    if debug.coverage.enabled:
+        debug.count_foreign_site(mid, recv, value.Q_UNDEF, 'direct ')
+    return boot.call_entryv(recv, rid(mid), klass, cme, args, mid, mode)
+
+
 @dont_look_inside
 def call1(recv, mid, arg):
     debug.count_foreign_site(mid, recv, arg)

@@ -7,6 +7,7 @@ from rpyyarv import boot
 from rpyyarv.boot import native
 from rpyyarv import debug
 from rpyyarv import gcroots
+from rpyyarv.host_callee import make_callee_cache
 from rpyyarv import symbols
 from rpyyarv import rubycall
 from rpyyarv import threading
@@ -347,6 +348,7 @@ def invalidate_for(mid, only=0):
     _drop_resolved(owners.res, owners.res_by_mid, mid, only)
     if owners.cres is not None:
         owners.cres[mid & (_CORE_NAMES - 1)] = None
+    callees.forget(mid, only)
     klasses = owners.by_mid.get(mid, None)
     if klasses is not None:
         for klass in klasses:
@@ -393,8 +395,10 @@ def _purge_tables():
     is which compiled traces die with them."""
     if owners.cres is None and len(owners.tab) == 0 and len(owners.stab) == 0 \
             and len(owners.smtab) == 0 and len(owners.atab) == 0 \
-            and len(owners.rtab) == 0 and len(owners.ktab) == 0:
+            and len(owners.rtab) == 0 and len(owners.ktab) == 0 \
+            and callees.size() == 0:
         return False
+    callees.clear()
     owners.tab = {}
     owners.stab = {}
     owners.smtab = {}
@@ -655,6 +659,45 @@ def cruby_attr(klass, mid):
     return got
 
 
+class _PinnedEntries(object):
+    def __init__(self):
+        self.tab = {}       # method entry address -> None, once pinned
+
+
+pinned_entries = _PinnedEntries()
+
+
+@dont_look_inside
+def _resolve_callee(klass, mid):
+    """CRuby's method entry for a send of mid to klass, 0 for none (host ABI:
+    rb_rpyyarv_send_entry decides which entries it may hand out)."""
+    cme = boot.send_entry(klass, rubycall.rid(mid))
+    # Every key the table holds, a hit or not: a recycled class VALUE must
+    # not read as one; a dead singleton is dropped by classes_gone.
+    gcroots.register_class(klass)
+    return cme
+
+
+def _retain_callee(cme):
+    # Forever: a trace folds the address in and may outlive the table.
+    # Bounded by the methods ever reached this way, and it is never moved.
+    if cme not in pinned_entries.tab:
+        pinned_entries.tab[cme] = None
+        gcroots.pin_forever(cme)
+
+
+callees = make_callee_cache(_resolve_callee, rubycall.call_entry_words,
+                            rubycall.call_entry_vector, _retain_callee)
+
+
+def host_callee(klass, mid):
+    """The Callee a send of mid to an instance of klass may enter directly,
+    or None. Folded under the same version cells as owner_of; every edge
+    that drops owners.tab's answers also drops these."""
+    return callees.find(klass, mid, registry.version, name_version(mid),
+                        class_version(klass))
+
+
 @elidable
 def _super_owner(klass, owner, mid, version, nversion, cversion):
     return owners.stab.get((klass, owner, mid), OWNER_UNKNOWN)
@@ -818,6 +861,7 @@ def _forget_classes(n):
     _drop_pairs(owners.ktab, dead)
     _drop_pairs(struct_slots.tab, dead)
     _drop_pairs(owners.atab, dead)
+    callees.forget_keys(dead)
     skeys = []
     for skey in owners.stab:
         if skey[0] in dead:

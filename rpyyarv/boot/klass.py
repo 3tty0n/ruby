@@ -33,6 +33,12 @@ singleton_class = shim('singleton_class', 'VALUE obj', 'VALUE',
 method_owner = shim('method_owner', 'VALUE klass, ID rid', 'VALUE',
                     'rb_rpyyarv_method_owner(klass, rid)')
 
+# The method entry (a C method or a CRuby ISeq one) a send of rid to an
+# instance of klass enters, as an address, or 0 (vm_eval.c
+# rb_rpyyarv_send_entry). May allocate a complemented entry.
+send_entry = shim('send_entry', 'VALUE klass, ID rid', 'VALUE',
+                  '(VALUE)rb_rpyyarv_send_entry(klass, rid)')
+
 # attr_reader's ivar ID (attr_writer's when writer), through aliases;
 # negated when private, 0 for any other method. 3/1 are vm_method.c's
 # BOUND_RESPONDS|BOUND_PRIVATE and BOUND_PRIVATE.

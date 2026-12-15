@@ -49,6 +49,14 @@ uintptr_t rpyyarv_funcallv_id(uintptr_t recv, uintptr_t mid, int argc,
 uintptr_t rpyyarv_funcall3_id(uintptr_t recv, uintptr_t mid, int argc,
                               uintptr_t a0, uintptr_t a1, uintptr_t a2,
                               int flags, int *state);
+/* The same for a method entry already resolved by rb_rpyyarv_send_entry. */
+uintptr_t rpyyarv_call_entry3(uintptr_t recv, uintptr_t mid, uintptr_t klass,
+                              uintptr_t cme, int argc, uintptr_t a0,
+                              uintptr_t a1, uintptr_t a2, int flags,
+                              int *state);
+uintptr_t rpyyarv_call_entryv(uintptr_t recv, uintptr_t mid, uintptr_t klass,
+                              uintptr_t cme, int argc, const uintptr_t *argv,
+                              int flags, int *state);
 
 /* The toplevel `main`, pinned on first use. */
 uintptr_t rpyyarv_top_self(void);

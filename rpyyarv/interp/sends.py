@@ -178,7 +178,12 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
             return v
     public_only = entry is not None and not fcall
     if w_block is None and not debug.state.enabled:
-        ret = _host_send(frame, recv, recv_at, mid, argc, public_only)
+        callee = _host_callee(klass, mid, entry)
+        if callee is not None:
+            ret = _callee_send(frame, recv, recv_at, callee, argc,
+                               rubycall.callee_mode(not fcall, False))
+        else:
+            ret = _host_send(frame, recv, recv_at, mid, argc, public_only)
         # A Proc of ours cannot raise through libruby's frames; it parked.
         _check_block_error()
         return ret
@@ -1165,7 +1170,11 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
         argc = n + 1
     if w_block is None:
         public_only = entry is not None and not fcall
-        if pass_kw:
+        callee = _host_callee(klass, mid, entry)
+        if callee is not None:
+            ret = _callee_send(frame, recv, recv_at, callee, argc,
+                               rubycall.callee_mode(not fcall, pass_kw))
+        elif pass_kw:
             ret = _host_send_kw(frame, recv, recv_at, mid, argc, public_only)
         else:
             ret = _host_send(frame, recv, recv_at, mid, argc, public_only)
@@ -1474,7 +1483,20 @@ def _opt_send(frame, mid, argc):
         v = _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, False)
         if v != value.Q_UNDEF:
             return v
+    callee = _host_callee(klass, mid, entry)
+    if callee is not None:
+        # The same scope as the _host_send below it.
+        return _callee_send(frame, recv, recv_at, callee, argc,
+                            rubycall.callee_mode(False, False))
     return _host_send(frame, recv, recv_at, mid, argc, False)
+
+
+def _host_callee(klass, mid, entry):
+    """Ruby's side of host callee reuse: only a send RPyYARV has no method
+    for, whose name carries no _invoke policy, may skip CRuby's lookup."""
+    if entry is not None or rubycall.has_send_policy(mid):
+        return None
+    return dispatch.host_callee(klass, mid)
 
 
 # Bottom import: breaks the cycle. By the time a sibling's
@@ -1491,3 +1513,5 @@ from rpyyarv.interp.execute import execute
 
 _host_send = make_stack_call(_drop, rubycall.call, rubycall.calln)
 _host_send_kw = make_stack_call(_drop, rubycall.call_kw, rubycall.call_kw_words)
+_callee_send = make_stack_call(_drop, dispatch.callees.call_vector,
+                               dispatch.callees.call_words)
