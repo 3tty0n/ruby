@@ -1,4 +1,3 @@
-# super under refinements: CRuby keeps this file (rpyyarv delegates it).
 class SupBase; def greet; "base"; end; end
 module SupRef
   refine SupBase do

@@ -1,6 +1,3 @@
-# Sends with a block to CRuby methods through the resolved entry: break,
-# next, exceptions, redefinition, include, singleton, method_missing.
-
 def sums(a)
   t = 0
   a.each { |x| t += x }
@@ -26,14 +23,12 @@ def run_blocks
 end
 p run_blocks
 
-# break and next leave through the host frame.
 def brk(a) = a.each { |x| break x * 10 if x == 2 }
 def nxt(a) = a.map { |x| next 0 if x == 2; x }
 r = []
 300.times { r << brk([1, 2, 3]) << nxt([1, 2, 3]) }
 p r.uniq
 
-# An exception in the block propagates and ensure runs.
 log = []
 300.times do |i|
   begin
@@ -52,7 +47,6 @@ rescue => e
   p e.message
 end
 
-# Redefinition after caching.
 class Bag
   include Enumerable
   def initialize(*a) = @a = a
@@ -76,7 +70,6 @@ end
 300.times { s = 0; [1, 2].each { |x| s += x }; r << s }
 p r.uniq
 
-# A module prepended onto Hash after caching.
 r = []
 h = {a: 1}
 300.times { r << h.map { |k, v| v } }
@@ -87,7 +80,6 @@ Hash.prepend(MapP)
 300.times { r << h.map { |k, v| v } }
 p r.uniq
 
-# A singleton method with a block on one receiver only.
 a1 = [1, 2]
 a2 = [1, 2]
 def a2.select = [:single]
@@ -95,7 +87,6 @@ r = []
 300.times { r << a1.select { true } << a2.select { true } }
 p r.uniq
 
-# method_missing with a block, reached when the method is gone.
 class MMB
   def method_missing(n, *a, &b) = [n, b.call]
   def respond_to_missing?(*) = true
@@ -104,13 +95,11 @@ r = []
 300.times { r << MMB.new.zap { 1 } }
 p r.uniq
 
-# A private CRuby method called without a receiver, with a block.
 r = []
 300.times { r << loop { break :looped } }
 300.times { r << catch(:t) { throw :t, :caught } }
 p r.uniq
 
-# A block passed through to a C method that yields twice and keeps the Proc.
 saved = []
 300.times { |i| saved << Hash.new { |hh, k| hh[k] = k * i } }
 p saved.last[3]

@@ -97,8 +97,6 @@ def method_state_changed(klass, rid):
     own_rid = boot.as_signed(rid)
     own_klass = boot.as_signed(klass)
     if own_klass != 0 and own_rid != 0 and boot.is_refinement(own_klass):
-        # Our own defs too: a refinement gaining a method changes what a
-        # `using` scope resolves, and the name joins the refined set.
         _refinement_changed(own_rid)
     if own_hook.depth > 0 and own_rid != 0 and own_rid == own_hook.rid:
         owners.skipped += 1
@@ -287,10 +285,6 @@ def _specialization(site):
     return site.shared_target
 
 
-# Ruby's ladder for a send site (specialization.org): promote the receiver
-# class; past SITE_CLASSES distinct classes off trace, promote only the
-# method the class resolves to. No third level: a host send there cost
-# more than the exits it saved.
 BY_CLASS = 0
 BY_TARGET = 1
 SITE_CLASSES = 32
@@ -299,8 +293,6 @@ send_ladder = make_ladder([SITE_CLASSES])
 
 @always_inline
 def site_class(site, klass):
-    """The receiver class as the send site's level wants it on a trace:
-    promoted at BY_CLASS, a variable above. Off trace, only reported."""
     if we_are_jitted():
         if send_ladder.level(site) == BY_CLASS:
             return send_ladder.key_int(site, BY_CLASS, klass)
@@ -311,8 +303,6 @@ def site_class(site, klass):
 
 @always_inline
 def site_declines_class(site):
-    """On a trace (and in the blackhole) past BY_CLASS: whatever answers
-    the send for the site, a native included, must not promote the class."""
     return we_are_jitted() and send_ladder.level(site) != BY_CLASS
 
 
@@ -330,9 +320,8 @@ def site_lookup(site, klass, mid):
                     if entry is not None:
                         return entry
             return lookup(send_ladder.key_int(site, BY_CLASS, klass), mid)
-        entry = lookup(klass, mid)      # lookup_opaque: one residual call
+        entry = lookup(klass, mid)
         return send_ladder.key_ref(site, BY_TARGET, entry)
-    # Off trace: report the class (BY_TARGET is the top: nothing to count).
     send_ladder.observe(site, BY_CLASS, klass)
     if mid != site.mid:
         return lookup(klass, mid)
@@ -716,7 +705,7 @@ def cruby_attr(klass, mid):
 
 class _PinnedEntries(object):
     def __init__(self):
-        self.tab = {}       # method entry address -> None, once pinned
+        self.tab = {}
 
 
 pinned_entries = _PinnedEntries()
@@ -724,20 +713,14 @@ pinned_entries = _PinnedEntries()
 
 @dont_look_inside
 def _resolve_callee(klass, mid):
-    """CRuby's method entry for a send of mid to klass, 0 for none (host ABI:
-    rb_rpyyarv_send_entry decides which entries it may hand out)."""
     cme = boot.send_entry(klass, rubycall.rid(mid))
     if cme == 0:
         debug.note_host_why(klass, mid)
-    # Every key the table holds, a hit or not: a recycled class VALUE must
-    # not read as one; a dead singleton is dropped by classes_gone.
     gcroots.register_class(klass)
     return cme
 
 
 def _retain_callee(cme):
-    # Forever: a trace folds the address in and may outlive the table.
-    # Bounded by the methods ever reached this way, and it is never moved.
     if cme not in pinned_entries.tab:
         pinned_entries.tab[cme] = None
         gcroots.pin_forever(cme)
@@ -745,8 +728,6 @@ def _retain_callee(cme):
 
 @dont_look_inside
 def _resolve_super_entry(klass, owner, mid):
-    """CRuby's entry for a super from owner's mid on an instance of klass,
-    0 for none; it must agree with super_owner, which the site asked first."""
     expect = _fill_super_owner(klass, owner, mid)
     gcroots.register_class(klass)
     gcroots.register_class(owner)
@@ -755,11 +736,8 @@ def _resolve_super_entry(klass, owner, mid):
     return boot.super_entry(klass, owner, rubycall.rid(mid), expect)
 
 
-# Request kinds of the method-state family: answers depend on the method
-# tables of key's ancestry, so they share owners' three version cells and
-# its invalidation edges (invalidate_for, _purge_tables, classes_gone).
-SEND_ENTRY = 0      # a send of name to an instance of key
-SUPER_ENTRY = 1     # a super from qual's name on an instance of key
+SEND_ENTRY = 0
+SUPER_ENTRY = 1
 
 
 def _resolve_method_site(kind, key, name, qual):
@@ -778,22 +756,16 @@ callees = make_host_entry(rubycall.call_entry_words,
 
 
 def host_callee(klass, mid):
-    """The Target a send of mid to an instance of klass may enter directly,
-    or None. Folded under the same version cells as owner_of; every edge
-    that drops owners.tab's answers also drops these."""
     return sites.find(SEND_ENTRY, klass, mid, 0, registry.version,
                       name_version(mid), class_version(klass))
 
 
 def super_callee(klass, owner, mid):
-    """The Target a super from owner's mid on klass may enter, or None.
-    The same cells as super_owner, whose answer it must agree with."""
     return sites.find(SUPER_ENTRY, klass, mid, owner, registry.version,
                       name_version(mid), class_version(klass))
 
 
 class _CvarState(object):
-    # Quasi-immutable: replaced at every bump of CRuby's cvar state.
     _immutable_fields_ = ['version?']
 
     def __init__(self):
@@ -801,7 +773,7 @@ class _CvarState(object):
 
 
 cvar_state = _CvarState()
-CVAR_HOLDER = 0     # the class or module holding name, read from key
+CVAR_HOLDER = 0
 
 
 @dont_look_inside
@@ -815,22 +787,15 @@ def _retain_cvar_site(kind, holder):
     gcroots.register_class(holder)
 
 
-# Its own table: the cvar state family is cleared as a whole, and often
-# while classes load, so it must not walk the method-state answers.
 cvar_sites = make_site_resolver(_resolve_cvar_site, _retain_cvar_site)
 
 
 def cvar_holder(base, mid):
-    """The Target holding class variable mid as read from base, or None.
-    Valid while CRuby's cvar state is unchanged (CRuby's own inline cache
-    rule) and base's chain has not moved."""
     return cvar_sites.find(CVAR_HOLDER, base, mid, 0, cvar_state.version,
                            cvar_state.version, class_version(base))
 
 
 def cvar_state_changed():
-    """CRuby bumped ruby_vm_global_cvar_state: a cvar was overtaken or a
-    module entered a chain. Every holder answer may be stale."""
     host_effects.witness.invalidated()
     cvar_state.version = Version()
     cvar_sites.clear()

@@ -80,8 +80,6 @@ def _run_once(frame, iseq, idx):
 
 @elidable
 def _cvar_base(cref):
-    """vm_get_cvar_base: innermost lexical scope that is a real class. The
-    chain is immutable and a class never becomes a singleton, so it folds."""
     node = cref
     while node is not None:
         if node.klass != 0 and not node.by_eval \
@@ -94,10 +92,6 @@ def _cvar_base(cref):
 
 
 def _cvar_get(cref, mid):
-    """Read through the holder the base resolves to (dispatch.cvar_holder);
-    a miss, or a holder that lost the variable, asks CRuby. Once a Ractor
-    exists every read asks CRuby, which refuses non-main Ractors."""
-    # The base, not the cref: instance_exec makes a fresh cref per call.
     base = promote(_cvar_base(cref))
     if not threading.promotion.active:
         target = dispatch.cvar_holder(base, mid)
@@ -146,7 +140,6 @@ def _defined_const(cref, rid):
     return boot.const_defined(_cref_klass(cref), rid, 1)
 
 
-# rb_method_visibility_t
 VISI_PUBLIC = 1
 VISI_PRIVATE = 2
 
@@ -167,7 +160,6 @@ def _defined(frame, kind, obj, recv):
         return recv != value.Q_NIL and boot.const_defined(recv, rid, 2)
     if (kind == DEFINED_FUNC or kind == DEFINED_METHOD) and \
             dispatch.refined_name(mid):
-        # vm_defined asks with the frame's refinements.
         refs = _cref_of(frame).refinements
         if refs is not None:
             visi = boot.refined_visi(value.class_of(recv), rid, refs.hash)
@@ -209,7 +201,6 @@ def _definesingletonclass(frame, w_body, obj):
 def _opt_new_alloc(klass, site):
     """A fresh instance, or 0; only RPyYARV's classes kept Class#new."""
     # Promoted: both tests fold, leaving only the allocation in the trace.
-    # Past the site's class budget both stay variables: residual tests.
     klass = dispatch.site_class(site, klass)
     meta = value.class_of(klass)
     if isconstant(klass):
@@ -234,8 +225,6 @@ def _opt_new_alloc(klass, site):
 
 @dont_look_inside
 def _checkmatch(target, pattern, flag, refs=None):
-    """vm_check_match, vm_insnhelper.c:5772. refs: the site's refinements,
-    which its === send honours (rb_vm_call_with_refinements)."""
     if flag & optable.CHECKMATCH_ARRAY:
         if value.is_immediate(pattern) or not boot.is_array(pattern):
             raise UnsupportedOperation(

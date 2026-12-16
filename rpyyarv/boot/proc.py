@@ -74,7 +74,6 @@ rb_scoped_call = _ext('rpyyarv_scoped_call',
                       [VALUE, VALUE, VALUE, VALUE, rffi.VOIDP, rffi.INT,
                        VALUEP, VALUE, rffi.INT, INTP], VALUE, reenters=True)
 
-# boot_shim.h RPYYARV_SCOPED_*.
 SCOPED_KW, SCOPED_FCALL, SCOPED_UNDER_CREF = 1, 2, 4
 
 
@@ -222,14 +221,11 @@ def funcalln(recv, rid, a0, a1, a2, argc, mid, public_only=False,
 
 
 def callee_flags(explicit, kw):
-    """An explicit receiver refuses a private callee; kw as for funcallv."""
     return _call_flags(explicit, False, kw)
 
 
 @always_inline
 def call_entryn(recv, rid, klass, cme, a0, a1, a2, argc, mid, flags):
-    """funcalln into the method entry klass resolved rid to: the host skips
-    its lookup, and redoes the generic send if klass or cme went stale."""
     assert 0 <= argc <= 3
     nesting = _current_nesting()
     state = _enter_status_at(nesting)
@@ -240,7 +236,6 @@ def call_entryn(recv, rid, klass, cme, a0, a1, a2, argc, mid, flags):
 
 
 def call_entryv(recv, rid, klass, cme, args, mid, flags):
-    """call_entryn for an argument list; with CALL_KW args[-1] is keywords."""
     if (flags & CALL_KW) and len(args) == 0:
         raise RubyError(symbols.name_of(mid))
     nesting = _current_nesting()
@@ -265,8 +260,6 @@ def call_with_proc(recv, rid, args, proc, mid, kw=False):
 
 
 def scoped_call(self_v, recv, rid, refs, cref, args, proc, mid, flags):
-    """A send under a refinement scope: resolved under refs (a refinements
-    Hash), or with SCOPED_UNDER_CREF from under a frame whose cref is cref."""
     argc = len(args)
     nesting = _current_nesting()
     argv = _begin_call(nesting, args, mid)
@@ -279,8 +272,6 @@ def scoped_call(self_v, recv, rid, refs, cref, args, proc, mid, flags):
 
 def call_with_block(recv, rid, args, handle, native, native_cref, mid,
                     kw=False, klass=0, cme=0):
-    """kw: args[-1] is a Hash the callee should see as keywords. klass and
-    cme: the send entry to enter in place of rb_call's lookup, or 0."""
     argc = len(args)
     nesting = _current_nesting()
     argv = _begin_call(nesting, args, mid)
@@ -374,8 +365,6 @@ rb_call_super_entry = _ext('rpyyarv_call_super_entry',
 
 
 def call_super_entry(recv, rid, klass, cme, args, mid, kw=False, proc=0):
-    """super onto the entry super_entry resolved; Qundef when it went
-    stale, having done nothing."""
     argc = len(args)
     nesting = _current_nesting()
     argv = _begin_call(nesting, args, mid)
@@ -393,9 +382,6 @@ rb_call_super_lent = _ext('rpyyarv_call_super_lent',
 
 
 def call_super_lent(recv, rid, klass, cme, m, args, mid, kw, handle):
-    """super with the block lent as a handle Proc: the entry (klass, cme)
-    when fresh, else bind_call through m. Qundef when neither applies,
-    having called nothing."""
     argc = len(args)
     nesting = _current_nesting()
     argv = _begin_call(nesting, args, mid)

@@ -121,8 +121,6 @@ def _read(obj, mid, defined):
                        value.IV_HEAP_BASE + slot)
     else:
         got = raw_word(fields, value.FIELDS_WORD + slot)
-    # CRuby checks ractor isolation for unshareable class/module ivars, off
-    # the main Ractor only; before the first Ractor every frame is on it.
     if (kind == value.T_CLASS or kind == value.T_MODULE) \
             and threading.promotion.active and not (
                 value.is_immediate(got) or raw_word(got, value.FLAGS_WORD)
@@ -132,8 +130,6 @@ def _read(obj, mid, defined):
 
 
 def class_field_peek(klass, mid):
-    """A class's or module's field mid read through its shape, or Qundef
-    when absent or not readable here (the caller then asks the host)."""
     if value.is_immediate(klass):
         return value.Q_UNDEF
     rid = rubycall.const_rid(mid)

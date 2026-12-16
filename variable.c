@@ -4303,7 +4303,6 @@ rb_rpyyarv_set_cvar_hook(void (*fn)(void))
     rpyyarv_cvar_hook = fn;
 }
 
-// Every ruby_vm_global_cvar_state bump: the class a cvar resolves to moved.
 void
 rb_rpyyarv_cvar_state_changed(void)
 {
@@ -4403,10 +4402,6 @@ rb_cvar_find(VALUE klass, ID id, VALUE *front)
     return (VALUE)value;
 }
 
-// The class or module rb_cvar_get(klass, id) would read from, or 0 when it
-// would raise or rewrite instead: not found, overtaken by a second
-// definition, or off the main Ractor. Valid until the next
-// rb_rpyyarv_cvar_state_changed.
 VALUE
 rb_rpyyarv_cvar_holder(VALUE klass, ID id)
 {

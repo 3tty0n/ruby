@@ -1,9 +1,3 @@
-# Refinements against two send-path optimizations: a traced path two
-# receiver classes share when they resolve to one method
-# (evaluation/shared_target.org), and the resolved host callee a send to a
-# C method enters directly (host_callee.org). Every loop runs long enough
-# to be traced; the output must be what CRuby prints.
-
 class STBase
   def step(x) = x + 1
   def tag = :base
@@ -14,7 +8,6 @@ class CA < Array; end
 class CB < Array; end
 class SharedCRubyMax < Array; end
 
-# Sends outside any using scope.
 module Outside
   def self.step(objs, n)
     i = 0
@@ -61,8 +54,6 @@ OBJS = [STLeft.new, STRight.new]
 CO = [CA[1, 2], CB[3, 4]]
 A = [3, 1, 2]
 SA = SharedCRubyMax[7, 8]
-# Hot first: STLeft/STRight share STBase#step; CA/CB and A reach the C
-# Array#max through the host callee, as does a blockless Array#sum.
 p Outside.step(OBJS, 20_000), Outside.max(CO, 20_000)
 p Outside.max([A, A], 50_000), Outside.last_max(SA, 50_000), Outside.sum(A, 30_000)
 
@@ -77,7 +68,6 @@ module RefLater
   end
 end
 
-# Only STLeft is refined here: the pair must not share a path in the scope.
 module LeftScope
   using RefLeft
   using RefLater
@@ -108,7 +98,6 @@ end
 p LeftScope.step(OBJS, 20_000), LeftScope.splat(OBJS, 20_000)
 p Outside.step(OBJS, 20_000), LeftScope.tag(OBJS[1])
 
-# The already active RefLater gains step for STRight after both sites are hot.
 module RefLater
   refine STRight do
     def step(x) = x + 10_000
@@ -117,7 +106,6 @@ end
 p LeftScope.step(OBJS, 20_000), LeftScope.splat(OBJS, 20_000)
 p Outside.step(OBJS, 20_000)
 
-# CA and CB both reach the C Array#max; only CA is refined in the scope.
 module RefCA
   refine CA do
     def max = 1000
@@ -137,8 +125,6 @@ module CAScope
 end
 p CAScope.max(CO, 20_000), Outside.max(CO, 20_000)
 
-# Array#max, hot through the host callee, refined by a refine block run
-# here: outside the scope the callee still answers, inside the refinement.
 module RefMax
   refine Array do
     def max = 42
@@ -158,7 +144,6 @@ module MaxScope
 end
 p MaxScope.max([A, A], 50_000), Outside.max([A, A], 50_000), A.max
 
-# The same with the refinement defined by a file CRuby runs.
 require_relative 'refinements_shared_crubydef'
 p Outside.last_max(SA, 50_000)
 module CMaxScope
@@ -175,8 +160,6 @@ module CMaxScope
 end
 p CMaxScope.last_max(SA, 50_000), Outside.last_max(SA, 50_000)
 
-# A blockless send of a prelude block-only name (Array#sum) is a host send;
-# refining it in the scope must win over the callee.
 module RefSum
   refine Array do
     def sum = -1

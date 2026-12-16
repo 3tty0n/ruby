@@ -154,11 +154,6 @@ def install():
 
 @always_inline
 def _refined_op(frame, mid):
-    """Some refinement defines mid and frame's scope has activated
-    refinements: its opt_* fast path steps aside for a real send, which
-    honours the scope. A scope without a using cannot see any refinement,
-    so its fast paths stay. Folds to False while no refinement defines
-    the name; otherwise the promoted cref makes it a trace constant."""
     if not dispatch.refined_name(mid):
         return False
     return promote(_cref_of(frame).refinements) is not None
@@ -177,13 +172,10 @@ def _unop(frame, recv, mid):
 
 
 def get_printable_location(pc, key, iseq):
-    # The key stays out of the text: log tools group by this string.
     return '%s@%d %s' % (iseq.name, pc, insns.NAMES[iseq.code[pc]])
 
 
 # is_recursive: a portal call at an inlining limit escapes the virtualizable.
-# key: interp/iteration.py, one loop per hot block of a prelude iterator.
-# is_join_point: interp/joins.py, needs pypy-patches/0012.
 try:
     jitdriver = JitDriver(greens=['pc', 'key', 'iseq'], reds=['frame'],
                           virtualizables=['frame'], is_recursive=True,
@@ -310,8 +302,6 @@ def _execute_unwinding(iseq, frame, throw):
 
 
 def _execute(iseq, frame, pc):
-    # Before the merge point, so a caller's trace computes it as a constant.
-    # A green: only key_of and at_backedge may assign it (test/target_continuation.py).
     iter_key = iteration.key_of(iseq, frame)
     while True:
         jitdriver.jit_merge_point(iseq=iseq, pc=pc, key=iter_key, frame=frame)
@@ -942,7 +932,6 @@ def _execute(iseq, frame, pc):
             mid = code[pc + 1]
             pc += 3
             if _refined_op(frame, mid):
-                # A send of our own, which a `using` scope reaches.
                 arg = frame.pop()
                 v_ary = arrays.resurrect(iseq.consts[idx])
                 frame.push(_binop(frame, v_ary, arg, mid))

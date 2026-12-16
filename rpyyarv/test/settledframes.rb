@@ -1,9 +1,3 @@
-# A Proc's defining frame that ran compiled keeps no stale word alive: past
-# the inlining depth each initialize is its own compiled call, which spills
-# the previous generation across Object.new and returns with its fields in
-# that jitframe. Marking the Proc must not root the dead spills, or every
-# generation holds the one before it.
-
 class Gen
   attr_accessor :prev
   attr_reader :holders

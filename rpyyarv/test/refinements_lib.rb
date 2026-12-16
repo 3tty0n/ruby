@@ -1,4 +1,3 @@
-# Refinements defined in their own file, as hexapdf's numeric_refinements.rb.
 module NumRef
   refine Numeric do
     def x_min; -self; end
@@ -13,7 +12,6 @@ class Box
   def y_max; @y + 1; end
 end
 
-# A file that uses nothing: refinements must not leak into it.
 def unrefined_y_min(v)
   v.y_min
 rescue NoMethodError => e

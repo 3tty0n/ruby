@@ -44,13 +44,10 @@ class W_ISeq(object):
                           'iterates', 'forwards', 'key_table']
     # once_cache is written once per body and is deliberately not immutable.
 
-    # interp/iteration.mark_owned sets these on the prelude before any trace.
-    iterates = False        # an owned loop that yields: keyed by its block
-    forwards = False        # a block that yields: keyed with the outer block
+    iterates = False
+    forwards = False
     key_table = None
-    # Interpreted iterations of GENERIC owned loops with this block.
     iter_hits = 0
-    # interp/joins.py, filled when the tracer first asks.
     join_marks = None
 
     # Module#ruby2_keywords marks the method after the def; quasi-immutable.
@@ -163,7 +160,6 @@ class W_CallInfo(object):
         self.fcall = fcall
         # The first trace snapshots one specialization from the live PIC.
         self.shared_target = None
-        # dispatch.send_ladder's state for the site, once a trace asks.
         self.rung = None
         # Interpreter-only send cache. Additional classes share the name
         # and registry guards with the first receiver (dispatch.site_lookup).

@@ -13,7 +13,6 @@ class W_Block(object):
     _immutable_fields_ = ['kind', 'w_iseq', 'frame', 'outer', 'mid',
                           'is_lambda', 'at_depth', 'refs']
 
-    # KIND_SYM: the W_Refinements of the scope the &:sym was written in.
     refs = None
 
     def __init__(self, w_iseq, frame, outer, kind=KIND_ISEQ, proc_value=0,

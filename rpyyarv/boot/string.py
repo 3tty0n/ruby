@@ -22,13 +22,10 @@ _c_str_bytesize = shim('str_len', 'VALUE v', 'long', '''
 
 
 def str_bytesize(v):
-    """RSTRING_LEN, or -1 for a non-String: the C twin above, by hand."""
     if not _value.is_string(v):
         return -1
     return _value.str_len(v)
 
-# The header facts value.py's raw String/Hash/Symbol tests compile in,
-# read back from the linked libruby (check_string_layout).
 str_layout = shim('str_layout', 'int i', 'long', '''
     switch (i) {
       case 0: return T_STRING;
@@ -47,8 +44,6 @@ str_layout = shim('str_layout', 'int i', 'long', '''
 
 
 def check_string_layout():
-    """value.py tests String, Hash and Symbol headers by hand: refuse a
-    CRuby whose layout it would misread."""
     want = [_value.T_STRING, _value.T_HASH, _value.T_SYMBOL,
             _value.STR_NOEMBED, _value.STR_LEN_WORD, _value.STR_HEAP_PTR_WORD,
             _value.STR_EMBED_BYTE, _value.HASH_PASS_AS_KEYWORDS,
@@ -107,7 +102,6 @@ _c_str_empty_p = shim('str_empty_p', 'VALUE v', 'VALUE', '''
 
 
 def str_empty_p(v):
-    """The C twin above, by hand: Qundef for a non-String."""
     if not _value.is_string(v):
         return _value.Q_UNDEF
     return _value.newbool(_value.str_len(v) == 0)

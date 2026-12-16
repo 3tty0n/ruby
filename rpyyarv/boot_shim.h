@@ -49,7 +49,6 @@ uintptr_t rpyyarv_funcallv_id(uintptr_t recv, uintptr_t mid, int argc,
 uintptr_t rpyyarv_funcall3_id(uintptr_t recv, uintptr_t mid, int argc,
                               uintptr_t a0, uintptr_t a1, uintptr_t a2,
                               int flags, int *state);
-/* The same for a method entry already resolved by rb_rpyyarv_send_entry. */
 uintptr_t rpyyarv_call_entry3(uintptr_t recv, uintptr_t mid, uintptr_t klass,
                               uintptr_t cme, int argc, uintptr_t a0,
                               uintptr_t a1, uintptr_t a2, int flags,
@@ -244,8 +243,6 @@ uintptr_t rpyyarv_call_with_proc(uintptr_t recv, uintptr_t mid, int argc,
                                  const uintptr_t *argv, uintptr_t proc, int kw,
                                  int *state);
 
-/* A send resolved under a `using` scope's refinements (refs), or made from
-   under a frame whose cref is cref (RPYYARV_SCOPED_UNDER_CREF). */
 #define RPYYARV_SCOPED_KW 1
 #define RPYYARV_SCOPED_FCALL 2
 #define RPYYARV_SCOPED_UNDER_CREF 4

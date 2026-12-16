@@ -394,8 +394,6 @@ def _core_method(frame, mid, recv, recv_at, argc):
     # included, so an inherited method has to stay an RPyYARV entry too.
     entry = dispatch.lookup(cbase, old)
     dispatch.undefine(cbase, name)
-    # A block-only entry stays one only inside the prelude: elsewhere its
-    # alias is CRuby's own method, which a call from C reaches without us.
     if entry is not None and entry.kind == dispatch.KIND_ISEQ \
             and (not entry.block_only or frame.block_only_pragma):
         # An RPyYARV method: define installs CRuby's resolving trampoline.
@@ -439,7 +437,6 @@ def _alias_method(frame, recv, recv_at):
         entry = dispatch.lookup(recv, old)
         if entry is not None:
             dispatch.undefine(recv, name)
-            # As _alias above: a block-only alias is ours only in the prelude.
             if entry.kind == dispatch.KIND_ISEQ \
                     and (not entry.block_only or frame.block_only_pragma):
                 dispatch.define(recv, name, entry.w_iseq, entry.private,

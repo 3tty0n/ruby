@@ -439,29 +439,15 @@ class Range
   end
 end
 
-# The block arm only, so a send without a block (an Enumerator, Array#sum's own
-# fast path, a bad argument) stays CRuby's: the pragma has dispatch skip these
-# entries then. Enumerable's also skip a receiver whose #each is CRuby's (Set,
-# Struct, an Enumerator): those would only add a Ruby frame to the host block.
-# They skip one whose #each is Hash#each above too: that walks a snapshot, and
-# CRuby's own see the live table under its iteration lock. Hash's own block
-# methods are not owned here for the same reason (owned_iteration.org).
-# Where CRuby's method does not call #each (Array and Range's own), the loop
-# walks the receiver directly through the host reads below.
 class Array
   __rpyyarv_block_only__
 
   alias_method :__rpyyarv_c_sum, :sum
   alias_method :__rpyyarv_c_rindex, :rindex
   private :__rpyyarv_c_sum, :__rpyyarv_c_rindex
-  # An alias of the prelude's own def (not private: CRuby has no such method).
   alias_method :__rpyyarv_bsearch_index, :bsearch_index
 
-  # rb_ary_sum: exact Integer/Rational addition, Kahan-Babuska once a Float
-  # appears, plain #+ for any other start value.
   def sum(init = 0)
-    # A Float start makes CRuby yield the element that ended its exact phase a
-    # second time (array.c, --i), so that arm stays CRuby's.
     return __rpyyarv_c_sum(init) { |e| yield e } if init.is_a?(Float)
     v = init
     i = 0
@@ -478,7 +464,6 @@ class Array
       if e.is_a?(Integer) || e.is_a?(Rational)
         v = v + e
       elsif e.is_a?(Float)
-        # Operators only: -x, abs and nan? are sends that leave the trace.
         f = v.to_f
         c = 0.0
         inf = Float::INFINITY
@@ -547,7 +532,6 @@ class Array
     out
   end
 
-  # With an argument CRuby ignores the block (and warns), so that stays CRuby's.
   def rindex(obj = (no_obj = true; nil))
     return __rpyyarv_c_rindex(obj) { |x| yield x } unless no_obj
     i = __rpyyarv_array_length__
@@ -559,8 +543,6 @@ class Array
     nil
   end
 
-  # CRuby's select_bang_ensure: a break or raise keeps what the loop had
-  # filtered so far and leaves the unvisited tail in place.
   def delete_if
     raise FrozenError.new("can't modify frozen #{self.class}: #{inspect}", receiver: self) if frozen?
     i1 = 0
@@ -613,8 +595,6 @@ class Array
   end
   alias_method :collect!, :map!
 
-  # bsearch_index is the walk above (defined where the Array loops are); only
-  # the element it answers is added here.
   def bsearch
     i = __rpyyarv_bsearch_index { |x| yield x }
     i && __rpyyarv_array_entry__(i)
@@ -629,7 +609,6 @@ module Enumerable
   alias_method :__rpyyarv_c_max_by, :max_by
   private :__rpyyarv_c_all?, :__rpyyarv_c_each_cons, :__rpyyarv_c_max_by
 
-  # With a pattern CRuby ignores the block, so that stays CRuby's.
   def all?(pat = (no_pat = true; nil))
     return __rpyyarv_c_all?(pat) { |*e| yield(*e) } unless no_pat
     each do |*e|
@@ -638,12 +617,8 @@ module Enumerable
     true
   end
 
-  # A window the block can keep is a fresh Array; CRuby's recycled one (for a
-  # block of two or more parameters) is invisible to it.
   def each_cons(n)
-    # A size CRuby rejects or converts (nil, 2.5, a String) raises there.
     return __rpyyarv_c_each_cons(n) { |a| yield a } unless n.is_a?(Integer) && n > 0 && n <= 4611686018427387903
-    # enum_size_over_p: a receiver that knows it is too small is not walked.
     s = respond_to?(:size) ? size : nil
     return self if s.is_a?(Integer) && n > s
     buf = []
@@ -679,8 +654,6 @@ module Enumerable
       else
         c = v <=> best_v
         if c.nil?
-          # A variable, not a literal: opt_newarray_send words this error in
-          # the other order than the Array#max call CRuby's max_by shares.
           pair = [v, best_v]
           pair.max
           raise ArgumentError, "comparison of #{v.class} with #{best_v.inspect} failed"
@@ -701,12 +674,9 @@ class Range
   alias_method :__rpyyarv_c_bsearch, :bsearch
   private :__rpyyarv_c_bsearch
 
-  # BSEARCH_FIXNUM only. Float, endless and Bignum ranges stay CRuby's, which
-  # probes them differently.
   def bsearch
     low = self.begin
     high = self.end
-    # Fixnum bounds, written as Fixnums: a Bignum literal would compare in C.
     unless low.is_a?(Integer) && high.is_a?(Integer) &&
            low >= -4611686018427387904 && low <= 4611686018427387903 &&
            high >= -4611686018427387904 && high <= 4611686018427387903
@@ -743,11 +713,9 @@ class Range
   end
 end
 
-# rb_mutex_synchronize: lock, then unlock however the block leaves.
 class Thread::Mutex
   __rpyyarv_block_only__
 
-  # Aliases, because rb_mutex_synchronize never calls a subclass's lock.
   alias_method :__rpyyarv_lock, :lock
   alias_method :__rpyyarv_unlock, :unlock
   private :__rpyyarv_lock, :__rpyyarv_unlock

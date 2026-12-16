@@ -294,7 +294,6 @@ EQQ = symbols.intern('===')
 
 USING = symbols.intern('using')
 REFINE = symbols.intern('refine')
-# What rb_vm_cref() tells these C methods is the scope's refinements.
 METHOD_M = symbols.intern('method')
 PUBLIC_METHOD = symbols.intern('public_method')
 SINGLETON_METHOD = symbols.intern('singleton_method')

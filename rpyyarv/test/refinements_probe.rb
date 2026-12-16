@@ -1,4 +1,3 @@
-# Refinement-aware implicit sends (defined?, when, &obj) and toplevel using.
 require_relative 'refinements_crubydef'
 module RefA; refine(Integer) { def y_min = 0; def ===(o) = o == :magic }; end
 class Matcher; end

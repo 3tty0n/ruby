@@ -1667,8 +1667,6 @@ rb_rpyyarv_call_method_iseq(VALUE self, const void *me_ptr, int argc,
     return result;
 }
 
-/* A copy of cref seeing `refinements`, for a scope rpyyarv ran `using` in.
-   Marked shared, so CRuby's own `using` under it dups the hash first. */
 void *
 rb_rpyyarv_cref_refined(const void *cref_ptr, VALUE refinements)
 {
@@ -1687,13 +1685,6 @@ rb_rpyyarv_cref_refined(const void *cref_ptr, VALUE refinements)
     return copy;
 }
 
-/* The method a send of mid to a klass instance reaches under `refinements`
-   (one scope's, as rb_rpyyarv_using built it), when that is another method
-   than an unrefined send reaches; else NULL. vm_call_method_each_type only
-   consults refinements at a REFINED entry, so neither does this. */
-/* Whether some refinement refines klass#mid.  CRuby turns the opt_*
- * fast path off for such an operator (make_method_entry_refined), while
- * rb_method_basic_definition_p still answers for the unrefined method. */
 int
 rb_rpyyarv_refined_p(VALUE klass, ID mid)
 {
@@ -1707,7 +1698,6 @@ rb_rpyyarv_refined_method(VALUE klass, ID mid, VALUE refinements)
     const rb_method_entry_t *me, *with, *without;
 
     if (NIL_P(refinements)) return NULL;
-    /* Uncomplemented entries: nothing here allocates, so no GC can run. */
     me = search_method_protect(klass, mid, NULL);
     if (!me || me->def->type != VM_METHOD_TYPE_REFINED) return NULL;
     with = resolve_refined_method(refinements, me, NULL);
@@ -1719,8 +1709,6 @@ rb_rpyyarv_refined_method(VALUE klass, ID mid, VALUE refinements)
     return with;
 }
 
-/* A send honoring `refinements`, for when the refined method is not one
-   rpyyarv runs itself: visibility and method_missing as rb_call0's. */
 VALUE
 rb_rpyyarv_refined_call(VALUE self, VALUE recv, ID mid, VALUE refinements,
                         int argc, const VALUE *argv, VALUE block, int kw,
@@ -1747,9 +1735,6 @@ rb_rpyyarv_refined_call(VALUE self, VALUE recv, ID mid, VALUE refinements,
 
 rb_iseq_t *rb_iseq_alloc_with_dummy_path(VALUE fname);
 
-/* rb_funcall from under a Ruby-level frame whose cref is `cref`, so what
-   rb_vm_cref() tells the callee (Kernel#method, respond_to?, used_modules)
-   is the rpyyarv scope the call was written in. */
 VALUE
 rb_rpyyarv_call_under_cref(const void *cref, VALUE self, VALUE recv, ID mid,
                            int argc, const VALUE *argv, VALUE block, int kw,
@@ -1764,7 +1749,6 @@ rb_rpyyarv_call_under_cref(const void *cref, VALUE self, VALUE recv, ID mid,
             rb_fstring_lit("<rpyyarv scope>"));
         rb_gc_register_mark_object((VALUE)scope_iseq);
     }
-    /* No pc: backtraces skip it. A raise unwinds it with the protect tag. */
     vm_push_frame(ec, scope_iseq,
                   VM_FRAME_MAGIC_DUMMY | VM_ENV_FLAG_LOCAL |
                   VM_FRAME_FLAG_FINISH,

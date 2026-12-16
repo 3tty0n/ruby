@@ -73,7 +73,6 @@ const void *rb_rpyyarv_method_iseq(VALUE klass, ID mid, const void *iseq,
 VALUE rb_rpyyarv_call_method_iseq(VALUE self, const void *me, int argc,
                                   const VALUE *argv, VALUE block, int kw);
 void *rb_rpyyarv_cref_new(const void *outer, VALUE klass, int by_eval);
-// Refinements: rpyyarv scopes hold the hash a CRuby cref would.
 VALUE rb_rpyyarv_using(VALUE refinements, VALUE module);
 VALUE rb_rpyyarv_refine(VALUE module, VALUE klass);
 void *rb_rpyyarv_cref_refined(const void *cref, VALUE refinements);

@@ -53,8 +53,6 @@ rb_boot = _ext('rpyyarv_boot', [rffi.INT, rffi.CCHARPP, INTP], VOIDP,
                reenters=False)
 
 
-# ruby_cleanup runs at_exit blocks and finalizers: guest code
-# (host_effects witness, test/pinstat.rb).
 rb_cleanup = _ext('rpyyarv_cleanup', [rffi.INT], rffi.INT, reenters=True)
 
 
@@ -177,7 +175,6 @@ def native_cref(cref):
     refs = cref.refinements
     if refs is not None and (cref.outer is None
                              or cref.outer.refinements is not refs):
-        # A using ran here: CRuby's own pushes inherit it from this node.
         native = rb_cref_refined(native, _v(refs.hash))
     cref.native = rffi.cast(lltype.Signed, native)
     return cref.native
@@ -252,7 +249,6 @@ def set_method_hook(fn):
 
 
 def set_cvar_hook(fn):
-    """fn() at every bump of CRuby's class-variable state."""
     rb_set_cvar_hook(fn)
 
 
@@ -318,7 +314,6 @@ _projections = []
 def _watch(klass, names):
     start = len(_projections)
     for name in names:
-        # A refined method counts as replaced, as CRuby's BOP flag does.
         _projections.append('((rb_method_basic_definition_p(rb_c%s, rb_intern("%s")) && '
                             '!rb_rpyyarv_refined_p(rb_c%s, rb_intern("%s"))) << %d)'
                             % (klass, name, klass, name, len(_projections)))

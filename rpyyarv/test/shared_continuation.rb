@@ -1,6 +1,3 @@
-# Prelude iterators specialized per block (interp/iteration.py): every
-# non-local exit, shared and host-owned blocks, redefinition, recursion,
-# more blocks than the bound and compaction inside a specialized loop.
 ROUNDS = 400
 
 def exits(a)
@@ -76,8 +73,6 @@ def redefine(round)
   m = MyArr.new([1, 2, 3])
   m.each do |x|
     r << x
-    # Redefined from inside its own specialized loop: this pass finishes
-    # in the old body, the next call takes the new one.
     MyArr.class_eval { def each = (yield :redef; self) } if round == ROUNDS / 2 + 1 && x == 2
   end
   m.each { |x| r << x }
@@ -183,10 +178,6 @@ def compacting(a, round)
   s
 end
 
-# Joins: an early guard (x + 1 on Integer, Float, Rational, Complex)
-# fails several ways into one long tail that starts after a call. The
-# tail raises and rescues in the same method, raises to the caller,
-# returns non-locally from a block, throws, and recurses through itself.
 class TailError < StandardError; end
 
 TVALS = [1, 2.5, 3r, Complex(1, 2), 7, 1.5r]

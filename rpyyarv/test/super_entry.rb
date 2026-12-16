@@ -1,6 +1,3 @@
-# super from a Ruby method into a CRuby-defined one, through the resolved
-# entry: arities, blocks, keywords, redefinition, include, prepend, raise.
-
 class H < Hash
   def [](k) = super(k.to_s)
   def fetch(k, *rest, &b) = super(k.to_s, *rest, &b)
@@ -48,7 +45,6 @@ end
 
 p run_supers
 
-# Keywords pass through super into a C method.
 class KH < Hash
   def initialize(**kw) = super(**kw)
   def to_h(**kw, &b) = super(&b)
@@ -56,7 +52,6 @@ end
 p KH.new(capacity: 10).size
 p KH.new.to_h { |k, v| [k, v] }
 
-# Redefinition of the target after caching.
 class Base0; end
 class Mid < String
   def upcase(*a) = super
@@ -75,7 +70,6 @@ end
 300.times { r << m.upcase }
 p r.uniq
 
-# A module included between the caller and the C method after caching.
 class Ar < Array
   def first(*a) = super
 end
@@ -89,8 +83,6 @@ Ar.include(Fst)
 300.times { r << ar.first }
 p r.uniq
 
-# A raising C method: the exception propagates, ensure runs, backtrace shows
-# the Ruby caller.
 class Ah < Array
   def fetch(i) = super
 end
@@ -113,14 +105,12 @@ rescue IndexError => e
   p e.backtrace_locations.first.label
 end
 
-# A singleton receiver: its own class, still a super into Array#size.
 sa = Ah.new([1, 2])
 def sa.size = super + 100
 r = []
 200.times { r << sa.size }
 p r.uniq
 
-# method_missing reached by super: the target is absent, the generic path.
 class MM < BasicObject
   def method_missing(n, *a) = [:mm, n]
 end
@@ -135,9 +125,6 @@ GC.start
 GC.compact if GC.respond_to?(:compact)
 p run_supers.size
 
-# Last: a prepend onto Hash also breaks Hash#fetch's default under
-# RPyYARV (pre-existing; {}.fetch(:b, 7) then answers nil).
-# Prepend onto the C method's class after caching.
 class Hs < Hash
   def key?(k) = super(k.to_s)
 end

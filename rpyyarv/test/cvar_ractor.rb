@@ -1,6 +1,4 @@
 Warning[:experimental] = false
-# A class variable read cached on the main Ractor, then from another Ractor:
-# CRuby refuses it there whatever the value.
 class RC
   @@n = 7
   def self.n = @@n

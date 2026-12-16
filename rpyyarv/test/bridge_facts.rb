@@ -1,12 +1,8 @@
-# A bridge sees what its parent checked about a, an Array: class and
-# flags. Host code then changes a's length, a's class and s's class
-# between iterations; the parent's guards and the bridges must notice.
 require_relative 'bridge_facts_def'
 
 def probe(a, s, x, i)
   n = a.length + a[0]
   if i % 3 == 0
-    # bridge: a was checked above, x below is polymorphic
     n += a.length + a.size + a[0] + x.size
   else
     n += s.size

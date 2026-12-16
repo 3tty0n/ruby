@@ -1624,17 +1624,12 @@ static inline int
 rpyyarv_weak_class_p(VALUE k)
 {
     VALUE o;
-    // A module extended into one object: its iclass marks that object's class.
     if (RB_TYPE_P(k, T_ICLASS)) k = RCLASS_INCLUDER(k);
     if (!RB_TYPE_P(k, T_CLASS) || !FL_TEST_RAW(k, FL_SINGLETON)) return 0;
     o = RCLASS_ATTACHED_OBJECT(k);
     return !RB_TYPE_P(o, T_CLASS) && !RB_TYPE_P(o, T_MODULE);
 }
 
-// The method a send of mid to an instance of klass reaches, or NULL: a C
-// method, or an ISeq one (CRuby's own, e.g. <internal:numeric>), found
-// without refinements, as gccct_method_search finds it. The caller marks
-// the entry for as long as it may pass it to rb_rpyyarv_call_entry.
 const void *
 rb_rpyyarv_send_entry(VALUE klass, ID mid)
 {
@@ -1647,7 +1642,6 @@ rb_rpyyarv_send_entry(VALUE klass, ID mid)
                                   cme->def->type != VM_METHOD_TYPE_ISEQ)) {
         return NULL;
     }
-    // Marking it would pin a plain object's singleton class, and so the object.
     if (rpyyarv_weak_class_p(cme->owner) ||
         rpyyarv_weak_class_p(cme->defined_class)) {
         return NULL;
@@ -1655,11 +1649,6 @@ rb_rpyyarv_send_entry(VALUE klass, ID mid)
     return cme;
 }
 
-// The method a super from owner's mid lands on for an instance of klass, or
-// NULL, under the same rules as rb_rpyyarv_send_entry. As
-// UnboundMethod#super_method: past owner's place in klass's chain (its
-// origin, for a class with prepends), without refinements. expect is the
-// owner the caller already resolved; another owner declines.
 const void *
 rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid, VALUE expect)
 {
@@ -1692,11 +1681,6 @@ rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid, VALUE expect)
     return cme;
 }
 
-// Diagnostic only (RPYYARV_COVERAGE): which test of rb_rpyyarv_send_entry
-// refuses klass#mid. 0 when it would hand an entry out; 1 boxes, 2 klass not
-// a T_CLASS, 3 no method, 4 invalidated, 5 an aliased entry (called_id),
-// 6 the owner or defined class is a plain object's singleton, 16 + def type
-// for a type it never hands out, 32 + optimized type for VM_METHOD_TYPE_OPTIMIZED.
 int
 rb_rpyyarv_send_entry_why(VALUE klass, ID mid)
 {
@@ -1721,9 +1705,6 @@ rb_rpyyarv_send_entry_why(VALUE klass, ID mid)
     return 0;
 }
 
-// Sends a resolved entry handed to the generic path at run time: the
-// receiver's class is not the key, the entry was invalidated, or it is
-// private and the receiver explicit. Counted on the unlikely branch only.
 static long rpyyarv_entry_declines[3];
 
 long
@@ -1732,19 +1713,6 @@ rb_rpyyarv_call_entry_declines(int which)
     return which >= 0 && which < 3 ? rpyyarv_entry_declines[which] : 0;
 }
 
-// rb_funcallv_scope past its lookup: vm_call0_cfunc_with_frame for a C
-// method, vm_call0_cc (so vm_exec) for an ISeq one. The
-// caller drops cme on every method-state change (rb_clear_method_cache's
-// hook); the class and invalidation checks here only send a stale caller to
-// the generic path. They are weaker than a gccct hit: a def in a leaf class
-// clears its ccs but leaves a superclass's cme valid. with_recv is a send
-// with an explicit receiver: a private entry declines to the generic path.
-// That path is rpyyarv's ordinary host send, rb_funcallv's CALL_FCALL, which
-// calls the private method where CRuby raises NoMethodError: a divergence
-// this entry keeps rather than changes (host_callee.org, Visibility). With
-// RPYYARV_CALLEE_STRICT_VISIBILITY it takes rb_funcallv_public's path to
-// NoMethodError or method_missing instead. A protected one stays an fcall,
-// as rb_funcallv is, since ec->cfp->self is no RPyYARV caller's self.
 #ifndef RPYYARV_CALLEE_STRICT_VISIBILITY
 #define RPYYARV_CALLEE_STRICT_VISIBILITY 0
 #endif
@@ -1791,8 +1759,6 @@ rpyyarv_call_entry_body(rb_execution_context_t *ec, VALUE recv, ID mid,
     return val;
 }
 
-// rb_rpyyarv_protect around a send rb_rpyyarv_send_entry resolved, in one
-// frame: no lookup, no argument struct, no body callback.
 VALUE
 rb_rpyyarv_call_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
                       int argc, const VALUE *argv, int with_recv, int kw_splat,
@@ -1819,9 +1785,6 @@ rb_rpyyarv_call_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
     return result;
 }
 
-// rb_rpyyarv_call_entry without its tag, for a caller that already runs
-// under one (a block call's shim). block, a Proc or Qnil, is the passed
-// block; the generic fallback inherits it as rb_call0 would.
 VALUE
 rb_rpyyarv_enter_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
                        int argc, const VALUE *argv, int with_recv,
@@ -1833,9 +1796,6 @@ rb_rpyyarv_enter_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
                                    with_recv, kw_splat);
 }
 
-// super onto an entry rb_rpyyarv_super_entry resolved, without a tag. Qundef,
-// having done nothing, when klass or the entry went stale: the caller then
-// takes its generic super. Visibility never applies to super.
 VALUE
 rb_rpyyarv_enter_super(VALUE recv, ID mid, VALUE klass, const void *cme,
                        int argc, const VALUE *argv, int kw_splat, VALUE block)

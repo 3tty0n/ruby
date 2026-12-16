@@ -111,11 +111,6 @@ def class_cell(klass):
 
 
 def class_version(klass):
-    """The version a lookup on klass depends on; folds, klass being green.
-    A trace with a red klass (a send site past BY_CLASS) reads it through a
-    residual call. A quasi-immutable read through a variable cell records
-    no dependency, and the optimizer may reuse it after the cell changes
-    (an include or extend bumps the class cell alone)."""
     if we_are_jitted() and not isconstant(klass):
         return _class_version_opaque(klass)
     return class_cell(klass).version
@@ -170,10 +165,6 @@ class MethodEntry(object):
         self.mid = mid
         # KIND_BMETHOD only: the define_method block run as the method body.
         self.w_block = w_block
-        # A prelude method for the block arm alone: a send without a block
-        # skips this entry, so CRuby's own method answers it. BLOCK_EACH_ONLY
-        # also leaves a receiver whose #each is CRuby's to CRuby's method,
-        # which beats this one's trip through a host block per element.
         self.block_only = block_only
 
 
@@ -507,19 +498,13 @@ def lookup_core(klass, mid):
 
 
 def skips_send(entry, klass, has_block):
-    """A block-only entry that leaves this send to CRuby's own method."""
     if entry.block_only == 0:
         return False
     if not has_block:
         return True
     if entry.block_only != BLOCK_EACH_ONLY:
         return False
-    # A send path two receiver classes share leaves klass unpromoted; the
-    # guard lets the #each lookup fold instead of staying a residual call.
     each = lookup(promote(klass), EACH_MID)
-    # CRuby's own #each, or the prelude's Hash#each: that one walks a
-    # snapshot, where CRuby's Enumerable methods see the live table under
-    # its iteration lock ("can't add a new key", updates of later values).
     return each is None or each.owner == value.core_class(value.C_HASH)
 
 

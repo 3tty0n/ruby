@@ -43,7 +43,6 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
                 _drop(frame, recv_at)
                 return v
     # First: resolving allocates, and args are still covered by the frame.
-    # Both answers, since a stale entry falls back with the frame dropped.
     target = dispatch.super_callee(klass, owner, mid)
     m = dispatch.super_method(klass, owner, mid)
     if target is None and debug.coverage.enabled:
@@ -55,14 +54,10 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
     kw = kw_splat or len(kw_names) > 0
     # blk: the frame's own for a bare super, the written one otherwise.
     if w_block is not None and w_block.proc_value == 0 and mid != NEW:
-        # No Proc yet: lend a handle Proc for this call only, as a send
-        # does; the host's escape hook keeps it if the callee holds on.
-        # Ractor.new (a class-method super named new) keeps the Proc path.
         try:
             ret = rubycall.call_super_lent(target, m, recv, mid, args, kw,
                                            _alloc_handle(w_block))
         except RubyException:
-            # Whatever the block parked is the reason, and takes precedence.
             _check_block_error()
             raise
     else:
@@ -129,8 +124,6 @@ def _super_missing_args(frame, mid, recv_at, args, kw_splat, kw_names,
 
 
 def invoke_super_block(frame, w_ci, w_block):
-    """super with a block written at the site: a break in that block ends
-    this call, as a send's does (sends.py), whatever the callee is."""
     try:
         return invoke_super(frame, w_ci, w_block, True)
     except block_mod.BlockBreak, e:
@@ -142,8 +135,6 @@ def invoke_super_block(frame, w_ci, w_block):
 @unroll_safe
 def invoke_super(frame, w_ci, w_block=None, has_block=False):
     """A send's lookup, resumed above the running method's owner."""
-    # Promoted: super_owner and lookup_owned below then fold, instead of
-    # staying residual dictionary lookups on a red entry.
     entry = promote(frame.entry)
     if entry is None:
         raise UnsupportedOperation(

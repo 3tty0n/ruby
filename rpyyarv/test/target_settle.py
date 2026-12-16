@@ -1,12 +1,3 @@
-"""settle.make_settle_returning without libruby.
-
-python3 test/target_settle.py runs the toy interpreter directly. Under
-python2 with the patched RPython on the path, --jit runs it through the
-meta-interpreter. The caller reads the frame after each compiled call,
-as gcroots.pop does for a captured frame. With the hint no virtualizable
-is forced and the exit stores the field itself; without it, every return
-leaves the token set and the caller's read forces it.
-"""
 from __future__ import print_function
 
 from rpyyarv.rlib import JitDriver
@@ -48,7 +39,7 @@ def make_main(outlives):
         s = 0
         for _ in range(ROUNDS):
             f(frame, 6)
-            s += frame.x        # the caller's access after the return
+            s += frame.x
         return s
     return main
 

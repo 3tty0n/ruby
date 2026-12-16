@@ -7,9 +7,6 @@ from rpyyarv.rlib import (dont_look_inside, unchecked_stack_start,
 
 
 class _Promotion(object):
-    """False until the first Ractor; the GIL is nobody's lock before then.
-    Quasi-immutable: until then every guest frame runs on the main Ractor,
-    and a trace may fold that fact (host.objects' class-ivar reads)."""
     _immutable_fields_ = ['active?']
 
     def __init__(self):

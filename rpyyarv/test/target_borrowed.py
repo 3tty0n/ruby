@@ -1,11 +1,9 @@
-"""Portability test: translate with -Ojit or run directly. No libruby."""
 from __future__ import print_function
 
 from rpyyarv.borrowed import make_borrowed_entry
 
 
 class Lender(object):
-    """A host buffer: words at an offset in a pool the host owns."""
     def __init__(self):
         self.pool = [0] * 16
         self.reads = 0
@@ -26,7 +24,6 @@ def read_list(argv, argc):
 
 
 class Target(object):
-    """A callee: nparams locals; packs (a list of all words) unless plain."""
     def __init__(self, nparams, packs):
         self.nparams = nparams
         self.packs = packs
@@ -53,7 +50,6 @@ def bind_word(frame, i, word):
 
 
 def run(target, frame):
-    # A weighted sum, so that order and defaults both show.
     total = frame.ctx
     for i in range(len(frame.locals)):
         total = total * 31 + frame.locals[i]
@@ -80,7 +76,6 @@ def checks(seed):
     for i in range(16):
         lender.pool[i] = (i + seed) * 7
     argv = 3
-    # Plain shapes bind from the buffer exactly as the general entry does.
     for nparams in range(4):
         for argc in range(5):
             t = Target(nparams, False)
@@ -89,14 +84,12 @@ def checks(seed):
             want = enter_list(t, read_list(argv, argc), 0, seed)
             if got != want:
                 return 1
-            if lender.copies != before + 1:     # only the reference copied
+            if lender.copies != before + 1:
                 return 2
-    # Words past the arity are never read.
     lender.reads = 0
     enter(Target(1, False), argv, 4, 0, seed)
     if lender.reads != 1:
         return 3
-    # A reshaping target or a flag takes the general entry with one copy.
     for flag in range(2):
         t = Target(2, flag == 0)
         before = lender.copies
@@ -106,7 +99,6 @@ def checks(seed):
         lender.copies = before
         if got != enter_list(t, read_list(argv, 3), flag, seed):
             return 5
-    # The buffer is not kept: rewriting it after the call changes nothing.
     t = Target(2, False)
     first = enter(t, argv, 2, 0, seed)
     lender.pool[argv] += 1

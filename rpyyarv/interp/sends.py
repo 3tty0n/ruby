@@ -139,7 +139,6 @@ def invoke(frame, w_ci, w_block=None):
         fcall = not public
     target_r = None
     if dispatch.refined.active:
-        # Folds away for a name no refinement defines (mid is green).
         if dispatch.refined_name(mid):
             target_r = _site_target(frame, klass, mid)
         if target_r is None and _scope_sensitive(mid) and w_ci.simple \
@@ -147,7 +146,6 @@ def invoke(frame, w_ci, w_block=None):
             return _scoped_invoke(frame, recv, recv_at, argc, mid, fcall,
                                   w_block, w_ci.blockarg)
     if target_r is not None:
-        # A refinement's own method: never a prelude block-only entry.
         entry = target_r.entry
     else:
         entry = dispatch.site_lookup(w_ci, klass, mid)
@@ -171,8 +169,6 @@ def invoke(frame, w_ci, w_block=None):
                 raise
             return e.value
     if target_r is not None:
-        # The refined method is CRuby's own, or not callable from here.
-        # Never the host callee: that one resolves without the scope.
         if not w_ci.simple:
             return _refined_kw_foreign(frame, w_ci, recv, recv_at, argc, mid,
                                        fcall, w_block, kw_splat)
@@ -290,7 +286,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             return v
     if entry is None and argc <= 1 and not dispatch.site_declines_class(w_ci):
         # A send an opt_* instruction would have caught if YARV had one for it.
-        # These promote the receiver's class: not where the site declined it.
         if argc == 1:
             v = _native_binop(recv, frame.slots[recv_at + 1], mid)
         else:
@@ -512,7 +507,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         return v
     if (mid == BLOCK_ONLY_PRIM or mid == BLOCK_EACH_ONLY_PRIM) \
             and fcall and argc == 0:
-        # prelude.rb only: every def after this answers sends with a block.
         frame.block_only_pragma = dispatch.BLOCK_ONLY \
             if mid == BLOCK_ONLY_PRIM else dispatch.BLOCK_EACH_ONLY
         _drop(frame, recv_at)
@@ -1405,7 +1399,6 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
     # Built while the arguments are still on the marked stack.
     pass_kw = kw_splat or nkw > 0
     if debug.coverage.enabled:
-        # Diagnostic: whether the send entry would resolve here at all.
         reason = 'splat block' if w_block is not None else 'splat'
         if _host_callee(klass, mid, entry) is None:
             reason += ' (unresolvable)'
@@ -1459,7 +1452,7 @@ def _attr_send_args(frame, entry, recv, recv_at, args, w_block=None,
 def _enter_args(frame, entry, recv, recv_at, args, mid, w_block=None,
                 kw_names=NO_KEYWORDS, kw_splat=False):
     """_enter for a *splat call; the caller's stack holds the Array still."""
-    callee_iseq = promote(entry.w_iseq)     # a green, as in _enter
+    callee_iseq = promote(entry.w_iseq)
     callee = Frame(callee_iseq, recv, None, entry)
     callee.block = w_block
     pc = 0
@@ -1489,7 +1482,6 @@ def _enter_args(frame, entry, recv, recv_at, args, mid, w_block=None,
 def _enter(frame, entry, recv, recv_at, argc, mid, w_block=None,
            kw_names=NO_KEYWORDS, kw_splat=False):
     """Move argc arguments into a fresh frame and run it; also invokesuper."""
-    # A green of the portal call: constant even where the entry is not.
     callee_iseq = promote(entry.w_iseq)
     callee = Frame(callee_iseq, recv, None, entry)
     callee.block = w_block
@@ -1526,24 +1518,17 @@ def _enter(frame, entry, recv, recv_at, argc, mid, w_block=None,
     return ret
 
 
-# ---- refinements ----
-
 def _site_refinements(frame):
-    """The W_Refinements a send written in frame resolves under, or None."""
     return promote(_cref_of(frame).refinements)
 
 
 def _site_target(frame, klass, mid):
-    """A refined name's send: what the frame's scope makes of it, or None
-    when the scope leaves it as an unrefined send would go."""
     refs = _site_refinements(frame)
     if refs is None:
         return None
     return dispatch.refined_lookup(klass, mid, refs)
 
 
-# C methods that ask rb_vm_cref() which refinements are active: under a
-# `using` scope they run below a CRuby frame carrying that scope's cref.
 _SCOPE_SENSITIVE = {}
 for _mid in [RESPOND_TO, METHOD_M, PUBLIC_METHOD, INSTANCE_METHOD,
              PUBLIC_INSTANCE_METHOD, SEND, SEND2, PUBLIC_SEND, USED_MODULES,
@@ -1559,7 +1544,6 @@ def _scope_sensitive(mid):
 @unroll_safe
 def _refined_invoke(frame, target, recv, recv_at, argc, mid, fcall, w_block,
                     blockarg):
-    """A send a refinement redirects, its arguments still on the stack."""
     entry = target.entry
     if entry is not None:
         if _protected_ok(frame, entry, fcall):
@@ -1589,7 +1573,6 @@ def _refined_invoke(frame, target, recv, recv_at, argc, mid, fcall, w_block,
 @unroll_safe
 def _refined_kw_foreign(frame, w_ci, recv, recv_at, argc, mid, fcall,
                         w_block, kw_splat):
-    """_kw_invoke's arguments, the literal keywords as their Hash."""
     kw_names = w_ci.kw_names
     nkw = len(kw_names)
     n = argc - nkw
@@ -1620,7 +1603,6 @@ def _refined_kw_foreign(frame, w_ci, recv, recv_at, argc, mid, fcall,
 
 
 def _refined_foreign(frame, recv, mid, args, w_block, blockarg, fcall, kw):
-    """CRuby resolves and runs it, under the frame's refinements."""
     debug.count_decline('refined, CRuby method', mid, recv)
     refs = _site_refinements(frame)
     flags = (boot.SCOPED_FCALL if fcall else 0) | (boot.SCOPED_KW if kw else 0)
@@ -1630,7 +1612,6 @@ def _refined_foreign(frame, recv, mid, args, w_block, blockarg, fcall, kw):
 
 @unroll_safe
 def _scoped_invoke(frame, recv, recv_at, argc, mid, fcall, w_block, blockarg):
-    """A C method that reads the caller's cref: called from under ours."""
     debug.count_decline('reads the caller cref', mid, recv)
     args = [0] * argc
     i = 0
@@ -1652,7 +1633,6 @@ def _scoped_call(frame, recv, mid, args, w_block, blockarg, refs_hash, cref,
         return _scoped_call_now(frame.self_val, recv, mid, args, w_block,
                                 refs_hash, cref, flags)
     except block_mod.BlockBreak, e:
-        # Only the send the block was written at catches it.
         if e.w_block is not w_block:
             raise
         return e.value
@@ -1661,7 +1641,6 @@ def _scoped_call(frame, recv, mid, args, w_block, blockarg, refs_hash, cref,
 @dont_look_inside
 def _scoped_call_now(self_v, recv, mid, args, w_block, refs_hash, cref,
                      flags):
-    """cref: the Cref whose CRuby twin the call is made from under, if any."""
     native = boot.native_cref(cref) if cref is not None else 0
     proc = _to_proc(w_block)
     try:
@@ -1678,8 +1657,6 @@ def _scoped_call_now(self_v, recv, mid, args, w_block, refs_hash, cref,
 
 @dont_look_inside
 def _refined_call_now(recv, mid, args, refs):
-    """An implicit send CRuby makes with the caller's refinements (to_proc
-    for &obj, === for when/rescue): CRuby resolves it under refs."""
     ret = boot.scoped_call(recv, recv, rubycall.rid(mid), refs.hash, 0, args,
                            value.Q_NIL, mid, boot.SCOPED_FCALL)
     _check_block_error()
@@ -1687,10 +1664,8 @@ def _refined_call_now(recv, mid, args, refs):
 
 
 def _using(frame, recv, recv_at, klass):
-    """Module#using / main.using, recorded on this frame's scope (eval.c)."""
     node = frame.cref
     if _is_toplevel(node):
-        # main.using: rb_vm_top_self's singleton defines it.
         if frame.entry is not None or recv != boot.top_self() or \
                 dispatch.owner_of(klass, USING) != klass:
             return value.Q_UNDEF
@@ -1709,7 +1684,6 @@ def _using_scope(node, module):
     hash = boot.using_refinements(value.Q_NIL if old is None else old.hash,
                                   module)
     if hash == value.Q_NIL:
-        # The module refines nothing: the scope stays as it was.
         return node
     refs = dispatch.new_scope(hash)
     dispatch.note_refinement_names(refs)
@@ -1718,14 +1692,11 @@ def _using_scope(node, module):
 
 
 def _refine(frame, recv, recv_at, w_block):
-    """Module#refine: CRuby sets the refinement up, the block runs here with
-    the refinement as self and the module's refinements active (eval.c)."""
     target = frame.slots[recv_at + 1]
     refinement = boot.refine_setup(recv, target)
     refs = dispatch.refine_scope(boot.activated_refinements(recv))
     dispatch.adopt(refinement)
     dispatch.bump_refinements()
-    # On the marked stack while the block runs: the module holds it too.
     frame.slots[recv_at + 1] = refinement
     cref = _using_cref(_push_cref(_cref_of(w_block.frame), refinement, True),
                        refs)
@@ -1782,7 +1753,6 @@ def _opt_send(frame, mid, argc):
             return v
     callee = _host_callee(klass, mid, entry)
     if callee is not None:
-        # The same scope as the _host_send below it.
         return _callee_send(frame, recv, recv_at, callee, argc,
                             rubycall.callee_mode(False, False))
     note_generic('', mid, recv, entry, None, False)
@@ -1790,8 +1760,6 @@ def _opt_send(frame, mid, argc):
 
 
 def note_generic(shape, mid, recv, entry, w_block, blockarg):
-    """RPYYARV_COVERAGE: why this send takes the host's generic send and
-    not a resolved callee. shape names the site's argument form."""
     if not debug.coverage.enabled:
         return
     if w_block is not None:
@@ -1815,17 +1783,12 @@ def note_generic(shape, mid, recv, entry, w_block, blockarg):
 
 
 def _host_callee(klass, mid, entry):
-    """Ruby's side of host callee reuse: only a send RPyYARV has no method
-    for, whose name carries no _invoke policy, may skip CRuby's lookup."""
     if entry is not None or rubycall.has_send_policy(mid):
         return None
     return dispatch.host_callee(klass, mid)
 
 
 def _block_callee(klass, mid, entry, w_block):
-    """_host_callee for a send with a block RPyYARV wraps in a handle Proc:
-    the block shim enters the Target as an fcall, as rb_block_call would.
-    A Proc passed as itself, and debug tracing, keep the generic send."""
     if w_block is None or w_block.kind == block_mod.KIND_PROC \
             or debug.state.enabled:
         return None

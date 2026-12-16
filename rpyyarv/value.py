@@ -225,7 +225,6 @@ def is_hash(v):
 
 
 def is_kw_hash(v):
-    """A Hash flagged RHASH_PASS_AS_KEYWORDS (ruby2_keywords): one test."""
     want = T_HASH | HASH_PASS_AS_KEYWORDS
     return (v != 0 and (v & IMMEDIATE_MASK) == 0
             and header_word(v, FLAGS_WORD) & (T_MASK | HASH_PASS_AS_KEYWORDS)
@@ -233,13 +232,10 @@ def is_kw_hash(v):
 
 
 def hash_ar_table(v):
-    """An ar table (RHASH_AR_TABLE_P); the caller has checked is_hash."""
     return header_word(v, FLAGS_WORD) & HASH_ST_TABLE == 0
 
 
 def is_symbol(v):
-    """SYMBOL_P: a static Symbol's tag byte (never a heap pointer's, which
-    is 8-aligned), or a dynamic Symbol, T_SYMBOL on the heap."""
     if (v & SYMBOL_MASK) == SYMBOL_FLAG:
         return True
     return (v != 0 and (v & IMMEDIATE_MASK) == 0
@@ -254,12 +250,10 @@ def is_class_or_module(v):
 
 
 def str_len(v):
-    """RSTRING_LEN; the caller has checked is_string."""
     return raw_word(v, STR_LEN_WORD)
 
 
 def str_ptr(v):
-    """RSTRING_PTR as an address; the caller has checked is_string."""
     if header_word(v, FLAGS_WORD) & STR_NOEMBED:
         return raw_word(v, STR_HEAP_PTR_WORD)
     return v + STR_EMBED_BYTE

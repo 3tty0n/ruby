@@ -1,9 +1,3 @@
-"""Portability test for scoped_dispatch: translate with -Ojit or run directly.
-
-No libruby. A toy host keeps, per scope token, a table of (class, name)
-overrides; a toy VM loop sends one name under one scope and sums answers.
-The test counts host queries to check hit, miss and both invalidations.
-"""
 from __future__ import print_function
 
 from rpyyarv.rlib import JitDriver, dont_look_inside
@@ -18,7 +12,6 @@ class Answer(object):
 
 
 class Host(object):
-    """Scope token -> {(klass, name): value}; plain dispatch is klass*10+name."""
     _immutable_fields_ = ['class_version?']
 
     def __init__(self):
@@ -28,7 +21,6 @@ class Host(object):
         self.everything = Epoch()
 
     def redefine_plain(self):
-        """An unscoped method changes: the guest's own version moves."""
         self.class_version = Epoch()
 
 
@@ -77,26 +69,21 @@ def run(n, scope, klass, name):
 
 
 def checks(n, name):
-    """0 when every step holds, else the number of the first that failed."""
-    # Inactive: no name is scoped yet, so nothing asks the host.
     if run(n, SCOPED, 2, name) != 23 * n or host.queries != 0:
         return 1
     resolver.note_name(name)
-    # Hit after one miss; an unscoped (class, name) is asked once too.
     if run(n, SCOPED, 2, name) != 1000 * n:
         return 2
     if run(n, SCOPED, 4, name) != 43 * n or run(n, PLAIN, 2, name) != 23 * n:
         return 3
     if host.queries != 3:
         return 4
-    # The host adds to a scope and signals it: every answer is refilled.
     host.overrides[1][(4, 3)] = 7
     resolver.invalidate()
     if run(n, SCOPED, 4, name) != 7 * n or run(n, SCOPED, 2, name) != 1000 * n:
         return 5
     if host.queries != 5:
         return 6
-    # An unscoped redefinition moves the guest's version: refilled once.
     host.redefine_plain()
     if run(n, SCOPED, 2, name) != 1000 * n or host.queries != 6:
         return 7
@@ -104,7 +91,6 @@ def checks(n, name):
 
 
 def entry_point(argv):
-    # From argv, so the translator cannot treat the loop's inputs as constants.
     n = 10000 * len(argv)
     name = 2 + len(argv)
     failed = checks(n, name)

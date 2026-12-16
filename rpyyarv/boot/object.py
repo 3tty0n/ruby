@@ -37,9 +37,6 @@ _c_is_class = shim('is_class', 'VALUE v', 'bool', '''
     return RB_TYPE_P(v, T_CLASS) || RB_TYPE_P(v, T_MODULE);''',
                 reenters=False, gc=False)
 
-# The type tests the interpreter calls are value.py's raw header reads,
-# checked against libruby at boot (boot.check_string_layout); the C
-# twins above stay for the ctypes tests.
 from rpyyarv.value import is_array, is_symbol, is_string, is_hash
 from rpyyarv.value import is_class_or_module as is_class
 

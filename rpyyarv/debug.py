@@ -57,9 +57,8 @@ class _Coverage(object):
         self.report_classes = {}  # pinned while coverage retains raw class keys
         self.by_site = {}       # (mid, receiver class, arg class) -> the same
         self.by_inval = {}      # (klass, rid) -> method-cache flushes it caused
-        # Why a send went to the host's generic send, not a resolved callee.
-        self.declines = {}      # (reason, mid, receiver class) -> sends
-        self.host_why = {}      # (class, mid) -> rb_rpyyarv_send_entry_why
+        self.declines = {}
+        self.host_why = {}
 
 
 coverage = _Coverage()
@@ -105,8 +104,6 @@ def _count_foreign_site(mid, recv, arg, kind):
 
 
 def count_decline(reason, mid, recv):
-    """A send that takes the generic host path instead of a resolved
-    callee; reason is a constant naming the branch that chose it."""
     if coverage.enabled:
         _count_decline(reason, mid, recv)
 
@@ -119,7 +116,6 @@ def _count_decline(reason, mid, recv):
 
 @dont_look_inside
 def note_host_why(klass, mid):
-    """At a callee-table fill the host refused: remember which test."""
     if coverage.enabled:
         from rpyyarv import rubycall
         coverage.host_why[(klass, mid)] = boot.send_entry_why(

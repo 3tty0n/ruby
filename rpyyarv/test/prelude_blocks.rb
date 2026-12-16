@@ -1,11 +1,3 @@
-# Prelude block iterators (Array#sum/find/reject/rindex/delete_if/select!,
-# Enumerable#all?/each_cons/max_by, Range#bsearch, Mutex#synchronize)
-# against CRuby's C ones. Hash#each_value/reject/delete_if/transform_keys
-# and the Enumerable three on a Hash stay CRuby's; their sections check that
-# they still answer, raise and see updates as CRuby does. Output must be
-# identical under CRuby, rpyyarv and rpyyarv-jit; every section also runs
-# enough times to be traced, and must answer the same each time.
-
 def try
   [:ok, yield]
 rescue Exception => e
@@ -73,7 +65,6 @@ class Cmp
   def inspect = "C#{@n}"
 end
 
-# --- Array#sum ---------------------------------------------------------
 
 def sums
   r = []
@@ -133,7 +124,6 @@ def sums
   r << [[1, 2], [3, 4]].sum { |a, b| a * b }
   r << [[1, 2], [3, 4]].sum { |a| a.first }
   r << ["1", "22"].sum { |s| s.size }
-  # The block runs once per element, in order, whatever the types.
   log = []
   r << [1, 2.5, 3, "x"].sum("") { |x| log << x; x.to_s }
   r << log
@@ -145,13 +135,11 @@ def sums
   log = []
   r << [1, 2.5, 3].sum(0.0) { |x| log << x; x * 2 }
   r << log
-  # break / next / exceptions
   r << [1, 2, 3].sum { |x| break :out if x == 2; x }
   r << [1, 2, 3].sum { |x| next 7 if x == 2; x }
   r << [1, 2.0, 3].sum { |x| break :out2 if x == 3; x }
   r << try { [1, 2, 3].sum { |x| raise "boom" if x == 3; x } }
   r << try { [1.5, 2, 3].sum { |x| raise IndexError, "boom" if x == 3; x } }
-  # mutation of the receiver while it is summed
   a = [1, 2, 3]
   r << a.sum { |x| a << 10 if a.size < 5; x }
   a = [1, 2, 3, 4]
@@ -160,7 +148,6 @@ def sums
   r << a.sum { |x| a.pop; x }
   a = [1, 2, 3]
   r << a.sum { |x| a.clear; x }
-  # subclasses, redefinition, send
   r << Sub.new([1, 2, 3]).sum { |x| x * 2 }
   r << SubEach.new([1, 2, 3]).sum { |x| x * 2 }
   r << [1, 2, 3].send(:sum) { |x| x * 2 }
@@ -180,7 +167,6 @@ def sums_super
   [SumSuper.new([1, 2]).sum { |x| x + 1 }, SumSuper.new([1, 2]).sum, SumSuper.new([1.5, 2]).sum(1) { |x| x }]
 end
 
-# --- Array#find ---------------------------------------------------------
 
 def finds
   r = []
@@ -213,7 +199,6 @@ def finds
   r << [[1, 2], [3, 4]].find { |a| a.first == 3 }
   r << a.find(&:even?)
   r << a.find(&->(x) { x == 4 })
-  # a growing and a shrinking receiver
   g = [1, 2]
   r << g.find { |x| g << x + 10 if g.size < 6; x > 12 }
   s = [1, 2, 3, 4]
@@ -226,7 +211,6 @@ def finds
   r
 end
 
-# --- Array#reject -------------------------------------------------------
 
 def rejects
   r = []
@@ -263,7 +247,6 @@ def rejects
   r
 end
 
-# --- Array#rindex -------------------------------------------------------
 
 def rindexes
   r = []
@@ -309,7 +292,6 @@ def rindexes
   r
 end
 
-# --- Array#delete_if / select! ------------------------------------------
 
 def delete_ifs
   r = []
@@ -323,7 +305,6 @@ def delete_ifs
   r << insp([1, 2].delete_if)
   r << [1, 2, 3].delete_if.size
   r << [1, 2, 3, 4].delete_if.with_index { |x, i| i.odd? }
-  # break and exceptions keep what was filtered and leave the tail alone
   a = [1, 2, 3, 4, 5, 6]
   r << a.delete_if { |x| break :b if x == 4; x.odd? }
   r << a
@@ -338,13 +319,11 @@ def delete_ifs
   a = [1, 2, 3, 4]
   r << catch(:t) { a.delete_if { |x| throw :t, :thrown if x == 3; true } }
   r << a
-  # frozen receivers
   f = [1, 2, 3].freeze
   r << try { f.delete_if { |x| false } }
   r << try { f.delete_if { |x| true } }
   r << try { [].freeze.delete_if { |x| true } }
   r << insp(f.delete_if)
-  # the block freezes or shrinks or grows the receiver
   a = [1, 2, 3, 4]
   r << try { a.delete_if { |x| a.freeze if x == 3; x.even? } }
   r << a
@@ -361,7 +340,6 @@ def delete_ifs
   r << a.delete_if { |x| a.shift if x == 2; x.odd? }
   r << a
   r << try { [1, 2].delete_if(1) { } }
-  # select! / filter! / keep_if / reject!
   a = [1, 2, 3, 4, 5, 6]
   r << a.select! { |x| x.even? }
   r << a
@@ -407,7 +385,6 @@ def delete_ifs
   r
 end
 
-# --- Enumerable#all? ------------------------------------------------------
 
 def alls
   r = []
@@ -446,7 +423,6 @@ def alls
   r << [1, nil].each_with_index.all? { |x, i| i < 2 }
   r << [1, 2].each_with_index.all? { |x, i| x > i }
   r << [1, 2].each_with_index.all? { |x| x.is_a?(Array) }
-  # a user each yielding several values, none, and an array
   m = Multi.new
   r << m.all? { |*a| a.size < 3 }
   r << m.all? { |a| a.nil? || a.is_a?(Integer) || a.is_a?(Array) }
@@ -471,12 +447,10 @@ def alls
   r << Single.new.all?
   r << Single.new(1, 2, 3).all? { |x| break x if x == 2; true }
   r << Single.new(1, 2, 3).all?(&:odd?)
-  # redefined each, subclasses
   r << HSub[a: 1].all? { |k, v| v == 1 }
   r << HSubEach[a: 1].all? { |k, v| v == 2 }
   r << SubEach.new([1, 2]).all? { |x| x > 5 }
   r << Sub.new([1, 2]).all? { |x| x > 0 }
-  # growing receiver
   g = [1, 2]
   r << g.each.all? { |x| g << 5 if g.size < 4; x < 9 }
   g = [1, 2, 3, 4]
@@ -487,7 +461,6 @@ def alls
   r
 end
 
-# --- Enumerable#each_cons -------------------------------------------------
 
 def each_conses
   r = []
@@ -519,14 +492,12 @@ def each_conses
   out = []
   a.each_cons(2) { |x| out << x.frozen? }
   r << out
-  # mutating the yielded array does not leak into the next window
   out = []
   a.each_cons(2) { |x| x << :m; out << x.dup }
   r << out
   out = []
   a.each_cons(3) { |x, y, z| out << x + y + z }
   r << out
-  # errors
   r << try { a.each_cons(0) { } }
   r << try { a.each_cons(-1) { } }
   r << try { a.each_cons(0) }
@@ -541,7 +512,6 @@ def each_conses
   out = []
   r << try { a.each_cons(2r) { |x| out << x } }
   r << out
-  # no block
   r << insp(a.each_cons(2))
   r << a.each_cons(2).size
   r << a.each_cons(5).size
@@ -553,11 +523,9 @@ def each_conses
   r << a.each_cons(2).next
   r << Single.new(1, 2, 3).each_cons(2).size
   r << SizedEach.new.each_cons(2).size
-  # break / next / exceptions
   r << a.each_cons(2) { |x, y| break [x, y] if x == 2 }
   r << a.each_cons(2) { |x, y| next }
   r << try { a.each_cons(2) { |x, y| raise "boom" if x == 3 } }
-  # hashes, ranges, structs, user enumerables
   out = []
   { a: 1, b: 2, c: 3 }.each_cons(2) { |x, y| out << [x, y] }
   r << out
@@ -638,7 +606,6 @@ def each_conses
   r
 end
 
-# --- Enumerable#max_by ----------------------------------------------------
 
 def max_bys
   r = []
@@ -725,7 +692,6 @@ def max_bys
   r
 end
 
-# --- Hash#each_value / reject / delete_if / transform_keys (CRuby's) -------
 
 def hashes
   r = []
@@ -762,13 +728,11 @@ def hashes
   r << Hash.new(5).each_value { |v| v }.size
   r << Hash.new { |hh, k| 1 }.each_value { |v| v }.size
   r << { 1 => :a, 2.0 => :b, "s" => :c, nil => :d, [1] => :e }.each_value.to_a
-  # replacing and deleting while walking
   d = { a: 1, b: 2, c: 3 }
   out = []
   d.each_value { |v| out << v; d[:a] = 10 }
   r << out
   r << d
-  # reject
   r << h.reject { |k, v| v > 1 }
   r << h.reject { |k, v| true }
   r << h.reject { |k, v| false }
@@ -809,7 +773,6 @@ def hashes
   r << h.reject { |k, v| h[:z] = 1 if false; v == 2 }
   r << h.reject { |k, v| h[k] = v + 1; false }
   r << h
-  # delete_if
   h = { a: 1, b: 2, c: 3, d: 4 }
   r << h.delete_if { |k, v| v.even? }.equal?(h)
   r << h
@@ -848,7 +811,6 @@ def hashes
   r << sk.delete_if { |k, v| v == 2 }
   ck = { 1 => :a, 1.0 => :b }
   r << ck.delete_if { |k, v| k == 1 }
-  # transform_keys
   h = { a: 1, b: 2, c: 3 }
   r << h.transform_keys { |k| k.to_s }
   r << h.transform_keys { |k| :z }
@@ -907,7 +869,6 @@ def inherited_and_redefined
   r << c.new([1, 2, 3]).reject { |x| x > 1 }
   r << c.new([1, 2, 3]).rindex { |x| x == 3 }
   r << c.new([1, 2, 3]).delete_if { |x| x == 3 }
-  # a singleton each on one Hash
   h = { a: 1, b: 2 }
   def h.each(&b) = super { |k, v| b.call(k, v * 100) }
   r << h.all? { |k, v| v > 50 }
@@ -1013,7 +974,6 @@ def array_extras
   r << out
   r << Sub.new([1, 2]).reverse_each { }.class
   r << a.send(:reverse_each) { }.class
-  # map! / collect!
   m = [1, 2, 3]
   r << m.map! { |x| x * 2 }.equal?(m)
   r << m
@@ -1049,7 +1009,6 @@ def array_extras
   r << [1, 2].map!(&->(x) { x + 1 })
   r << Sub.new([1, 2]).map! { |x| x + 1 }.class
   r << try { [1].map!(1) { } }
-  # Array#bsearch / bsearch_index
   probe = lambda do |arr, meth = :bsearch, &b|
     log = []
     res = try { arr.send(meth) { |x| log << x; b.call(x) } }
@@ -1096,8 +1055,6 @@ def array_extras
   r
 end
 
-# What stays CRuby's (a pattern or mapping argument, an odd size, a Float
-# start) must still unwind and report through the wrapper block that reaches it.
 def fallbacks
   r = []
   m = Multi.new
@@ -1136,7 +1093,6 @@ def fallbacks
   r << [1, 2, 3].dup.filter! { |x| x > 1 }
   r << [1, 2, 3].dup.collect! { |x| x + 1 }
   r << { a: 1 }.each_pair.to_a
-  # a user alias of a method the prelude owns keeps working both ways
   c = Class.new(Array) do
     alias_method :my_find, :find
     alias_method :my_sum, :sum
@@ -1159,9 +1115,6 @@ def fallbacks
   r
 end
 
-# A Hash walked under CRuby's iteration lock: a new key raises, a deleted
-# key is not visited, an updated value is seen. Hash#each itself (a prelude
-# snapshot loop of its own) is not checked here.
 def hash_mutations
   r = []
   mk = -> { { a: 1, b: 2, c: 3 } }
@@ -1179,7 +1132,6 @@ def hash_mutations
     m == :each_cons ? h.each_cons(2) { |x| out << x; h.store(:c, 99) } : h.send(m) { |*a| out << a; h.store(:c, 99); false }
     r << out << h
   end
-  # Written-out sends, not through send: the decline is per call site.
   h = mk.call
   r << try { h.all? { |k, v| h.store(:y, 0); true } }
   h = mk.call
@@ -1195,7 +1147,6 @@ def hash_mutations
   r
 end
 
-# A subclass's own #delete, #lock, #[] and #length are what C never calls.
 class HDel < Hash
   def delete(k) = raise("subclass delete called")
 end
@@ -1256,7 +1207,6 @@ SECTIONS.each do |name|
   puts "#{name} stable: #{stable}"
 end
 
-# Redefining the method itself wins over the prelude.
 class Array
   def rindex(*) = :redefined
   def delete_if = :redefined_delete_if

@@ -242,22 +242,16 @@ def call_kw(recv, mid, args, public_only=False):
 
 
 def has_send_policy(mid):
-    """_invoke does more than dispatch for mid: a require hook, a Ractor
-    wait or a borrowed $!, so a send of it never skips _invoke."""
     return (mid == REQUIRE or mid == REQUIRE_RELATIVE or mid == RAISE
             or mid == RACTOR_VALUE or mid == RACTOR_TAKE)
 
 
 def callee_mode(explicit, kw):
-    """The host entry's flags: an explicit receiver refuses private."""
     return boot.callee_flags(explicit, kw)
 
 
-# The host entries dispatch.callees binds. mode is callee_mode's.
 @always_inline
 def call_entry_words(recv, klass, mid, cme, a0, a1, a2, argc, mode):
-    # The name's host ID folds in the trace (the Target pinned it), so the
-    # residual call is the status protocol and the shim, one RPython frame.
     return _call_entry_words(recv, const_rid(mid), klass, cme, a0, a1, a2,
                              argc, mid, mode)
 
@@ -303,8 +297,6 @@ def call_super(m, recv, mid, args, kw=False, proc=0):
 
 @dont_look_inside
 def call_super_entry(target, recv, mid, args, kw=False, proc=0):
-    """super onto the entry dispatch.super_callee resolved; Qundef when
-    the host found it stale, having done nothing."""
     debug.count_foreign_site(mid, recv, value.Q_UNDEF, 'super direct ')
     return boot.call_super_entry(recv, rid(mid), target.key, target.handle,
                                  args, mid, kw, proc)
@@ -312,8 +304,6 @@ def call_super_entry(target, recv, mid, args, kw=False, proc=0):
 
 @dont_look_inside
 def call_super_lent(target, m, recv, mid, args, kw, handle):
-    """super onto a host method with the block lent as a handle Proc
-    (host_entry.org): target's entry when fresh, else through m."""
     debug.count_foreign_site(mid, recv, value.Q_UNDEF, 'super lent ')
     klass = 0
     cme = 0
@@ -333,7 +323,6 @@ def call_with_proc(recv, mid, args, proc, kw=False):
 @dont_look_inside
 def call_with_block(recv, mid, args, handle, native, native_cref, kw=False,
                     klass=0, cme=0):
-    """klass and cme: a send entry the shim may enter, or 0 for rb_call."""
     debug.count_foreign_site(mid, recv, value.Q_UNDEF,
                              'blk direct ' if cme != 0 else 'blk ')
     if mid == NEW and boot.ractor_class_p(recv):

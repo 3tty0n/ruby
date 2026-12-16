@@ -1,9 +1,5 @@
-# Refinements run by RPyYARV itself: lexical scope, precedence, reflection.
-# A file with super next to refine or using stays CRuby's
-# (refinements_super.rb); the rest run here and must print what CRuby does.
 require_relative 'refinements_def'
 
-# Doubler is active only in the file that says `using Doubler`.
 p 3.respond_to?(:doubled)
 begin
   p 3.doubled
@@ -23,7 +19,6 @@ rescue TypeError, ArgumentError, RuntimeError => e
   "#{e.class}: #{e.message}"
 end
 
-# A method defined before any using keeps seeing no refinement.
 def early_y_min(v) = try { v.y_min }
 
 class Layout
@@ -60,7 +55,6 @@ p Layout::Inner.new.inner(6), Layout::BLOCKED
 p early_y_min(3), unrefined_y_min(3), try { 3.y_min }
 p 3.respond_to?(:y_min)
 
-# Refining a core operator and an existing method: only inside the scope.
 module OpRef
   refine Integer do
     def +(o) = "plus(#{self},#{o})"
@@ -81,7 +75,6 @@ module OpUser
 end
 p OpUser.run(1, 2), 1 + 2, 1.to_s, "x" + "y", "abc"[1], 1.size
 
-# Refining a module: it sits at the module's place in the ancestors.
 module Greet; def hi = "greet"; end
 class WithGreet; include Greet; end
 class OwnHi; include Greet; def hi = "own"; end
@@ -101,7 +94,6 @@ module GreetUser
 end
 p GreetUser.run, WithGreet.new.hi
 
-# Later using wins; two refinements of one class stack.
 module FirstRef; refine(String) { def who = :first; def only1 = 1 }; end
 module SecondRef; refine(String) { def who = :second; def only2 = 2 }; end
 module Stack
@@ -111,7 +103,6 @@ module Stack
 end
 p Stack.run
 
-# A refinement gaining a method after the using still applies.
 module Grow; refine(Symbol) { def a1 = :a1 }; end
 module GrowUser
   using Grow
@@ -121,8 +112,6 @@ p GrowUser.run
 module Grow; refine(Symbol) { def a2 = :a2 }; end
 p GrowUser.run
 
-# Inside refine blocks: the module's refinements are active, private
-# helpers, attr_reader, define_method, aliases, blocks and keywords.
 class Point
   def initialize(x, y); @x = x; @y = y; end
 end
@@ -157,7 +146,6 @@ module PointUser
 end
 p PointUser.run, try { Point.new(1, 2).x }
 
-# Refining a class RPyYARV defined itself, method and all.
 class Mine; def val = :orig; def other = val; end
 module MineRef; refine(Mine) { def val = :refined }; end
 module MineUser
@@ -166,7 +154,6 @@ module MineUser
 end
 p MineUser.run, Mine.new.val
 
-# Operators with an opt_* instruction: the fast path steps aside.
 class Plain; def initialize(x) = (@x = x); attr_reader :x; end
 module MoreOps
   refine Integer do
@@ -204,7 +191,6 @@ end
 p MoreUser.run(1, 2)
 p [1 == 2, [1, 2].max, Plain.new(1).x]
 
-# Errors and return values.
 module ErrUser
   p((using NumRef).equal?(self))
   begin; using 3; rescue TypeError => e; p e.message; end
@@ -218,7 +204,6 @@ module BadRefine
   p r.class, r.target
 end
 
-# Toplevel using: the rest of this file, methods defined after it included.
 using NumRef
 def late_y_max(v) = v.y_max
 p late_y_max(21), 4.y_min, [1, 2].map { _1.x_min }, early_y_min(3)

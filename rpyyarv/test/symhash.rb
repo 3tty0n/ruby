@@ -1,5 +1,3 @@
-# Hash#[], #[]= and #key? with a static Symbol key: the identity scan of an
-# ar table, and every case it must leave to CRuby. Each loop runs hot.
 class Key
   attr_reader :n
   def initialize(n) = @n = n
@@ -19,21 +17,18 @@ run(:miss) { plain[:zz] }
 run(:key_hit) { plain.key?(:c) }
 run(:key_miss) { plain.key?(:zz) }
 
-# A String and a user key ahead of the Symbol: the scan stops, CRuby decides.
 mixed = { "s" => 1, Key.new(1) => 2, m: 3 }
 run(:mixed_hit) { mixed[:m] }
 run(:mixed_miss) { mixed[:zz] }
 run(:mixed_key) { mixed.key?(:zz) }
 run(:mixed_str) { mixed["s"] }
 
-# A deleted entry ahead of the key leaves a hole the scan skips.
 holed = { x: 1, y: 2, z: 3 }
 holed.delete(:x)
 run(:holed) { holed[:z] }
 run(:holed_gone) { holed[:x] }
 run(:holed_key) { holed.key?(:x) }
 
-# More than eight entries: an st table, outside the scan.
 big = {}
 12.times { |i| big[:"k#{i}"] = i }
 run(:big) { big[:k11] }
@@ -46,13 +41,11 @@ run(:ident) { ident[:q] }
 ident[:q] = 2
 p ident[:q]
 
-# Dynamic Symbols are heap objects, not static ones.
 dyn = "dyn_#{rand(1).to_s}_sym".to_sym
 dh = { dyn => 7, s: 8 }
 run(:dyn) { dh[dyn] }
 run(:dyn_s) { dh[:s] }
 
-# A miss consults the default and the default proc.
 dflt = Hash.new(:dflt)
 dflt[:have] = 1
 run(:dflt) { dflt[:nope] }
@@ -62,7 +55,6 @@ dp[:have] = 1
 run(:dproc) { dp[:nope] }
 p calls
 
-# Stores: an existing key, a new key, a frozen Hash, during each.
 st = { a: 0, b: 0 }
 3000.times { |i| st[:a] = i; st[:b] = "v#{i}" }
 p st
@@ -79,7 +71,6 @@ it = { a: 1, b: 2 }
 it.each { |k, _| it[:a] = 10 }
 p it
 
-# Young heap values stored into an old Hash, then a full collection.
 old = { a: nil, b: nil, c: nil }
 4.times { GC.start }
 2000.times do |i|
@@ -91,7 +82,6 @@ GC.start
 p old
 p plain.size, mixed.size, holed.size
 
-# A miss answered inline needs a plain Hash and the basic #default.
 class SubH < Hash
   def default(k = nil) = :sub_default
 end

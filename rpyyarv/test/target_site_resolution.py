@@ -1,9 +1,3 @@
-"""Portability test for site_resolution: translate with -Ojit or run directly.
-
-A fake host has classes with a method table and a variable table, and a
-generic path for each that counts its searches. Two request kinds share
-one resolver with different epochs. No libruby, no Ruby semantics.
-"""
 from __future__ import print_function
 
 from rpyyarv.rlib import JitDriver, dont_look_inside, elidable, promote
@@ -11,17 +5,17 @@ from rpyyarv.site_resolution import make_site_resolver
 
 
 class Epoch(object):
-    """Replaced, never mutated: identity is what a trace compares."""
+    pass
 
 
 class FakeHost(object):
     _immutable_fields_ = ['methods_epoch?', 'vars_epoch?']
 
     def __init__(self):
-        self.methods = {}       # (klass, name) -> body number
-        self.parents = {}       # klass -> superclass, 0 at the root
-        self.vars = {}          # (klass, name) -> value
-        self.searches = 0       # generic lookups (guest-visible work)
+        self.methods = {}
+        self.parents = {}
+        self.vars = {}
+        self.searches = 0
         self.resolves = 0
         self.retained = []
         self.methods_epoch = Epoch()
@@ -29,7 +23,6 @@ class FakeHost(object):
 
     @dont_look_inside
     def method_after(self, klass, owner, name):
-        """The body a super from owner's name reaches, or -1."""
         k = klass
         while k != 0 and k != owner:
             k = self.parents.get(k, 0)
@@ -92,7 +85,6 @@ Sites = make_site_resolver(resolve, retain)
 
 
 def super_site(klass, owner, name, arg):
-    """A super: the resolved body, or the generic search on a miss."""
     klass = promote(klass)
     t = Sites.find(SUPER, klass, name, owner, host.methods_epoch,
                    host.methods_epoch, host.methods_epoch)
@@ -107,7 +99,6 @@ def var_site(klass, name):
                    host.vars_epoch)
     if t is None:
         return host.generic_var(klass, name)
-    # The holder may have lost the variable without a signal: recover.
     v = host.vars.get((t.handle, name), -1)
     if v < 0:
         return host.generic_var(klass, name)
@@ -115,37 +106,31 @@ def var_site(klass, name):
 
 
 def redefine(klass, name, body):
-    """Method policy: a new epoch kills folded answers, forget refills."""
     host.methods[(klass, name)] = body
     host.methods_epoch = Epoch()
     Sites.forget(name)
 
 
 def vars_moved():
-    """Variable policy: one epoch and a clear, as for CRuby's cvar state."""
     host.vars_epoch = Epoch()
     Sites.clear()
 
 
 def check_contract():
-    # 3 < 2 < 1: class 3's super of 7 from owner 3 lands on 1's body.
     host.parents[3] = 2
     host.parents[2] = 1
     host.methods[(1, 7)] = 4
     host.methods[(3, 7)] = 0
     host.vars[(1, 9)] = 42
-    # Miss: None, no generic search; the site then searches once.
     searches = host.searches
     assert Sites.find(SUPER, 3, 8, 3, host.methods_epoch, host.methods_epoch,
                       host.methods_epoch) is None
     assert host.searches == searches
     assert super_site(3, 3, 8, 2) == -1000
     assert host.searches == searches + 1
-    # A miss is remembered: no second resolve.
     resolves = host.resolves
     assert super_site(3, 3, 8, 2) == -1000
     assert host.resolves == resolves
-    # Hits of both kinds, with no generic search.
     searches = host.searches
     assert super_site(3, 3, 7, 2) == 10
     assert var_site(3, 9) == 42
@@ -153,32 +138,26 @@ def check_contract():
     t = Sites.find(SUPER, 3, 7, 3, host.methods_epoch, host.methods_epoch,
                    host.methods_epoch)
     assert t.kind == SUPER and t.key == 3 and t.name == 7 and t.qual == 3
-    # The qualifier is part of the request: owner 2's super is its own site.
     assert super_site(3, 2, 7, 2) == 10
     assert Sites.find(SUPER, 3, 7, 2, host.methods_epoch, host.methods_epoch,
                       host.methods_epoch) is not t
-    # A def between: the method policy forgets name 7 only.
     size = Sites.size()
     redefine(2, 7, 1)
     assert Sites.size() == size - 2
     assert super_site(3, 3, 7, 2) == 4
     assert var_site(3, 9) == 42
-    # forget(name, only) keeps other keys' answers.
     assert super_site(2, 2, 7, 3) == 15
     size = Sites.size()
     Sites.forget(7, 2)
     assert Sites.size() == size - 1
-    # The variable family is cleared as a whole by its own signal.
     host.vars[(2, 9)] = 5
     vars_moved()
     assert Sites.size() == 0
     assert var_site(3, 9) == 5
-    # A stale holder (lost without a signal) recovers through the host.
     del host.vars[(2, 9)]
     searches = host.searches
     assert var_site(3, 9) == 42
     assert host.searches == searches + 1
-    # Freed keys and freed qualifiers both drop their answers.
     super_site(3, 3, 7, 1)
     super_site(3, 2, 7, 1)
     assert Sites.find(SUPER, 3, 7, 3, host.methods_epoch, host.methods_epoch,
@@ -194,7 +173,6 @@ def check_contract():
     assert len(host.retained) > 0
 
 
-# Zero-cost check: one super site through the resolver or written by hand.
 driver = JitDriver(greens=['factored'], reds=['n', 'total'])
 
 

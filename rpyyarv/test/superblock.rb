@@ -101,9 +101,6 @@ def through_cfunc(a)
 end
 p through_cfunc([1, 2]) { |v| v * 10 }
 
-# A break in a block written at a super site ends that super (onto CRuby's
-# methods: super_lent.rb). A forwarded block's break ends the send that
-# wrote the block.
 class Breaks < Array
   def find
     super { |x| break x * 10 if x > 1; false }

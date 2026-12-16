@@ -1,12 +1,5 @@
-# Blocks entered from CRuby iterators (array.c, hash.c, enum.c, Kernel):
-# every way out of the block, blocks that keep their frame, recursion and
-# re-entry through one block, external enumeration, GC and compaction
-# while the host holds the yielded words.
-
 N = 200
 
-# Plain shapes: one word, two words, a lone Array (autosplat), more words
-# than parameters, fewer, and a keyword-taking block.
 r = []
 N.times do |i|
   r << [1, 2, 3].none? { |x| x > i }
@@ -22,7 +15,6 @@ N.times do |i|
 end
 p r.uniq.size, r.last(7)
 
-# break, next, redo, throw and raise out of a block a C method yields to.
 r = []
 N.times do |i|
   r << [1, 2, 3].each_with_index.map { |x, j| next x * 10 if j == 1; x }
@@ -39,7 +31,6 @@ N.times do |i|
 end
 p r.uniq
 
-# ensure inside the block runs on every way out.
 log = []
 N.times do |i|
   [1].none? { begin; break if i % 3 == 0; raise "x" if i % 3 == 1; ensure; log << i % 3; end }
@@ -48,8 +39,6 @@ rescue RuntimeError
 end
 p log.tally
 
-# A block that captures its frame: a Proc, a lambda and a binding made
-# inside it outlive the C call and still see the block's locals.
 procs = []
 N.times do |i|
   [i].each_with_object(procs) do |x, acc|
@@ -61,8 +50,6 @@ p procs.each_slice(3).map { |pr, la, b| [pr.call, la.call, b.local_variable_get(
 GC.start
 p procs.each_slice(3).sum { |pr, la, b| pr.call + la.call + b.local_variable_get(:x) }
 
-# Recursion through the same block: the block calls a method that hands
-# the same block to the C iterator again.
 def walk(tree, &blk)
   tree.each_with_object(nil) { |node, _| node.is_a?(Array) ? walk(node, &blk) : blk.call(node) }
 end
@@ -76,8 +63,6 @@ def depth_sum(n, &blk)
 end
 p depth_sum(50) { |x| x }
 
-# A block re-entered from a nested C iterator, the inner block yielding to
-# the outer one.
 out = []
 N.times do |i|
   [1, 2].each_with_object(out) do |x, o|
@@ -86,8 +71,6 @@ N.times do |i|
 end
 p out.size, out.last(4)
 
-# External enumeration: Enumerator#next runs the C iterator on a fiber;
-# the block entry happens on that fiber's stack.
 e = {a: 1, b: 2, c: 3}.each_pair
 p [e.next, e.next, e.next]
 begin
@@ -110,7 +93,6 @@ p r
 lazy = (1..Float::INFINITY).lazy.map { |x| x * 2 }.select { |x| x % 3 == 0 }
 p lazy.first(4)
 
-# GC and compaction while a C iterator holds the words it yields.
 keep = []
 N.times do |i|
   strs = Array.new(8) { |j| "s#{i}-#{j}" }
@@ -122,8 +104,6 @@ N.times do |i|
 end
 p keep.size, keep.last
 
-# A define_method body made from a block that went out to C, so the
-# handle Proc is the method body; super from it, and its self.
 class Base1
   def greet(x) = "base #{x}"
 end
@@ -136,7 +116,6 @@ sym_blk = proc { |a| a * 3 }
 Sub1.define_method(:triple, &sym_blk)
 p Sub1.new.triple(4)
 
-# instance_exec and instance_eval rebind self for a block C yields to.
 class Box; def initialize(v) = @v = v; end
 r = []
 N.times { |i| r << Box.new(i).instance_exec(2) { |m| @v * m } }

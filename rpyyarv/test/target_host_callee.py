@@ -1,8 +1,3 @@
-"""Portability test for host_callee: translate with -Ojit or run directly.
-
-A fake host owns classes, methods and a generic send that counts its
-lookups. No libruby, no Ruby semantics.
-"""
 from __future__ import print_function
 
 from rpyyarv.rlib import JitDriver, dont_look_inside, elidable, promote
@@ -15,20 +10,19 @@ class HostError(Exception):
 
 
 class Epoch(object):
-    """Replaced, never mutated: identity is what a trace compares."""
+    pass
 
 
 class FakeHost(object):
-    """Methods are numbered bodies; a handle is the body number plus one."""
     _immutable_fields_ = ['epoch?']
 
     def __init__(self):
-        self.methods = {}       # (klass, name) -> body
-        self.lookups = 0        # generic sends that searched the table
-        self.direct = 0         # calls entered through a resolved handle
+        self.methods = {}
+        self.lookups = 0
+        self.direct = 0
         self.resolves = 0
         self.retained = []
-        self.epoch = Epoch()    # one epoch for every name, for brevity
+        self.epoch = Epoch()
 
     def define(self, klass, name, body):
         self.methods[(klass, name)] = body
@@ -48,7 +42,7 @@ class FakeHost(object):
         self.lookups += 1
         body = self.methods.get((klass, name), -1)
         if body < 0:
-            return -1000 - name     # method_missing
+            return -1000 - name
         return self.run(body, recv, a, b, c, count)
 
 
@@ -73,7 +67,6 @@ def retain(handle):
 
 @dont_look_inside
 def call_words(recv, key, name, handle, a, b, c, count, mode):
-    # The host's own check: a stale handle takes the generic path.
     if class_of(recv) != key or host.methods.get((key, name), -1) != handle - 1:
         return host.generic(class_of(recv), recv, name, a, b, c, count)
     host.direct += 1
@@ -110,7 +103,6 @@ def generic_send(frame, recv, base, name, count):
 
 
 def send(frame, base, name, count):
-    """The site: ask, and on a miss do the ordinary send."""
     recv = frame.slots[base]
     klass = promote(class_of(recv))
     callee = Callees.find(klass, name, host.epoch, host.epoch, host.epoch)
@@ -120,7 +112,6 @@ def send(frame, base, name, count):
 
 
 def redefine(klass, name, body):
-    """The policy's signal: a new epoch kills folded answers, forget refills."""
     host.define(klass, name, body)
     host.epoch = Epoch()
     Callees.forget(name)
@@ -129,14 +120,12 @@ def redefine(klass, name, body):
 def check_contract():
     host.define(1, 10, ADD)
     host.define(1, 11, RAISE)
-    # Miss: no callee, no host call, and the ordinary send runs after it.
     frame = Frame([5, 1, 2])
     lookups = host.lookups
     assert Callees.find(1, 99, host.epoch, host.epoch, host.epoch) is None
     assert host.lookups == lookups and host.direct == 0
     assert send(frame, 0, 99, 2) == -1000 - 99
     assert host.lookups == lookups + 1 and frame.slots == [0, 0, 0]
-    # Hit: the resolved handle, no generic lookup, the stack dropped first.
     frame = Frame([5, 1, 2])
     lookups = host.lookups
     assert send(frame, 0, 10, 2) == 5 + 1 + 2 + 2
@@ -145,23 +134,20 @@ def check_contract():
     resolves = host.resolves
     for n in range(6):
         frame = Frame([5] + [1] * n)
-        expected = 5 + n + n if n <= 3 else -1   # four words exceed the body
+        expected = 5 + n + n if n <= 3 else -1
         got = send(frame, 0, 10, n)
         assert n > 3 or got == expected
     assert host.resolves == resolves and host.lookups == lookups
     assert len(host.retained) == 1
-    # Invalidation after a hit: the next find resolves the new body.
     redefine(1, 10, MUL)
     frame = Frame([5, 2])
     assert send(frame, 0, 10, 1) == 15
     assert host.resolves == resolves + 1 and host.lookups == lookups
-    # A handle used past an unsignalled change still sends correctly.
     stale = Callees.find(1, 10, host.epoch, host.epoch, host.epoch)
     host.define(1, 10, ADD)
     assert enter(Frame([5, 2]), 5, 0, stale, 1, 0) == 5 + 2 + 1
     assert host.lookups == lookups + 1
     redefine(1, 10, ADD)
-    # A raising callee: the operands are already gone, the answer stays.
     frame = Frame([5, 1])
     try:
         send(frame, 0, 11, 1)
@@ -177,7 +163,6 @@ def check_contract():
     except HostError:
         pass
     assert host.resolves == resolves and Callees.size() == size
-    # A freed class loses its answers; another class never shared them.
     assert send(Frame([-5, 1]), 0, 10, 1) == -1000 - 10
     Callees.forget_keys({1: None})
     assert Callees.find(2, 10, host.epoch, host.epoch, host.epoch) is None
@@ -186,8 +171,6 @@ def check_contract():
     assert host.resolves == resolves + 1
 
 
-# Zero-cost check: one site, factored through the adapter or written by
-# hand, in the same loop. Compare the two optimized loops in jit-log-opt.
 driver = JitDriver(greens=['factored'], reds=['n', 'total', 'frame'])
 
 

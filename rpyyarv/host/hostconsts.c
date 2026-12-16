@@ -87,13 +87,11 @@ main(void)
     C("ARY_SHARED_FLAG", RARRAY_SHARED_FLAG);
     C("ARY_SHARED_ROOT_FLAG", RARRAY_SHARED_ROOT_FLAG);
 
-    /* rstring.h */
     C("STR_NOEMBED", RSTRING_NOEMBED);
     W("STR_LEN_WORD", struct RString, len);
     W("STR_HEAP_PTR_WORD", struct RString, as.heap.ptr);
     C("STR_EMBED_BYTE", offsetof(struct RString, as.embed.ary));
 
-    /* internal/hash.h */
     C("HASH_PASS_AS_KEYWORDS", RHASH_PASS_AS_KEYWORDS);
     C("HASH_ST_TABLE", RHASH_ST_TABLE_FLAG);
 

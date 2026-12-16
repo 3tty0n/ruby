@@ -12,7 +12,7 @@ from rpyyarv.value import (Q_FALSE, Q_TRUE, Q_UNDEF, SYMBOL_FLAG, SYMBOL_MASK,
                            hash_ar_table, is_hash)
 
 _MAX = 64
-_entries = []   # (cls, mid, argc, caller or None, fast path or None)
+_entries = []
 
 _shim._c_defs.append('static void *rpyyarv_native_funcs[%d];\n' % _MAX)
 
@@ -176,7 +176,6 @@ _WRITABLE = ('!OBJ_FROZEN(recv) && ((RBASIC(recv)->flags >> RHASH_LEV_SHIFT)'
 
 
 def _hash_aref_sym(recv, a0):
-    """A static Symbol in an all-Symbol ar table: no Ruby can run."""
     if (a0 & SYMBOL_MASK) != SYMBOL_FLAG or not is_hash(recv) \
             or not hash_ar_table(recv):
         return Q_UNDEF

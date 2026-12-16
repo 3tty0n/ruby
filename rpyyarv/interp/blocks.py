@@ -136,8 +136,6 @@ def _is_proxy_call(mid):
 
 
 def _block_from_value(frame_block, v, refs=None):
-    """The block a &arg site passes on (vm_args.c:1116); takes no frame.
-    refs: the site's refinements, which a &:sym send resolves under."""
     if (v & value.SYMBOL_MASK) == value.SYMBOL_FLAG and v != proxy.value:
         # Seen by the trace, so a &:sym block stays virtual with its mid known.
         return block_mod.from_symbol(_name_mid(v), refs)
@@ -158,7 +156,6 @@ def _block_from_heap_value(frame_block, v, refs):
         return block_mod.from_symbol(_name_mid(v), refs)
     if not value.is_immediate(v) and boot.is_proc(v):
         return block_mod.from_proc(v)
-    # vm_to_proc, vm_args.c:1044: a refined to_proc counts there.
     if refs is not None and dispatch.refined_name(TO_PROC):
         p = _refined_call_now(v, TO_PROC, [], refs)
     else:
@@ -198,7 +195,6 @@ def _block_send(frame, mid, recv_at, argc, w_block,
 @unroll_safe
 def _block_send_args(mid, w_block, args, kw_names=NO_KEYWORDS,
                      kw_splat=False, passed=None, caller=None, caller_sp=0):
-    """caller, caller_sp: whose operands still root args; see call_block."""
     if _is_proxy_call(mid):
         if w_block is None:
             _drop_caller(caller, caller_sp)
@@ -224,15 +220,12 @@ def _block_send_args(mid, w_block, args, kw_names=NO_KEYWORDS,
 
 
 def _drop_caller(caller, sp):
-    """Pop the caller's operands, once nothing but the callee needs them."""
     if caller is not None:
         _drop(caller, sp)
 
 
 @unroll_safe
 def _bind_params(b_iseq, callee, args, is_block, kw_names, kw_splat, bound):
-    """setup_params, holding `bound` (the fresh &b Proc in the callee, which
-    is not on the mark chain yet) across any rest or keyword allocation."""
     if value.is_immediate(bound):
         return setup_params(b_iseq, callee, args, is_block, kw_names,
                             kw_splat)
@@ -248,18 +241,8 @@ def _bind_params(b_iseq, callee, args, is_block, kw_names, kw_splat, bound):
 def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
                self_val=value.Q_UNDEF, cref=None, entry_override=None,
                passed=None, caller=None, caller_sp=0):
-    """Run a block's ISeq in a frame chaining to the defining one's locals.
-
-    Rooting contract, as _enter's for a method: args is an RPython list,
-    which the mark hook never reads, and the callee frame is not on the mark
-    chain until execute pushes it. A caller whose operand stack holds args
-    passes (caller, caller_sp) instead of popping them, and they are popped
-    only once the callee has bound every argument, the &b Proc and setup's
-    rest and keyword containers, with no host allocation after that before
-    execute. A caller without a frame must root args itself (CRuby's argv)."""
     keyed = len(kw_names) > 0 or kw_splat
     if w_block.kind != block_mod.KIND_ISEQ:
-        # Dropped before host dispatch, which owns its argv from here.
         _drop_caller(caller, caller_sp)
         if keyed:
             return _call_foreign_block_kw(w_block, args, kw_names, kw_splat)
@@ -303,15 +286,11 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
 
 
 def _block_frame(w_block, b_iseq, self_val, cref, entry_override):
-    """The frame an ISeq block runs in, chained to its defining frame.
-    b_iseq: w_block.w_iseq, promoted by the caller so that the frame's
-    arrays take constant sizes."""
     outer = w_block.frame
     if self_val == value.Q_UNDEF:
         self_val = outer.self_val
     if cref is None:
         cref = outer.cref
-        # A bmethod entry is not the block's lexical home: take the writer's.
         if cref is None and entry_override is not None:
             cref = _cref_of(outer)
     entry = entry_override if entry_override is not None else outer.entry
@@ -323,9 +302,6 @@ def _block_frame(w_block, b_iseq, self_val, cref, entry_override):
 
 
 def _plain_arity(w_block, argc, kw_splat):
-    """A plain block (an ISeq, not a lambda, simple parameters, no keyword
-    hash, and no lone argument it would autosplat) takes yielded words one
-    to one, as call_block binds them from a list."""
     if w_block.kind == block_mod.KIND_ISEQ and not w_block.is_lambda \
             and not kw_splat:
         b_iseq = promote(w_block.w_iseq)
@@ -353,10 +329,6 @@ def _call_block_list(w_block, words, kw_splat, self_val):
     return call_block(w_block, words, NO_KEYWORDS, kw_splat, self_val)
 
 
-# call_block for argc words in a host buffer, from a host iterator. The
-# host keeps argv alive and marked for the whole call (CRuby:
-# block_yielder's copy on the machine stack), so binding needs no other
-# root (host_entry.org).
 call_block_words = make_borrowed_entry(
     boot.read_value_at, boot.read_values, _plain_arity, _open_plain,
     _bind_plain, _run_plain, _call_block_list)
@@ -364,8 +336,6 @@ call_block_words = make_borrowed_entry(
 
 @unroll_safe
 def _run_lambda(w_block, b_iseq, callee, pc):
-    """Bound by arg_setup_method: exact arity, no autosplat
-    (vm_insnhelper.c:1832)."""
     try:
         return execute(b_iseq, callee, pc)
     except block_mod.BlockNext, e:
@@ -386,8 +356,6 @@ def _run_lambda(w_block, b_iseq, callee, pc):
 @unroll_safe
 def _run_bmethod(entry, recv, args, kw_names=NO_KEYWORDS, kw_splat=False,
                  passed=None, caller=None, caller_sp=0):
-    """entry.w_block: method-style arity; return/break leave the method.
-    caller, caller_sp: as call_block's."""
     w_block = entry.w_block
     b_iseq = promote(w_block.w_iseq)
     outer = w_block.frame
@@ -467,7 +435,6 @@ def _sym_send(recv, mid, args, refs=None):
     """&:sym is a public send; one RPyYARV owns need not cross to CRuby."""
     klass = promote(value.class_of(recv))
     if refs is not None and dispatch.refined_name(mid):
-        # refine_sym_proc_call: the &:sym site's refinements decide.
         target = dispatch.refined_lookup(klass, mid, promote(refs))
         if target is not None:
             return _sym_send_refined(recv, mid, args, target, refs)
@@ -522,7 +489,6 @@ def _sym_send_refined(recv, mid, args, target, refs):
 
 @dont_look_inside
 def _sym_send_refined_foreign(recv, mid, args, refs):
-    # A public send whose self is the receiver, as refine_sym_proc_call's.
     ret = boot.scoped_call(recv, recv, rubycall.rid(mid), refs.hash, 0, args,
                            value.Q_NIL, mid, 0)
     _check_block_error()

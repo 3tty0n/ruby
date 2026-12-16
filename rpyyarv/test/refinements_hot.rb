@@ -1,4 +1,3 @@
-# Hot refined sends, then the refinement or the class changes under them.
 module HotRef; refine(Integer) { def hv = 1 }; end
 module HotUser
   using HotRef

@@ -1,6 +1,3 @@
-# Required by test/refinements_probe.rb. The super beside refine keeps this
-# file in CRuby, so CRuby compiles these refined bodies; the probe uses them
-# from a file RPyYARV runs.
 class SBase
   def greet(x = 1, k: 2) = "base#{x}#{k}"
   def each_two = [yield(1), yield(2)]

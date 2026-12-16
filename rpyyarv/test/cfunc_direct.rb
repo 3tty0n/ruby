@@ -1,8 +1,3 @@
-# A send to a C method from a hot site enters the cached method entry
-# (dispatch.send_target -> rb_rpyyarv_call_entry) without a lookup. Every
-# change below lands after the site is warm; each call must see the method
-# that is live at that moment, with CRuby's visibility, keywords, non-local
-# exits and frames.
 N = 3000
 
 def hot(n = N)
@@ -21,7 +16,6 @@ rescue NoMethodError => e
   "#{e.class}: #{e.message}"
 end
 
-# Redefinition of the C method, by RPyYARV's def and by the host itself.
 class Leaf < String; end
 s = Leaf.new("aBc")
 show :warm, hot { s.swapcase }
@@ -33,7 +27,6 @@ class Leaf
   remove_method :swapcase
 end
 show :removed, hot { s.swapcase }
-# alias_method run by CRuby itself (bind_call is a C method), not RPyYARV.
 Module.instance_method(:alias_method).bind_call(Leaf, :swapcase, :upcase)
 show :redef_host, hot { s.swapcase }
 show :leaf_center, hot { |i| s.center(5 + (i & 1), "*") }
@@ -50,7 +43,6 @@ class Array
 end
 show :rotate_back, hot { a.rotate }
 
-# CRuby's own ISeq methods (<internal:numeric>) take the same path.
 show :iseq_warm, hot { |i| (i & 1).zero? }
 class Integer
   alias_method :zero_orig?, :zero?
@@ -62,7 +54,6 @@ class Integer
 end
 show :iseq_back, hot { |i| (i & 1).zero? }
 
-# Singleton methods on the receiver, after warm-up.
 t = "xyz"
 show :plain, hot { t.swapcase }
 def t.swapcase = "singleton-rpy"
@@ -72,7 +63,6 @@ show :plain2, hot { u.succ }
 Module.instance_method(:alias_method).bind_call(u.singleton_class, :succ, :upcase)
 show :singleton_host, hot { u.succ }
 
-# prepend and include after warm-up.
 class MyArr < Array; end
 m = MyArr[3, 1, 2]
 show :sort_warm, hot { m.sort }
@@ -96,17 +86,12 @@ show :compact_warm, hot { s2.compact }
 Sub2.include(Inc2)
 show :compact_included, hot { s2.compact }
 
-# A module extended into one object: its C methods reach the object only.
 e1 = Object.new
 def e1.<=>(other) = 0
 show :before_extend, hot { try { e1.between?(1, 2) }[/undefined method '[^']+'/] }
 e1.extend(Comparable)
 show :extended_cfunc, hot { e1.between?(1, 2) }
 
-# Visibility. An explicit receiver calling a private C method, directly or
-# by public_send with a literal name, is not checked here: RPyYARV's generic
-# send allows it where CRuby raises, and the direct entry keeps that
-# (host_callee.org, Visibility).
 o = Object.new
 show :fcall_ok, hot { o.send(:frozen?) }
 show :private_send, hot { o.send(:format, "%d", 7) }
@@ -117,7 +102,6 @@ show :vis_fcall, hot { v.instance_eval { swapcase } }
 String.send(:public, :swapcase)
 show :vis_public, hot { try { v.swapcase } }
 
-# method_missing, before and after the C method goes away.
 class Ghost < Array
   def method_missing(name, *args) = [:mm, name, args.size]
   def respond_to_missing?(*) = true
@@ -130,7 +114,6 @@ class Ghost
 end
 show :ghost_undef, hot { g.rotate }
 
-# Exceptions from the C method, rescued by the caller.
 def rescued
   [1].fetch(5)
 rescue IndexError => e
@@ -141,8 +124,6 @@ show :rescue_integer, hot { begin; Integer("z#{_1 & 3}"); rescue ArgumentError =
 show :rescue_coerce, hot { begin; 1.fdiv(:x); rescue TypeError => e; e.class; end }
 show :rescue_frozen, hot { begin; "a".freeze.concat("b"); rescue FrozenError => e; e.class; end }
 
-# throw through a C method: Kernel#throw itself, and a C method whose
-# callback throws.
 show :throw_direct, hot { |i| catch(:t) { throw :t, i & 7; :not } }
 class Thrower
   def ==(other) = throw(:found, other)
@@ -150,7 +131,6 @@ end
 th = [Thrower.new]
 show :throw_through, hot { |i| catch(:found) { th.include?(i); :not } }
 
-# C methods that call back into Ruby without a block.
 class Cmp
   include Comparable
   attr_reader :v
@@ -174,7 +154,6 @@ class Raiser
 end
 show :callback_raise, hot { begin; [Raiser.new].join(","); rescue ArgumentError => e; e.message; end }
 
-# Keyword arguments to C methods.
 show :kw_integer, hot { |i| Integer("z#{i & 1}", exception: false) }
 show :kw_round, hot { 2.5.round(half: :even) }
 show :kw_round_up, hot { 2.5.round(half: :up) }
@@ -185,12 +164,10 @@ show :kw_bad, hot { begin; 2.5.round(nope: 1); rescue ArgumentError => e; e.mess
 show :kw_to_hash_arg, hot { [[1, 2]].to_h }
 show :kw_many, hot { "a-b".encode("UTF-8", invalid: :replace, undef: :replace, replace: "?") }
 
-# Arity errors raised by the host for a fixed-arity C method.
 show :arity, hot { begin; 1.gcd; rescue ArgumentError => e; e.message; end }
 show :many_args, hot { [0].values_at(0, 0, 0, 0, 0) }
 show :insert, hot { [1, 2].insert(1, :a, :b, :c, :d) }
 
-# Backtraces and the frame the C method runs in.
 def bt
   Integer("bad")
 rescue ArgumentError => e
@@ -200,7 +177,6 @@ show :backtrace, hot { bt }
 def where_c = caller_locations(0, 1).first.label
 show :method_name, hot { __method__ }
 
-# TracePoint :c_call sees the direct call as a C call.
 calls = []
 tp = TracePoint.new(:c_call) { |x| calls << x.method_id if x.method_id == :swapcase }
 str = "TrAcE"
@@ -208,7 +184,6 @@ tp.enable { 10.times { str.swapcase } }
 show :tracepoint, calls.size
 show :after_trace, hot { str.swapcase }
 
-# GC and compaction while entries are cached, with classes coming and going.
 def churn(round)
   k = Class.new(Array)
   x = k[round, 2, 1]

@@ -1,9 +1,3 @@
-# super with a block written at the site. Onto a host method the block is
-# lent for the call and kept only when the host holds on to it
-# (host_entry.org). Some targets below are prelude methods (Array#each,
-# #find, #select, #all?, #map, #reject): break must end the super there too.
-
-# Yields only: the lent Proc goes back to the pool after each call.
 class Walk < Array
   def each_with_index
     sum = 0
@@ -26,8 +20,6 @@ end
 w = Walk[1, 2, 3, 4, 5]
 p w.each_with_index, w.cycle(2), w.each
 
-# Kept by the host: Hash#initialize stores the default proc, Enumerator
-# stores its generator. Many lent calls in between must not disturb them.
 class Defaults < Hash
   def initialize(tag)
     super() { |h, k| h[k] = "#{tag}:#{k}" }
@@ -47,8 +39,6 @@ p hs.map { |h| h[:a] }.last(3), hs[7][:zz], hs[7].default_proc.lambda?
 p gs.first(5).map(&:to_a)
 p gs[3].next, gs[3].next, gs[3].peek
 
-# break, next, throw, raise and ensure out of a lent block (host targets),
-# then break out of prelude targets.
 class Ctl < Array
   def detect
     super { |x| break x * 100 if x > 2; false }
@@ -92,7 +82,6 @@ c = Ctl[1, 2, 3, 4, 5]
 p c.detect, c.each_slice(2), c.cycle(3), c.partition, c.min_by, $ensured
 p c.find, c.all?
 
-# The frame of the method that supers is captured from inside the block.
 class Capture < Array
   def collect_procs
     procs = []
@@ -121,7 +110,6 @@ class Capture < Array
 end
 p Capture[1, 2, 3].collect_procs
 
-# Recursion: the block re-enters the same method, whose super lends again.
 class Tree < Array
   def total
     s = 0
@@ -136,7 +124,6 @@ end
 t = Tree[1, Tree[2, Tree[3, 4], 5], Tree[6, Tree[Tree[7]]]]
 p t.total, t.total
 
-# A nested host iterator inside a lent block, and a Fiber that suspends in it.
 class Nest < Array
   def pairs
     out = []
@@ -157,7 +144,6 @@ p f.resume, f.resume, f.resume, f.resume
 en = Nest[4, 5].to_enum(:each_entry)
 p en.next, en.next
 
-# define_method through super: the body Proc must be kept.
 class Definer < Module
   def define_method(name)
     super(name) { |*a| [name, a] }
@@ -172,7 +158,6 @@ GC.start
 200.times { w.cycle(1) }
 p UsesDefiner.new.hello(1, 2), UsesDefiner.new.bye
 
-# instance_exec through super.
 class Exec
   def instance_exec(*a)
     super(*a) { |x| [self.class, x] }
@@ -180,7 +165,6 @@ class Exec
 end
 p Exec.new.instance_exec(5)
 
-# Allocation and compaction during the lent call.
 class Churn < Array
   def each_entry
     super do |x|
@@ -193,7 +177,6 @@ end
 Churn.new(200) { |i| i }.each_entry
 p :churned
 
-# The block keeps working after the method returned, when the host kept it.
 class Keep < Hash
   def initialize
     counter = 0

@@ -1,10 +1,3 @@
-# A block invocation's arguments stay rooted until its frame is pushed
-# (call_block in interp/blocks.py). Each argument here is a fresh Range that
-# only the invocation holds, and the callee allocates before it runs: the &b
-# Proc, or the rest Array once a leading parameter is bound. Under
-# RUBY_GC_MALLOC_LIMIT (make gccheck) the churn in each body makes those
-# allocations collect.
-
 N = 20000
 R = -2**40
 

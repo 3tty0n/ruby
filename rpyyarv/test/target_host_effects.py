@@ -1,7 +1,3 @@
-"""host_effects without libruby: fake host entries against their classes.
-
-Run from rpyyarv/: PYTHONPATH=..:pypy python2 test/target_host_effects.py
-"""
 from __future__ import absolute_import, print_function
 
 import os
@@ -11,7 +7,6 @@ from rpyyarv import host_effects as he
 
 
 class FakeHost(object):
-    """A host with a collector guard and a lock flag, as boot binds them."""
 
     def __init__(self):
         self.nocollect = 0
@@ -48,7 +43,6 @@ def main():
     bind = he.make_entry_binder(host.marked_enter, host.marked_leave,
                                 host.unmarked_enter, host.unmarked_leave)
 
-    # The historical flags map onto the chain, safest by default.
     check(he.classify(True, True, None) == he.REENTRANT, 'default reenters')
     check(he.classify(False, False, None) == he.LEAF, 'gc=False is a leaf')
     check(he.classify(False, True, None) == he.MARKED, 'gc defaults marked')
@@ -57,7 +51,6 @@ def main():
     check(he.extern_flags(he.MARKED) == (False, True), 'marked flags')
     check(he.extern_flags(he.LEAF) == (False, False), 'leaf flags')
 
-    # Guards run around the call and are restored on return.
     seen = []
 
     def body_marked(x):
@@ -74,7 +67,6 @@ def main():
     check(bind(body_marked, 'g', he.LEAF, raw=True) is body_marked,
           'lock-releasing: the extern itself')
 
-    # The witness is off by default: a lying leaf goes unnoticed.
     def lying_leaf():
         he.witness.reentered()
         return 0
@@ -83,7 +75,6 @@ def main():
           'witness off: nothing counted')
 
     he.witness.enable()
-    # Honest entries.
     bind(lambda: 7, 'pure_leaf', he.LEAF)()
 
     def collects():
@@ -98,7 +89,6 @@ def main():
     bind(calls_back, 'reentrant_fn', he.REENTRANT)()
     check(he.witness.violations == 0, 'honest declarations pass')
 
-    # Wrong declarations are caught, once reported per entry.
     bind(collects, 'collecting_leaf', he.LEAF)()
     check(he.witness.violations == 1, 'leaf that collects')
     bind(lying_leaf, 'lying_leaf', he.LEAF)()
@@ -114,7 +104,6 @@ def main():
     check(he.witness.order == ['collecting_leaf', 'lying_leaf',
                                'invalidating_marked'], 'report order')
 
-    # Nested: a reentrant entry may run guest code that calls a leaf.
     def outer():
         he.witness.reentered()
         bind(lambda: 0, 'inner_leaf', he.LEAF)()

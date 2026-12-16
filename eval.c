@@ -1502,7 +1502,7 @@ rb_vm_using_module(VALUE module)
     rb_using_module(rb_vm_cref_replace_with_duplicated_cref(), module);
 }
 
-rb_cref_t *rb_vm_cref_new_toplevel(void); /* vm.c */
+rb_cref_t *rb_vm_cref_new_toplevel(void);
 
 static int
 rpyyarv_drop_symkey(VALUE key, VALUE value, VALUE unused)
@@ -1510,16 +1510,12 @@ rpyyarv_drop_symkey(VALUE key, VALUE value, VALUE unused)
     return SYMBOL_P(key) ? ST_DELETE : ST_CONTINUE;
 }
 
-/* rpyyarv keeps its own lexical scopes: the refinements a scope that saw
-   `refinements` sees after `using module`. A fresh hash, so whatever captured
-   the scope before the using (a def, a block) keeps the old one. */
 VALUE
 rb_rpyyarv_using(VALUE refinements, VALUE module)
 {
     rb_cref_t *cref = rb_vm_cref_new_toplevel();
     if (!NIL_P(refinements)) {
         VALUE ref = rb_hash_dup(refinements);
-        /* &:sym procs CRuby cached under Symbol keys (vm_cref_dup). */
         rb_hash_foreach(ref, rpyyarv_drop_symkey, Qnil);
         CREF_REFINEMENTS_SET(cref, ref);
     }
@@ -1527,7 +1523,6 @@ rb_rpyyarv_using(VALUE refinements, VALUE module)
     return CREF_REFINEMENTS(cref);
 }
 
-/* Module#refine without its yield, which rpyyarv runs itself. */
 VALUE
 rb_rpyyarv_refine(VALUE module, VALUE klass)
 {

@@ -1,7 +1,4 @@
 # Deliberately host-owned. The cold path uses a lexical refinement that
-# the caller's interpreter cannot see. RPyYARV runs `using` itself now, so
-# the super beside it keeps this whole file in CRuby (loader.py,
-# check_refinement_call): the TracePoint :call check needs a host-run tag.
 require_relative "refinements_def"
 using Doubler
 

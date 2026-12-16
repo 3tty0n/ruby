@@ -15,8 +15,6 @@ class Cref(object):
                  refinements=None):
         self.klass = klass
         self.outer = outer
-        # The W_Refinements a send written here resolves under; a pushed
-        # scope inherits its outer's (vm_cref_new0), a `using` replaces it.
         self.refinements = refinements
         # CREF_PUSHED_BY_EVAL: a def lands here, but const lookup steps over it.
         self.by_eval = by_eval
@@ -31,7 +29,6 @@ class Cref(object):
         # klass -> Cref: a re-run class body reuses the node const guards hold.
         self.inner = {}
         self.eval_inner = {}
-        # W_Refinements -> the sibling a `using` here made, for a re-run.
         self.using_inner = {}
 
 
@@ -54,7 +51,6 @@ def _push_self_cref(outer, obj):
 
 
 def _using_cref(node, refs):
-    """node's scope seeing refs: what follows a `using` in it."""
     if node is None:
         node = TOP_CREF
     if node.refinements is refs:
@@ -67,7 +63,6 @@ def _using_cref(node, refs):
 
 
 def _is_toplevel(node):
-    """The file's own scope: none pushed, or the one a toplevel using made."""
     return node is None or (node.outer is None and node.klass == 0)
 
 

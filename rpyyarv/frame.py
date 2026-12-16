@@ -38,8 +38,6 @@ class Frame(object):
     private_pragma = False
     # A bare `protected`: every def that follows is protected, not public.
     protected_pragma = False
-    # Bare __rpyyarv_block_only__ (prelude.rb): later defs answer only a send
-    # that carries a block; without one CRuby's own method answers.
     block_only_pragma = 0
 
     # Set leaving execute(); `return` to a dead frame is a LocalJumpError.
@@ -48,8 +46,6 @@ class Frame(object):
     # Generation that last marked this frame; block chains revisit frames.
     marked_gen = 0
 
-    # A handle's block reaches this frame, so the mark hook reads its fields
-    # after it returns: gcroots.pop settles them out of the jitframe first.
     captured = False
 
     # The caller's vref while this frame runs (gcroots.push).

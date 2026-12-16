@@ -50,7 +50,6 @@ def register_bmethod(w_block):
 
 
 def capture(w_block):
-    """Flag every frame _mark_block_deep will walk from w_block's handle."""
     while w_block is not None:
         f = w_block.frame
         while f is not None and not f.captured:
@@ -159,11 +158,6 @@ def pop(frame, ref):
     frame.f_backref = jit.vref_None
     jit.virtual_ref_finish(ref, frame)
     if frame.captured:
-        # A compiled run leaves vable_token on its finished jitframe, and a
-        # mark-time read walks every word of it (pypy-patches/0002): dead
-        # spills, and slots never written this run that hold old nursery
-        # words, rooted while the Proc lives. A plain access forces the
-        # fields back from the resume data and clears the token.
         frame.pc = frame.pc
 
 
@@ -171,11 +165,6 @@ def _captured(frame):
     return frame.captured
 
 
-# The last access to a frame that returns: a captured one is written back
-# in the trace (settle.py), so pop() finds no token left to force. Without
-# it, compiled code that returns from its own portal frame leaves
-# vable_token on the finished jitframe (pyjitpl store_token_in_vable), and
-# pop() forces the frame out of the resume data on every return.
 settle_returning = make_settle_returning(_captured)
 
 

@@ -744,8 +744,6 @@ rpyyarv_funcall3_id(uintptr_t recv, uintptr_t mid, int argc, uintptr_t a0,
     return funcallv_buf((VALUE)recv, (ID)mid, argc, buf, flags, state);
 }
 
-/* A send dispatch.send_target resolved to cme: the host enters the method
-   itself. RPYYARV_CALL_PUBLIC here means an explicit receiver. */
 static uintptr_t
 call_entry_buf(VALUE recv, ID mid, VALUE klass, const void *cme, int argc,
                const VALUE *buf, int flags, int *state)
@@ -775,7 +773,6 @@ rpyyarv_call_entryv(uintptr_t recv, uintptr_t mid, uintptr_t klass,
                     uintptr_t cme, int argc, const uintptr_t *argv, int flags,
                     int *state)
 {
-    /* On the machine stack, as in rpyyarv_funcallv_id. */
     VALUE buf[RPYYARV_MAX_ARGC];
     int i;
 
@@ -1435,9 +1432,6 @@ call_super_entry_body(VALUE argp)
                                   p->argv, p->kw_splat, p->proc);
 }
 
-/* rpyyarv_call_super_method with the target entry resolved (vm_eval.c
-   rb_rpyyarv_super_entry): no UnboundMethod, no bind_call lookup. Qundef with
-   *state 0 when the entry went stale; the caller then takes that path. */
 uintptr_t
 rpyyarv_call_super_entry(uintptr_t recv, uintptr_t mid, uintptr_t klass,
                          uintptr_t cme, int argc, const uintptr_t *argv,
@@ -1987,8 +1981,6 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
     return r;
 }
 
-/* A handle Proc lent to one host call: from the pool when pooled, else
-   fresh. The block self is the rebind sentinel. */
 static VALUE
 lend_handle_proc(long handle, int pooled, VALUE *owner_out)
 {
@@ -2009,8 +2001,6 @@ lend_handle_proc(long handle, int pooled, VALUE *owner_out)
     return proc;
 }
 
-/* After the lending call returns or unwinds. Unescaped, the Proc is dead
-   to Ruby: free the slot now, not at sweep, and pool the Proc. */
 static void
 settle_lent_proc(VALUE owner, VALUE proc)
 {
@@ -2035,7 +2025,7 @@ struct blockcall_args {
     int   ractor_new;
     VALUE owner;
     VALUE proc;
-    VALUE klass;          /* with cme: a resolved send entry, or 0 */
+    VALUE klass;
     const void *cme;
 };
 
@@ -2050,8 +2040,6 @@ call_with_block_body(VALUE argp)
                                             a->argv, proc, a->kw_splat);
     }
     a->proc = lend_handle_proc(a->handle, !a->ractor_new, &a->owner);
-    /* FCALL like rb_block_call. A resolved send entry skips the lookup;
-       stale, it does this same generic send with the Proc passed. */
     if (a->cme && !a->ractor_new) {
         return rb_rpyyarv_enter_entry(a->recv, a->mid, a->klass, a->cme,
                                       a->argc, a->argv, 0, a->kw_splat,
@@ -2163,7 +2151,7 @@ rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
 
 struct super_lent_args {
     struct super_entry_args e;
-    VALUE m;              /* super_method's klass slot, or nil */
+    VALUE m;
     long  handle;
     VALUE owner;
 };
@@ -2189,11 +2177,6 @@ call_super_lent_body(VALUE argp)
     return call_super_method_body((VALUE)&s);
 }
 
-/* super with a block that has no Proc yet, onto a host method: the resolved
-   entry when cme is set and still fresh, else bind_call through m. The
-   block goes as a lent handle Proc, as rpyyarv_call_with_block passes one,
-   with the same status protocol. Qundef with *state 0 when neither path
-   applies, having called nothing. */
 uintptr_t
 rpyyarv_call_super_lent(uintptr_t recv, uintptr_t mid, uintptr_t klass,
                         uintptr_t cme, uintptr_t m, int argc,
@@ -2223,8 +2206,6 @@ rpyyarv_call_super_lent(uintptr_t recv, uintptr_t mid, uintptr_t klass,
     a.owner = 0;
     r = rb_rpyyarv_protect(call_super_lent_body, (VALUE)&a, state);
     settle_lent_proc(a.owner, a.e.proc);
-    /* As rpyyarv_call_with_block: a parked break/next/raise is re-raised
-       on the RPython side. */
     absorb_unwind(state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
@@ -2403,8 +2384,6 @@ proc_new_body(VALUE handle)
     /* The ifunc marks its data (imemo.c), so the owner lives with the Proc. */
     VALUE owner = TypedData_Wrap_Struct(0, &handle_owner_type,
                                         (void *)(uintptr_t)(FIX2LONG(handle) + 1));
-    /* A Ruby value from birth: it can become a method body without passing
-       the escape hook (define_method(name, proc)). */
     FL_SET_RAW(owner, OWNER_ESCAPED);
     return rb_rpyyarv_proc_new(block_yielder, owner, sentinel_self());
 }
@@ -3029,9 +3008,6 @@ rpyyarv_str_append(uintptr_t str, uintptr_t other)
         return (uintptr_t)rb_str_cat(s, &c, 1);
     }
     if (!RB_TYPE_P(o, T_STRING)) return (uintptr_t)Qundef;
-    /* Same encoding, or a 7-bit argument onto a UTF-8, US-ASCII or binary
-       receiver: there rb_str_buf_append only copies bytes (string.c
-       str_enc_fastpath). Otherwise it negotiates an encoding and can raise. */
     if (ENCODING_GET(s) != ENCODING_GET(o)) {
         int e = ENCODING_GET(s);
         if (e != rb_utf8_encindex() && e != rb_usascii_encindex() &&
@@ -3645,13 +3621,11 @@ rpyyarv_str_match_p_fast(uintptr_t str, uintptr_t re)
            ? (uintptr_t)Qfalse : (uintptr_t)Qtrue;
 }
 
-/* ---- refinements ---- */
 
 static void
 refinement_names_of(VALUE names, VALUE iclass)
 {
     VALUE no = Qfalse;
-    /* The refinements a using stacked for one class, newest first. */
     while (iclass && RB_TYPE_P(iclass, T_ICLASS)) {
         VALUE mod = RBASIC(iclass)->klass;
         rb_ary_concat(names, rb_class_instance_methods(1, &no, mod));
@@ -3667,7 +3641,6 @@ refinement_names_i(VALUE klass, VALUE iclass, VALUE names)
     return ST_CONTINUE;
 }
 
-/* Every method name a refinement in refs defines; a superset is harmless. */
 static VALUE
 refinement_names_ary(VALUE refs)
 {
@@ -3704,8 +3677,6 @@ scoped_call_body(VALUE argp)
                                    a->argc, a->argv, a->proc, kw, fcall);
 }
 
-/* A send whose method lookup a refinement scope decides: either resolved
-   under refs here, or made from under a frame whose cref is cref. */
 uintptr_t
 rpyyarv_scoped_call(uintptr_t self, uintptr_t recv, uintptr_t mid,
                     uintptr_t refs, void *cref, int argc,
@@ -3733,8 +3704,6 @@ rpyyarv_scoped_call(uintptr_t self, uintptr_t recv, uintptr_t mid,
 
     *state = 0;
     VALUE r = rb_rpyyarv_protect(scoped_call_body, (VALUE)&a, state);
-    /* As rpyyarv_call_with_proc: a Proc's break/return names a frame
-       outside ours, so the tag is parked for the trampoline to re-issue. */
     if (*state && *state != RUBY_TAG_RAISE) {
         pending_tag = *state;
         *state = RPYYARV_PARKED_TAG;

@@ -1,6 +1,3 @@
-# Class variable reads through the resolved holder: inheritance, modules,
-# redefinition, overtaking, class << self and instance_eval scopes.
-
 class CA
   @@x = 1
   @@obj = Object.new.freeze
@@ -33,7 +30,6 @@ r << CA.sx
 r << CA.obj.frozen?
 p r
 
-# A module included after caching brings its own class variable earlier.
 module CM
   @@y = :mod
 end
@@ -51,7 +47,6 @@ rescue RuntimeError => e
 end
 p r.uniq
 
-# Overtaken: a superclass defines the variable after a subclass did.
 class OA; end
 class OB < OA
   @@z = 1
@@ -69,10 +64,7 @@ rescue RuntimeError => e
 end
 p r.uniq
 
-# (Removal after caching is not tested: CRuby 4.0.6's own inline cvar cache
-# returns a freed slot after remove_class_variable, and segfaults.)
 
-# Unshareable values in a class variable on the main Ractor.
 class UA
   @@h = {a: 1}
   def h = @@h
@@ -81,7 +73,6 @@ r = []
 200.times { r << UA.new.h[:a] }
 p r.uniq
 
-# instance_eval blocks: the lexical class, not the singleton.
 class IE
   @@v = :ie
   def go = Object.new.instance_eval { @@v }

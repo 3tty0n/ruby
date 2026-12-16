@@ -1,13 +1,3 @@
-# Send sites that see far more receiver classes than a trace should chain
-# guards for (specialization.org): one shared method, a few overrides,
-# send/public_send with a symbol, Class#new, private, protected, keywords,
-# a block, a splat, method_missing, respond_to?, the natives that read the
-# receiver's class (class, frozen?, equal?, is_a?, kind_of?, instance_of?),
-# redefinitions after the sites have climbed, and a chain move under a
-# climbed site in a hot loop. Output must match
-# ../build/ruby --disable-gems. (==, != and nil? are opt_* instructions:
-# no ladder site; they ride along.)
-
 class Base
   attr_reader :tag
 
@@ -96,8 +86,6 @@ def round(objs, callback)
   acc
 end
 
-# Natives that read the receiver's class themselves: a climbed site must
-# answer them as CRuby does.
 def natives(o, other)
   acc = o.class.name.nil? ? 1 : 2
   acc += o.frozen? ? 4 : 8
@@ -132,7 +120,6 @@ total = 0
 end
 puts total
 
-# Redefine after the sites have had time to climb: every level must see it.
 CLASSES[7].class_eval do
   def name
     "redefined"
@@ -167,9 +154,6 @@ rescue NoMethodError => e
   puts e.class
 end
 
-# A climbed site whose receiver class stays the same through a hot loop:
-# an include or extend of an existing module, made from a block CRuby
-# calls, must reach the next call (the class cell alone changes).
 def site_name(o)
   o.name
 end
