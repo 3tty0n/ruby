@@ -454,3 +454,4 @@ test: test-residency
 
 GCSCRIPTS += test/residency.rb
 GCSCRIPTS += test/leaf_builtins.rb
+GCSCRIPTS += test/host_protocol.rb

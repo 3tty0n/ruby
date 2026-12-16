@@ -116,3 +116,16 @@ functions in the generated =.rbinc= files) or the host's own interpretation of a
 RPyYARV did not load. Running a host-defined ISEQ in RPyYARV would need
 the host to hand its ISEQ to RPyYARV's loader, which the trampoline
 design does not provide.
+
+* A stale respond_to? answer
+
+The cached answer of =Kernel#respond_to?= (=owners.rtab=, read through
+the elidable =_responds=) was not dropped when =respond_to?= or
+=respond_to_missing?= was defined after an answer was cached: the base
+answered =false= for =x.respond_to?(:foo)= after =X#respond_to_missing?=
+started returning true, also when it arrived by =include= or
+=define_method= (CRuby: =true=). Defining either name now empties the
+answer table and bumps its own version cell (=respond_state=), which
+=_responds= takes as an argument. =test/host_protocol.rb= checks the
+late definitions by class body, =include=, =define_method= and a
+singleton method.

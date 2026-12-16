@@ -388,6 +388,7 @@ def invalidate_for(mid, only=0):
         invalidate_owners()
         return
     owners.skipped += 1
+    _respond_protocol_changed(mid)
     if mid in owners.res_by_mid or mid in owners.by_mid:
         forget_memos()
     _drop_resolved(owners.res, owners.res_by_mid, mid, only)
@@ -538,10 +539,30 @@ def owner_of(klass, mid):
 
 RESPONDS_UNKNOWN = -2
 RESPONDS_RECV = -1
+RESPOND_PROTOCOL = [symbols.intern('respond_to?'),
+                    symbols.intern('respond_to_missing?')]
+
+
+class _RespondState(object):
+    _immutable_fields_ = ['version?']
+
+    def __init__(self):
+        self.version = Version()
+
+
+respond_state = _RespondState()
+
+
+def _respond_protocol_changed(mid):
+    for m in RESPOND_PROTOCOL:
+        if m == mid:
+            owners.rtab = {}
+            owners.by_sym = {}
+            respond_state.version = Version()
 
 
 @elidable
-def _responds(klass, sym, version, cversion):
+def _responds(klass, sym, version, cversion, rversion):
     return owners.rtab.get((klass, sym), RESPONDS_UNKNOWN)
 
 
@@ -559,7 +580,8 @@ def _fill_responds(klass, sym):
 
 
 def responds(klass, sym):
-    got = _responds(klass, sym, registry.version, class_version(klass))
+    got = _responds(klass, sym, registry.version, class_version(klass),
+                    respond_state.version)
     if got == RESPONDS_UNKNOWN:
         got = _fill_responds(klass, sym)
     return got
