@@ -1,11 +1,6 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Artifact evaluation: the benchmark subsets of ae-smoke and ae-quick, and a
-# checker that compares a run with the paper's numbers (ae-paper.json).
-#   ae.rb filters|delegation|gcscripts LEVEL   flags for campaign.sh
-#   ae.rb check LEVEL DIR ...    DIR: a campaign log dir or a results dir
-
 require "json"
 require "tmpdir"
 require_relative "run"
@@ -14,9 +9,6 @@ require_relative "correlations"
 module AE
   AWFY = %w[bounce cd deltablue havlak json list mandelbrot nbody permute
             queens richards sieve storage towers].freeze
-  # ruby-bench by benchmarks.yml category, spread over each category's
-  # jit/yjit range. The AWFY filters json and nbody also select
-  # json_parse_float, json_parse_string, ruby-json and ruby-bench's nbody.
   RUBY_BENCH = {
     "headline" => %w[chunky-png liquid-render railsbench hexapdf shipit
                      lobsters rubocop],
@@ -29,15 +21,12 @@ module AE
     "smoke" => %w[richards deltablue keyword_args 30k_methods railsbench],
     "quick" => AWFY + RUBY_BENCH.values.flatten
   }.freeze
-  # campaign.sh's delegation benchmarks that are in the quick subset.
   DELEGATION = %w[railsbench shipit lobsters hexapdf rubocop].freeze
-  # ae-smoke's gccheck and compaction subset: GC, fibers, threads, moves.
   GCSCRIPTS = %w[test/compaction.rb test/fibercycle.rb test/fiberblock.rb
                  test/threads.rb test/threadmark.rb test/singletongc.rb
                  test/purgegc.rb test/procdup.rb test/exceptions.rb
                  test/kwargs.rb test/bighash.rb test/strops.rb
                  test/enumerators.rb test/redefcache.rb].freeze
-  # The one crash the paper reports under a stress (fixed after 1313bdb9d6).
   KNOWN_CRASHES = [%w[c-timer-compact shipit rpyyarv-jit]].freeze
   HEADLINE = %w[keyword_args 30k_methods railsbench lobsters shipit rubocop
                 hexapdf].freeze
@@ -57,7 +46,6 @@ module AE
 
   def flags(names) = names.flat_map { |n| ["--filter", n] }.join(" ")
 
-  # [id, RQ, statement, rule, tolerance]
   CLAIMS = [
     ["steps_rc", "-", "campaign steps that exited non-zero", :zero],
     ["spec_language", "RQ1", "ruby/spec language pass rate, jit", :abs, 0.005],
@@ -113,8 +101,6 @@ module AE
     ["warmup_ratio", "RQ5", "median time-to-stable jit/yjit", :overlap]
   ].freeze
 
-  # --- reading results -------------------------------------------------
-
   def read_csv(path)
     lines = File.readlines(path, chomp: true).reject(&:empty?)
     head = E::Org.split(lines[0])
@@ -123,7 +109,6 @@ module AE
 
   def num(value) = value && Float(value, exception: false)
 
-  # Campaign dirs expand to the results dirs their step logs name.
   def collect(paths)
     runs = Hash.new { |h, k| h[k] = [] }
     paths.each do |path|
@@ -159,8 +144,6 @@ module AE
   end
 
   def gm(logs) = Math.exp(logs.sum / logs.size)
-
-  # --- measured values, keyed by claim id ------------------------------
 
   def measure(runs, level)
     keep = ->(name) { !selected([name], level).empty? }
@@ -403,7 +386,6 @@ module AE
   def stress(dir, keep, m)
     return unless dir
 
-    # The paper's run was reclassified once; later runs classify themselves.
     path = %w[stress-reclassified.csv stress.csv].map { |f| File.join(dir, f) }
                                                  .find { |p| File.exist?(p) }
     rows = read_csv(path).select do |r|
@@ -429,7 +411,6 @@ module AE
     m["spec_stress_drift"] = drift.max unless drift.empty?
   end
 
-  # spec.rb's pass rate per suite, a crash or hang losing CRuby's examples.
   def spec_rates(dir)
     rows = read_csv(File.join(dir, "spec.csv"))
     cruby = rows.select { |r| r["engine"] == "cruby" }
@@ -443,8 +424,6 @@ module AE
       (ex - bad).fdiv(ex + lost)
     end
   end
-
-  # --- verdicts --------------------------------------------------------
 
   def derived(m, ref)
     if (h = m["headline_ratios"]) && (p = ref["headline_ratios"])
@@ -491,7 +470,6 @@ module AE
   def check(level, paths)
     paper = JSON.parse(File.read(PAPER))
     ref = paper.fetch("full").merge(paper.fetch(level, {}))
-    # Claims a level's subset is too small to decide are reported only.
     (ref.delete("info") || []).each { |id| ref[id] = nil }
     m = derived(measure(collect(paths), level), ref)
     tally = Hash.new(0)

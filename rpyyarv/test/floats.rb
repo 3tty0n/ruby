@@ -1,5 +1,3 @@
-# ---- Float op Float ----
-
 puts(1.5 + 2.25)
 puts(1.5 - 2.25)
 puts(1.5 * 2.25)
@@ -10,8 +8,6 @@ puts(1.5 > 2.25)
 puts(1.5 >= 1.5)
 puts(1.5 == 1.5)
 puts(1.5 != 1.5)
-
-# ---- NaN in every comparison ----
 
 nan = 0.0 / 0.0
 puts nan
@@ -33,8 +29,6 @@ puts(1 == nan)
 puts(nan + 1.0)
 puts(nan * 0.0)
 
-# ---- +0.0 / -0.0 ----
-
 pz = 0.0
 nz = -0.0
 puts(pz == nz)
@@ -50,8 +44,6 @@ puts(pz < nz)
 puts(pz <= nz)
 puts(0.0 == 0)
 puts(-0.0 == 0)
-
-# ---- Infinity ----
 
 inf = 1.0 / 0.0
 ninf = -1.0 / 0.0
@@ -69,8 +61,6 @@ puts(inf != ninf)
 puts(1.0 / inf)
 puts(-1.0 / inf)
 
-# ---- division by zero, Float against Integer ----
-
 puts(3.0 / 0)
 puts(-3.0 / 0)
 puts(0.0 / 0)
@@ -86,8 +76,6 @@ puts(7 / 2.0)
 puts(7.0 / 2)
 puts(-7 / 2)
 puts(-7 / 2.0)
-
-# ---- mixed Integer/Float, both orders, every operator ----
 
 [[3, 2.5], [-3, 2.5], [3, -2.5]].each do |i, f|
   puts(i + f)
@@ -119,8 +107,6 @@ puts(1.0 != 1)
 puts(2 == 1.9999999999999999)
 puts(0 == 0.0)
 
-# ---- doubles no flonum can hold, as operand and as result ----
-
 big = 1.0e300
 small = 1.0e-300
 puts big
@@ -139,8 +125,6 @@ puts(1.727233711018889e-77 == 1.727233711018889e-77)
 puts(2.0**-1000)
 puts(4.9e-324)
 
-# ---- Bignum mixed with Float ----
-
 bn = 2**70
 puts(bn + 1.0)
 puts(1.0 + bn)
@@ -155,8 +139,6 @@ puts(1.0 > bn)
 puts(bn == 1.0)
 puts(1.0 == bn)
 puts(bn.to_f)
-
-# ---- the fixnum extremes ----
 
 fmax = 4611686018427387903
 fmin = -4611686018427387904
@@ -173,8 +155,6 @@ puts(fmin == -4.611686018427388e18)
 puts(9007199254740993 == 9007199254740992.0)
 puts(9007199254740992.0 == 9007199254740993)
 puts(9007199254740993 < 9007199254740992.0)
-
-# ---- Math.sqrt ----
 
 puts(Math.sqrt(4.0))
 puts(Math.sqrt(2.0))
@@ -201,8 +181,6 @@ begin
 rescue TypeError => e
   puts "TypeError"
 end
-
-# ---- a loop the JIT gets to compile ----
 
 def mix(n)
   x = 0.0
@@ -246,8 +224,6 @@ def roots(n)
   s
 end
 puts roots(1000)
-
-# ---- deoptimisation: a redefined Float operator must be used ----
 
 class Float
   def +(other)

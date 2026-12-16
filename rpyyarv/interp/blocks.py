@@ -1,4 +1,3 @@
-"""Blocks, procs and their handles."""
 from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
@@ -21,33 +20,26 @@ from rpyyarv.interp.args import NO_KEYWORDS, _iseq_arity, _kw_to_positional, set
 from rpyyarv.interp.cref import _cref_of
 
 class _CallbackExit(object):
-    """State parked until control returns through the host's frames."""
 
     def __init__(self):
         self.error = None
-        self.exc = []       # exceptions already raised, still rooted
-        self.jump = None    # break or non-local return
+        self.exc = []
+        self.jump = None
 
 
 class _Blocks(object):
-    """Blocks C refers to by integer handle only: RPython's GC moves objects."""
     _immutable_fields_ = ['may_park?']
 
     def __init__(self):
-        self.table = []         # handle -> W_Block, None for a free slot
-        # handle -> the self it was handed over under, for instance_eval yields.
+        self.table = []
         self.selves = []
-        self.nfree = 0          # None slots: handles whose GC owner died
-        # Next-fit, not a free list: owners die in CRuby's sweep order, and
-        # reusing their slots in that order dirties every GC card of table.
+        self.nfree = 0
         self.cursor = 0
         self.may_park = False
         self.pending = None
         self.exit_state = _CallbackExit()
 
     def park(self):
-        # Invalidate traces relying on normal return only once. After the
-        # first exit even frequent breaks cost just a mutable pointer check.
         if not self.may_park:
             self.may_park = True
         self.pending = self.exit_state
@@ -58,7 +50,6 @@ blocks = _Blocks()
 
 
 def _alloc_handle(w_block):
-    # Slots come back only when their GC owner died, so stored blocks live.
     gcroots.capture(w_block)
     last = -1
     while True:
@@ -67,10 +58,8 @@ def _alloc_handle(w_block):
             break
         if _release_handle(h):
             last = h
-    # The sentinel, not the live receiver: a real rebind must never collide.
     here = boot.block_sentinel()
     if last >= 0:
-        # Just freed, so its cards are dirty already; no next-fit scan.
         blocks.nfree -= 1
         blocks.table[last] = w_block
         blocks.selves[last] = here
@@ -95,7 +84,6 @@ def _release_handle(h):
     if w_block is None:
         return False
     if w_block.proc_handle == h:
-        # The Proc died; a later escape must build a fresh one.
         w_block.proc_value = 0
         w_block.proc_handle = -1
     blocks.table[h] = None
@@ -106,7 +94,6 @@ def _release_handle(h):
 
 @dont_look_inside
 def _to_proc(w_block):
-    """A real Proc for an escaping block (vm_insnhelper.c:543), memoised."""
     if w_block is None:
         return value.Q_NIL
     if w_block.proc_value != 0:
@@ -119,8 +106,6 @@ def _to_proc(w_block):
 
 
 def _proc_block_of(recv):
-    """The live block a proxyable receiver stands for; the proc itself says.
-    A VALUE-keyed map could hit a stale entry once the address was recycled."""
     if value.is_immediate(recv) or \
             value.heap_type(recv) != value.T_DATA:
         return None
@@ -131,13 +116,11 @@ def _proc_block_of(recv):
 
 
 def _is_proxy_call(mid):
-    """The proxy runs the block itself for these; anything else needs a Proc."""
     return mid == CALL or mid == YIELD or mid == AREF or mid == EQQ_
 
 
 def _block_from_value(frame_block, v, refs=None):
     if (v & value.SYMBOL_MASK) == value.SYMBOL_FLAG and v != proxy.value:
-        # Seen by the trace, so a &:sym block stays virtual with its mid known.
         return block_mod.from_symbol(_name_mid(v), refs)
     return _block_from_heap_value(frame_block, v, refs)
 
@@ -147,7 +130,6 @@ def _block_from_heap_value(frame_block, v, refs):
     if v == value.Q_NIL:
         return None
     if v == proxy.value:
-        # The frame's own block, without ever having built a Proc for it.
         return frame_block
     w_own = _proc_block_of(v)
     if w_own is not None:
@@ -168,7 +150,6 @@ def _block_from_heap_value(frame_block, v, refs):
 
 
 def _blockarg(frame, top):
-    """A &arg's block; the popped slot re-roots a Proc nothing else holds."""
     refs = None
     if dispatch.refined.active:
         refs = promote(_cref_of(frame).refinements)
@@ -182,7 +163,6 @@ def _blockarg(frame, top):
 @unroll_safe
 def _block_send(frame, mid, recv_at, argc, w_block,
                 kw_names=NO_KEYWORDS, kw_splat=False, passed=None):
-    """A send onto a block RPyYARV holds: the proxy (compile.c:9564) or Proc."""
     args = [0] * argc
     i = 0
     while i < argc:
@@ -203,7 +183,6 @@ def _block_send_args(mid, w_block, args, kw_names=NO_KEYWORDS,
                           caller=caller, caller_sp=caller_sp)
     if w_block is not None and w_block.kind == block_mod.KIND_ISEQ \
             and len(args) == 0 and len(kw_names) == 0 and not kw_splat:
-        # The Proc wraps a C yielder, so these come from the ISeq it stands for.
         if mid == ARITY:
             _drop_caller(caller, caller_sp)
             return value.int2fix(_iseq_arity(w_block.w_iseq))
@@ -253,12 +232,9 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
     callee = _block_frame(w_block, b_iseq, self_val, cref, entry_override)
     bound = value.Q_NIL
     if passed is not None and b_iseq.block_start >= 0:
-        # Proc#call's block binds `&b` only; yield still takes the lep's.
         bound = _to_proc(passed)
         callee.local_set(b_iseq.block_start, bound)
         callee.block_param_set = True
-    # entry_override names a bmethod invocation: define_method's block IS the
-    # method body, so it owns its `return` and takes method-style arity.
     if w_block.is_lambda or entry_override is not None:
         pc = _bind_params(b_iseq, callee, args, False, kw_names, kw_splat,
                           bound)
@@ -349,7 +325,6 @@ def _run_lambda(w_block, b_iseq, callee, pc):
             raise
         return e.value
     finally:
-        # A later return aimed here is the orphaned LocalJumpError.
         callee.dead = True
 
 
@@ -361,13 +336,10 @@ def _run_bmethod(entry, recv, args, kw_names=NO_KEYWORDS, kw_splat=False,
     outer = w_block.frame
     cref = outer.cref
     if cref is None:
-        # The entry is not the block's lexical home: take the writer's.
         cref = _cref_of(outer)
-    # The method's own identity, not the defining frame's: super needs it.
     callee = Frame(b_iseq, recv, cref, entry)
     callee.defining_frame = outer
     callee.own_block = w_block
-    # yield in a bmethod body takes the defining frame's block, not the call's.
     callee.block = w_block.outer
     bound = value.Q_NIL
     if passed is not None and b_iseq.block_start >= 0:
@@ -381,9 +353,6 @@ def _run_bmethod(entry, recv, args, kw_names=NO_KEYWORDS, kw_splat=False,
 
 @dont_look_inside
 def _yield_in_frame(w_block, args, kw):
-    """Still inside the trampoline frame this block came from: yield to it in
-    place, so a CRuby block's rb_iter_break unwinds its own iteration.
-    Q_UNDEF when the frame moved on and the Proc copy has to serve."""
     if w_block.at_depth < 0 or w_block.at_depth != boot.nesting_depth():
         return value.Q_UNDEF
     v, state = boot.yield_values(args, kw)
@@ -396,7 +365,6 @@ def _yield_in_frame(w_block, args, kw):
 
 @dont_look_inside
 def _call_foreign_block_kw(w_block, args, kw_names, kw_splat):
-    """Keywords as the one trailing Hash RB_PASS_KEYWORDS names."""
     if w_block.kind != block_mod.KIND_PROC:
         raise UnsupportedOperation('a &:symbol block takes no keywords')
     if not kw_splat:
@@ -410,7 +378,6 @@ def _call_foreign_block_kw(w_block, args, kw_names, kw_splat):
 
 @dont_look_inside
 def _call_foreign_block(w_block, args):
-    """A foreign block: a CRuby Proc (vm_insnhelper.c:552)."""
     v = _yield_in_frame(w_block, args, False)
     if v != value.Q_UNDEF:
         return v
@@ -419,7 +386,6 @@ def _call_foreign_block(w_block, args):
 
 @unroll_safe
 def _sym_yield(w_block, args):
-    """&:sym: a public send of the block's name to the first argument."""
     if len(args) == 0:
         raise UnsupportedOperation('a &:symbol block needs a receiver')
     rest = [0] * (len(args) - 1)
@@ -432,7 +398,6 @@ def _sym_yield(w_block, args):
 
 @unroll_safe
 def _sym_send(recv, mid, args, refs=None):
-    """&:sym is a public send; one RPyYARV owns need not cross to CRuby."""
     klass = promote(value.class_of(recv))
     if refs is not None and dispatch.refined_name(mid):
         target = dispatch.refined_lookup(klass, mid, promote(refs))
@@ -442,7 +407,6 @@ def _sym_send(recv, mid, args, refs=None):
     if entry is not None and dispatch.skips_send(entry, klass, False):
         entry = None
     if entry is None:
-        # The same core fast paths a written-out send takes.
         v = value.Q_UNDEF
         if len(args) == 0:
             v = zero_arg_native(recv, klass, mid)
@@ -502,12 +466,10 @@ def _sym_send_foreign(recv, mid, args):
 
 @dont_look_inside
 def _autosplat(args):
-    """TODO: CRuby asks to_ary (vm_args.c:863); this takes a real Array."""
     v = args[0]
     if value.is_immediate(v):
         return args
     if value.is_plain_array(v):
-        # Read in place: a call per element showed up in the profile.
         n = value.ary_len(v)
         out = [0] * n
         i = 0
@@ -528,7 +490,6 @@ def _autosplat(args):
 
 @unroll_safe
 def _outer_frame(frame, level):
-    """The frame `level` up the chain; its locals are heap (shares_locals)."""
     f = frame
     i = 0
     while i < level:
@@ -566,9 +527,6 @@ def invoke_block(frame, w_ci):
                       caller=frame, caller_sp=at)
 
 
-# Bottom import: breaks the cycle. By the time a sibling's
-# own bottom import asks this module for a name, everything
-# above is already bound.
 from rpyyarv.interp.builtins import proxy
 from rpyyarv.interp.sends import (_kw_splat_hash, _name_mid, _native_binop,
                                   _refined_call_now,

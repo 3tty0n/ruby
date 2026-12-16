@@ -1,4 +1,3 @@
-# Make native gem extensions use this uninstalled Ruby build.
 require 'rbconfig'
 
 root = File.expand_path('../..', __dir__)

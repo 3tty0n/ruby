@@ -1,5 +1,3 @@
-# ---- every position of an embedded and of a heap array ----
-
 def fill(a)
   i = 0
   while i < a.size
@@ -22,8 +20,6 @@ puts heap[0]
 puts heap[99]
 puts heap.size
 
-# ---- growth past the end still goes to rb_ary_store ----
-
 g = [1, 2, 3]
 i = 0
 while i < 200
@@ -35,8 +31,6 @@ puts g.inspect
 g[6] = :far
 puts g.inspect
 puts g.size
-
-# ---- negative indices, in range and out ----
 
 n = [10, 20, 30, 40]
 i = 0
@@ -55,8 +49,6 @@ rescue IndexError => e
 end
 puts n.inspect
 
-# ---- a frozen array after the fast path is warm ----
-
 fz = [1, 2, 3]
 i = 0
 while i < 200
@@ -71,8 +63,6 @@ rescue FrozenError
   puts 'FrozenError'
 end
 puts fz.inspect
-
-# ---- a shared array: the other view must not see the write ----
 
 def poke(a, v)
   i = 0
@@ -112,8 +102,6 @@ puts poke(rest, 'spl')
 puts splat[1]
 puts rest[0]
 
-# ---- immediates and heap values through the same store ----
-
 mix = [nil, nil, nil, nil]
 i = 0
 while i < 200
@@ -132,8 +120,6 @@ mix[1] = true
 mix[2] = 1.5
 mix[3] = 2**70
 puts mix.inspect
-
-# ---- a receiver that is not a plain Array ----
 
 class MyAry < Array
 end
@@ -173,8 +159,6 @@ s = +'abc'
 s[0] = 'Z'
 puts s
 
-# ---- an old array repeatedly given fresh young objects ----
-
 old = Array.new(8, nil)
 GC.start
 GC.start
@@ -211,8 +195,6 @@ puts bigold[0].inspect
 puts bigold[63].inspect
 puts bigold.map { |p| p[0] }.reduce(:+)
 
-# opt_aset falls through to a two-argument host send for String.
-# Preserve both the expression value and the exception on the slow path.
 text = "123".dup
 replacement = "x"
 i = 0

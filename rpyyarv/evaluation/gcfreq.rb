@@ -3,16 +3,12 @@
 require "open3"
 require "tmpdir"
 
-# Host collections each gccheck script actually gets per malloc limit and
-# engine, read from GC.stat at exit; rpyyarv's root walks need its coverage
-# report, so both rpyyarv engines run with RPYYARV_COVERAGE=1 here.
 module GcFreq
   FIELDS = %w[gc_count major_gc_count minor_gc_count gc_time_ms
               malloc_limit_at_exit].freeze
 
   module_function
 
-  # EVAL_GCFREQ_EVERY=N keeps every Nth script (ae-quick).
   def scripts(root)
     out, status = Open3.capture2("make", "-s", "gcscripts", chdir: root)
     every = Integer(ENV.fetch("EVAL_GCFREQ_EVERY", "1"))
@@ -25,7 +21,6 @@ module GcFreq
       "rpyyarv-jit" => [File.join(root, "rpyyarv-jit")] }
   end
 
-  # limit nil is the host default, the baseline every multiplier divides by.
   def collect(root, build, env, limits, timeout: 60)
     prelude = File.join(__dir__, "gcstat_prelude.rb")
     Dir.mktmpdir("gcfreq") do |tmp|
@@ -53,7 +48,6 @@ module GcFreq
     end
   end
 
-  # Per limit and engine: the collection-count multiplier over the default.
   def summarize(rows)
     base = rows.select { |r| r["malloc_limit"] == "default" }
                .to_h { |r| [[r["script"], r["engine"]], r["gc_count"]] }

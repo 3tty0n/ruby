@@ -1,5 +1,3 @@
-# Prelude collection methods and the dispatch paths they lean on.
-
 p [1, 2, 3].inject(:+)
 p [1, 2, 3].inject(10) { |a, v| a + v }
 p [1, 2, 3].inject(2, :*)

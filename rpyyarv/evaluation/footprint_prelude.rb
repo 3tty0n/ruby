@@ -1,11 +1,6 @@
-# -r'd by evaluation/footprint.rb.  At exit, after the benchmark's own
-# at_exit hooks: the host's view of its heap, then a vmmap of this process,
-# both under $FOOTPRINT_OUT; with $FOOTPRINT_DUMP, a full GC and a heap dump;
-# with MallocStackLogging, live allocations by allocating function.
 require "objspace"
 footprint_pid = Process.pid
 at_exit do
-  # A forked worker runs this hook too; only the measured process reports.
   next unless Process.pid == footprint_pid
 
   out = ENV.fetch("FOOTPRINT_OUT")
@@ -28,7 +23,6 @@ at_exit do
     "yjit_alloc_size" => yjit[:yjit_alloc_size],
   }
   File.write("#{out}.stats", stats.map { |k, v| "#{k} #{v.to_i}\n" }.join)
-  # Orphaned, so vmmap's own RSS never joins this process's rusage maxrss.
   system("sh", "-c", "(vmmap -wide #{Process.pid} > '#{out}.tmp' " \
          "2>/dev/null; mv '#{out}.tmp' '#{out}.vmmap') &")
   sleep 0.1 until File.exist?("#{out}.vmmap")

@@ -1,5 +1,3 @@
-"""ctypes check of the same boot_shim.c that boot.py drives through rffi."""
-
 from __future__ import print_function
 
 import ctypes
@@ -80,7 +78,6 @@ def kind_of(lib, v):
 
 
 def check_layout(lib, ary, what):
-    """The table bootiseq.py trusts, against a real iseq."""
     n = lib.rpyyarv_ary_len(ary)
     assert n == to_a_layout.LENGTH, \
         "%s: to_a has %d elements, expected %d" % (what, n, to_a_layout.LENGTH)
@@ -105,7 +102,6 @@ def insns_of(lib, ary):
 
 
 def params_of(lib, call0, ary):
-    """(lead_num, extra keys) exactly as bootiseq._extra_params computes it."""
     params = lib.rpyyarv_ary_entry(ary, to_a_layout.I_PARAMS)
     lead = lib.rpyyarv_hash_aref(params, b"lead_num")
     keys = call0(params, "keys")
@@ -130,14 +126,12 @@ def dumped_params(path):
 
 
 def check_frontend_helpers(lib, call0, ary, script):
-    """The shim calls bootiseq.py makes, exercised without RPython."""
     check_layout(lib, ary, "<main>")
 
     misc = lib.rpyyarv_ary_entry(ary, to_a_layout.I_MISC)
     assert lib.rpyyarv_num2long(
         lib.rpyyarv_hash_aref(misc, b"stack_max")) > 0, "misc[:stack_max]"
     assert lib.rpyyarv_is_nil(lib.rpyyarv_hash_aref(misc, b"nope"))
-    # ruby_options yields ISEQ_TYPE_MAIN where compile_file yields :top
     assert sym(lib, lib.rpyyarv_ary_entry(ary, to_a_layout.I_TYPE)) \
         in ("top", "main")
 
@@ -166,7 +160,6 @@ def check_frontend_helpers(lib, call0, ary, script):
     else:
         raise AssertionError("check_layout accepted a non-iseq array")
 
-    # Both front ends must judge simple-params the same way.
     dump = os.path.splitext(script)[0] + ".iseq"
     if os.path.exists(dump):
         booted = [params_of(lib, call0, ary), params_of(lib, call0, nested)]
@@ -177,7 +170,6 @@ def check_frontend_helpers(lib, call0, ary, script):
 
 
 def check_host_leaves(lib):
-    """Distinguish a guarded hit from a correct but fully delegated call."""
     def evaluate(source):
         state = ctypes.c_int(0)
         v = lib.rb_eval_string_protect(source, ctypes.byref(state))

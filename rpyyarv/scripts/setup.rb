@@ -15,7 +15,6 @@ unless File.executable?(RUBY)
   exit 1
 end
 
-# Same uninstalled load path setup-gems and bench.rb use for $(BUILD)/ruby.
 def uninstalled_rubylib
   arch = Dir.glob(File.join(BUILD, ".ext", "*"))
              .find { |d| File.directory?(d) && File.basename(d) != "common" }

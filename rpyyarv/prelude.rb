@@ -1,6 +1,3 @@
-# Hot iterators as Ruby, so their back edge is one the JIT can trace rather than a CRuby rb_block_call it cannot see into.
-# Each keeps CRuby's no-block arm: without it `[1,2].each` yields instead of answering an Enumerator.
-
 class Integer
   def times
     return to_enum(:times) unless block_given?
@@ -22,7 +19,6 @@ class Integer
     self
   end
 
-  # Two positional arguments only; every other form fails loudly in the caller.
   def step(limit, step)
     return to_enum(:step, limit, step) unless block_given?
     i = self
@@ -62,7 +58,6 @@ class Array
     self
   end
 
-  # Like rb_ary_reverse_each, shorten the remaining prefix after a shrink.
   def reverse_each
     return to_enum(:reverse_each) { __rpyyarv_array_length__ } unless block_given?
     i = __rpyyarv_array_length__
@@ -75,8 +70,6 @@ class Array
     self
   end
 
-  # Keep the comparison block on trace. Numeric results search for an
-  # exact match, boolean results search for the first satisfied index.
   def bsearch_index
     return to_enum(:bsearch_index) unless block_given?
     low = 0
@@ -114,8 +107,6 @@ class Array
     self
   end
 
-  # Not an iterator: the funcallv it replaces kept so_matrix's innermost each
-  # from tracing.
   def at(i)
     self[i]
   end
@@ -144,7 +135,6 @@ class Array
   end
   alias_method :filter, :select
 
-  # The block arm only; liquid's scope walk calls it per variable lookup.
   def find_index(*args)
     if args.length == 0
       return to_enum(:find_index) unless block_given?
@@ -169,14 +159,11 @@ class Array
 end
 
 class Integer
-  # `& 1` folds to one masked compare in a trace; the C even? was a full send.
   def even? = self & 1 == 0
   def odd? = self & 1 == 1
 end
 
 module Enumerable
-  # Covers every enumerable whose #each is native (Hash, and rubykon's Board);
-  # Array#inject also lands here, since CRuby defines inject on Enumerable only.
   def inject(*args)
     init_given = false
     init = nil
@@ -314,13 +301,10 @@ class Array
 end
 
 class Hash
-  # These walk a flat [k0, v0, ...] snapshot, one C call for the whole hash,
-  # so mutation during iteration is not the error CRuby raises.
   def each
     return to_enum(:each) unless block_given?
     ps = __rpyyarv_hash_pairs__(self)
     i = 0
-    # rb_block_pair_yield_optimizable: |k, v| takes the pair unpacked.
     if __rpyyarv_pair_yield__
       while i < ps.length
         yield ps[i], ps[i + 1]
@@ -369,7 +353,6 @@ class Hash
       o = Hash.try_convert(o) unless o.is_a?(Hash)
       if o.nil?
         d = others[i]
-        # rb_to_hash_type names nil/true/false themselves, others by class.
         n = d.nil? || d == true || d == false ? d.inspect : d.class.to_s
         raise TypeError, "no implicit conversion of #{n} into Hash"
       end
@@ -391,8 +374,6 @@ class Hash
   end
   alias_method :update, :merge!
 
-  # fetch never consults the default; key? then [] only touches stored pairs.
-  # An optional, not *args: a rest Array per call is what the C one avoids.
   def fetch(k, default = (no_default = true; nil))
     return self[k] if key?(k)
     return yield(k) if block_given?
@@ -406,8 +387,6 @@ class Range
     return to_enum(:each) unless block_given?
     i = self.begin
     hi = self.end
-    # An Integer start steps by +1 whatever the end is: nil means endless and
-    # a Float only bounds it. Materialising would hang on both (range.c).
     if i.is_a?(Integer)
       if hi.nil?
         while true
@@ -428,7 +407,6 @@ class Range
       end
       return self
     end
-    # A String start needs succ, so CRuby's own to_a walks it.
     a = self.to_a
     j = 0
     while j < a.length
@@ -739,8 +717,6 @@ module Kernel
     self
   end
 
-  # splay!'s tree descent is a `loop do`, whose every iteration would otherwise
-  # cross into rb_block_call and back through the ifunc bridge.
   def loop
     return to_enum(:loop) unless block_given?
     begin
@@ -753,15 +729,7 @@ module Kernel
   end
 end
 
-# CRuby's own caller/caller_locations see no Ruby frames, since RPyYARV runs
-# them without pushing a CRuby control frame: they answer [] or nil, and a
-# `caller_locations(1, 1).first` (ActiveSupport does this per delegated method)
-# raises. These read RPyYARV's own frame chain instead.
 module RPyYARV
-  # A Struct, not a class of its own: prelude methods get no CRuby trampoline
-  # (enable_trampolines runs after this file), so an `initialize` defined here
-  # would be invisible to the Class#new that CRuby runs. Nothing here is a real
-  # Thread::Backtrace::Location; only #path and #lineno are widely read.
   Location = Struct.new(:path, :lineno, :label)
 
   class Location
@@ -770,8 +738,6 @@ module RPyYARV
     def to_s = "#{path}:#{lineno}:in '#{label}'"
   end
 
-  # Every frame, innermost first. The primitive already drops this file's own
-  # frames, so index 0 is the caller of Kernel#caller_locations below.
   def self.locations
     raw = __rpyyarv_backtrace__
     out = []
@@ -783,9 +749,6 @@ module RPyYARV
     out
   end
 
-  # RPYYARV_COVERAGE=1 only; else raises NoMethodError. [live handles,
-  # handle-table length, dead-handle queue length, live fiber states,
-  # RPython heap bytes].
   def self.r1_stats
     __rpyyarv_r1_stats__
   end
@@ -802,7 +765,6 @@ module Kernel
       start = start.begin
     end
     all = RPyYARV.locations
-    # nil only once start walks off the stack, as rb_f_caller_locations answers it.
     return nil if start > all.length
     out = all[start..]
     length ? out[0, length] : out

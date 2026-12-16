@@ -1,5 +1,3 @@
-# Keep the default chilled string mode. Inspect the optimized loop with
-# PYPYLOG=jit-log-opt:/tmp/reads.log and compare the two translation modes.
 i = 0
 total = 0
 while i < 300000

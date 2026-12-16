@@ -1,5 +1,3 @@
-"""RPython translation entry point: embedded CRuby compiles, RPyYARV runs."""
-
 import os
 
 from rpyyarv import boot
@@ -23,7 +21,6 @@ from rpyyarv.error import RPyYarvError, RubyException
 from rpyyarv.rlib import StackOverflow, check_stack_overflow, set_stack_length
 from rpython.rlib import rgil
 
-# libruby shares the 8 MB main stack and checks itself, so take half.
 STACK_LIMIT = 4 * 1024 * 1024
 
 
@@ -105,7 +102,6 @@ def _entry_point(argv):
     debug.configure_coverage()
     if os.environ.get('RPYYARV_FAST_PATHS') == '0':
         helpers.disable_fast_paths()
-    # Ablations: drop back to killing every trace instead of the named ones.
     if os.environ.get('RPYYARV_METHOD_INVALIDATION') == 'global':
         dispatch.invalidation_scope.method_global = True
     if os.environ.get('RPYYARV_CLASS_INVALIDATION') == 'global':
@@ -132,7 +128,6 @@ def _entry_point(argv):
         return 1
     interp.install()
 
-    # RPYYARV_GC_NO_HOOK leaves the escaped VALUEs unreachable on purpose.
     if os.environ.get('RPYYARV_GC_NO_HOOK') != '1':
         gcroots.install()
         fibers.install()
@@ -146,7 +141,6 @@ def _entry_point(argv):
             rubycall.stress.countdown = int(every)
     elif gc_stress == 'purge':
         rubycall.stress.purge = True
-    # Names the root set a swept slot came from, instead of crashing on it.
     if os.environ.get('RPYYARV_MARK_TAG') == '1':
         gcroots.tags.on = True
 
@@ -156,7 +150,6 @@ def _entry_point(argv):
         program = bootiseq.load(iseqw)
         result = loader.load(program)
         if len(result.reasons) > 0:
-            # No per-method split: one unsupported iseq sends the file to CRuby.
             debug.record_file(program.path, result.total, result.supported,
                               result.reasons[0])
             debug.note('running under CRuby instead: %d unsupported iseq(s), '
@@ -169,7 +162,6 @@ def _entry_point(argv):
         interp.run(result.w_iseq)
         debug.report()
     except RubyException, e:
-        # Nothing rescued it: CRuby prints it and picks the exit status.
         return boot.cleanup_with_error(e.value)
     except RPyYarvError, e:
         print '[rpyyarv] %s' % e.msg
@@ -192,7 +184,6 @@ take_options = True
 def target(driver, args):
     translation.configure(driver.config, args)
     driver.exe_name = 'rpyyarv'
-    # The shadowstack copy a fiber switch saves is generated only under this.
     driver.config.translation.continuation = True
     driver.config.translation.thread = True
     return entry_point, None

@@ -1,12 +1,7 @@
-# Each rpyyarv cache that holds a raw VALUE, filled, compacted, re-read.
-# ONLY=phase runs one phase, so a crash names it; COMPACT_MODE picks how.
 require 'objspace'
 N = (ENV['COMPACT_N'] || 2000).to_i
-# compact: GC.compact; verify: also doubles the heap; empty: moves all.
-# A global, not a constant: a stale const cache would corrupt the driver.
 $mode = ENV['COMPACT_MODE'] || 'compact'
 
-# Padding first, so what follows lives in pages compaction empties.
 $pad = Array.new(300_000) { |i| i.even? ? Object.new : "p#{i}" }
 
 def addr(o) = ObjectSpace.dump(o)[/"address":"(\w+)"/, 1]
@@ -19,11 +14,9 @@ def compact!
     toward = $mode == 'empty' ? :empty : nil
     GC.verify_compaction_references(expand_heap: true, toward: toward)
   end
-  # Refill freed slots, so a stale address reads as some other object.
   $junk = Array.new(50_000) { |i| i.even? ? [i] : "junk#{i}" }
 end
 
-# ConstEntry / SiteEntry values: constants naming movable heap objects.
 STR = "const-" * 3
 ARY = [1, 2, [3, 4], "five"]
 HSH = { "k" => "v", k2: [9] }
@@ -44,7 +37,6 @@ def read_consts
    Outer::INNER, Object.const_get(:HSH)]
 end
 
-# owners.rtab / by_sym: dynamic Symbols as respond_to?/send names.
 class Dyn
   20.times { |i| define_method(:"dyn_m#{i}") { i } }
   def method_missing(name, *)
@@ -67,7 +59,6 @@ def dyn_syms
   s
 end
 
-# enc_cache: Encoding objects cached by name.
 def encs
   s = 0
   N.times do
@@ -78,7 +69,6 @@ def encs
   [s, Encoding.find("UTF-8").name, euc.encoding.name]
 end
 
-# Classes made at run time: Struct, Class.new, singleton classes.
 Pt = Struct.new(:x, :y) { def sum = x + y }
 def made_classes
   s = 0
@@ -92,7 +82,6 @@ def made_classes
   s
 end
 
-# Trampolines: C code calling back into rpyyarv methods, and method_missing.
 class Tramp
   def foo = 3
   def <=>(o) = 0
@@ -111,7 +100,6 @@ def trampolines
   s
 end
 
-# registry.supers beyond MAX_ANCESTORS (64): a 70-deep chain.
 Root = Class.new { def root_m = 11 }
 $chain = Root
 70.times { |i| $chain = Class.new($chain) { define_method(:"l#{i}") { i } } }
@@ -123,7 +111,6 @@ def deep
   [s, Leaf.ancestors.size]
 end
 
-# Globals, not constants: the driver must not read through a const cache.
 $phases = %i[read_consts dyn_syms encs made_classes trampolines deep]
 $phases &= [ENV['ONLY'].to_sym] if ENV['ONLY']
 $names = %w[STR ARY HSH OBJ Base KLASS INNER Dyn Pt Tramp Root Leaf UTF_8]

@@ -1,4 +1,3 @@
-"""Constant caches: opt_getconstant_path sites and Module#const_get."""
 from __future__ import absolute_import
 
 from rpyyarv import boot
@@ -10,10 +9,6 @@ from rpyyarv.dispatch.core import Version
 
 
 class CachedValue(object):
-    """A box, not the VALUE: Qfalse is 0, so none is free for "not cached".
-    Marked (and so pinned) by the root walk until an invalidation retires
-    it: the host marks constant values movable, so a cached or trace-folded
-    copy would go stale under compaction."""
     _immutable_fields_ = ['value']
 
     def __init__(self, v):
@@ -26,7 +21,6 @@ class ConstEntry(CachedValue):
 
 
 class SiteEntry(CachedValue):
-    """What one opt_getconstant_path site resolved, and its cbase."""
     _immutable_fields_ = ['base']
 
     def __init__(self, base, v):
@@ -34,14 +28,11 @@ class SiteEntry(CachedValue):
         self.base = base
 
 
-# A second cbase parks the site here: no cbase is 0, so the guard never hits.
 SITE_POLY = SiteEntry(0, 0)
 SITE_POLY.live = False
 
 
 class ConstSite(object):
-    """One inline cache slot per opt_getconstant_path operand; it is green."""
-    # Quasi-immutable: a refill drops the traces that folded this site alone.
     _immutable_fields_ = ['entry?']
 
     def __init__(self):
@@ -50,15 +41,13 @@ class ConstSite(object):
 
 class _Consts(object):
     def __init__(self):
-        self.tab = {}       # (cbase VALUE, mid) -> ConstEntry
-        # The same, for a cbase's own table alone; Qundef records a miss.
+        self.tab = {}
         self.attab = {}
-        # Qualified A::B: rb_public_const_get_from, so Object is not a hit.
         self.ftab = {}
-        self.rooted = {}    # cbase VALUEs already handed to gcroots
-        self.by_name = {}   # mid -> the ConstSites whose path names it
-        self.entries = []   # every entry above, for the root walk
-        self.dead = 0       # entries dropped since the list was last pruned
+        self.rooted = {}
+        self.by_name = {}
+        self.entries = []
+        self.dead = 0
 
 
 consts = _Consts()
@@ -72,7 +61,6 @@ def _retire(entry):
 
 
 def _prune_entries():
-    """Once half the list is dead, rebuild it outside any mark walk."""
     if consts.dead * 2 < len(consts.entries):
         return
     live = []
@@ -85,9 +73,6 @@ def _prune_entries():
     consts.dead = 0
 
 
-# One quasi-immutable per bucket of constant names, so a const_set of one
-# name drops only the traces that folded a name in its bucket.
-# ponytail: buckets, not one cell per name; widen if collisions show up.
 CONST_BUCKETS = 1024
 
 
@@ -109,7 +94,6 @@ const_names = _ConstNames()
 
 
 def const_name_version(mid):
-    """The version a lookup of mid depends on; folds, mid being green."""
     return const_names.cells[mid & (CONST_BUCKETS - 1)].version
 
 
@@ -128,7 +112,6 @@ def new_const_site(path):
 
 
 class _Invalidations(object):
-    """Named constant invalidations, and the ones no cache of ours held."""
 
     def __init__(self):
         self.count = 0
@@ -139,8 +122,6 @@ const_invalidations = _Invalidations()
 
 
 class _ConstScope(object):
-    """Ablation switch: fall back to invalidating every constant name."""
-    # Quasi-immutable: startup writes it once, so the read folds away.
     _immutable_fields_ = ['global_?']
 
     def __init__(self):
@@ -151,7 +132,6 @@ const_invalidation_scope = _ConstScope()
 
 
 def _invalidate_all_consts():
-    """The behaviour before names were tracked: one write kills every trace."""
     i = 0
     while i < len(consts.entries):
         _retire(consts.entries[i])
@@ -186,14 +166,12 @@ def _drop_named(tab, mid):
 
 
 def invalidate_consts(rid):
-    """CRuby's rb_clear_constant_cache_for_id, via the shim's const hook."""
     host_effects.witness.invalidated()
     if const_invalidation_scope.global_:
         _invalidate_all_consts()
         return
     mid = rubycall.mid_of_rid(boot.as_signed(rid))
     if mid == rubycall.NO_MID:
-        # A name no lookup of ours ever interned: nothing caches it.
         const_invalidations.skipped += 1
         return
     _drop_named(consts.tab, mid)
@@ -203,7 +181,6 @@ def invalidate_consts(rid):
     if sites is not None:
         i = 0
         while i < len(sites):
-            # Guarded: a same-value write still kills every folding trace.
             if sites[i].entry is not None:
                 _retire(sites[i].entry)
                 sites[i].entry = None
@@ -214,7 +191,6 @@ def invalidate_consts(rid):
 
 
 def const_site(site):
-    """A quasi-immutable read; site is green, so the entry folds."""
     return site.entry
 
 
@@ -232,7 +208,6 @@ def const_site_fill(site, base, v):
 
 def root_base(v):
     if v not in consts.rooted:
-        # Kept alive: a recycled class VALUE would otherwise read as a hit.
         consts.rooted[v] = None
         gcroots.register_class(v)
 
@@ -249,7 +224,6 @@ def _drop_base(tab, base):
 
 
 def forget_const_base(base):
-    """A dead singleton cbase: a new class at its address must not hit."""
     if base not in consts.rooted:
         return
     del consts.rooted[base]
@@ -283,7 +257,6 @@ def _const_from_cached(klass, mid, version):
 
 
 def const_get_from(klass, mid):
-    """A::B: CRuby stops at Object, so a toplevel name is not found here."""
     entry = _const_from_cached(klass, mid, const_name_version(mid))
     if entry is None:
         entry = _const_from_fill(klass, mid)
@@ -308,14 +281,12 @@ def _const_at_cached(klass, mid, version):
 
 
 def const_at(klass, mid):
-    """rb_const_lookup: klass's own table, Qundef when it holds nothing."""
     entry = _const_at_cached(klass, mid, const_name_version(mid))
     if entry is None:
         entry = _const_at_fill(klass, mid)
     return entry.value
 
 
-# Filling never bumps the version: only rb_clear_constant_cache invalidates.
 @dont_look_inside
 def _const_at_fill(klass, mid):
     entry = consts.attab.get((klass, mid), None)

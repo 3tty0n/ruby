@@ -1,5 +1,3 @@
-# Proc#parameters / Method#parameters: CRuby sees an RPyYARV def as a cfunc,
-# so the answer has to come from the ISeq's own parameter table.
 def take(&blk) = blk
 puts take { |a, b, c| }.parameters.inspect
 puts take { |a| }.parameters.inspect
@@ -23,8 +21,6 @@ puts method(:m2).parameters.inspect
 puts method(:m3).parameters.inspect
 puts method(:m4).parameters.inspect
 
-# A define_method block with only leading required parameters is ours; one
-# with optionals or keywords stays CRuby's bmethod, which reports [[:rest]].
 class C
   def self.cm(x, y = 1); end
   def im(p1, *rest, kw:); end
@@ -35,6 +31,5 @@ puts C.instance_method(:im).parameters.inspect
 puts C.new.method(:im).parameters.inspect
 puts C.instance_method(:dm).parameters.inspect
 
-# A C method still answers the way CRuby does.
 puts [].method(:push).parameters.inspect
 puts 1.method(:+).parameters.inspect

@@ -1,5 +1,3 @@
-"""Join insns.py's facts with yarv_map.py's decisions, indexed by opcode."""
-
 from rpyyarv import insns
 from rpyyarv import yarv_map
 

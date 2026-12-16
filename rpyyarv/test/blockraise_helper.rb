@@ -1,5 +1,3 @@
-# Required by blockraise.rb. The class variable is past RPyYARV's loader, so
-# CRuby runs this file and its rescue/ensure sit between a block and its caller.
 class BlockRaiseMarker
   @@tag = "cruby"
 

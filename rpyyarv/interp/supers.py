@@ -1,4 +1,3 @@
-"""The super path."""
 from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
@@ -30,7 +29,6 @@ def _super_to_cruby(frame, klass, owner, mid, recv_at, argc, kw_splat,
 @unroll_safe
 def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
                          kw_names=NO_KEYWORDS, w_block=None):
-    """super onto a CRuby-owned method: the one after owner on klass's chain."""
     recv = frame.slots[recv_at]
     if w_block is None and not kw_splat and len(kw_names) == 0 \
             and len(args) <= 2 and not helpers.bops.disabled:
@@ -42,7 +40,6 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
             if v != value.Q_UNDEF:
                 _drop(frame, recv_at)
                 return v
-    # First: resolving allocates, and args are still covered by the frame.
     target = dispatch.super_callee(klass, owner, mid)
     m = dispatch.super_method(klass, owner, mid)
     if target is None and debug.coverage.enabled:
@@ -52,7 +49,6 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
         args = _kw_to_positional(args, kw_names)
     _drop(frame, recv_at)
     kw = kw_splat or len(kw_names) > 0
-    # blk: the frame's own for a bare super, the written one otherwise.
     if w_block is not None and w_block.proc_value == 0 and mid != NEW:
         try:
             ret = rubycall.call_super_lent(target, m, recv, mid, args, kw,
@@ -77,22 +73,18 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
 
 
 def _ruby2_keywords(frame, recv, recv_at):
-    """Module#ruby2_keywords on a registry method: mark its ISeq."""
     mid = _name_mid(frame.slots[recv_at + 1])
     if mid == rubycall.NO_MID:
         return value.Q_UNDEF
     entry = dispatch.lookup_owned(recv, mid)
     if entry is None:
-        # A CRuby-owned method: its own Module#ruby2_keywords handles it.
         return value.Q_UNDEF
     if entry.kind == dispatch.KIND_ISEQ:
         w = entry.w_iseq
     elif entry.kind == dispatch.KIND_BMETHOD:
-        # define_method's block is our ISeq too, though CRuby sees an ifunc.
         w = entry.w_block.w_iseq
     else:
         return value.Q_UNDEF
-    # CRuby only marks a *rest method without keyword parameters; else warns.
     if w.rest_start < 0 or len(w.kw_table) > 0 or w.kwrest >= 0:
         return value.Q_UNDEF
     w.r2k = True
@@ -103,7 +95,6 @@ def _ruby2_keywords(frame, recv, recv_at):
 @unroll_safe
 def _super_missing_args(frame, mid, recv_at, args, kw_splat, kw_names,
                         w_block):
-    """A super with no superclass method reaches method_missing (vm_eval.c)."""
     recv = frame.slots[recv_at]
     debug.count_decline('super to method_missing', mid, recv)
     if len(kw_names) > 0:
@@ -134,20 +125,17 @@ def invoke_super_block(frame, w_ci, w_block):
 
 @unroll_safe
 def invoke_super(frame, w_ci, w_block=None, has_block=False):
-    """A send's lookup, resumed above the running method's owner."""
     entry = promote(frame.entry)
     if entry is None:
         raise UnsupportedOperation(
             "super outside a method body is not supported (in '%s', %s)"
             % (frame.w_iseq.name, frame.w_iseq.path))
     if w_ci.blockarg:
-        # Read before pop, so frame marks it across the alloc (vm_args.c:1119).
         top = frame.sp - 1
         if top < 0:
             raise UnsupportedOperation(
                 "super passes a &block the stack does not hold")
         w_block = _blockarg(frame, top)
-        # super(&nil) suppresses forwarding; only a bare super inherits.
         has_block = True
     blk = w_block if has_block else frame.block
     argc = w_ci.argc
@@ -166,7 +154,6 @@ def invoke_super(frame, w_ci, w_block=None, has_block=False):
     rubycall.gc_stress_point()
     recv = frame.slots[recv_at]
     klass = promote(value.class_of(recv))
-    # CRuby is asked: the chain above owner may hold iclasses we lack.
     owner = dispatch.super_owner(klass, entry.owner, entry.mid)
     target = None
     if owner != value.Q_NIL:
@@ -175,7 +162,6 @@ def invoke_super(frame, w_ci, w_block=None, has_block=False):
                                                       blk is not None):
             target = None
     if target is None and owner == value.Q_NIL:
-        # vm_call_method_missing: a missing super falls back to it.
         kw_splat = w_ci.kw_splat
         if w_ci.splat:
             trailing = 1 if kw_splat else len(w_ci.kw_names)
@@ -210,9 +196,6 @@ def invoke_super(frame, w_ci, w_block=None, has_block=False):
                   entry.mid, blk, w_ci.kw_names, w_ci.kw_splat)
 
 
-# Bottom import: breaks the cycle. By the time a sibling's
-# own bottom import asks this module for a name, everything
-# above is already bound.
 from rpyyarv.interp.sends import _attr_send, _enter, _kw_splat_hash, _name_mid, _splat_args, _splat_kw
 from rpyyarv.interp.blocks import _alloc_handle, _blockarg, _to_proc
 from rpyyarv.interp.callbacks import _check_block_error

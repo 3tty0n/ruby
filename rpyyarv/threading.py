@@ -1,5 +1,3 @@
-"""Lazy promotion to serialized RPython state for CRuby Ractors."""
-
 from rpython.rlib import rgil, rthread
 
 from rpyyarv.rlib import (dont_look_inside, unchecked_stack_start,
@@ -18,8 +16,6 @@ promotion = _Promotion()
 
 @dont_look_inside
 def enter_callback():
-    """Take RPython GIL only when C called us on a foreign thread."""
-    # The GVL serializes us already; taking the GIL here inverts lock order.
     if not promotion.active:
         return 0
     acquired = not rgil.am_I_holding_the_GIL()
@@ -78,7 +74,6 @@ def install():
 
 @dont_look_inside
 def activate():
-    """Permanently promote the runtime before the first Ractor starts."""
     from rpyyarv import boot
     promotion.active = True
     boot.activate_thread_state()

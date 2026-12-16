@@ -1,4 +1,3 @@
-# $! of a running rescue survives a rescue that completes inside it.
 def swallow; begin; raise "inner"; rescue; :ok; end; end
 begin
   raise "outer"

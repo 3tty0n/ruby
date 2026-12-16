@@ -1,6 +1,3 @@
-# Array#rotate! and the three-argument Array#[]=: the fast paths must agree
-# with CRuby on the odd cases they hand back, not only on the hot one.
-
 a = [0, 1, 2, 3, 4, 5, 6, 7]
 puts a.dup.rotate!(3).inspect
 puts a.dup.rotate!(-3).inspect

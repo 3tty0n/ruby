@@ -1,4 +1,3 @@
-"""RArray allocation and mutation. Callers supply a rooted Array VALUE."""
 from __future__ import absolute_import
 
 from rpyyarv import boot
@@ -9,7 +8,6 @@ from rpyyarv.value import ary_at as at, ary_len as length
 
 
 def check_array_layout():
-    """Array fast paths read RArray by hand; refuse a CRuby they misread."""
     got = boot.array_layout()
     want = [value.ARY_EMBED_FLAG, value.ARY_EMBED_LEN_SHIFT,
             value.ARY_EMBED_LEN_MASK, value.ARY_HEAP_LEN_WORD,
@@ -26,7 +24,6 @@ def resurrect(ary):
 
 @dont_look_inside
 def _store_slow(ary, idx, val):
-    # A call, not a raw store: rb_ary_store runs the write barrier.
     boot.ary_store(ary, idx, val)
 
 
@@ -49,7 +46,6 @@ def _ary_new_many(values):
 
 @dont_look_inside
 def store_fresh(ary, idx, val):
-    # rb_ary_store still, for the write barrier; only rb_protect is dropped.
     boot.ary_store_fresh(ary, idx, val)
 
 
@@ -64,7 +60,6 @@ def new_filled(n, val):
 
 
 def store(ary, index, v):
-    """Use CRuby for growth, shared storage, frozen arrays and exotic GCs."""
     if objects.can_store(v):
         n = value.ary_len(ary)
         i = index + n if index < 0 else index
@@ -83,7 +78,6 @@ def append(ary, v):
 
 
 def reverse_range(recv, lo, hi):
-    """Permutes what the array already holds, so no write barrier is due."""
     hi -= 1
     while lo < hi:
         a = value.ary_at(recv, lo)
@@ -94,7 +88,6 @@ def reverse_range(recv, lo, hi):
 
 
 def copy_into(recv, i, src, n):
-    """Disjoint, writable, in-bounds ranges. Bail before the first write."""
     if not objects.can_store_any():
         j = 0
         while j < n:

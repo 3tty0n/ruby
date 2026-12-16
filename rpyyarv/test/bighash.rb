@@ -1,5 +1,3 @@
-# core#hash_merge_ptr: a literal wider than the boundary argv is merged pair
-# by pair, so it never has to leave as one send.
 base = { a: 1, b: 2 }
 puts({ **base, c: 3 }.inspect)
 

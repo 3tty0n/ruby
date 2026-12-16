@@ -1,4 +1,3 @@
-# The native fast paths for Kernel#format/#sprintf and CGI.escapeHTML.
 p format("%d", 3)
 p format("%d %s %.2f %05x", 3, "hi", 1.5, 255)
 p sprintf("%d", 42)

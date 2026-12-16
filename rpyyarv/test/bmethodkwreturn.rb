@@ -1,5 +1,3 @@
-# `return` leaves a bmethod CRuby owns: define_method bodies whose parameters
-# RPyYARV does not register are still the method body, not a plain block.
 class C
   define_method(:kw) do |x, **o|
     return :early if x

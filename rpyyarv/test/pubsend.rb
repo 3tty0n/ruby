@@ -1,4 +1,3 @@
-# public_send resolves like send but keeps the callee public.
 class P
   def pub(a = 1) = "pub#{a}"
   private def priv = :priv
@@ -34,7 +33,6 @@ rescue NoMethodError => e
 end
 p [1, 2, 3].public_send(:map) { |x| x * 2 }
 p o.public_send(:pub, 3)
-# freeze / to_sym / to_a / negative?
 s = "x".dup
 p s.freeze.frozen?, s.frozen?
 a = [1, 2]

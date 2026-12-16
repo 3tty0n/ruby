@@ -1,4 +1,3 @@
-"""Parameter binding for method and block calls."""
 from __future__ import absolute_import
 
 from rpyyarv import boot
@@ -11,7 +10,6 @@ from rpyyarv import value
 from rpyyarv.error import RubyException, UnsupportedOperation
 from rpyyarv.rlib import dont_look_inside, unroll_safe
 
-# Prebuilt, so len() of it folds to 0 wherever a call passes no keywords.
 NO_KEYWORDS = []
 
 
@@ -42,12 +40,10 @@ def _refuse_iseq(w_iseq, mid):
 @unroll_safe
 def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
                  kw_splat=False):
-    """setup_parameters_complex; answers the opt table's pc (vm_args.c:906)."""
     nkw = len(kw_names)
     takes_kw = len(w_iseq.kw_table) > 0 or w_iseq.kwrest >= 0
     held_flagged = 0
     held_ary = 0
-    # A **splat's Hash is the last argument; empty vanishes (vm_args.c:673).
     splat_hash = 0
     if kw_splat:
         splat_hash = args[len(args) - 1]
@@ -60,16 +56,13 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
         if not takes_kw or empty:
             splat_hash = 0
         if w_iseq.r2k and not takes_kw and not empty:
-            # ruby2_keywords: the kw hash rides the rest array, flagged.
             end = len(args) - 1
             assert end >= 0
             flagged = boot.kw_hash_dup(args[end])
-            # Fresh, and an RPython list is no GC root: held until bound.
             gcroots.hold(flagged)
             held_flagged = flagged
             args = args[:end]
             args.append(flagged)
-    # No kw params: CRuby folds them to a trailing Hash (args_kw_argv_to_hash).
     fold = nkw > 0 and not takes_kw
     lead = w_iseq.nparams
     opt_num = len(w_iseq.opt_table) - 1
@@ -78,10 +71,8 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
     post_num = w_iseq.post_num
     rest = w_iseq.rest_start
     post_start = w_iseq.post_start
-    # Restated so the codewriter sees every index as non-negative.
     assert lead >= 0
     assert post_num >= 0
-    # vm_args.c:594; a rest parameter makes the maximum unlimited.
     min_argc = lead + post_num
     max_argc = -1 if rest >= 0 else min_argc + opt_num
     n = len(args) - nkw
@@ -93,17 +84,14 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
     elif max_argc >= 0 and n > max_argc:
         if not is_block:
             _arity_error(n, min_argc, max_argc)
-        # arg_setup_block truncates instead of raising (vm_args.c:884).
         n = max_argc
 
-    # After the arity check: nothing may raise between hold and release.
     kw_hash = 0
     if fold:
         args = _kw_to_positional(args, kw_names)
         end = len(args) - 1
         assert end >= 0
         if w_iseq.r2k:
-            # ruby2_keywords: the folded hash carries the forwarding flag.
             args[end] = boot.kw_hash_dup(args[end])
         kw_hash = args[end]
         gcroots.hold(kw_hash)
@@ -134,9 +122,7 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
         while i < count:
             values[i] = args[lead + filled + i]
             i += 1
-        # The caller's frame holds these while the shim copies them.
         ary = arrays.new(values)
-        # The callee is not on the mark chain yet; only this hold roots it.
         gcroots.hold(ary)
         held_ary = ary
         assert rest >= 0
@@ -171,7 +157,6 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
 
 @unroll_safe
 def _kw_to_positional(args, kw_names):
-    """A callee with no keyword parameters takes them as one trailing Hash."""
     n = len(args) - len(kw_names)
     out = [0] * (n + 1)
     i = 0
@@ -193,14 +178,12 @@ def _kw_to_positional(args, kw_names):
 
 @unroll_safe
 def _setup_keywords(w_iseq, callee, args, base, kw_names, splat_hash=0):
-    """args_setup_kw_parameters: match by name, unfilled marked in kwbits."""
     table = w_iseq.kw_table
     required = w_iseq.kw_required
     start = w_iseq.kw_start
     nkw = len(kw_names)
     taken = [False] * nkw
     missing = []
-    # Counts **splat keys taken, so leftovers need no walk of the Hash.
     used = 0
     bits = 0
     i = 0
@@ -274,7 +257,6 @@ def _setup_keywords(w_iseq, callee, args, base, kw_names, splat_hash=0):
 
 @dont_look_inside
 def _splat_leftovers(w_iseq, splat_hash, used):
-    """The **splat's keys that no declared keyword parameter took."""
     rest = rubycall.hash_resurrect(splat_hash)
     if used > 0:
         for mid in w_iseq.kw_table:
@@ -306,7 +288,6 @@ def _arity_error(given, min_argc, max_argc):
 
 
 def _iseq_arity(w_iseq):
-    """rb_proc_arity (proc.c:1120): min when fixed, -(min+1) otherwise."""
     opt_num = len(w_iseq.opt_table) - 1
     if opt_num < 0:
         opt_num = 0

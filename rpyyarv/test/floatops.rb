@@ -1,5 +1,3 @@
-# ---- Float#to_i in a hot loop, over both flonums and heap Floats ----
-
 def trunc(x)
   x.to_i
 end
@@ -30,8 +28,6 @@ puts trunc(1e-300)
 puts trunc(-1e-300)
 puts trunc(3.7).class
 
-# ---- NaN and the two infinities ----
-
 nan = 0.0 / 0.0
 inf = 1.0 / 0.0
 
@@ -51,8 +47,6 @@ end
 puts guarded(nan)
 puts guarded(inf)
 puts guarded(-inf)
-
-# ---- either side of the fixnum boundary ----
 
 big = 2.0**62
 small = -(2.0**62)
@@ -81,8 +75,6 @@ puts trunc(1e300)
 puts trunc(1e300).class
 puts trunc(-1e300).class
 
-# ---- Float#-@ ----
-
 def neg(x)
   -x
 end
@@ -107,7 +99,6 @@ puts neg(inf)
 puts neg(-inf)
 puts neg(1.5).class
 
-# A result no flonum can hold, so the heap Float path runs.
 puts neg(1e300)
 puts neg(-1e300)
 puts neg(1e-300)
@@ -130,14 +121,10 @@ puts kept.size
 puts kept.first
 puts kept.last
 
-# ---- the neighbouring conversions must not move ----
-
 puts 2.5.to_int
 puts 2.5.truncate
 puts 2.5.floor
 puts (-2.5).floor
-
-# ---- both redefined once the fast path is warm ----
 
 class Float
   def to_i

@@ -40,7 +40,6 @@ items = []
   raise unless compare("token") && !compare("other")
   write(out)
   items << escape(i)
-  # A consumer taking a single element still evaluates all producers.
   log = []
   raise unless with_effects(log, index).equal?(log) && log == [1, 2]
   last_pair = index + 6
@@ -54,7 +53,6 @@ p pick(1, 2, 0..1), choose(0..1)
 p items.first.equal?(items.last)
 p write([])
 
-# A host side copy must keep its original length and elements.
 copy = items.dup
 items << "extra"
 GC.compact
@@ -65,7 +63,6 @@ rescue FrozenError
   puts "frozen"
 end
 
-# The same hot sites now have to materialize a fresh receiver or argument.
 class Array
   def length
     :overridden

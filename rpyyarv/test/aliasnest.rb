@@ -1,6 +1,3 @@
-# alias of an attr, a nested class named like a top-level one, and super with
-# keywords into a method CRuby owns.
-
 class Base
   attr_reader :children
   attr_accessor :slot
@@ -25,7 +22,6 @@ class Sub < Base
 end
 puts Sub.new([3]).node_parts.inspect
 
-# A nested class must not reopen the same-named top-level one.
 class Compiler
   class Binding; end
   class Comparable2; end
@@ -41,7 +37,6 @@ module Outer
 end
 puts Outer::Struct2.name
 
-# super with keywords into a method CRuby owns.
 class Cloner
   def clone(x = nil)
     super(freeze: false)
@@ -56,7 +51,6 @@ class KwSplat
 end
 puts KwSplat.new.clone(1).class
 
-# ...and super with keywords into an RPyYARV-owned method still works.
 class KBase
   def go(a, k: 0) = "#{a}/#{k}"
 end
@@ -65,7 +59,6 @@ class KSub < KBase
 end
 puts KSub.new.go(5, k: 1)
 
-# __method__ and __callee__ read the running frame, which CRuby cannot see.
 def named; __method__; end
 puts named.inspect
 def aliased_orig; __callee__; end

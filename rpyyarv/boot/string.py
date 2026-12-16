@@ -1,4 +1,3 @@
-"""string.c, sprintf.c, pack.c, encoding: String operations."""
 from __future__ import absolute_import
 
 from rpython.rtyper.lltypesystem import lltype, rffi
@@ -10,7 +9,6 @@ from rpyyarv.boot._shim import shim
 from rpyyarv import value as _value
 
 
-# No reenters: rb_str_eql_internal neither allocates nor raises.
 str_eq = shim('str_eq', 'VALUE a, VALUE b', 'VALUE', '''
     if (a == b) return Qtrue;
     if (!RB_TYPE_P(b, T_STRING)) return Qundef;
@@ -62,35 +60,29 @@ rb_str_ptr = shim('str_ptr', 'VALUE v', 'cstr', 'RSTRING_PTR(v)',
 rb_str_new = shim('str_new', 'str s, long n', 'VALUE', 'rb_str_new(s, n)',
                   raw=True)
 
-# String#<< needing encoding negotiation or the frozen check: both raise.
 str_push = shim('str_push', 'VALUE string, VALUE other', 'VALUE', '''
     if (!RB_TYPE_P(string, T_STRING) || !RB_TYPE_P(other, T_STRING))
         return Qundef;
     return rb_str_concat(string, other);''', protect='String#<<')
 
-# Integer#to_s, no base: rb_fix2str never re-enters Ruby for a FIXNUM.
 int_to_s = shim('int_to_s', 'VALUE v', 'VALUE', '''
     if (!FIXNUM_P(v)) return Qundef;
     return rb_fix2str(v, 10);''', reenters=False)
 
-# String#<=> for two Strings.
 str_cmp = shim('str_cmp', 'VALUE a, VALUE b', 'VALUE', '''
     if (!RB_TYPE_P(a, T_STRING) || !RB_TYPE_P(b, T_STRING)) return Qundef;
     return INT2FIX(rb_str_cmp(a, b));''', reenters=False, gc=False)
 
-# String#dup on the exact class, whose initialize_copy is C.
 str_dup = shim('str_dup', 'VALUE v', 'VALUE', '''
     if (!RB_TYPE_P(v, T_STRING) || rb_obj_class(v) != rb_cString)
         return Qundef;
     return rb_str_dup(v);''', reenters=False)
 
-# putstring/putchilledstring: rb_ec_str_resurrect, which libruby keeps local.
 str_resurrect = shim('str_resurrect', 'VALUE v, int chilled', 'VALUE', '''
     VALUE s = rb_str_resurrect(v);
     if (chilled) FL_SET_RAW(s, STR_CHILLED_LITERAL);
     return s;''', reenters=False)
 
-# String#length: rb_str_strlen counts characters without allocating.
 str_length = shim('str_length', 'VALUE v', 'VALUE', '''
     if (!RB_TYPE_P(v, T_STRING)) return Qundef;
     return LONG2FIX(rb_str_strlen(v));''', reenters=False, gc=False)
@@ -106,18 +98,15 @@ def str_empty_p(v):
         return _value.Q_UNDEF
     return _value.newbool(_value.str_len(v) == 0)
 
-# String#-@: the deduplicated frozen copy, or the receiver if interned.
 str_uminus = shim('str_uminus', 'VALUE v', 'VALUE', '''
     if (!RB_TYPE_P(v, T_STRING)) return Qundef;
     return rb_str_to_interned_str(v);''', reenters=False)
 
-# No reenters: scans and caches a coderange in the flags, allocating nothing.
 str_ascii_only_p = shim('str_ascii_only_p', 'VALUE v', 'VALUE', '''
     if (!RB_TYPE_P(v, T_STRING)) return Qundef;
     return RBOOL(rb_enc_str_coderange(v) == ENC_CODERANGE_7BIT);''',
                         reenters=False, gc=False)
 
-# Unprotected: Qundef unless 7-bit and non-empty.
 str_ord = shim('str_ord', 'VALUE s', 'VALUE', '''
     if (!RB_TYPE_P(s, T_STRING)) return Qundef;
     if (rb_enc_str_coderange(s) != ENC_CODERANGE_7BIT) return Qundef;
@@ -213,7 +202,6 @@ rb_str_char_at = _ext('rpyyarv_str_char_at', [VALUE, VALUE], VALUE,
 
 
 def str_of(v):
-    # rb_string_value_cstr raises on embedded NUL: longjmp past this frame.
     n = str_bytesize(v)
     if n < 0:
         raise RubyError('to_s')
@@ -239,23 +227,18 @@ def str_concat(parts):
 
 
 def str_new(s):
-    # Length-carrying, so a literal holding NUL bytes survives the round trip.
     with rffi.scoped_str2charp(s) as c_s:
         return rffi.cast(lltype.Signed, rb_str_new(c_s, len(s)))
 
 
 def str_append(string, other):
-    """String#<< of String onto String; Qundef when only rb_str_concat can."""
     return rffi.cast(lltype.Signed, rb_str_append(_v(string), _v(other)))
 
 
 def str_char_at(string, idx):
-    """Unprotected: Qundef unless 7-bit."""
     return rffi.cast(lltype.Signed, rb_str_char_at(_v(string), _v(idx)))
 
 
-# String/Symbol#end_with? of one String (string.c rb_str_end_with); Qundef
-# where rb_enc_check could raise.
 str_end_with = shim('str_end_with', 'VALUE str, VALUE suffix', 'VALUE', '''
     VALUE s = SYMBOL_P(str) ? rb_sym2str(str) : str;
     rb_encoding *enc;
@@ -275,7 +258,6 @@ str_end_with = shim('str_end_with', 'VALUE str, VALUE suffix', 'VALUE', '''
                  memcmp(t, RSTRING_PTR(suffix), lt) == 0);''',
                     reenters=False)
 
-# String#include? of a String (string.c strseq_core); Qundef where it may raise.
 str_include = shim('str_include', 'VALUE str, VALUE sub', 'VALUE', '''
     rb_encoding *enc;
     const char *p, *e, *start, *h;
@@ -330,7 +312,6 @@ def str_index_of(s, needle):
 
 
 def str_format(fmt, args):
-    """Kernel#format; the caller keeps len(args) within MAX_ARGC."""
     argc = len(args)
     argv = _enter_argv(argc)
     i = 0
@@ -357,12 +338,10 @@ def str_byteslice2(s, beg, length):
 
 
 def unpack1_double(s, fmt, offset):
-    """Unprotected unpack1: Qundef unless format "E" and 8 bytes in range."""
     return rffi.cast(lltype.Signed,
                      rb_unpack1_double(_v(s), _v(fmt), _v(offset)))
 
 
 def pack_double_into(ary, fmt, buf):
-    """Unprotected pack: Qundef unless format "E" and a writable buffer."""
     return rffi.cast(lltype.Signed,
                      rb_pack_double_into(_v(ary), _v(fmt), _v(buf)))

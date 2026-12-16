@@ -103,7 +103,6 @@ o = Plain.new
 def o.nil? = "singleton-nil?"
 puts o.nil?
 
-# Every fast path above must give way to a redefinition.
 class Symbol
   def name = "redefined-name"
 end

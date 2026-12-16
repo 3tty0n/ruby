@@ -1,4 +1,3 @@
-"""error.c: exception state and error construction."""
 from __future__ import absolute_import
 
 from rpython.rtyper.lltypesystem import lltype, rffi
@@ -8,7 +7,6 @@ from rpyyarv.boot._core import (_ext, _v, VALUE, INTP, _enter_status,
 from rpyyarv.boot._shim import shim
 
 
-# 6 is RUBY_TAG_RAISE.
 cleanup_with_error = shim('cleanup_with_error', 'VALUE v', 'int', '''
     rb_set_errinfo(v);
     return ruby_cleanup(6);''')
@@ -33,7 +31,6 @@ def swap_errinfo(v):
 
 
 def keyword_error(kind, keys):
-    """ArgumentError for 'missing'/'unknown'; keys is an Array of Symbols."""
     state = _enter_status()
     with rffi.scoped_str2charp(kind) as c_kind:
         v = rb_keyword_error(c_kind, _v(keys), state)
@@ -45,7 +42,6 @@ def keyword_error(kind, keys):
 
 
 def arity_error(given, min_argc, max_argc):
-    """The ArgumentError VALUE; -1 for max_argc means unlimited."""
     state = _enter_status()
     v = rb_arity_error(rffi.cast(rffi.INT, given),
                        rffi.cast(rffi.INT, min_argc),
@@ -58,7 +54,6 @@ def arity_error(given, min_argc, max_argc):
 
 
 def local_jump_error(mesg, val, reason):
-    """The LocalJumpError VALUE; reason is a ruby_tag_type."""
     state = _enter_status()
     with rffi.scoped_str2charp(mesg) as c_mesg:
         v = rb_local_jump_error(c_mesg, _v(val),

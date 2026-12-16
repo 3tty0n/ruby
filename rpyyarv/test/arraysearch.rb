@@ -1,4 +1,3 @@
-# Both iterators read Array storage even when a subclass overrides accessors.
 class SearchArray < Array
   def [](i) = raise("overridden []")
   def length = raise("overridden length")
@@ -29,7 +28,6 @@ rescue ArgumentError => e
   puts e.message
 end
 
-# Search keeps the initial upper bound even when a yield shrinks the array.
 b = [1, 2, 3, 4]
 raise unless b.bsearch_index { |x| b.clear; x.nil? } == 3
 

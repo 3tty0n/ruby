@@ -1,11 +1,7 @@
 # frozen_string_literal: true
 
-# GC and compaction stresses over the benchmark corpus: one process of the
-# timed protocol, verified, per benchmark, stress and engine; CRuby runs
-# the stresses it can take, as the oracle.
 module Stress
   ROOT = File.expand_path("..", __dir__)
-  # name => [env, whether stock CRuby can run it]
   STRESSES = {
     "none" => [{}, true],
     "a-autocompact" => [
@@ -34,11 +30,9 @@ module Stress
       "rpyyarv-jit" => [File.join(ROOT, "rpyyarv-jit")] }
   end
 
-  # The first line that names the failure, else the harness's reason.
   def signature(info)
     text = %w[err_head err_tail out_tail].map { |k| info[k].to_s }.join("\n")
     lines = text.lines
-    # A [BUG] report or a fatal signal outranks an Error line printed before.
     line = lines.find { |l| l.include?("[BUG]") }
     sig = info["termsig"]
     line ||= "killed by SIG#{Signal.signame(sig)}" if sig
@@ -54,7 +48,6 @@ module Stress
       began = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       _t, err, info = run_once(argv, script, env.merge(env_extra), timeout)
       secs = Process.clock_gettime(Process::CLOCK_MONOTONIC) - began
-      # A run that outlived its alarm was killed from outside: a hang.
       err = "TIMEOUT" if err && secs >= timeout
       row = { "stress" => stress, "suite" => suite.name, "benchmark" => bench,
               "engine" => engine,
@@ -65,8 +58,6 @@ module Stress
     row
   end
 
-  # Benchmarks run in parallel; one benchmark's runs stay on one thread,
-  # since its generated driver file is named by benchmark and pid.
   def run(build, stresses, timeout, jobs, out_csv, filters: [], only: [])
     load File.join(ROOT, "scripts", "bench.rb") unless defined?(AwfySuite)
     suites = [AwfySuite.new({}), RubyBenchSuite.new({})].select(&:available?)

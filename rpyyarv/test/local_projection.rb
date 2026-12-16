@@ -69,7 +69,6 @@ while i < 4000
   i += 1
 end
 
-# The new index type forces the reader to see the original array.
 p pick_local(42, 0..1)
 begin
   indexed_by_self

@@ -1,10 +1,5 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
-#
-# Microbenchmark for the cost of one native->CRuby boundary crossing.
-# Automates the manual measurement in docs/native-vs-delegated.org
-# ("境界 1 回の値段"): time a kernel expr N times, subtract the empty-loop
-# cost, and compare rpyyarv-jit's net cost against CRuby's for the same expr.
 
 require "fileutils"
 require "json"
@@ -26,8 +21,6 @@ module CrossingBench
     ["rpyyarv-jit", [File.join(ROOT, "rpyyarv-jit")]]
   ].freeze
 
-  # "empty" is the calibration loop body; its net_ns is always 0 by
-  # definition and is what the other kernels' raw_ns get subtracted by.
   KERNELS = {
     "empty" => "x",
     "to_sym" => "s.to_sym",

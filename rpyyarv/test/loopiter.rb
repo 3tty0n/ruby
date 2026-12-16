@@ -38,7 +38,6 @@ rescue RuntimeError => e
 end
 p loop { break }
 
-# ---- native Array#each_with_index ----
 acc = []
 ret = %w[a b c].each_with_index { |s, i| acc << "#{s}#{i}" }
 p acc

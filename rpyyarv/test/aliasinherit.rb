@@ -1,4 +1,3 @@
-# `alias` copies whatever the name resolves to, ancestors included.
 class A1
   attr_reader :c
   attr_writer :c
@@ -47,7 +46,6 @@ end
 p n.reach(A2.new([2]))
 p A2.instance_methods(false).sort
 
-# alias of a core method inherited from Object
 class A3
   alias my_class class
   alias my_inspect inspect
@@ -55,21 +53,18 @@ end
 p A3.new.my_class
 p A3.new.my_inspect.start_with?('#<A3')
 
-# alias_method form, inherited
 class A4 < A1
   alias_method :b1, :c
   alias_method :b2, :m
 end
 p A4.new([3]).b1, A4.new([3]).b2
 
-# redefining the original leaves the alias alone
 class A5 < A1
   alias orig m
   def m = 'A5#m'
 end
 p A5.new([4]).orig, A5.new([4]).m
 
-# alias in a module, then included
 module Mz
   def zz = 'zz'
   alias zz2 zz
@@ -77,7 +72,6 @@ end
 class A6; include Mz; end
 p A6.new.zz2
 
-# alias of a singleton-inherited class method
 class A7
   def self.mk = 'mk'
 end

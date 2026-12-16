@@ -63,7 +63,6 @@ while i < 4000
   raise unless late_miss(i) == [i, :last]
   i += 1
 end
-# A range on the second read must run the ordinary Array reader.
 p indexed(5, 0..1)
 GC.compact
 class Array

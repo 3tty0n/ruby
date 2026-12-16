@@ -1,6 +1,3 @@
-# -r'd by evaluation/immobile.rb.  At exit: compact (CRuby records pins
-# only during a compacting collection, and keeps the bits until the next
-# major mark), then count the pinned objects and report heap density.
 require "objspace"
 require "tempfile"
 at_exit do

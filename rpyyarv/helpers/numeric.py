@@ -1,4 +1,3 @@
-"""Integer and Float fast paths."""
 from __future__ import absolute_import
 
 import math
@@ -76,7 +75,6 @@ def ge(a, b):
 
 
 def math_cos(recv, arg):
-    """Math.cos of Float/Fixnum; cos is total, so nothing can raise."""
     if recv != value.core_class(value.C_MATH) or not _cruby_owns(B_MATH_COS):
         return value.Q_UNDEF
     if not (value.is_float(arg) or value.is_fixnum(arg)):
@@ -85,8 +83,6 @@ def math_cos(recv, arg):
 
 
 def int_pow(a, b):
-    """Integer ** a non-negative Integer, while it stays exact in a word."""
-    # not _fix2: B_INT_POW is past _INT_MID, so pass the mid explicitly
     if not (value.is_fixnum(a) and value.is_fixnum(b)
             and _core_op(value.C_INTEGER, B_INT_POW, POW)):
         return value.Q_UNDEF
@@ -110,7 +106,6 @@ def int_pow(a, b):
 
 
 def flt_pow(a, b):
-    """Float **; a negative base gives a Complex and an overflow raises."""
     if not (value.is_float(a) or value.is_fixnum(a)):
         return value.Q_UNDEF
     if not (value.is_float(b) or value.is_fixnum(b)):
@@ -119,7 +114,6 @@ def flt_pow(a, b):
         if not _core_op(value.C_FLOAT, B_FLT_POW, POW):
             return value.Q_UNDEF
     else:
-        # Integer ** Integer is exact and a negative exponent gives a Rational.
         if not value.is_float(b):
             return value.Q_UNDEF
         if not _core_op(value.C_INTEGER, B_INT_POW, POW):
@@ -134,7 +128,6 @@ def flt_pow(a, b):
 
 
 def to_f(recv):
-    """Integer#to_f and Float#to_f; a Bignum goes back to CRuby."""
     if value.is_float(recv):
         if _core_op(value.C_FLOAT, B_FLT_TO_F, TO_F):
             return recv
@@ -145,7 +138,6 @@ def to_f(recv):
 
 
 def math_sqrt(recv, arg):
-    """Math.sqrt of non-negative Float/Fixnum; negative raises (math.c:765)."""
     if recv != value.core_class(value.C_MATH) or not _cruby_owns(B_MATH_SQRT):
         return value.Q_UNDEF
     if not (value.is_float(arg) or value.is_fixnum(arg)):
@@ -159,7 +151,6 @@ def math_sqrt(recv, arg):
 
 
 def pair_minmax(a, b, mid):
-    """vm_opt_newarray_{max,min} compares b <=> a, keeping a on ties."""
     if value.is_fixnum(b):
         if not _core_op(value.C_INTEGER, B_INT_CMP, SPACESHIP):
             return value.Q_UNDEF
@@ -178,13 +169,12 @@ def pair_minmax(a, b, mid):
     x = _dbl(a)
     y = _dbl(b)
     if x != x or y != y:
-        return value.Q_UNDEF  # NaN raises in rb_cmpint.
+        return value.Q_UNDEF
     take_b = y > x if mid == MAX else y < x
     return b if take_b else a
 
 
 def spaceship(recv, arg):
-    """Integer#<=> of two fixnums, or String#<=> of two Strings."""
     if value.is_fixnum(recv) and value.is_fixnum(arg):
         if not _owned_by_core(recv, value.C_INTEGER, SPACESHIP):
             return value.Q_UNDEF
@@ -200,11 +190,9 @@ def spaceship(recv, arg):
 
 
 def int_div_word(recv, arg):
-    """Integer#div of two fixnums; RPython's // floors as Ruby's does."""
     if not (value.is_fixnum(recv) and value.is_fixnum(arg)):
         return value.Q_UNDEF
     b = value.fix2int(arg)
-    # ZeroDivisionError, and FIXNUM_MIN // -1 overflows; both go back.
     if b == 0 or b == -1:
         return value.Q_UNDEF
     if not _owned_by_core(recv, value.C_INTEGER, DIV_WORD):
@@ -213,7 +201,6 @@ def int_div_word(recv, arg):
 
 
 def int_to_s(recv):
-    """Integer#to_s with no base argument, for a FIXNUM receiver."""
     if not value.is_fixnum(recv):
         return value.Q_UNDEF
     if not _owned_by_core(recv, value.C_INTEGER, TO_S):
@@ -222,7 +209,6 @@ def int_to_s(recv):
 
 
 def int_eqq(a, b):
-    """Integer#=== for two Fixnums; unlike ==, === has no CRuby BOP flag."""
     if value.is_fixnum(a) and value.is_fixnum(b) and _int_owns(EQQ):
         return value.newbool(a == b)
     return value.Q_UNDEF
@@ -233,7 +219,6 @@ def int_eqq_pristine():
 
 
 def and_(a, b):
-    # The tag bits are the same in both operands, so they survive the mask.
     if _fix2(a, b, B_INT_AND):
         return a & b
     return value.Q_UNDEF
@@ -246,19 +231,16 @@ def or_(a, b):
 
 
 def xor(a, b):
-    # Both tag bits are set, so the xor clears one that has to be put back.
     if _fix2(a, b, B_INT_XOR):
         return (a ^ b) | value.FIXNUM_FLAG
     return value.Q_UNDEF
 
 
 def rshift(a, b):
-    """Integer#>> for a non-negative shift; a negative one may widen."""
     if _fix2(a, b, B_INT_RSHIFT):
         n = value.fix2int(a)
         s = value.fix2int(b)
         if s >= 0:
-            # A fixnum is under 63 bits; a full-word shift is undefined.
             if s >= LONG_BIT - 1:
                 s = LONG_BIT - 1
             return value.int2fix(n >> s)
@@ -266,7 +248,6 @@ def rshift(a, b):
 
 
 def int_abs(recv):
-    """Integer#abs for a Fixnum; no BOP flag, so ask CRuby who owns it."""
     if not value.is_fixnum(recv):
         return value.Q_UNDEF
     klass = value.core_class(value.C_INTEGER)
@@ -276,14 +257,12 @@ def int_abs(recv):
     n = value.fix2int(recv)
     if n >= 0:
         return recv
-    # The fixnum minimum negates to a Bignum, which only CRuby builds.
     if not value.fixable(-n):
         return value.Q_UNDEF
     return value.int2fix(-n)
 
 
 def int_uminus(recv):
-    """Integer#-@; the fixnum minimum negates to a CRuby-only Bignum."""
     if not value.is_fixnum(recv) or not _int_owns(UMINUS):
         return value.Q_UNDEF
     n = -value.fix2int(recv)
@@ -293,20 +272,17 @@ def int_uminus(recv):
 
 
 def int_bitref(a, b):
-    """Integer#[] non-negative index; Range or negative (numeric.c:5001)."""
     if not (value.is_fixnum(a) and value.is_fixnum(b)) or not _int_owns(AREF):
         return value.Q_UNDEF
     s = value.fix2int(b)
     if s < 0:
         return value.Q_UNDEF
-    # A fixnum is under 63 bits, so any wider index reads the sign.
     if s >= LONG_BIT - 1:
         s = LONG_BIT - 1
     return value.int2fix((value.fix2int(a) >> s) & 1)
 
 
 def lshift(a, b):
-    """The Integer, Array and String arms of vm_opt_ltlt."""
     if value.is_plain_array(a) and _ary_op(B_ARY_LTLT):
         arrays.append(a, b)
         return a
@@ -316,7 +292,6 @@ def lshift(a, b):
     s = value.fix2int(b)
     if s < 0 or s > LONG_BIT - 2:
         return value.Q_UNDEF
-    # Bound the operand first: an overflowing shift is undefined in RPython.
     limit = 1 << (LONG_BIT - 2 - s)
     if n >= limit or n < -limit:
         return value.Q_UNDEF
@@ -324,7 +299,6 @@ def lshift(a, b):
 
 
 def flt_to_i(recv):
-    """flo_to_i (numeric.c:2562) truncates; NaN, inf and wide values back."""
     if not value.is_float(recv) or not _flt_owns(TO_I):
         return value.Q_UNDEF
     d = value.float_val(recv)
@@ -338,20 +312,17 @@ def flt_to_i(recv):
 
 
 def flt_uminus(recv):
-    """rb_float_uminus (numeric.c:1048) is an IEEE negate: 0.0/-0.0 swap."""
     if not value.is_float(recv) or not _flt_owns(UMINUS):
         return value.Q_UNDEF
     return _from_dbl(-value.float_val(recv))
 
 
 def _both_positive(a, b):
-    # Ruby's / and % floor, RPython's truncate: take only where they agree.
     return (value.is_fixnum(a) and value.is_fixnum(b)
             and value.fix2int(a) >= 0 and value.fix2int(b) > 0)
 
 
 def _fdiv(x, y):
-    """Float#/ never raises: /0 is NaN or a signed Inf (numeric.c:1150)."""
     if y != 0.0:
         return x / y
     if x == 0.0:
@@ -374,13 +345,11 @@ def mod(a, b):
 
 
 def check_float_layout():
-    """Float fast paths read RFloat by hand; refuse a CRuby they misread."""
     got = boot.float_layout()
     return got == [value.FLOAT_VALUE_WORD, 1, 1]
 
 
 def check_flonum_encoding():
-    """value.dbl2flonum against DBL2NUM, on and off the rotation's range."""
     for d in [0.0, -0.0, 1.0, -1.0, 0.5, 1e-10, 1e10, 3.141592653589793,
               1.727233711018889e-77, 1.7272337110188893e-77, 1e300, 1e-300,
               INFINITY, -INFINITY]:

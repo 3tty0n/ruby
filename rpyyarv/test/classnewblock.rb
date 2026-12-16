@@ -1,6 +1,3 @@
-# Class.new/Module.new with a block: rb_mod_initialize module_execs it, so a
-# def inside lands on the new class as a public method, not on Object.
-
 C = Class.new do
   def hello; 'hello'; end
   def initialize(v); @v = v; end
@@ -51,16 +48,12 @@ G = Class.new do
   end.new.tap { |o| puts o.inner }
 end
 
-# A block that takes the class as its parameter.
 I = Class.new { |k| k.send(:define_method, :made) { 'made' } }
 puts I.new.made
 
-# No block: unchanged.
 puts Class.new(Base).new.who
 puts Module.new.instance_methods.inspect
 
-# Struct.new and Data.define module_exec their block on the class they make,
-# exactly as Class.new does (struct.c).
 S2 = Struct.new(:a, :b) do
   def sum; a + b; end
   def self.build(x) = new(x, x)

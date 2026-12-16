@@ -1,6 +1,3 @@
-# A throw crossing libruby's frames parks its own data in errinfo; nothing on
-# the way out may read that as an exception.
-
 def deep(n)
   throw(:t, n) if n == 0
   [n].each { |x| deep(x - 1) }

@@ -1,4 +1,3 @@
-# CRuby calling back into an RPyYARV method: the keyword flag has to survive.
 def outer(x, flag: false) = [x, flag]
 m = method(:outer)
 p m.call(1, flag: true)

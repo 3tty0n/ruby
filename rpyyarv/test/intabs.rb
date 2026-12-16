@@ -1,11 +1,8 @@
-# Integer#abs on the native path, and every receiver that must fall back.
-
 [0, 1, -1, 7, -7, 1073741823, -1073741824,
  4611686018427387903, -4611686018427387903].each do |n|
   puts n.abs
 end
 
-# The fixnum minimum negates to a Bignum, which only CRuby builds.
 puts((-4611686018427387904).abs)
 puts((2**62).abs)
 puts((-2**62).abs)

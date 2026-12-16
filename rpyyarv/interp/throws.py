@@ -1,4 +1,3 @@
-"""Non-local exits: break, next, return, retry, raise."""
 from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
@@ -13,13 +12,11 @@ from rpyyarv.iseq import CATCH_ENSURE, CATCH_RESCUE, CATCH_RETRY
 from rpyyarv.rlib import dont_look_inside
 
 class Throw(object):
-    """A throw in flight; _rethrow turns it back into an exception."""
     def __init__(self, kind, value, w_block=None, name='raise',
                  target=None):
         self.kind = kind
         self.value = value
         self.w_block = w_block
-        # PENDING_RETURN: the frame the return is aimed at.
         self.target = target
         self.name = name
 
@@ -38,12 +35,10 @@ def _rethrow(throw):
     raise block_mod.BlockNext(throw.value)
 
 
-# A longer chain is corrupt; the walk must terminate for the tracer.
 MAX_SCOPES = 256
 
 
 def _owns_return(f):
-    """A lambda, or a bmethod whose block IS the body (VM_FRAME_BMETHOD_P)."""
     w_block = f.own_block
     if w_block is None:
         return False
@@ -55,7 +50,6 @@ def _owns_return(f):
 
 
 def _return_target(frame):
-    """Nearest lambda frame, else the outermost (vm_insnhelper.c:1834)."""
     f = frame
     n = 0
     while n < MAX_SCOPES:
@@ -74,7 +68,6 @@ def _local_jump_error(mesg, v, reason):
 
 
 def _return(frame, v):
-    """return from a block; a dead target raises (vm_insnhelper.c:1926)."""
     target = _return_target(frame)
     if target.dead or not (target.w_iseq.catches_return
                            or _owns_return(target)):
@@ -94,7 +87,6 @@ def _throw(frame, throw_state, v):
     if tag == optable.TAG_RETURN:
         _return(frame, v)
     if tag == optable.TAG_NONE:
-        # vm_throw_continue: re-raise what this catch ISeq runs under.
         if frame.pending_kind == PENDING_NONE:
             raise UnsupportedOperation(
                 'throw 0 outside a rescue or ensure body')
@@ -107,13 +99,11 @@ def _throw(frame, throw_state, v):
 
 
 def _is_fiber_kill(throw):
-    """Fiber#kill travels as a raise for ensures, but no rescue may take it."""
     return throw.kind == PENDING_RAISE and throw.value == fiber_kill.value \
         and fiber_kill.value != 0
 
 
 def _catch_for(iseq, epc, kind, fatal=False):
-    """First catch entry covering epc (vm.c:2911); break/next take ensure."""
     catches = iseq.catches
     i = 0
     while i < len(catches):
@@ -129,14 +119,12 @@ def _catch_for(iseq, epc, kind, fatal=False):
 
 
 def _run_catch(frame, entry, throw):
-    """A catch ISeq's frame chains to the raiser's locals (vm.c:3014)."""
     w_iseq = entry.w_iseq
     callee = Frame(w_iseq, frame.self_val, frame.cref, frame.entry)
     callee.defining_frame = frame
     callee.block = frame.block
     callee.own_block = frame.own_block
     if w_iseq.nlocals > 0:
-        # Local 0 is `$!`; for a break or a next nothing reads it.
         callee.local_set(0, throw.value if throw.kind == PENDING_RAISE
                          and not _is_fiber_kill(throw) else value.Q_NIL)
     callee.pending_kind = throw.kind
@@ -144,14 +132,12 @@ def _run_catch(frame, entry, throw):
     callee.pending_block = throw.w_block
     callee.pending_frame = throw.target
     if throw.kind == PENDING_FOREIGN:
-        # errinfo carries the parked tag's target, not an exception object.
         return execute(w_iseq, callee)
     return _run_with_errinfo(w_iseq, callee, callee.local_get(0)
                              if w_iseq.nlocals > 0 else value.Q_NIL)
 
 
 def _run_with_errinfo(w_iseq, callee, errinfo):
-    """$! comes off this stack; ec->errinfo stays nil, as it does in CRuby."""
     errinfos.stack.append(errinfo)
     try:
         return execute(w_iseq, callee)
@@ -160,7 +146,6 @@ def _run_with_errinfo(w_iseq, callee, errinfo):
 
 
 def _unwind(iseq, frame, throw, epc):
-    """Run catch entries covering epc; answers the resume pc, or re-raises."""
     while True:
         entry = _catch_for(iseq, epc, throw.kind,
                            _is_fiber_kill(throw))
@@ -188,12 +173,8 @@ def _unwind(iseq, frame, throw, epc):
             frame.reset_sp(entry.sp)
             frame.push(result)
             return entry.cont
-        # The catch ISeq threw in turn; cont is where the frame's pc stands.
         epc = entry.cont
 
 
-# Bottom import: breaks the cycle. By the time a sibling's
-# own bottom import asks this module for a name, everything
-# above is already bound.
 from rpyyarv.interp.builtins import fiber_kill
 from rpyyarv.interp.execute import execute

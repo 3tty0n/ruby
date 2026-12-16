@@ -1,6 +1,4 @@
 # frozen_string_literal: false
-# Exercise transient array reads, string operands, and references that escape
-# into a growing array. Only the checksum should depend on the loop count.
 items = []
 out = ""
 token = "token"

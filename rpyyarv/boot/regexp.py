@@ -1,4 +1,3 @@
-"""re.c + strscan.c: Regexp, MatchData, and StringScanner."""
 from __future__ import absolute_import
 
 from rpython.rtyper.lltypesystem import lltype, rffi
@@ -38,14 +37,12 @@ rb_reg_eqq_fast = _ext('rpyyarv_reg_eqq', [VALUE, VALUE, INTP], VALUE,
                        reenters=True)
 
 
-# rb_backref_get plus rb_match_busy (re.c match_getter): no later mutation.
 last_match0 = shim('last_match0', '', 'VALUE', '''
     VALUE md = rb_backref_get();
     if (NIL_P(md)) return Qnil;
     rb_match_busy(md);
     return md;''', reenters=False)
 
-# rb_reg_nth_match answers nil for an out-of-range n, so nothing raises.
 last_match1 = shim('last_match1', 'VALUE n', 'VALUE', '''
     VALUE md;
     if (!FIXNUM_P(n)) return Qundef;
@@ -111,7 +108,6 @@ def toregexp(opt, parts):
 
 
 def str_gsub2(recv, pat, rep, rid, mid):
-    """gsub/gsub! of a Regexp|String pattern, backref-free replacement."""
     state = _enter_status()
     v = rb_str_gsub2(_v(recv), _v(pat), _v(rep), rffi.cast(VALUE, rid), state)
     failed = _leave_status(state)
@@ -122,7 +118,6 @@ def str_gsub2(recv, pat, rep, rid, mid):
 
 
 def str_eq_tilde(a, b):
-    """String =~ Regexp in either order; Qundef for the wrong types."""
     state = _enter_status()
     v = rb_str_eq_tilde(_v(a), _v(b), state)
     failed = _leave_status(state)
@@ -157,7 +152,6 @@ def str_tr1(s, frm, to):
 
 
 def str_match_p(s, re):
-    """Qundef for the wrong types; a raise inside the search comes back out."""
     state = _enter_status()
     v = rb_str_match_p(_v(s), _v(re), state)
     failed = _leave_status(state)
@@ -168,7 +162,6 @@ def str_match_p(s, re):
 
 
 def str_match_p_fast(s, re):
-    """Unprotected: Qundef unless the shim knows the search cannot raise."""
     return rffi.cast(lltype.Signed, rb_str_match_p_fast(_v(s), _v(re)))
 
 
@@ -189,7 +182,6 @@ def ss_matched_size(v):
 
 
 def ss_skip(v, re):
-    """Qundef for the wrong types; a raise inside the match comes back out."""
     state = _enter_status()
     r = rb_ss_skip(_v(v), _v(re), state)
     failed = _leave_status(state)

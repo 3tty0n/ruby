@@ -49,8 +49,6 @@ class C
 end
 p C.new.call_named
 
-# module_function(name) from inside a method body, as fileutils.rb's
-# private_module_function does.
 module P
   def self.privatize(name)
     module_function(name)

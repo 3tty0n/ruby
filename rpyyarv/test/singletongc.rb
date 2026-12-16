@@ -1,6 +1,3 @@
-# A singleton class a cache or trace named dies with its object, and a new
-# class at its recycled address never answers with the dead one's methods.
-
 N = 1000
 
 def defs(wm)
@@ -29,7 +26,6 @@ end
   wm = ObjectSpace::WeakMap.new
   N.times { send(m, wm) }
   4.times { GC.start }
-  # A compacting GC pins every held class, so auto_compact keeps them all.
   puts "#{m} #{GC.auto_compact || wm.keys.size < N / 10}"
 end
 

@@ -1,4 +1,3 @@
-"""Guarded host operations for C methods and send-free Ruby return paths."""
 from __future__ import absolute_import
 
 from rpython.rlib.objectmodel import not_rpython
@@ -20,16 +19,6 @@ _shim._c_defs.append('static void *rpyyarv_native_funcs[%d];\n' % _MAX)
 @not_rpython
 def native(cls, mid, argc, body=None, guard=None, gc=True, variadic=False,
            reenters=False, fast=None):
-    """The boot-time C function of cls#mid, or body, under guard.
-
-    body sees recv, a0..; Qundef falls back to a send.  Neither may raise,
-    nor run Ruby unless reenters, and the block is never consulted.
-    Without a body the function itself is called, variadic as (argc, argv,
-    self).  Entries may repeat cls#mid for other argcs.  argc < 0 only
-    names the definition, for a caller that compares entry numbers.
-    fast, an RPython function of the same arguments, is tried first; its
-    Qundef leaves the call to the entry.
-    """
     i = len(_entries)
     assert i < _MAX
     fn = None
@@ -134,7 +123,6 @@ rpyyarv_native_index(uintptr_t klass_v, uintptr_t mid_v)
 
 @not_rpython
 def finish():
-    """Emit the boot table, its matcher, and the dispatcher over entries."""
     n = len(_entries)
     _shim._c_defs.append(_C % {
         'n': n, 'limit': _MAX,
@@ -150,7 +138,6 @@ def finish():
         if fn is None:
             continue
         ns['f%d' % i] = fn
-        # The matcher only ever names the first entry of a method.
         head = first.setdefault((cls, mid), i)
         args = ', '.join(['recv', 'a0', 'a1'][:argc + 1])
         lines.append('    if i == %d and argc == %d:' % (head, argc))
@@ -165,11 +152,8 @@ def finish():
     return ns['call']
 
 
-# A probe whose #hash stays in C (hash.c any_hash); rb_any_cmp still
-# sends it #eql? (object.c rb_eql), which may run Ruby, so these reenter.
 _KEY = ('(SPECIAL_CONST_P(a0) || RB_TYPE_P(a0, T_SYMBOL) || '
         '(RB_TYPE_P(a0, T_STRING) && RBASIC_CLASS(a0) == rb_cString))')
-# Not frozen and not mid-iteration, where a new key raises (hash.c:1321).
 _WRITABLE = ('!OBJ_FROZEN(recv) && ((RBASIC(recv)->flags >> RHASH_LEV_SHIFT)'
              ' & RHASH_LEV_MAX) == 0')
 
@@ -201,7 +185,6 @@ def _hash_aset_sym(recv, a0, a1):
     return Q_UNDEF
 
 
-# A miss falls back: the default may be a Proc or a Ruby #default.
 native('rb_cHash', '[]', 1, 'rb_hash_lookup2(recv, a0, Qundef)', guard=_KEY,
        reenters=True, fast=_hash_aref_sym)
 native('rb_cHash', '[]=', 2, '''
@@ -214,7 +197,6 @@ native('rb_cHash', 'key?', 1,
        'rb_hash_lookup2(recv, a0, Qundef) == Qundef ? Qfalse : Qtrue',
        guard=_KEY, reenters=True, fast=_hash_key_p_sym)
 native('rb_cHash', 'empty?', 0, gc=False)
-# rb_obj_dup minus the initialize_copy send, when that is the core one.
 native('rb_mKernel', 'dup', 0, '''
     VALUE k = RBASIC_CLASS(recv);
     static ID init_copy, init_dup;
@@ -232,14 +214,11 @@ native('rb_mKernel', 'dup', 0, '''
 native('rb_cString', 'b', 0)
 native('rb_cString', '+@', 0)
 native('rb_cString', 'valid_encoding?', 0, gc=False)
-# rb_str_init with one String and no keywords is rb_str_replace.
 native('rb_cString', 'initialize', 1, '''
     rb_str_replace(recv, a0);
     return recv;''', guard='RB_TYPE_P(a0, T_STRING) && !OBJ_FROZEN(recv)')
-# rb_str_s_new: Class#new for any subclass (string.c:2040).
 STR_S_NEW = native('rb_singleton_class(rb_cString)', 'new', -1)
 native('rb_cNilClass', 'to_s', 0, gc=False)
-# Integer#== on a Symbol/nil/true/false: false, unless their == is Ruby's.
 native('rb_cInteger', '==', 1, 'recv == a0 ? Qtrue : Qfalse',
        guard='FIXNUM_P(recv) && (FIXNUM_P(a0) || ((STATIC_SYM_P(a0) || '
        'NIL_P(a0) || a0 == Qtrue || a0 == Qfalse) && '
@@ -255,7 +234,6 @@ native('rb_mKernel', 'freeze', 0,
        'SPECIAL_CONST_P(recv) ? recv : rb_obj_freeze(recv)')
 native('rb_cSet', 'include?', 1, 'rb_set_lookup(recv, a0) ? Qtrue : Qfalse',
        guard=_KEY, reenters=True)
-# Not frozen, chilled (it warns) or STR_TMPLOCK-ed (FL_USER7): no raise.
 _MUTABLE = '!FL_ANY_RAW(recv, FL_FREEZE | FL_USER7 | STR_CHILLED)'
 native('rb_cString', 'getbyte', 1, '''
     long i = FIX2LONG(a0), len = RSTRING_LEN(recv);
@@ -271,7 +249,6 @@ native('rb_cString', 'setbyte', 2, '''
     RSTRING_PTR(recv)[i] = (char)(FIX2LONG(a1) & 0xff);
     ENC_CODERANGE_CLEAR(recv);
     return a1;''', guard='FIXNUM_P(a0) && FIXNUM_P(a1) && ' + _MUTABLE)
-# Only between encodings of one unit width, so no broken-string raise.
 native('rb_cString', 'force_encoding', 1, '''
     int idx = rb_to_encoding_index(a0), old = ENCODING_GET(recv);
     rb_encoding *enc;
@@ -291,7 +268,6 @@ native('rb_cArray', 'none?', 0, '''
     for (i = 0; i < RARRAY_LEN(recv); i++)
         if (RTEST(RARRAY_AREF(recv, i))) return Qfalse;
     return Qtrue;''', gc=False)
-# All Strings of one encoding: no to_s, no $, warning, no encoding raise.
 _JOIN = '''
     long i;
     int enc = %s;
@@ -311,11 +287,9 @@ native('rb_cInteger', '>=', 1, guard='FIXNUM_P(a0) || RB_BIGNUM_TYPE_P(a0)',
 _SAME_ENC = 'RB_TYPE_P(a0, T_STRING) && ENCODING_GET(recv) == ENCODING_GET(a0)'
 native('rb_cString', '<<', 1, guard=_MUTABLE + ' && ' + _SAME_ENC)
 native('rb_cString', 'chomp', 1, guard=_SAME_ENC, variadic=True)
-# Clocks that clock_gettime(2) always has, so no Errno raise.
 native('rb_singleton_class(rb_mProcess)', 'clock_gettime', 1,
        guard='a0 == INT2FIX(CLOCK_MONOTONIC) || a0 == INT2FIX(CLOCK_REALTIME)',
        variadic=True)
-# rb_obj_alloc raises for none of these: a plain class with Object's alloc.
 native('rb_cClass', 'allocate', 0, 'rb_obj_alloc(recv)',
        guard='RB_TYPE_P(recv, T_CLASS) && !RCLASS_SINGLETON_P(recv) && '
        'RCLASS_INITIALIZED_P(recv) && '
@@ -327,13 +301,10 @@ _index = _ext('rpyyarv_native_index', [VALUE, VALUE], rffi.LONG)
 
 
 def index(klass, rid):
-    """Entry * 4 + 1, + 1 if private, + 2 if protected; 0 for none."""
     return rffi.cast(lltype.Signed, _index(rffi.cast(VALUE, klass),
                                            rffi.cast(VALUE, rid)))
 
 
-# Cache only the method ID in the existing invalidation-aware native index.
-# Recheck hooks on every hit. No pointer to a movable ISeq or literal escapes.
 _leaf_value = shim('leaf_value', 'VALUE recv, ID mid', 'VALUE', """
     if (!RB_TYPE_P(recv, T_OBJECT)) return Qundef;
     VALUE operand;
@@ -348,7 +319,6 @@ _leaf_value = shim('leaf_value', 'VALUE recv, ID mid', 'VALUE', """
 
 
 def call_from_send(i, recv, argc, a0, a1):
-    # A super call starts lookup elsewhere and uses the C-only dispatcher.
     if i >= _MAX:
         if argc:
             return Q_UNDEF

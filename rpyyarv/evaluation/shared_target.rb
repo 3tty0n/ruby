@@ -1,4 +1,3 @@
-# A single call site, two classes, one inherited method.
 class BaseTarget
   def step(x)
     x + 1

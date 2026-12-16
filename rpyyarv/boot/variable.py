@@ -1,4 +1,3 @@
-"""variable.c: constants, ivars, cvars, gvars, aliasing."""
 from __future__ import absolute_import
 
 from rpyyarv.boot._shim import shim
@@ -7,13 +6,11 @@ from rpyyarv.boot._shim import shim
 const_get = shim('const_get', 'VALUE klass, ID id', 'VALUE',
                  'rb_const_get(klass, id)', protect='const_get')
 
-# Qualified A::B: a hit on Object does not count (variable.c:3470).
 const_get_from = shim('const_get_from', 'VALUE klass, ID id', 'VALUE', '''
     if (!RB_TYPE_P(klass, T_CLASS) && !RB_TYPE_P(klass, T_MODULE))
         rb_raise(rb_eTypeError, "%+"PRIsVALUE" is not a class/module", klass);
     return rb_const_get_from(klass, id);''', protect='const_get')
 
-# rb_const_lookup: this class's own table, no ancestors, no Object.
 const_at = shim('const_at', 'VALUE klass, ID id', 'VALUE', '''
     if (!rb_const_defined_at(klass, id)) return Qundef;
     return rb_const_get_at(klass, id);''', protect='const_at')
@@ -37,7 +34,6 @@ gvar_defined = shim('gvar_defined', 'str name', 'bool',
                     'RTEST(rb_rpyyarv_gvar_defined(rb_intern(name)))',
                     reenters=False)
 
-# `alias $new $old` (vm.c m_core_set_variable_alias).
 alias_variable = shim('alias_variable', 'VALUE sym1, VALUE sym2', 'void',
                       'rb_alias_variable(SYM2ID(sym1), SYM2ID(sym2))',
                       protect='alias')

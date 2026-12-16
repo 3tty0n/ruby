@@ -1,4 +1,3 @@
-"""Symbol fast paths."""
 from __future__ import absolute_import
 
 from rpyyarv import boot
@@ -9,7 +8,6 @@ from rpyyarv.helpers.core import _core_op, _cruby_owns, _owned_by_core, _sym_op
 
 
 def sym_name(recv):
-    """Symbol#name: one frozen String per symbol (symbol.c), cached once."""
     if (recv & value.SYMBOL_MASK) != value.SYMBOL_FLAG:
         return value.Q_UNDEF
     if not _core_op(value.C_SYMBOL, B_SYM_NAME, NAME):
@@ -18,7 +16,6 @@ def sym_name(recv):
 
 
 def _sym_eq(a, mid):
-    """Symbol#== is rb_obj_equal (string.c:12227); one VALUE per name."""
     if value.class_of(a) != value.core_class(value.C_SYMBOL):
         return False
     if not _sym_op(B_SYM_EQ):
@@ -29,7 +26,6 @@ def _sym_eq(a, mid):
 
 
 def sym_eqq(a, b):
-    """Symbol#=== is Kernel's ==, which for a Symbol compares the words."""
     if value.class_of(a) != value.core_class(value.C_SYMBOL):
         return value.Q_UNDEF
     if not _cruby_owns(B_KERNEL_EQQ) or not _sym_op(B_SYM_EQ):

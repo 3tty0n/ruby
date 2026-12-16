@@ -1,4 +1,3 @@
-# Call-heavy recursion: fib(30), repeated so CRuby lands in the target range.
 def fib(n)
   if n < 2
     n

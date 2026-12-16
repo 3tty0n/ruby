@@ -1,14 +1,6 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Break each benchmark's peak RSS down from memory.json: host heap as the
-# host reports it, framework heap at its peak, JIT machine code, remainder.
-#
-#   ruby evaluation/membreak.rb RESULTS_DIR/memory.json [--filter NAME ...]
-#
-# Prints a CSV and, on stderr, the geometric-mean ratios over benchmarks
-# every engine completed.
-
 require "json"
 
 path = ARGV.shift or abort "usage: membreak.rb memory.json [--filter NAME]"
@@ -20,9 +12,6 @@ mb = ->(b) { b ? (b / 1_048_576.0).round(1) : nil }
 by = Hash.new { |h, k| h[k] = {} }
 rows.each { |r| by[r["benchmark"]][r["engine"]] = r }
 
-# Startup RSS (an empty script) is the fixed cost of the two runtimes'
-# binaries, libraries and initial heaps; the breakdown is of the growth
-# above it, which is what a benchmark adds.
 startup = by["__startup__"].transform_values { |r| r["peak_rss_bytes"] }
 puts %w[benchmark cruby_rss yjit_rss rpyyarv_rss rpyyarv_growth host_heap
         host_memsize framework_peak interp_framework_peak jit_code other

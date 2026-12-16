@@ -46,7 +46,6 @@ t = []
 [10, 20].send(:send, :each) { |v| t << v }
 p t
 
-# &blk, where blk is this method's own block parameter
 def pass_on(ary, &blk)
   ary.send(:each, &blk)
 end
@@ -56,15 +55,12 @@ p t
 p [3, 1, 2].send(:sort) { |a, b| b <=> a }
 p [1, 2, 3].send(:map) { |v| v * 3 }
 
-# break out of a block passed through send
 res = [1, 2, 3, 4].send(:each) { |v| break v * 100 if v == 3 }
 p res
 
-# a native method that yields, reached through a nested send
 p c.send(:__send__, :each_twice, 9) { |v| got << v }.equal?(c)
 p got
 
-# send to a method that itself sends with a block
 class Runner
   def run(x)
     x.send(:times) { |i| yield i }
@@ -76,7 +72,6 @@ p u
 
 p 3.send("times") { }
 
-# send composed with keyword arguments
 class Kw
   def m(a, b: 2, c: 3)
     [a, b, c]
@@ -116,8 +111,6 @@ p({ a: 1 }.send(:fetch, :a))
 p [1, 2, 3].send(:sum, 10)
 p kw.send(:none)
 
-# An alias of send is not the pristine Kernel#send, so the call reaches
-# CRuby's optimized send entry with the block only the caller holds.
 class Object
   alias xsend send
   def taker(*a) = block_given? ? [a, yield(:v)] : [a, :noblock]

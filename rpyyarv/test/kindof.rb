@@ -22,7 +22,6 @@ begin
 rescue TypeError
   p :TypeError
 end
-# An include after the first answer must be seen.
 class C; end
 c = C.new
 p c.kind_of?(M)

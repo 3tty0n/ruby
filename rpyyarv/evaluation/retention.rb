@@ -1,16 +1,6 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Which host objects stay alive only because RPyYARV roots them.  Reads a
-# heap dump taken after a full GC (footprint.rb --dump) and splits the
-# roots into CRuby's own and RPyYARV's: the mark hook's walk, segmented by
-# the coverage report's root inventory, and the VM's global-object list,
-# which rb_gc_register_mark_object fills for both runtimes.  An object is
-# retained by a root set when no CRuby root reaches it; exclusive when only
-# that set does.
-#
-#   ruby evaluation/retention.rb HEAP.json [COVERAGE_OUTPUT] [--json]
-
 require "json"
 
 module Retention
@@ -30,9 +20,6 @@ module Retention
     [nodes, roots]
   end
 
-  # The inventory's order is the hook's (gcroots._mark_all): pinned,
-  # classes, held, forever; the remainder (errinfo, pools, bmethods, const
-  # cache, frames) is one set, as its immediates are skipped uncounted.
   def hook_sets(nodes, hook, inv)
     refs = hook ? hook["references"] || [] : []
     pinned = inv[:pinned].to_i
@@ -73,7 +60,6 @@ module Retention
     seen
   end
 
-  # An ISeq wrapper reports its ISeq's size: count the wrapper's slot only.
   def size(o)
     o["struct"] == "T_IMEMO/iseq" ? o["slot_size"].to_i : o["memsize"].to_i
   end
@@ -90,15 +76,12 @@ module Retention
          .sort_by { -_2[1] }.to_h
   end
 
-  # Every root set, CRuby's by dump category and RPyYARV's, walked on its
-  # own; an object's owners are the sets that reach it.
   def analyse(path, inv)
     nodes, roots = load(path)
     hook = nodes.values.find { _1["struct"] == "rpyyarv/gc_mark_hook" }
     lists = nodes.keys.select { nodes[_1]["struct"] == "VM/pin_array_list" }
     blocked = lists.to_h { [_1, true] }
     blocked[hook["address"]] = true if hook
-    # A CRuby frame running an RPyYARV block: its ifunc names a handle.
     ifuncs = nodes.values.select { _1["struct"] == "VM/thread" }
                   .flat_map { _1["references"] || [] }
                   .select { nodes[_1]&.dig("imemo_type") == "ifunc" }.uniq

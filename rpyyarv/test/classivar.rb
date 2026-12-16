@@ -1,5 +1,3 @@
-# ---- a class reads its own ivars through a self-method ----
-
 class Holder
   @num = 7
   @str = 'held'
@@ -39,8 +37,6 @@ puts Holder.missing.inspect
 puts Holder.instance_variable_get(:@num)
 puts Holder.instance_variable_defined?(:@nope)
 
-# ---- a module does the same ----
-
 module Mod
   @num = 11
   @str = 'modded'
@@ -72,8 +68,6 @@ puts Mod.num
 puts Mod.str
 puts Mod.missing.inspect
 
-# ---- warm the reads, then grow the shape and read again ----
-
 puts Holder.sum(2000)
 puts Mod.sum(2000)
 
@@ -93,8 +87,6 @@ puts Holder.num
 puts Holder.g4
 puts Holder.sum(2000)
 
-# ---- a store from Ruby is visible to the next read ----
-
 Holder.instance_variable_set(:@num, 42)
 puts Holder.num
 puts Holder.sum(1000)
@@ -102,8 +94,6 @@ Holder.instance_variable_set(:@nope, 'now here')
 puts Holder.missing.inspect
 Holder.instance_variable_set(:@str, 'replaced')
 puts Holder.str
-
-# ---- class ivars are not inherited ----
 
 class Child < Holder
   def self.own
@@ -118,8 +108,6 @@ puts Child.own
 puts Holder.num
 puts Holder.instance_variables.inspect
 puts Child.instance_variables.inspect
-
-# ---- a hot loop of 1M reads ----
 
 class Hot
   @v = 3
@@ -136,8 +124,6 @@ class Hot
 end
 
 puts Hot.run
-
-# ---- a singleton class and a frozen module still read right ----
 
 obj = Object.new
 class << obj

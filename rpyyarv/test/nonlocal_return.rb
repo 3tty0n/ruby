@@ -1,5 +1,3 @@
-# A block in an RPyYARV method: Integer#times is the prelude's, so the whole
-# unwind stays inside RPyYARV.
 def first_over(limit)
   10.times do |i|
     return i if i > limit
@@ -9,7 +7,6 @@ end
 p first_over(3)
 p first_over(100)
 
-# The AWFY harness shape: `return false unless ...` inside a counted loop.
 def all_true(n)
   n.times do |i|
     return false unless i < 5
@@ -19,7 +16,6 @@ end
 p all_true(3)
 p all_true(9)
 
-# Nested blocks: the return names the method, not the inner block.
 def find_pair(rows)
   rows.each do |row|
     row.each do |v|
@@ -30,8 +26,6 @@ def find_pair(rows)
 end
 p find_pair([[1, 2], [3, 40], [5]])
 
-# A block passed to a CRuby builtin: Hash#each and Array#find_index are C,
-# so the unwind has to cross rb_block_call.
 def key_for(h, want)
   h.each do |k, v|
     return k if v == want
@@ -48,14 +42,12 @@ def first_long(words)
 end
 p first_long(["ab", "cde", "fghi", "j"])
 
-# ...and the value is not nil.
 def truthy
   [1].each { return "a string" }
   "not reached"
 end
 p truthy
 
-# ensure blocks between the block and the target must run, innermost first.
 def with_ensure
   begin
     begin
@@ -75,7 +67,6 @@ def with_ensure
 end
 p with_ensure
 
-# An ensure that runs while the unwind crosses a CRuby frame.
 def ensure_across_c
   {:k => 1}.each do |k, v|
     begin
@@ -87,7 +78,6 @@ def ensure_across_c
 end
 p ensure_across_c
 
-# A return whose target already returned: the orphaned Proc LocalJumpError.
 class Holder
   def keep(&b)
     @b = b
@@ -112,8 +102,6 @@ rescue LocalJumpError => e
   p [:local_jump_error, e.message, e.reason]
 end
 
-# A `return` in a block at toplevel names the toplevel, so nothing after it
-# runs; keep it last.
 def side_effect
   puts "before the toplevel return"
 end

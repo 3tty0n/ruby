@@ -1,4 +1,3 @@
-# A bmethod CRuby dispatches gets its keywords as a flagged trailing Hash.
 class Fields
   [:string, :integer].each do |type|
     define_method(type) do |name, **options|

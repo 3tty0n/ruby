@@ -35,7 +35,6 @@ begin
 rescue NoMethodError
 end
 
-# A cached descriptor must stop bypassing the host when tracing starts.
 HostLeaf.watch
 tag_of(obj)
 p HostLeaf.observed

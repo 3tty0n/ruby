@@ -1,5 +1,3 @@
-# CRuby's own C clears ec->errinfo (exc_equal, error.c:2194) where a CRuby
-# rescue frame would hold `$!` in an svar; RPyYARV pushes no such frame.
 def rechk(tag)
   begin; raise; rescue => e; puts "#{tag}: #{e.class}(#{e.message})"; end
 end
@@ -20,8 +18,6 @@ rescue
 end
 p $!
 
-# ec->errinfo stays nil while a rescue body runs, so `cause` has to come
-# from the rescue's own $! at the moment the new exception is raised.
 begin
   begin
     raise "inner"

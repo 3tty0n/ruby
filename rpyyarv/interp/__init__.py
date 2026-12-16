@@ -1,4 +1,3 @@
-"""Facade: star-imports every rpyyarv.interp submodule."""
 from __future__ import absolute_import
 
 from rpyyarv.interp.consts_ids import *

@@ -1,4 +1,3 @@
-# Loader fixture: recursive fib, inside what RPyYARV implements.
 def fib(n)
   if n < 2
     n

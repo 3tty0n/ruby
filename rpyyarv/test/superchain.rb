@@ -1,5 +1,3 @@
-# A super chain crossing the boundary twice: CRuby's super lands on a
-# trampoline that must resolve from its owner, not re-derive from self.
 class Top
   def initialize
     @top = :top
@@ -17,7 +15,6 @@ p o.instance_variable_get(:@top)
 p o.instance_variable_get(:@mid)
 p o.instance_variable_get(:@bot)
 
-# define_method with an UnboundMethod copies the def; identity must hold.
 codegen = Module.new
 codegen.module_eval("def __temp__w(v); @x = v; end; def __temp__r; @x; end")
 class Holder2; end
@@ -33,7 +30,6 @@ class Aliased
 end
 p Aliased.new.other
 
-# super carrying a block: written, forwarded via &, and suppressed by &nil.
 class YieldDeriv < YieldBase
   def with_block(x)
     super(x) { |v| v * 2 } + 100
@@ -61,7 +57,6 @@ class NativeYieldDeriv < NativeYieldBase
 end
 p NativeYieldDeriv.new.twice(10)
 
-# A super with no superclass method falls back to method_missing.
 class GhostBase
   def method_missing(name, *args, &blk)
     return "mm-#{name}-#{args.inspect}-#{blk ? blk.call : :noblk}" if name == :ghost
@@ -78,7 +73,6 @@ class GhostDeriv < GhostBase
 end
 p GhostDeriv.new.ghost(1, x: 2)
 
-# super inside an aliased inherited method: original name, original owner.
 class NCB
   def store(k, v)
     "ncb-#{k}-#{v}"

@@ -1,5 +1,3 @@
-# ---- Binding#local_variable_get over a method's own locals ----
-
 class Proxy
   def initialize(name, alias: nil, type_lookup: nil)
     @name = name

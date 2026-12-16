@@ -1,5 +1,3 @@
-# ---- a constant read in a hot loop ----
-
 LIMIT = 300
 STEP  = 3
 FALSY = false
@@ -27,8 +25,6 @@ while i < 300
 end
 puts read_falsy.inspect
 
-# ---- Foo::Bar nesting ----
-
 class Outer
   MID = 7
   class Inner
@@ -48,8 +44,6 @@ end
 puts nested
 puts ::Outer::Inner::DEEP
 
-# ---- a constant reassigned once the cache is warm ----
-
 MUT = 1
 
 def read_mut
@@ -64,8 +58,6 @@ end
 puts read_mut
 MUT = 2
 puts read_mut
-
-# ---- remove_const, then a re-read ----
 
 GONE = 'here'
 
@@ -89,8 +81,6 @@ end
 Object.const_set(:GONE, 'again')
 puts read_gone
 
-# ---- a constant CRuby-side code defines after the cache is warm ----
-
 def read_late
   LATE
 end
@@ -105,8 +95,6 @@ while i < 300
 end
 Object.const_set(:LATE, 42)
 puts read_late
-
-# ---- a class reopened so the same path resolves differently ----
 
 class Base1
   KIND = 'base'
@@ -133,8 +121,6 @@ end
 puts read_kind
 puts Base1::KIND
 
-# ---- including a module changing the resolution ----
-
 class Host1
 end
 
@@ -154,8 +140,6 @@ end
 puts read_mixed
 Host1.include(Math)
 puts read_mixed
-
-# ---- one site, two receivers: the cbase is the defining class either way ----
 
 SHARED = 'toplevel'
 
@@ -185,8 +169,6 @@ end
 puts l.read_shared
 puts r.read_shared
 
-# ---- NameError for a missing constant ----
-
 begin
   Object::NOPE
   puts 'no error'
@@ -201,13 +183,9 @@ rescue NameError => e
   puts "NameError #{e.name}"
 end
 
-# ---- autoload ----
-
 autoload :AUTOLOADED, File.expand_path('consts_auto.rb', File.dirname(__FILE__))
 puts AUTOLOADED
 puts AUTOLOADED
-
-# ---- the cached VALUE has to survive a collection ----
 
 class Holder1
   PAYLOAD = 'a heap string the cache is the only extra reference to'
@@ -228,7 +206,6 @@ GC.start
 puts read_payload
 puts read_payload.length
 
-# A constant reassigned inside the loop: every read has to see the new value.
 class Holder1
   SWAP = 0
 end
@@ -243,7 +220,6 @@ while i < 100
   i += 1
 end
 puts sum
-# A dynamic namespace compiles to getconstant rather than opt_getconstant_path.
 scope = Object
 p scope::String
 p eval("String")

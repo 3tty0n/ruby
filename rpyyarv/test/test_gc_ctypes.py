@@ -1,5 +1,3 @@
-"""GC torture test: VALUEs held only in a Python list vs. the shim mark hook."""
-
 from __future__ import print_function
 
 import ctypes
@@ -32,7 +30,6 @@ N_LIVE = 1000
 N_GARBAGE = 2000
 PAYLOAD = "torture-%d-payload"
 
-# The ctypes callback must outlive the C side, so it is kept here.
 HOOK = None
 
 
@@ -54,7 +51,6 @@ def make_strings(lib, n):
 
 
 def churn(lib):
-    """Two GCs, then enough allocation to reuse whatever slots were freed."""
     lib.rpyyarv_gc_start()
     lib.rpyyarv_gc_start()
     for i in range(N_GARBAGE):
@@ -63,8 +59,6 @@ def churn(lib):
 
 
 def survivors(lib, values):
-    """Slots that still hold their original string. Reading a freed slot is
-    technically UB, but on CRuby it is a plain heap read and observable."""
     alive = []
     for i, v in enumerate(values):
         if not lib.rpyyarv_is_string(v):

@@ -6,8 +6,6 @@ require "json"
 require_relative "plots"
 
 module RPyYARVEvaluation
-  # Paper figures rendered from named results directories, one pass, no
-  # per-figure hand edits.  Each builder returns [svg paths, source columns].
   module Figures
     RSVG = ["/opt/homebrew/bin",
             *ENV.fetch("PATH", "").split(File::PATH_SEPARATOR)]
@@ -16,7 +14,6 @@ module RPyYARVEvaluation
            "/opt/homebrew/bin/rsvg-convert"
     SERIES = [Plotter::BLUE, Plotter::ORANGE, Plotter::GREEN,
               Plotter::PURPLE, Plotter::RED].freeze
-    # One colour per engine, shared by every figure that plots engines.
     ENGINE_COLORS = { "cruby" => Plotter::BLUE,
                       "cruby+yjit" => Plotter::ORANGE,
                       "cruby+zjit" => Plotter::GREEN,
@@ -25,7 +22,6 @@ module RPyYARVEvaluation
     WARMUP_BENCHMARKS = %w[richards deltablue optcarrot railsbench
                            rubocop keyword_args].freeze
     WARMUP_ENGINES = %w[cruby cruby+yjit cruby+zjit rpyyarv-jit].freeze
-    # Figure name => the manifest kinds its builder needs, first one required.
     SPECS = {
       "peak-performance" => %w[performance],
       "native-vs-delegated" => %w[delegation],
@@ -49,7 +45,6 @@ module RPyYARVEvaluation
       skipped = {}
       SPECS.each do |name, kinds|
         dirs = kinds.to_h { |kind| [kind, by_kind[kind]&.last] }
-        # Ablation runs are merged; every other kind takes the last directory.
         dirs["ablation_dirs"] = by_kind["ablation"] || []
         unless dirs[kinds.first]
           skipped[name] = "no #{kinds.first} results directory given"
@@ -107,7 +102,6 @@ module RPyYARVEvaluation
       return nil unless File.executable?(RSVG)
 
       pdf = svg_path.sub(/\.svg\z/, ".pdf")
-      # 72 dpi keeps one SVG unit at one PDF point, so \linewidth is exact
       args = ["--dpi-x", "72", "--dpi-y", "72", "-f", "pdf", "-o", pdf]
       system(RSVG, *args, svg_path) ? pdf : nil
     end
@@ -152,11 +146,6 @@ module RPyYARVEvaluation
       path
     end
 
-    # --- generic renderers ------------------------------------------------
-
-    # cats: [{ label:, group: }]; series: [{ name:, color:, values: }] where a
-    # value is a number, [value, low, high], or nil.  Long category lists are
-    # broken into stacked rows that share one y scale.
     def categorical_svg(title, x_label, y_label, cats, series, log: true,
                         unit: nil, cap: nil, width: Plotter::FULL)
       flat = series.flat_map { |s| s[:values] }.flatten.compact
@@ -175,14 +164,12 @@ module RPyYARVEvaluation
         base = 0.0
       end
       left = 12 + labels.map(&:size).max * Plotter::CHAR
-      # 60-degree labels lean down-right, so the last ones need the margin.
       longest = cats.map { |cat| cat[:label].to_s.size }.max.to_i
       right = [[longest * Plotter::CHAR * 0.5, 6.0].max, width * 0.25].min
       pw = width - left - right
       rows = facet_rows(cats, (pw / 9.0).floor)
       step = pw.to_f / rows.map(&:size).max
       ph = rows.size > 1 ? 46.0 : 104.0
-      # Upright labels when they fit the column, else the 60-degree fallback.
       flat_ticks = rows.all? do |row|
         row.all? { |i| cats[i][:label].to_s.size * Plotter::CHAR < step - 2 }
       end
@@ -257,7 +244,6 @@ module RPyYARVEvaluation
       end.join("\n")
     end
 
-    # Keep only the ticks whose labels clear one line of type on a short row.
     def thin_ticks(ticks, labels, ph, base)
       keep = ((ticks.size - 1) * (Plotter::TICK_FONT + 1) / ph).ceil
       anchor = [ticks.index(base) || 0, 0].max
@@ -266,8 +252,6 @@ module RPyYARVEvaluation
       end
     end
 
-    # Category indices split into equal rows of at most per_row; group changes
-    # stay visible as the dashed rule inside a row.
     def facet_rows(cats, per_row)
       needed = (cats.size / per_row.to_f).ceil
       cats.each_index.each_slice((cats.size / needed.to_f).ceil).to_a
@@ -287,7 +271,6 @@ module RPyYARVEvaluation
       unit ? "#{text}#{unit}" : text
     end
 
-    # Legend entries flow left to right and wrap inside the canvas width.
     def legend_layout(series, width)
       xx = 4.0
       line = 0
@@ -315,7 +298,6 @@ module RPyYARVEvaluation
       16 + legend_layout(series, width).last[3] * 9
     end
 
-    # curves: [{ name:, color:, points: [[x, y]] }]
     def lines_svg(title, x_label, y_label, curves, x_log: false, y_log: true,
                   unit: nil, cap: nil, width: Plotter::FULL)
       height = width > Plotter::HALF ? 200 : 150
@@ -331,7 +313,6 @@ module RPyYARVEvaluation
 
       x = axis_mapper(xs, left, pw, x_log, false)
       y = axis_mapper(ys, top, ph, y_log, true, cap)
-      # A y axis of ratios keeps 1x; an x axis of sizes keeps its own values.
       body = [Plotter.svg_header(width, height, title),
               Plotter.frame(left, top, pw, ph)]
       axis_ticks(ys, y_log, true, cap).each do |tick|
@@ -381,7 +362,6 @@ module RPyYARVEvaluation
       end
     end
 
-    # Too many distinct values to label one tick each: fall back to decades.
     def wide?(values)
       values.uniq.size > 8
     end
@@ -412,8 +392,6 @@ module RPyYARVEvaluation
       integral = values.all? { |value| value == value.round }
       Plotter.linear_axis(values, cap: cap, integral: integral)
     end
-
-    # --- figure builders --------------------------------------------------
 
     def measurement_table(rows, key = "median_ms")
       table = Hash.new { |hash, k| hash[k] = {} }
@@ -529,7 +507,6 @@ module RPyYARVEvaluation
       [paths, %w[raw.json:raw_iterations warmed_at]]
     end
 
-    # Sorted curve of every process's time to a steady state, per engine.
     def time_to_stable_svg(rows, out_dir)
       curves = WARMUP_ENGINES.each_with_index.filter_map do |engine, index|
         times = rows.select { |row| row["engine"] == engine }
@@ -567,7 +544,6 @@ module RPyYARVEvaluation
       body && write_svg(out_dir, "warmup-classification.svg", body)
     end
 
-    # bars: [[label, [count per category]]]
     def stacked_bars_svg(title, x_label, y_label, bars, categories)
       width = Plotter::FULL
       height = 190

@@ -88,7 +88,6 @@ d = Deep.new("hi")
 puts d
 puts d.tag
 
-# A super that lands on CRuby's method, which supers again inside CRuby.
 class Sub < Struct.new(:a, :b)
   def to_a
     super
@@ -96,8 +95,6 @@ class Sub < Struct.new(:a, :b)
 end
 puts Sub.new(1, 2).to_a.inspect
 
-# super from a prepended module reaches the class's own method, which
-# instance_method(owner) would resolve straight back to the prepended one.
 class Pre
   def hi = "base"
 end

@@ -1,4 +1,3 @@
-# boot.native entries: subclasses, aliases, super, and redefinitions.
 class Headers < Hash
   def [](k) = super(k.to_s.downcase)
   def []=(k, v)
@@ -81,21 +80,17 @@ end
 
 p run(3000)
 
-# Frozen strings raise.
 p(("x".freeze << "y" rescue $!.class))
 p(("ab".freeze.setbyte(0, 1) rescue $!.class))
 
-# A frozen Hash raises as CRuby does.
 fz = {a: 1}.freeze
 3000.times { begin; fz.delete(:a); rescue => ex; end }
 p [fz, (fz.delete(:a) rescue $!.class)]
 
-# A dup keeps ivars, so the native dup steps aside for them.
 a = [1]
 a.instance_variable_set(:@x, 7)
 p 3000.times.map { a.dup.instance_variable_get(:@x) }.uniq
 
-# Redefinitions win over the native, on the class and through super.
 class Hash
   def delete(k) = "deleted #{k}"
 end

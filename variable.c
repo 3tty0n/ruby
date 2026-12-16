@@ -1108,7 +1108,6 @@ rb_gvar_defined(ID id)
     return RBOOL(entry->var->getter != rb_gvar_undef_getter);
 }
 
-/* defined?($x) from RPyYARV, which links against the public API only. */
 VALUE
 rb_rpyyarv_gvar_defined(ID id)
 {

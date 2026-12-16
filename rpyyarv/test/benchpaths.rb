@@ -1,4 +1,3 @@
-# Hot paths used by ruby-bench's current performance regressions.
 class RespondBase
   def visible
   end

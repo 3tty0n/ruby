@@ -1,6 +1,5 @@
 Warning[:experimental] = false
 
-# Make the single-thread nesting path hot before its one-way TLS promotion.
 sum = 0
 5_000.times { |i| sum += i }
 raise 'bad promotion warmup' unless sum == 12_497_500

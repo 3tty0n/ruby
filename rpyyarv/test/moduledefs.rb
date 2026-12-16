@@ -1,5 +1,3 @@
-# Modules RPyYARV defines itself, rather than the CRuby-owned ones mixins.rb uses.
-
 module Greet
   GREETING = "hello"
 
@@ -36,7 +34,6 @@ puts Speaker.ancestors.include?(Loud)
 
 puts Greet::GREETING
 
-# Reopening adds to the same module, and its includers see it at once.
 module Greet
   FAREWELL = "bye"
 
@@ -47,7 +44,6 @@ end
 puts s.part
 puts Greet::FAREWELL
 
-# Nesting.
 module Outer
   OUTER_CONST = 1
 
@@ -78,7 +74,6 @@ class UsesInner
 end
 puts UsesInner.new.helper
 
-# A module method reached as Module.method, defined both ways round.
 module Calc
   def self.double(n)
     n * 2
@@ -91,7 +86,6 @@ end
 puts Calc.double(21)
 puts Calc.quad(3)
 
-# module_function delegates the whole file, so a module's own methods use def self.
 module Util
   def self.twice(n)
     n + n
@@ -99,7 +93,6 @@ module Util
 end
 puts Util.twice(7)
 
-# A module included into a class defined before it gained the method.
 module Late
 end
 class LateUser
@@ -112,7 +105,6 @@ module Late
 end
 puts LateUser.new.late_answer
 
-# Same method name in two modules: the last include wins.
 module First
   def pick
     "first"
@@ -129,7 +121,6 @@ class Picker
 end
 puts Picker.new.pick
 
-# super through an included module up to the class's own superclass.
 class Base
   def chain
     "base"
@@ -148,7 +139,6 @@ class Derived < Base
 end
 puts Derived.new.chain
 
-# Called in a loop so the JIT traces the module-owned method.
 total = 0
 i = 0
 while i < 200

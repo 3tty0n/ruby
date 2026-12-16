@@ -1,6 +1,3 @@
-# A Proc RPyYARV made dies and CRuby reuses its address; the next Proc at
-# that address must resolve to its own block, never to the dead one's.
-
 def call_it(&b)
   b.call
 end
@@ -24,7 +21,6 @@ bad = 0
 end
 puts bad
 
-# The same for a block a method captured and handed on.
 def keep(&b)
   b
 end

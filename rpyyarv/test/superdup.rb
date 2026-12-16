@@ -1,4 +1,3 @@
-# Module#dup rehomes a singleton method, so super must not lose its place.
 m = Module.new do
   def self.included(base); super; puts "hook #{base}"; end
 end

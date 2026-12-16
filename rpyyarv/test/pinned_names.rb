@@ -1,7 +1,5 @@
 require_relative 'host_calls_def'
 
-# The host method and keyword names can be constant while their values
-# change on every iteration. A string target at the same site can change.
 host = HostCalls.new
 names = ['split', 'relay']
 i = 0

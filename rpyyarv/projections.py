@@ -1,8 +1,3 @@
-"""Lower a bounded straight-line region to reads of one borrowed literal.
-
-All the control-flow checks run while loading the ISeq. No guest operation
-is executed here. The reader still guards types and method definitions.
-"""
 from __future__ import absolute_import
 
 from rpyyarv import insns, symbols, translation
@@ -30,8 +25,6 @@ def _read_end(code, pc, aliases, written):
 def _plan(code, start, counts, lead, targets):
     slot = code[start + 1]
     aliases = [slot]
-    # Stack and locals refer to staged result numbers. The plan cannot
-    # consume a stack operand that predates the original literal.
     stack = []
     written = {}
     remaining = counts[slot]
@@ -90,7 +83,6 @@ def _plan(code, start, counts, lead, targets):
         steps.append(step)
     if remaining or not steps:
         return None
-    # A backedge to any instruction inside could read the previous value.
     for at in range(start + 1, pc):
         if at in targets:
             return None
@@ -102,7 +94,6 @@ def analyze(raw, simple, shares, pool, code, starts):
             not simple or shares or raw.catches or raw.block_start >= 0 or
             raw.nlocals <= raw.lead_num or pool.iseqs):
         return None
-    # Explicit calls such as binding, eval and dynamic send can observe locals.
     for ci in pool.callinfos:
         name = symbols.name_of(ci.mid)
         if name != 'first' and name != 'last':

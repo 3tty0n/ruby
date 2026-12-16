@@ -1,14 +1,6 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# The price of immobilise-on-retain: per benchmark and engine, the objects
-# a compacting collection had to leave in place, and how densely the heap
-# packs afterwards.  One process per (benchmark, engine), after the
-# benchmark's own iterations, via evaluation/immobile_prelude.rb.
-#
-#   ruby evaluation/immobile.rb --out DIR [--suite awfy|ruby-bench|all]
-#                                [--filter NAME ...]
-
 require "fileutils"
 require "json"
 require "open3"
@@ -30,7 +22,6 @@ module Immobile
   def measure(argv, script, env, timeout)
     full = timeout_argv(timeout, ["nice", "-n", "19"] + argv +
                         ["-r", PRELUDE, script])
-    # objspace is a built extension: the uninstalled build needs its path.
     env = env.merge("RUBYLIB" => [uninstalled_rubylib, env["RUBYLIB"]]
                                    .compact.join(File::PATH_SEPARATOR))
     _out, err, status = Open3.capture3(env, *full)

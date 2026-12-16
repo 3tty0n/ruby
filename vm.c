@@ -1352,7 +1352,6 @@ rb_proc_dup(VALUE self)
 
     switch (vm_block_type(&src->block)) {
       case block_type_ifunc:
-        // A copied env hides ME_CREF and SPECVAL from GC: share a real env.
         if (UNDEF_P(vm_block_ep(&src->block)[VM_ENV_DATA_INDEX_ENV])) {
             procval = rb_func_proc_dup(self);
             break;
@@ -1598,7 +1597,6 @@ rb_rpyyarv_proc_from_iseq(const void *iseq_ptr, const void *cref_ptr)
         rb_vm_make_proc(GET_EC(), &captured, rb_cProc), Qundef);
 }
 
-// Re-point an ifunc Proc at ec->cfp as rb_rpyyarv_proc_new would build it.
 void
 rb_rpyyarv_proc_rebind(VALUE procval)
 {
@@ -1641,7 +1639,6 @@ rb_rpyyarv_cref_new(const void *outer_ptr, VALUE klass, int by_eval)
     return outer;
 }
 
-/* Whether a GC run now reaches its objspace hooks (gc.c, vm_trace.c). */
 int
 rb_rpyyarv_gc_hooks_run_p(void)
 {
@@ -1796,7 +1793,6 @@ rb_proc_ractor_make_shareable(VALUE self, VALUE replace_self)
         proc_isolate_env(self, proc, read_only_variables);
         proc->is_isolated = TRUE;
     }
-    /* An rpyyarv block keeps its closure outside CRuby: freeze, do not isolate. */
     else if (!rb_rpyyarv_handle_proc_p(self)) {
         const struct rb_block *block = vm_proc_block(self);
         if (block->type != block_type_symbol) rb_raise(rb_eRuntimeError, "not supported yet");

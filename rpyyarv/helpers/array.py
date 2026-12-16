@@ -1,4 +1,3 @@
-"""Array fast paths."""
 from __future__ import absolute_import
 
 from rpyyarv import boot
@@ -47,7 +46,6 @@ def ary_unshift1(recv, arg):
 
 
 def ary_flatten_bang(recv):
-    """Array#flatten! for Array elements only; a #to_ary quacker is a gap."""
     if not value.is_plain_array(recv) \
             or value.heap_frozen(recv):
         return value.Q_UNDEF
@@ -57,7 +55,6 @@ def ary_flatten_bang(recv):
 
 
 def ary_hash_freeze(recv):
-    """Array#freeze / Hash#freeze: OBJ_FREEZE_RAW cannot re-enter Ruby."""
     if value.is_immediate(recv):
         return value.Q_UNDEF
     if value.is_plain_array(recv):
@@ -72,7 +69,6 @@ def ary_hash_freeze(recv):
 
 
 def ary_sub_aref(recv, idx):
-    """Array#[] on a subclass keeping Array's; rb_ary_entry handles bounds."""
     if value.is_immediate(recv) or not value.is_fixnum(idx) \
             or not boot.is_array(recv):
         return value.Q_UNDEF
@@ -82,7 +78,6 @@ def ary_sub_aref(recv, idx):
 
 
 def ary_sub_length(recv, mid):
-    """Array#length/#size on a subclass that kept Array's."""
     if value.is_immediate(recv) or not boot.is_array(recv):
         return value.Q_UNDEF
     if not _owned_by_core(recv, value.C_ARRAY, mid):
@@ -91,10 +86,8 @@ def ary_sub_length(recv, mid):
 
 
 def _ary_eq_false(a, b):
-    """rb_ary_equal (array.c:5382) is false for a non-Array with no to_ary."""
     if not (value.is_plain_array(a) and value.is_immediate(b)):
         return False
-    # TODO: a respond_to? claiming an undefined to_ary reads as no to_ary.
     if dispatch.owner_of(promote(value.class_of(b)), TO_ARY) != value.Q_NIL:
         return False
     klass = value.core_class(value.C_ARRAY)
@@ -103,14 +96,12 @@ def _ary_eq_false(a, b):
 
 
 def ary_new_pristine(recv):
-    """Array.new and Array#initialize both still CRuby's, on both sides."""
     return (recv == value.core_class(value.C_ARRAY)
             and _cruby_owns(B_ARY_NEW) and _cruby_owns(B_ARY_INITIALIZE)
             and dispatch.lookup_core(recv, INITIALIZE) is None)
 
 
 def ary_rotate_bang(recv, cnt):
-    """Three reversals in place; rb_ary_rotate keeps the odd cases."""
     if not value.is_plain_array(recv) or not value.is_fixnum(cnt) \
             or not value.ary_writable(recv):
         return value.Q_UNDEF
@@ -129,7 +120,6 @@ def ary_rotate_bang(recv, cnt):
 
 
 def ary_splice_set(recv, beg, cnt, src):
-    """a[i, n] = ary only where it is an in-place copy of the same length."""
     if not value.is_plain_array(recv) or not value.is_plain_array(src) \
             or not value.is_fixnum(beg) or not value.is_fixnum(cnt):
         return value.Q_UNDEF

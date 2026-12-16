@@ -1,5 +1,3 @@
-# Struct#initialize only fills slots, so Klass.new can allocate and store
-# without a send; every other shape still goes to CRuby.
 P = Struct.new(:x, :y)
 a = P.new(1, 2)
 puts [a.x, a.y, a.to_a, a.class == P, a.size].inspect
@@ -47,7 +45,6 @@ holder = S2.new(Object.new)
 puts holder.o.nil?
 puts S2.new([1, 2]).o.inspect
 
-# A member written after construction still reads back.
 c = P.new(1, 2)
 c.x = 7
 puts c.to_a.inspect

@@ -1,4 +1,3 @@
-# bind_call defines them in CRuby, not as RPyYARV attr entries.
 AR = Module.instance_method(:attr_reader)
 AA = Module.instance_method(:attr_accessor)
 

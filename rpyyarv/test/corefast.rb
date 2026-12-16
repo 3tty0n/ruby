@@ -4,7 +4,6 @@ def run(n)
   r
 end
 
-# Hoisted: a String literal allocated in the loop hits the known GC flake.
 sj = "\x82\xa0\x82\xa2".dup.force_encoding("Shift_JIS")
 sj2 = "\xa2".dup.force_encoding("Shift_JIS")
 sj3 = "\xa0\x82".dup.force_encoding("Shift_JIS")

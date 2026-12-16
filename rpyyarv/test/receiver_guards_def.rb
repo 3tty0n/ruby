@@ -1,4 +1,3 @@
-# Force the mutation through CRuby even with require interception.
 require_relative 'refinements_def'
 using Doubler
 

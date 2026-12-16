@@ -1,4 +1,3 @@
-# A second Ruby thread calling RPyYARV methods; CRuby runs their bodies.
 class Counter
   def initialize
     @n = 0

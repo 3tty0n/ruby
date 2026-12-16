@@ -1,5 +1,3 @@
-"""Load raw ISeqs into W_ISeqs, transforming operands by insns.def type."""
-
 from rpyyarv import boot
 from rpyyarv import dispatch
 from rpyyarv import gcroots
@@ -16,7 +14,6 @@ from rpyyarv.iseq import (CATCH_ENSURE, CATCH_RESCUE, CATCH_RETRY,
                   W_CallInfo, W_ISeq)
 
 
-# break/next/redo unwind as RPython exceptions; `throw` refuses the retry tag.
 IGNORED_CATCH_TYPES = ['break', 'next', 'redo']
 
 CATCH_KINDS = {'rescue': CATCH_RESCUE, 'ensure': CATCH_ENSURE,
@@ -24,14 +21,13 @@ CATCH_KINDS = {'rescue': CATCH_RESCUE, 'ensure': CATCH_ENSURE,
 
 
 class ConstPool(object):
-    # One pool per type: a list of VALUE ints cannot hold W_ISeq or W_CallInfo.
     def __init__(self):
         self.consts = []
         self.iseqs = []
         self.callinfos = []
-        self.paths = []         # constant paths, one list of ids each
-        self.case_tables = []   # Integer literal -> destination pc
-        self.fixnums = {}       # integer -> index
+        self.paths = []
+        self.case_tables = []
+        self.fixnums = {}
 
     def add(self, v):
         self.consts.append(v)
@@ -62,7 +58,6 @@ class ConstPool(object):
 
 
 class LoadResult(object):
-    """Root ISeq, how much RPyYARV could represent, and why not the rest."""
     def __init__(self, w_iseq, total, supported, reasons):
         self.w_iseq = w_iseq
         self.total = total
@@ -73,8 +68,8 @@ class LoadResult(object):
 class Loader(object):
     def __init__(self, program):
         self.program = program
-        self.w_iseqs = {}           # program index -> W_ISeq
-        self.reasons = []           # one per ISeq the loader gave up on
+        self.w_iseqs = {}
+        self.reasons = []
         self.has_super = False
         self.cref_call = ''
         for raw in program.iseqs:
@@ -93,7 +88,6 @@ class Loader(object):
             w_iseq = self.load_iseq(0, [])
             self.account_for_the_rest()
         finally:
-            # Even on a LoadError: else the to_a tree stays pinned forever.
             gcroots.release_load_temporaries()
         supported = 0
         for index in self.w_iseqs:
@@ -103,7 +97,6 @@ class Loader(object):
                           self.reasons)
 
     def account_for_the_rest(self):
-        """A skipped ISeq hides the ones nested in it from the coverage."""
         if len(self.reasons) == 0:
             return
         for index in range(len(self.program.iseqs)):
@@ -116,7 +109,6 @@ class Loader(object):
                                                 e.msg)
 
     def parents_of(self, index):
-        """Naming scopes around an ISeq, innermost first (RawISeq.parent)."""
         out = []
         at = self.program.iseqs[index].parent
         while at >= 0 and len(out) <= optable.MAX_LOCAL_LEVEL:
@@ -125,7 +117,6 @@ class Loader(object):
         return out
 
     def opcode_of(self, insn, raw):
-        """The base opcode, or -1 when RPyYARV does not implement it."""
         name = insn.name
         if name.startswith(insns.TRACE_PREFIX):
             raise UnsupportedOperation(
@@ -145,7 +136,6 @@ class Loader(object):
         return op
 
     def operands_of(self, insn, op, raw):
-        """Operands in insns.def order, specialized ones from SPEC_FILL."""
         want = len(insns.OPERAND_TYPES[op])
         given = insn.operands
         if insn.name not in insns.SPEC_FILL:
@@ -179,7 +169,6 @@ class Loader(object):
         return operands
 
     def load_iseq(self, index, parents):
-        """A getlocal at level N names a local of parents[N-1]."""
         if index in self.w_iseqs:
             return self.w_iseqs[index]
         if index < 0 or index >= len(self.program.iseqs):
@@ -209,7 +198,6 @@ class Loader(object):
             raise LoadError("'%s' takes %d parameter(s) but has %d local(s)"
                             % (raw.name, raw.lead_num, raw.nlocals))
 
-        # Widths first: a jump needs the pc of a later instruction.
         opcodes = []
         operands = []
         starts = []
@@ -231,7 +219,6 @@ class Loader(object):
             at = raw.labels[name]
             labels[name] = pc if at >= len(starts) else starts[at]
 
-        # Only where the line changes: one pair per source line, not per insn.
         line_pcs = []
         line_nums = []
         for i in range(len(starts)):
@@ -240,7 +227,6 @@ class Loader(object):
                 line_pcs.append(starts[i])
                 line_nums.append(n)
 
-        # W_ISeq declares code and consts immutable: neither may be resized.
         pool = ConstPool()
         code = [0] * pc
         at = 0
@@ -257,7 +243,6 @@ class Loader(object):
 
         opt_table = self.opt_table(raw, labels)
         if raw.extra_params != '':
-            # Refused here, not at the send: fall back for the whole program.
             raise UnsupportedOperation(
                 "'%s' takes %s parameter(s), which RPyYARV does not support"
                 % (raw.name, raw.extra_params))
@@ -274,7 +259,6 @@ class Loader(object):
         returns = self.throws_return(opcodes, operands, raw, pool, catches)
         shares = raw.shares_locals
         for entry in catches:
-            # A rescue/ensure ISeq reads `$!` and locals via defining_frame.
             if entry.w_iseq is not None:
                 shares = True
         consts = [v for v in pool.consts]
@@ -294,18 +278,14 @@ class Loader(object):
                         raw.block_start, raw.native,
                         projections.analyze(raw, simple, shares, pool, code, starts))
         if raw.forwardable:
-            # The `...` rest carries keywords the ruby2_keywords way.
             w_iseq.r2k = True
         gcroots.register_literals(consts)
-        # The `once` cache lives here; the mark hook walks the list.
         gcroots.register_cache(w_iseq.once_cache)
         return w_iseq
 
-    # ISeq types a non-local return may name (vm_insnhelper.c:1893).
     RETURN_TARGETS = ['method', 'top', 'main']
 
     def throws_return(self, opcodes, operands, raw, pool, catches):
-        """Whether a `return` from a block can reach here, direct or nested."""
         for i in range(len(opcodes)):
             if opcodes[i] != insns.THROW:
                 continue
@@ -320,7 +300,6 @@ class Loader(object):
                 return True
         return False
 
-    # Ordinary public sends, so rb_funcallv runs them.
     VMCORE_SENDS = ['core#set_method_alias', 'core#undef_method',
                     'core#set_variable_alias',
                     'core#hash_merge_ptr', 'core#hash_merge_kwd',
@@ -329,7 +308,6 @@ class Loader(object):
                     'lambda']
 
     def check_host_receivers(self, opcodes, operands, raw):
-        """Find sends whose receiver requires host execution at load time."""
         for i in range(len(opcodes)):
             op = opcodes[i]
             thread = op == insns.OPT_GETCONSTANT_PATH
@@ -340,8 +318,6 @@ class Loader(object):
             elif op != insns.PUTSPECIALOBJECT or self.int_of(
                     operands[i][0], op, raw, 'object type') != optable.SPECIAL_OBJECT_VMCORE:
                 continue
-            # Walk the stack depth to the send whose receiver this push is;
-            # anything inconclusive defers to the runtime's receiver guard.
             depth = 1
             j = i + 1
             while j < len(opcodes):
@@ -352,8 +328,6 @@ class Loader(object):
                     if ci.flag & optable.CALL_FLAG_ARGS_BLOCKARG:
                         pops += 1
                     if depth == pops:
-                        # Workers need a real closure including self, cref
-                        # and captured locals. Keep its defining unit on host.
                         if thread:
                             if ci.strval in ('new', 'start', 'fork'):
                                 raise UnsupportedOperation(
@@ -380,7 +354,6 @@ class Loader(object):
                 j += 1
 
     def opt_table(self, raw, labels):
-        """iseq.c:3425 writes opt_num+1 labels; vm_args.c:906 indexes them."""
         if len(raw.opt_labels) == 0:
             return []
         if len(raw.opt_labels) < 2:
@@ -395,7 +368,6 @@ class Loader(object):
         return out
 
     def keywords(self, raw, pool):
-        """Keyword ids, static defaults (Qundef if computed), first slot."""
         if len(raw.kw_names) == 0:
             if raw.kwrest >= 0 and (raw.kwrest >= raw.nlocals):
                 raise LoadError("'%s' puts **rest in slot %d, outside its %d "
@@ -422,10 +394,8 @@ class Loader(object):
                 defaults.append(value.Q_UNDEF)
             else:
                 v = self.literal_value(operand, insns.PUTOBJECT, raw)
-                # Into the pool too, so gcroots keeps it alive for the run.
                 pool.add(v)
                 defaults.append(v)
-        # Copied: W_ISeq declares both immutable, so neither may be resizable.
         return [m for m in table], [d for d in defaults], kw_start
 
     def check_param_slots(self, raw, opt_table):
@@ -440,7 +410,6 @@ class Loader(object):
                             % (raw.name, top, raw.nlocals))
 
     def catches(self, raw, labels, parents):
-        """A catch ISeq reads enclosing locals at level 1: raw is its parent."""
         n = 0
         for entry in raw.catches:
             if entry.kind in CATCH_KINDS:
@@ -478,12 +447,10 @@ class Loader(object):
                             % (raw.name, name))
         return labels[name]
 
-    # Everything whose lindex_t operand carries a level yarv_map.py packs.
     LOCAL_OPS = [insns.GETLOCAL, insns.SETLOCAL, insns.GETBLOCKPARAM,
                  insns.SETBLOCKPARAM, insns.GETBLOCKPARAMPROXY]
 
     def check_dropped(self, op, ops, raw):
-        """Operand positions yarv_map.py does not emit, checked here."""
         if op in self.LOCAL_OPS:
             level = self.int_of(ops[1], op, raw, 'level')
             if level > optable.MAX_LOCAL_LEVEL:
@@ -551,7 +518,6 @@ class Loader(object):
             return self.literal(operand, op, raw, pool)
         if t == insns.T_LINDEX_T:
             if op == insns.CHECKKEYWORD:
-                # Only operand 0 names a local; operand 1 is a bit number.
                 if pos == 1:
                     return self.int_of(operand, op, raw, 'keyword index')
                 return self.local_slot(operand, op, raw, parents, 0)
@@ -565,7 +531,7 @@ class Loader(object):
             mid = symbols.intern(self.sym_of(operand, op, raw))
             if op == insns.GETINSTANCEVARIABLE or \
                     op == insns.SETINSTANCEVARIABLE:
-                rubycall.rid(mid)       # intern the ivar's CRuby ID once
+                rubycall.rid(mid)
             return mid
         if t == insns.T_IC:
             return self.const_path(operand, op, raw, pool)
@@ -574,14 +540,13 @@ class Loader(object):
                 self.case_table(operand, op, raw, labels))
         if t == insns.T_ISEQ:
             if operand.kind == rawiseq.OP_NIL:
-                return NO_BLOCK_ISEQ      # no block at this call site
+                return NO_BLOCK_ISEQ
             if operand.kind != rawiseq.OP_ISEQ:
                 raise LoadError("%s in '%s' wants an ISeq, got %s"
                                 % (insns.NAMES[op], raw.name,
                                    operand.describe()))
             if op == insns.SEND or op == insns.INVOKESUPER \
                     or op == insns.ONCE:
-                # The nested ISeq shares these locals: they move to the heap.
                 raw.shares_locals = True
             return pool.add_iseq(
                 self.load_iseq(operand.intval, [raw] + parents))
@@ -592,7 +557,6 @@ class Loader(object):
                         % (insns.NAMES[op], raw.name, insns.TYPE_NAMES[t]))
 
     def case_table(self, operand, op, raw, labels):
-        """The Fixnum entries of CRuby's alternating [literal, label] CDHASH."""
         if operand.kind != rawiseq.OP_ARRAY or len(operand.items) % 2 != 0:
             raise LoadError("%s in '%s' has a malformed case table"
                             % (insns.NAMES[op], raw.name))
@@ -607,7 +571,6 @@ class Loader(object):
         return table
 
     def const_path(self, operand, op, raw, pool):
-        """One Symbol per segment (iseq.c:3503); `::Foo` leads with empty."""
         if operand.kind != rawiseq.OP_ARRAY:
             raise LoadError("%s in '%s' wants a constant path, got %s"
                             % (insns.NAMES[op], raw.name, operand.describe()))
@@ -625,12 +588,10 @@ class Loader(object):
             return pool.add_fixnum(operand.intval)
         v = self.literal_value(operand, op, raw)
         if op == insns.OPT_STR_FREEZE:
-            # Frozen once here, so the instruction is just a push.
             v = rubycall.call0(v, symbols.intern('freeze'))
         return pool.add(v)
 
     def literal_value(self, operand, op, raw):
-        """Until the pool is registered nothing CRuby scans reaches it."""
         v = self._literal_value(operand, op, raw)
         gcroots.keepalive(v)
         return v
@@ -664,7 +625,6 @@ class Loader(object):
 
     def local_slot(self, operand, op, raw, parents, level):
         idx = self.int_of(operand, op, raw, 'local index')
-        # The index counts down from the top of the naming scope's environment.
         owner = raw
         if level > 0:
             if level > len(parents):
@@ -705,17 +665,13 @@ class Loader(object):
         argc_extra = 0
         if flags & optable.CALL_FLAG_FORWARDING:
             if op == insns.OPT_NEW:
-                # opt_new's argc already counts the `...` slot on the stack.
                 flags &= ~optable.CALL_FLAG_FORWARDING
             else:
-                # f(...): the `...` rest local is on the stack; run f(*rest).
                 flags = (flags & ~optable.CALL_FLAG_FORWARDING) | \
                     optable.CALL_FLAG_ARGS_SPLAT
                 if op == insns.SENDFORWARD:
-                    # Blockarg-shaped: a forwarded break unwinds past here.
                     flags |= optable.CALL_FLAG_ARGS_BLOCKARG
                 argc_extra = 1
-        # Not ARGS_SIMPLE: CRuby clears it whenever a block ISeq is attached.
         simple = (not operand.has_kwarg
                   and (flags & ~optable.SIMPLE_CALL_FLAGS) == 0)
         kw_names = []
@@ -723,7 +679,6 @@ class Loader(object):
         splat = (flags & optable.CALL_FLAG_ARGS_SPLAT) != 0
         blockarg = (flags & optable.CALL_FLAG_ARGS_BLOCKARG) != 0
         if not simple:
-            # Refused here, not at the send: the ISeq could not finish running.
             if (len(operand.kw_names) == 0 and not kw_splat and not splat) or \
                     (len(operand.kw_names) > 0 and kw_splat) or \
                     (flags & ~optable.SPLAT_CALL_FLAGS) != 0:
@@ -732,7 +687,6 @@ class Loader(object):
                     "support" % (operand.strval, self.call_flag_name(operand)))
             for name in operand.kw_names:
                 kw_names.append(symbols.intern(name))
-        # iseq.c:3537 reports orig_argc without them; a **splat Hash counts.
         return W_CallInfo(symbols.intern(operand.strval),
                           operand.intval + len(kw_names) + argc_extra,
                           simple, (flags & optable.CALL_FLAG_FCALL) != 0,
@@ -792,7 +746,6 @@ def load(program):
 
 
 def load_strict(program):
-    """RPyYARV's own code, which it must be able to run: no CRuby fallback."""
     result = load(program)
     if len(result.reasons) > 0:
         raise UnsupportedOperation('; '.join(result.reasons))
@@ -800,5 +753,4 @@ def load_strict(program):
 
 
 def load_dump(text):
-    """No CRuby to fall back to here, so it refuses what it cannot load."""
     return load_strict(iseqdump.parse(text))

@@ -45,7 +45,6 @@ extern int madvise(caddr_t, size_t, int);
 
 static const int DEBUG = 0;
 
-// NULL until rpyyarv registers; a plain ruby pays one predicted branch.
 static const rb_rpyyarv_fiber_hooks_t *rpyyarv_fiber_hooks;
 
 void
@@ -54,7 +53,6 @@ rb_rpyyarv_set_fiber_hooks(const rb_rpyyarv_fiber_hooks_t *hooks)
     rpyyarv_fiber_hooks = hooks;
 }
 
-// rpyyarv raises a fiber kill so ensures run; here it is fatal again.
 void
 rb_rpyyarv_fiber_kill_rethrow(void)
 {
@@ -951,7 +949,6 @@ fiber_entry(struct coroutine_context * from, struct coroutine_context * to)
 
     fiber_restore_thread(thread, fiber);
 
-    /* a new fiber arrives here instead of returning from coroutine_transfer */
     if (rpyyarv_fiber_hooks) rpyyarv_fiber_hooks->born((long)fiber, (long)fiber->stack.base, (long)fiber->stack.size);
 
     rb_fiber_start(fiber);
@@ -1265,7 +1262,6 @@ fiber_free(void *ptr)
     rb_fiber_t *fiber = ptr;
     RUBY_FREE_ENTER("fiber");
 
-    /* GC-reaped fibers pass here too, so this is the one death notice */
     if (rpyyarv_fiber_hooks) rpyyarv_fiber_hooks->died((long)fiber);
 
     if (DEBUG) fprintf(stderr, "fiber_free: %p[%p]\n", (void *)fiber, fiber->stack.base);
@@ -1732,7 +1728,6 @@ fiber_setcontext(rb_fiber_t *new_fiber, rb_fiber_t *old_fiber)
 
     struct coroutine_context * from = coroutine_transfer(&old_fiber->context, &new_fiber->context);
 
-    /* back here means old_fiber is running again */
     if (rpyyarv_fiber_hooks) rpyyarv_fiber_hooks->unpark((long)old_fiber, (long)old_fiber->stack.base, (long)old_fiber->stack.size);
 
 #if defined(COROUTINE_SANITIZE_ADDRESS)

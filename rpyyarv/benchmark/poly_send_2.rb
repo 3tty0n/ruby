@@ -1,7 +1,3 @@
-# Polymorphic send: 2 classes alternating at one call site.
-
-# One call site (o.val) sees 2 receiver class(es) in round-robin order.
-
 class C0
   def initialize(v)
     @v = v

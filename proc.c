@@ -3122,7 +3122,6 @@ rb_callable_receiver(VALUE callable)
             GetProcPtr(block->as.proc, proc);
             block = &proc->block;
         }
-        /* No binding to ask: a C-level proc names no receiver to warn on. */
         if (vm_block_type(block) == block_type_symbol ||
             (vm_block_type(block) == block_type_ifunc &&
              !IS_METHOD_PROC_IFUNC(block->as.captured.code.ifunc))) {
@@ -3584,14 +3583,12 @@ rb_rpyyarv_set_escape_hook(void (*fn)(VALUE))
     rpyyarv_escape_hook = fn;
 }
 
-// A block-handler Proc made reachable past the call that passed it.
 void
 rb_rpyyarv_block_escaped(VALUE procval)
 {
     if (rpyyarv_escape_hook) rpyyarv_escape_hook(procval);
 }
 
-// The ifunc data when the proc wraps the given C function; Qundef otherwise.
 VALUE
 rb_rpyyarv_ifunc_data(VALUE procval, rb_block_call_func_t func)
 {
@@ -3613,7 +3610,6 @@ rb_rpyyarv_ifunc_data(VALUE procval, rb_block_call_func_t func)
 
 static rb_block_call_func_t rpyyarv_block_func;
 
-// True for a Proc whose body is an rpyyarv block, not a CRuby iseq.
 int
 rb_rpyyarv_handle_proc_p(VALUE procval)
 {
@@ -3621,11 +3617,9 @@ rb_rpyyarv_handle_proc_p(VALUE procval)
            !UNDEF_P(rb_rpyyarv_ifunc_data(procval, rpyyarv_block_func));
 }
 
-// rb_proc_new with a chosen captured self, so a caller can plant a sentinel.
 VALUE
 rb_rpyyarv_proc_new(rb_block_call_func_t func, VALUE data, VALUE self_v)
 {
-    // rb_iterate0 parks the ifunc in our caller's frame, which never pops.
     rb_control_frame_t *cfp = GET_EC()->cfp;
     VALUE procval = rb_proc_new(func, data);
     cfp->block_code = NULL;

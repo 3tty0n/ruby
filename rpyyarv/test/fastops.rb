@@ -1,5 +1,3 @@
-# ---- Symbol == / != / equal? ----
-
 a = :alpha
 b = :beta
 puts a == :alpha
@@ -37,8 +35,6 @@ rescue FrozenError => e
   puts e.class
 end
 
-# ---- Integer ^ ----
-
 puts(5 ^ 3)
 puts(0 ^ 0)
 puts(-1 ^ 0)
@@ -70,8 +66,6 @@ while i < 100
 end
 puts x
 
-# ---- Integer >> ----
-
 puts(1024 >> 3)
 puts(1 >> 0)
 puts(1 >> 1)
@@ -100,8 +94,6 @@ while i < 100
 end
 puts y
 
-# ---- Range begin / end / exclude_end? ----
-
 r = 1..5
 puts r.begin
 puts r.end
@@ -129,7 +121,6 @@ while i < 200
 end
 puts total
 
-# A Range subclass keeps its own overrides.
 class MyRange < Range
   def begin
     42
@@ -140,7 +131,6 @@ puts mr.begin
 puts mr.end
 puts mr.exclude_end?
 
-# Anything that merely answers to these names is untouched.
 class Bookend
   def begin
     'B'
@@ -158,8 +148,6 @@ bk = Bookend.new
 puts bk.begin
 puts bk.end
 puts bk.exclude_end?
-
-# ---- deoptimisation: each fast path gives way to a redefinition ----
 
 class Integer
   def ^(_other)

@@ -1,5 +1,3 @@
-# Every exception path RPyYARV implements, checked against CRuby by diff.
-
 def simple
   begin
     puts "body"

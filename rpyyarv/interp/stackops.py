@@ -1,4 +1,3 @@
-"""Stack shuffling helpers for the interpreter loop."""
 from __future__ import absolute_import
 
 from rpyyarv import boot
@@ -25,11 +24,9 @@ def _drop(frame, sp):
 
 @unroll_safe
 def _pushtoarray(frame, n):
-    """rb_ary_cat of the n topmost onto the Array under them, left on stack."""
     at = frame.sp - n
     if at < 1:
         raise UnsupportedOperation('pushtoarray %d underflows the stack' % n)
-    # Restated so the codewriter sees every stack index as non-negative.
     below = at - 1
     assert below >= 0
     ary = frame.slots[below]
@@ -50,7 +47,6 @@ def _concat(parts):
 
 @unroll_safe
 def _newhash(frame, n):
-    """n/2 pairs, left in the marked frame until rb_hash_aset copied them."""
     at = frame.sp - n
     if at < 0 or n % 2 != 0:
         raise UnsupportedOperation('newhash %d underflows the stack' % n)
@@ -103,7 +99,6 @@ def _reverse(frame, n):
 
 @unroll_safe
 def _expand(frame, v, n, flag=0):
-    """vm_expandarray: flag 1 pushes the rest, flag 2 fills from the end."""
     if not value.is_array(v):
         v = boot.ary_to_ary(v)
     size = value.ary_len(v)
@@ -136,8 +131,5 @@ def _expand(frame, v, n, flag=0):
         i -= 1
 
 
-# Bottom import: breaks the cycle. By the time a sibling's
-# own bottom import asks this module for a name, everything
-# above is already bound.
 from rpyyarv.interp.sends import _ary_len
 from rpyyarv.interp.blocks import _outer_frame

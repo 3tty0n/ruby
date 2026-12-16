@@ -9,7 +9,6 @@ d = Hash.new(:default)
 d[1] = :x
 p d[1]
 p d[2]
-# A default_proc block stored in a CRuby Hash is a separate, known gap.
 pr = Hash.new
 pr[1] = :y
 p pr[1]

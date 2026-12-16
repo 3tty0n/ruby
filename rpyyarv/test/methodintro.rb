@@ -1,4 +1,3 @@
-# source_location, arity and parameters of a Ruby def, plus ruby2_keywords.
 class C
   def a; end
   private def b(x, *r); end
@@ -17,7 +16,6 @@ puts C.instance_method(:b).parameters.inspect
 puts C.method(:c).parameters.inspect
 puts C.private_method_defined?(:b)
 
-# private def must fire method_added exactly once, as CRuby does.
 class D
   def self.method_added(n) = puts("added #{n}")
   def e; end

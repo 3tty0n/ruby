@@ -1,4 +1,3 @@
-"""FFI setup, VALUE types, and shim call plumbing (boot_shim.c)."""
 from __future__ import absolute_import
 import os
 import sys
@@ -19,7 +18,6 @@ from rpyyarv.value import Q_NIL
 
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# The host tree whose internal headers the shim compiles against.
 _TOP = host.SRC
 _BUILD = host.BUILD
 
@@ -39,7 +37,6 @@ def _arch_include_dir():
 
 
 
-# The arch name, not a path: fixed by the libruby this binary links against.
 _ARCH = os.path.basename(_arch_include_dir())
 
 
@@ -56,14 +53,12 @@ def _libruby_name():
 def _link_extra():
     flags = ['-Wl,-rpath,' + _BUILD]
     if sys.platform == 'darwin':
-        # ld bakes in libruby's install prefix; `make relink` rewrites it after
         flags.append('-Wl,-headerpad_max_install_names')
     return flags
 
 
 eci = ExternalCompilationInfo(
     includes=['ruby.h', 'boot_shim.h'],
-    # _TOP and _BUILD carry shape.h and the generated id.h it pulls in.
     include_dirs=[os.path.join(_TOP, 'include'), _arch_include_dir(), _HERE,
                   _TOP, _BUILD],
     separate_module_files=[os.path.join(_HERE, 'boot_shim.c')],
@@ -73,7 +68,6 @@ eci = ExternalCompilationInfo(
 )
 
 
-# VALUE is uintptr_t. Only VALUEs cross this boundary
 VALUE = rffi.UINTPTR_T
 VALUEP = rffi.CArrayPtr(VALUE)
 INTP = rffi.INTP
@@ -96,19 +90,14 @@ BLOCK_HOOK = lltype.Ptr(lltype.FuncType([lltype.Signed, rffi.INT, VALUEP,
                                         VALUE))
 
 
-# (self, mid, argc, argv, blockproc, kw, status, errval) -> result
 TRAMP_HOOK = lltype.Ptr(lltype.FuncType(
     [VALUE, VALUE, VALUE, VALUE, rffi.INT, VALUEP, VALUE, rffi.INT, INTP,
      VALUEP], VALUE))
 
 
-# Mirrors RPYYARV_MAX_ARGC; a splat can expand past 32 (fileutils passes 47).
 MAX_ARGC = 256
 
 
-# Calls compiled as unable to collect that are running now. A host GC
-# inside one must not run RPython that can: boot_shim.c then holds its
-# weak classes strongly, and so needs no purge.
 nocollect = lltype.malloc(rffi.CArray(lltype.Signed), 1, flavor='raw',
                           zero=True, immortal=True)
 
@@ -140,7 +129,6 @@ _bind_entry = host_effects.make_entry_binder(
 
 def _ext(name, args, result, reenters=True, marks=None, releasegil=False,
          gc=True):
-    # Most shim calls keep GIL to preserve CRuby/RPython lock ordering.
     effect = host_effects.classify(reenters, gc, marks)
     assert not marks or (gc and not reenters), name
     random_effects, forces = host_effects.extern_flags(effect)
@@ -176,12 +164,10 @@ def _v(n):
     return rffi.cast(VALUE, n)
 
 
-# One cell per shim nesting level; CRuby can trampoline back in, so they nest.
 SHIM_DEPTH = 64
 
 
 class ActivatableThreadLocalReference(object):
-    """TLS after activate(); a plain field until then."""
     _immutable_fields_ = ['_activated?']
 
     @not_rpython
@@ -241,13 +227,11 @@ def release_thread_state():
 
 
 def _current_nesting():
-    # Quasi-immutable until the first Ractor: a trace folds this to _nesting.
     if not _nesting_tls._activated:
         return _nesting
     return _thread_nesting()
 
 
-# Per thread, fixed until the thread dies: a trace reads it once per loop.
 @jit.loop_invariant
 def _thread_nesting():
     nesting = _nesting_tls.get()
@@ -258,7 +242,6 @@ def _thread_nesting():
 
 
 def nesting_depth():
-    """Protected calls in flight; equal depth means the same CRuby frame."""
     return _current_nesting().status
 
 
@@ -293,7 +276,6 @@ def leave_foreign_depth():
 
 
 def _enter_status():
-    """Status cell for one shim call; past SHIM_DEPTH, a fresh raw cell."""
     return _enter_status_at(_current_nesting())
 
 
@@ -325,7 +307,7 @@ FOREIGN_TAG = -2
 
 
 class ForeignJump(Exception):
-    """A tag CRuby aimed past our frames; boot_shim re-issues it."""
+    pass
 
 
 def _leave_status_code(p):
@@ -355,7 +337,6 @@ def _leave_status_at(nesting, p):
 
 
 def _enter_argv(n):
-    """Copied to the machine stack before anything allocates, so unscanned."""
     return _enter_argv_at(_current_nesting(), n)
 
 
@@ -380,13 +361,11 @@ def _leave_argv_at(nesting, p):
 
 
 class RubyError(Exception):
-    # A call RPyYARV could not make; one that raised becomes a RubyException.
     def __init__(self, mid):
         self.mid = mid
 
 
 def take_errinfo():
-    """Hand the exception over; CRuby leaves ec->errinfo nil once caught."""
     return rffi.cast(lltype.Signed, rb_swap_errinfo(_v(Q_NIL)))
 
 
@@ -395,5 +374,4 @@ def _failed(name):
 
 
 def _failed_mid(mid):
-    """Off the send path, where resolving the name costs a dict lookup."""
     _failed(symbols.name_of(mid))

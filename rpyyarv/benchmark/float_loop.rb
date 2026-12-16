@@ -1,4 +1,3 @@
-# Pure Float arithmetic, no sends: the flonum encode/decode overhead probe.
 n = 10000000
 i = 0
 s = 0.0

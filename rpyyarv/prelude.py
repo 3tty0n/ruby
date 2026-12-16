@@ -1,5 +1,3 @@
-"""prelude.rb, read at import time so translation bakes it into the binary."""
-
 import os
 
 from rpyyarv import boot
@@ -20,12 +18,10 @@ _f.close()
 
 
 def _compile(source):
-    """InstructionSequence.compile(source) -> an iseqw bootiseq reads."""
     rubyvm = boot.const_get(value.core_class(value.C_OBJECT),
                             boot.intern('RubyVM'))
     iseq_class = boot.const_get(rubyvm, boot.intern('InstructionSequence'))
     src = boot.str_new(source)
-    # Pinned rather than kept on the RPython stack: CRuby's GC never scans it.
     boot.gc_register(src)
     iseqw = boot.funcallv(iseq_class, boot.intern('compile'), [src], COMPILE)
     boot.gc_register(iseqw)
@@ -33,7 +29,6 @@ def _compile(source):
 
 
 def run(source, owned=False):
-    """Ruby source compiled by CRuby, run by RPyYARV with self = main."""
     w_iseq = loader.load_strict(bootiseq.load(_compile(source)))
     if owned:
         iteration.mark_owned(w_iseq)

@@ -1,4 +1,3 @@
-# Two live receivers. Read the first through three independent bytecodes.
 def probe(a, b, count)
   i = 0
   total = 0

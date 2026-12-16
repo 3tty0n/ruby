@@ -112,7 +112,6 @@ pn = +"".b
 [3].pack("E", buffer: pn)
 puts pn.unpack1("E")
 
-# opt_newarray_send fuses newarray+pack when the element is not a literal.
 fv = -0.125
 pf = +"".b
 [fv].pack("E", buffer: pf)

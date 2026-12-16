@@ -1,4 +1,3 @@
-"""Facade: re-exports every rpyyarv.boot submodule as one flat namespace."""
 from __future__ import absolute_import
 
 from rpyyarv.boot._core import *

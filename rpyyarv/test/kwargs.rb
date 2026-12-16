@@ -68,10 +68,8 @@ show('missing two') { req }
 show('unknown') { opt(c: 1) }
 show('unknown two') { opt(c: 1, d: 2) }
 
-# An explicit Hash argument stays a positional; only ** makes it keywords.
 p takes_hash({ a: 1 })
 
-# Defaults that read earlier parameters and earlier keywords.
 def chained(a: 1, b: a + 1, c: b + 1)
   [a, b, c]
 end
@@ -81,14 +79,12 @@ p chained(a: 10)
 p chained(b: 20)
 p chained(a: 1, b: 2, c: 3)
 
-# A keyword-taking method reached through a block's frame.
 def outer(n)
   [1, 2, n].map { |i| opt(a: i) }
 end
 
 p outer(5)
 
-# Foreign: a CRuby method taking keywords and a block at once.
 P = Struct.new(:x, :y, keyword_init: true) do
   def sum
     x + y
@@ -97,14 +93,12 @@ end
 
 p P.new(x: 1, y: 2).sum
 
-# Foreign: a CRuby method that takes keywords.
 p [3, 1, 2].sum
 p "a-b-c".split("-")
 p Hash[[[1, 2]]]
 p 1.0.round(1)
 p [1, 2, 3].each_slice(2).to_a
 
-# ** at a call site: the keywords arrive as one Hash, matched by name here.
 h = { a: 1, b: 2 }
 p opt(**h)
 p opt(**{ b: 9 })
@@ -124,17 +118,14 @@ p forward
 p forward(a: 4)
 p forward(**h)
 
-# Literal keywords beside a **: the compiler merges them into one Hash first.
 p opt(a: 5, **{ b: 6 })
 p opt(**h, b: 7)
 p rest(a: 1, **{ c: 3 })
 
-# A Hash with a key no parameter declares, and one with none missing.
 show('splat unknown') { opt(**{ c: 1 }) }
 show('splat missing') { req(**{ a: 1 }) }
 p rest(**{ a: 1, 'str' => 2 })
 
-# A ** of something that is not a Hash goes through to_hash first.
 class Hashish
   def to_hash
     { a: 5 }
@@ -151,10 +142,8 @@ sub[:a] = 9
 p opt(**sub)
 p opt(**Hash.new(0))
 
-# Foreign: the Hash has to reach CRuby flagged as keywords.
 p P.new(**{ x: 3, y: 4 }).sum
 
-# Keywords to super, both literal and splatted.
 class Base
   def go(a: 1, b: 2)
     [a, b]
@@ -184,7 +173,6 @@ p Sub.new.go(a: 5, b: 6)
 p Sub2.new.go(a: 3, b: 4)
 p Sub3.new.go(a: 8)
 
-# Keywords to yield.
 def yielder
   yield(a: 9)
 end
@@ -199,7 +187,6 @@ end
 p(yield_splat(h) { |a: 0, b: 0| [a, b] })
 p(yield_splat({}) { |a: 7| a })
 
-# A block reached through Proc#call, and a block with a **rest.
 def as_proc(&b)
   b
 end

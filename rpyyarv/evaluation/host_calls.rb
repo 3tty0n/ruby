@@ -1,4 +1,3 @@
-# Single calls after packing keywords or expanding a splat, plus plain controls.
 require_relative '../test/host_calls_def'
 host = HostCalls.new
 def probe(h, n, kind)

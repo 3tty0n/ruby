@@ -1,4 +1,3 @@
-# Pure fixnum arithmetic, no sends: the tagging/unboxing overhead probe.
 n = 50000000
 i = 0
 s = 0

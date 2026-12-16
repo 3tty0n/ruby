@@ -1,5 +1,3 @@
-"""Read scripts/dump_iseq.rb's text dump into rawiseq objects; grammar there."""
-
 from rpyyarv import rawiseq
 from rpyyarv.error import LoadError
 
@@ -166,7 +164,6 @@ def parse(text):
             catch_types = []
             for _ in range(_int(_field(fields, 1, 'catch table size'),
                                 'catch')):
-                # Dump gives only counts; a label-less entry the loader refuses.
                 catch_types.append(rawiseq.RawCatch('?'))
             if pending is None or nlocals < 0 or stack_max < 0:
                 raise LoadError('line %d: incomplete iseq header' % lineno)

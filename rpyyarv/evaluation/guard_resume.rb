@@ -1,6 +1,3 @@
-# Inspect guard fail arguments with PYPYLOG=jit-log-opt:/tmp/guard.log.
-# The cold path sets the frame's stack capacity. Hot iterations need only
-# a fraction of it. Infrequent branches exercise both exits and bridges.
 def guard_resume(n)
   if n < 0
     return [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]

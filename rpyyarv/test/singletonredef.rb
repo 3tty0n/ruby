@@ -1,4 +1,3 @@
-# Singleton defs stay per object, and a hot redefinition takes effect.
 class Enc
   def initialize(tag)
     instance_eval "def basic(c) = #{tag.inspect} + c"

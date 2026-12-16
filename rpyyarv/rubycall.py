@@ -1,5 +1,3 @@
-"""The one door from RPython into CRuby's method dispatch."""
-
 from rpyyarv import boot
 from rpyyarv import debug
 from rpyyarv import host_crossing
@@ -12,25 +10,22 @@ from rpyyarv.rlib import always_inline, dont_look_inside, elidable, isconstant, 
 
 class _State(object):
     def __init__(self):
-        # A list, not a dict: ids are dense; 0 means unresolved, no ID is 0.
-        self.rids = []      # rpyyarv symbol id -> CRuby ID
-        self.mids = {}      # CRuby ID -> rpyyarv symbol id
-        # Same shape, for the Symbol object a keyword name becomes.
-        self.syms = []      # rpyyarv symbol id -> Symbol VALUE
+        self.rids = []
+        self.mids = {}
+        self.syms = []
 
 
 state = _State()
 
 
 class _Stress(object):
-    # Quasi-immutable: the check folds away, entry_point's write kills it.
     _immutable_fields_ = ['flag?']
 
     def __init__(self):
         self.flag = False
-        self.compact = False    # GC.compact instead of a plain full GC
-        self.purge = False      # an RPython minor GC in every class purge
-        self.every = 1          # dispatches between collections
+        self.compact = False
+        self.purge = False
+        self.every = 1
         self.countdown = 1
 
 
@@ -45,22 +40,18 @@ RACTOR_VALUE = symbols.intern('value')
 RACTOR_TAKE = symbols.intern('take')
 COMPACT = symbols.intern('compact')
 
-# No VALUE is negative, so this cannot collide with a Ruby answer.
 NOT_HANDLED = -1
 
 
 class RequireHook(object):
-    """Replaced by requires.install(); the base hands require to CRuby."""
     def handle(self, mid, arg):
         return NOT_HANDLED
 
     def from_cruby(self, arg):
-        """The Kernel#require override's body, defined by requires.install()."""
         return value.Q_NIL
 
 
 class _Relative(object):
-    """What require_relative resolves against; load.c reads a CRuby frame."""
     def __init__(self):
         self.path = ''
 
@@ -69,7 +60,6 @@ relative = _Relative()
 
 
 class _Hooks(object):
-    # A field, not a module global: RPython freezes module globals.
     def __init__(self):
         self.require = RequireHook()
 
@@ -87,7 +77,6 @@ def rid(mid):
 
 
 def rid_known(mid):
-    """rid() would answer without interning, so without a host allocation."""
     return mid < len(state.rids) and state.rids[mid] != 0
 
 
@@ -102,8 +91,6 @@ def _resolve_rid(mid):
 
 @elidable
 def _pinned_name(mid, as_symbol):
-    # Only successes are stable. RPython treats an exceptional elidable
-    # call as an ordinary call, so the tracer cannot fold a cold miss.
     table = state.syms if as_symbol else state.rids
     if mid < len(table):
         v = table[mid]
@@ -113,7 +100,6 @@ def _pinned_name(mid, as_symbol):
 
 
 def ensure_rid(mid):
-    """Resolve before packing unrooted arguments, even for dynamic send."""
     if we_are_jitted() and isconstant(mid):
         try:
             _pinned_name(mid, False)
@@ -124,7 +110,6 @@ def ensure_rid(mid):
 
 
 def sym_value(mid):
-    """Reuse pinned host symbols for names known to the tracer."""
     if we_are_jitted() and isconstant(mid):
         try:
             return _pinned_name(mid, True)
@@ -135,7 +120,6 @@ def sym_value(mid):
 
 @dont_look_inside
 def _resolve_symbol(mid):
-    # ID2SYM of rb_intern is pinned for the lifetime of the runtime.
     if mid < len(state.syms):
         v = state.syms[mid]
         if v != 0:
@@ -152,12 +136,10 @@ NO_MID = -1
 
 @dont_look_inside
 def mid_of_rid(r):
-    """rb_frame_this_func's ID back to the id the registry is keyed on."""
     return state.mids.get(r, NO_MID)
 
 
 def intern_rid(r):
-    """An unseen ID interned by name, so identity checks never fly blind."""
     name = boot.id_name(r)
     if name == '':
         return NO_MID
@@ -170,7 +152,6 @@ def intern_rid(r):
 
 
 def _publish_errinfo_now():
-    """Lend the running rescue's $! to CRuby for the length of one call."""
     stack = errinfos.stack
     if len(stack) == 0:
         return value.Q_UNDEF
@@ -178,7 +159,6 @@ def _publish_errinfo_now():
 
 
 def _publish_errinfo(mid):
-    """CRuby's raise reads ec->errinfo for `cause` and for a bare re-raise."""
     if mid != RAISE:
         return value.Q_UNDEF
     return _publish_errinfo_now()
@@ -191,11 +171,6 @@ def _restore_errinfo(prev):
 
 @always_inline
 def _invoke(recv, mid, args, argc, a0, a1, a2, public_only, kw):
-    """Ruby policy for an ordinary host send, independent of argument storage.
-
-    None means the caller supplied scalar words. A keyword hash is already
-    packed and must never be treated as a positional require argument.
-    """
     first = value.Q_UNDEF
     if not kw and argc == 1:
         first = a0 if args is None else args[0]
@@ -378,7 +353,6 @@ def hash_size(h):
 
 @dont_look_inside
 def hash_lookup(h, key):
-    """Qundef when the key is absent."""
     return boot.hash_lookup(h, key)
 
 
@@ -419,7 +393,6 @@ def gvar_get(mid):
         return boot.gvar_get(symbols.name_of(mid))
     if mid == ERRINFO:
         return stack[len(stack) - 1]
-    # An alias of $! reads ec->errinfo through CRuby's own getter.
     prev = _publish_errinfo_now()
     try:
         return boot.gvar_get(symbols.name_of(mid))
@@ -453,7 +426,6 @@ def is_string(v):
 
 @elidable
 def const_rid(mid):
-    """rid for a mid the trace already knows: folds to a constant."""
     return rid(mid)
 
 
@@ -465,8 +437,6 @@ def _gc_start():
             return
         stress.countdown = stress.every
     if stress.compact:
-        # GC.compact through the host: a full mark, then every unpinned
-        # object may move, so a stale copy held by RPyYARV is found here.
         gc_mod = boot.const_get(value.core_class(value.C_OBJECT),
                                 boot.intern('GC'))
         boot.funcallv(gc_mod, rid(COMPACT), [], COMPACT)
@@ -475,7 +445,5 @@ def _gc_start():
 
 
 def gc_stress_point():
-    """RPYYARV_GC_STRESS=1: a full GC at every dispatch; =compact: GC.compact.
-    RPYYARV_GC_STRESS_EVERY=n spaces them out to one in n dispatches."""
     if stress.flag:
         _gc_start()

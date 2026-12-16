@@ -1,5 +1,3 @@
-# The opcodes added alongside exceptions, checked against CRuby by diff.
-
 p 12 & 10, 12 | 10, 0 & 1, -1 & 255
 p true & false, true | false, nil | 3, nil & 3
 

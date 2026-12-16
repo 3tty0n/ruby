@@ -13,7 +13,6 @@ p("abc123xyz".sub(/([a-z]+)(\d+)([a-z]+)/) { [$1, $2, $3, $&, $`, $', $+].join("
 x = "b+"
 p(/a#{x}c/ =~ "abbbc")
 
-# concatarray / concattoarray
 b = [1, 2]
 p [0, *b, 3]
 c = [*b, *b]
@@ -23,7 +22,6 @@ def all(*a) = a
 h = { k: 1 }
 p all(*b, 7, **h)
 
-# opt_duparray_send
 x = 3
 p [1, 2, 3].include?(x)
 p %w[a b].include?("c")

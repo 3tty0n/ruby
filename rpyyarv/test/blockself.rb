@@ -1,5 +1,3 @@
-# A bmethod defined while CRuby's current receiver equals the future caller:
-# the rebind test must still see the rebind (self below must be Pair).
 module Maker
   def self.plant(owner, name)
     state = [0]

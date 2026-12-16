@@ -1,4 +1,3 @@
-# Deliberately host-owned. The cold path uses a lexical refinement that
 require_relative "refinements_def"
 using Doubler
 

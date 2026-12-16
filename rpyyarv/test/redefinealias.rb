@@ -1,5 +1,3 @@
-# A self-alias copies an inherited method down, then define_method through a
-# &block forward replaces it in CRuby alone; the stale entry must not answer.
 class Module
   def redefine(name, &block)
     alias_method name, name if method_defined?(name)
@@ -25,12 +23,10 @@ p App._routes
 p App.singleton_class.instance_method(:_routes).bind(App).call
 p App.method(:_routes).owner == App.singleton_class
 
-# The same through a block with non-simple parameters.
 App.singleton_class.redefine(:_routes) { |a = 1, *rest| [routes, a, rest] }
 p App._routes
 p App._routes(2, 3)
 
-# An attr_reader alias must survive, and still read the ivar.
 class Holder
   attr_reader :v
   alias_method :w, :v
@@ -38,7 +34,6 @@ class Holder
 end
 p Holder.new.w
 
-# An instance method: alias, then define_method through &block.
 class Base
   def name_of
     "base"

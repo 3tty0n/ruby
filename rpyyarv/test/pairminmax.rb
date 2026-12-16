@@ -1,5 +1,3 @@
-# Both literals compile to opt_newarray_send. Equal values keep the first
-# operand, including its type and the sign of floating-point zero.
 def bounds(a, b)
   [[a, b].min, [a, b].max]
 end
@@ -18,7 +16,6 @@ rescue ArgumentError => e
   puts e.message
 end
 
-# The second operand owns the comparison, even if the first has no <=>.
 class Ranked
   def <=>(other)
     GC.start

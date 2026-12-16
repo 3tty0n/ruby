@@ -1,17 +1,14 @@
-"""The seam between front end and loader; either front end fills these."""
-
-# Flat kinds: the loader reads insns.def types and never downcasts.
 OP_INT = 0
 OP_NIL = 1
 OP_TRUE = 2
 OP_FALSE = 3
 OP_SYM = 4
 OP_STR = 5
-OP_ISEQ = 6     # intval indexes RawProgram.iseqs
-OP_CALL = 7     # intval=orig_argc, flag=flags, strval=mid
+OP_ISEQ = 6
+OP_CALL = 7
 OP_OTHER = 8
-OP_ARRAY = 9    # items holds the elements
-OP_VALUE = 10   # intval is a live CRuby VALUE the front end handed over
+OP_ARRAY = 9
+OP_VALUE = 10
 
 KIND_NAMES = ['Integer', 'nil', 'true', 'false', 'Symbol', 'String',
               'ISeq', 'call data', 'object', 'Array', 'object']
@@ -25,7 +22,6 @@ class RawOperand(object):
         self.strval = strval
         self.flag = flag
         self.has_kwarg = has_kwarg
-        # The call site's literal keywords, in value push order.
         self.kw_names = kw_names if kw_names is not None else []
         self.items = items if items is not None else []
 
@@ -46,15 +42,14 @@ def int_operand(value):
 
 class RawInsn(object):
     def __init__(self, name, operands):
-        self.name = name            # CRuby's spelling, e.g. 'getlocal_WC_0'
-        self.operands = operands    # in insns.def order
+        self.name = name
+        self.operands = operands
 
 
 class RawCatch(object):
-    """[type, iseq, start, end, cont, sp] (iseq.c:3605); pcs are labels."""
     def __init__(self, kind, iseq_index=-1, start='', end='', cont='', sp=0):
-        self.kind = kind        # 'rescue', 'ensure', 'break', ...
-        self.iseq_index = iseq_index    # -1 when the entry has no ISeq
+        self.kind = kind
+        self.iseq_index = iseq_index
         self.start = start
         self.end = end
         self.cont = cont
@@ -72,41 +67,27 @@ class RawISeq(object):
         self.nlocals = nlocals
         self.stack_max = stack_max
         self.lead_num = lead_num
-        # Names of the other parameter kinds CRuby reported, if any.
         self.extra_params = extra_params
         self.catches = catches
-        # iseq.c:3425 writes one label per optional plus one for "all given".
         self.opt_labels = opt_labels if opt_labels is not None else []
-        # Local slots, as iseq.c:3438 spells them; -1 when the kind is absent.
         self.rest_start = rest_start
-        # def m(...): bound as ruby2_keywords def m(*rest, &blk) would be.
         self.forwardable = False
         self.post_start = post_start
-        # Local slot of the &block parameter; -1 when the def names none.
         self.block_start = -1
         self.post_num = post_num
-        # `{|a| }`, whose single parameter takes a yielded Array whole.
         self.ambiguous_param0 = ambiguous_param0
-        # Keyword parameters (iseq.c:3442), required first, below kw_bits.
         self.kw_names = kw_names if kw_names is not None else []
         self.kw_required = kw_required
-        # One per keyword, None where the default is computed by the body.
         self.kw_defaults = kw_defaults if kw_defaults is not None else []
         self.kw_bits = kw_bits
         self.kwrest = kwrest
-        # One name per local slot, '' when it has none; string eval reads it.
         self.local_names = []
-        # Set by the loader on the first block or once operand it wires.
         self.shares_locals = False
         self.insns = []
-        # Source line of each insn; the bare Integers in the body set it.
         self.lines = []
         self.cur_line = 0
-        # label name -> index into insns; the loader turns it into a pc.
         self.labels = {}
-        # Enclosing ISeq, -1 for the outermost: getlocal level 1's scope.
         self.parent = -1
-        # Native CRuby ISeq pointer, available from the embedded front end.
         self.native = 0
 
     def add_insn(self, insn):
@@ -124,7 +105,7 @@ class RawProgram(object):
     def __init__(self, ruby_version='', path=''):
         self.ruby_version = ruby_version
         self.path = path
-        self.iseqs = []             # index 0 is the outermost ISeq
+        self.iseqs = []
 
     def add_iseq(self, raw):
         self.iseqs.append(raw)

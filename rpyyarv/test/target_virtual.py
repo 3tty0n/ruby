@@ -1,4 +1,3 @@
-"""Portability test: translate with -Ojit or run directly. No libruby."""
 from __future__ import print_function
 
 from rpyyarv.rlib import JitDriver, dont_look_inside
@@ -8,7 +7,6 @@ from rpyyarv.virtual import (make_stack_call, make_virtual_sequence,
 
 
 class VectorHeap(object):
-    """The host uses integer handles. Zero names a constant vector."""
     def __init__(self):
         self.vectors = [[7, 9]]
 
@@ -36,8 +34,6 @@ class Frame(object):
         self.slots = [0, 0]
 
 
-# A register VM. PAIR and CONST write a vector handle to register zero.
-# FIRST reads a scalar. EXPORT requires a real, independently mutable vector.
 LOAD, PAIR, CONST, FIRST, EXPORT, NEXT = range(6)
 CODE = [LOAD, PAIR, FIRST, CONST, FIRST, LOAD, PAIR, EXPORT, CONST, EXPORT, NEXT]
 driver = JitDriver(greens=['pc', 'borrow'], reds=['n', 'total', 'frame'])
@@ -83,8 +79,6 @@ def run(n, borrow):
             driver.can_enter_jit(pc=pc, borrow=borrow, frame=frame, n=n, total=total)
 
 
-# A second adapter can take scalar arguments. The original Vector above
-# exercises hosts which only accept a list.
 class ScalarHeap(VectorHeap):
     def __init__(self):
         VectorHeap.__init__(self)
@@ -156,7 +150,6 @@ def check_plan():
     frame = PlanFrame()
     source = Vector.from_stack(0, 2)
     plan = ReadPlan(0, 2, [0, 1], [ReadStep(0, -1, 2), ReadStep(1, -1, -1)])
-    # A miss after a successful read must not publish the staged store.
     assert not execute_reads(plan, frame, 1, source, 0)
     assert frame.sp == 2 and frame.slots == [7, 9]
     assert frame.locals == [11, 12, 13]
@@ -174,7 +167,6 @@ def check_scalar_plan():
         ReadStep(3, -1, 2, True, 0, 1),
         ReadStep(-1, 2, STACK, left=2),
         ReadStep(1, -1, STACK)])
-    # A late miss cannot leak a scalar computed from an earlier read.
     assert not execute_scalar(plan, frame, 1, source, 0)
     assert frame.sp == 2 and frame.slots == [7, 9]
     assert frame.locals == [11, 12, 13]
@@ -186,7 +178,6 @@ def check_scalar_plan():
 def check_materialization():
     frame = Frame()
     for count in range(6):
-        # An exact end boundary catches speculative reads of unused slots.
         frame.slots = [99] + [i + 1 for i in range(count)]
         expected = frame.slots[1:]
         proxy = ScalarVector.from_stack(1, count)

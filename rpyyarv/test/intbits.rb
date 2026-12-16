@@ -1,5 +1,3 @@
-# Integer#[], #<< and #-@ on the native path, and every receiver that must fall back.
-
 [0, 1, -1, 7, -7, 0x2b, 4611686018427387903, -4611686018427387904].each do |n|
   puts [0, 1, 5, 61, 62, 63, 200].map {|i| n[i] }.inspect
 end

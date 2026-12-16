@@ -1,9 +1,3 @@
-"""Group optimized bridge logs by the guard that spawned each bridge.
-
-Run with Python 3 on a PYPYLOG=jit-log-opt:path file. The nearest
-preceding debug_merge_point is an attribution heuristic. A raw word
-at offset one is a candidate class load, not proof of a Ruby class.
-"""
 import collections
 import re
 import sys

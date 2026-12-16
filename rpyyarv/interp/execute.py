@@ -1,4 +1,3 @@
-"""The interpreter loop and its JIT plumbing."""
 from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
@@ -31,27 +30,20 @@ from rpyyarv.boot import native as natives
 PROXY_NAME = '__rpyyarv_block_param_proxy__'
 
 
-# function_threshold=100: Ruby methods go hot before a backedge does.
-# Compile recurring guard exits before branchy methods keep falling back.
-# No retrace_limit/max_retrace_guards: they segfault force_op_from_preamble.
 EAGER_PARAMS = 'function_threshold=100,trace_eagerness=25'
-# pypy's own defaults: what to trace when traces do not survive.
 LAZY_PARAMS = 'function_threshold=1619,trace_eagerness=200'
 
 
 class _Eagerness(object):
-    """A global method-cache clear kills every compiled trace. While they
-    keep coming, eager tracing only pays for traces that get thrown away."""
 
     def __init__(self):
-        self.pinned = False     # RPYYARV_JITPARAM was given: never adapt
+        self.pinned = False
         self.lazy = False
         self.count = 0
         self.ticks = 0
         self.since = 0
 
 
-# One second, and the clears per second above which tracing is a loss.
 INVAL_WINDOW_NS = 1000000000
 INVAL_BUSY = 50
 
@@ -59,7 +51,6 @@ eagerness = _Eagerness()
 
 
 def configure_jitparams():
-    """RPYYARV_JITPARAM tunes the JIT as pypy's --jit does, no translation."""
     spec = os.environ.get('RPYYARV_JITPARAM')
     eagerness.pinned = spec is not None
     set_user_param(jitdriver, spec if spec else EAGER_PARAMS)
@@ -80,7 +71,6 @@ def _reconsider(now):
 
 @dont_look_inside
 def global_invalidation():
-    """One unnamed method-cache clear; re-decide once per window."""
     st = eagerness
     if st.pinned:
         return
@@ -90,8 +80,6 @@ def global_invalidation():
 
 @dont_look_inside
 def eagerness_tick():
-    """A program that stops clearing the cache stops calling the line above,
-    so the entry from CRuby is what lets the lazy state end."""
     st = eagerness
     if st.pinned or not st.lazy:
         return
@@ -101,7 +89,6 @@ def eagerness_tick():
 
 
 def disable_jit_for_ractor():
-    """Foreign OS stacks cannot safely share compiled portal frames yet."""
     set_user_param(jitdriver, 'off')
 
 
@@ -114,10 +101,8 @@ def install():
     boot.install_block_callback(block_callback)
     boot.install_trampoline_callback(trampoline_callback)
     gcroots.register_blocks(blocks)
-    # A Symbol, so it is an immediate no mark hook has to reach.
     proxy.value = boot.sym_new(PROXY_NAME)
     fiber_kill.value = boot.fiber_killed_value()
-    # Asked before any Ruby code runs, so these are the pristine owners.
     send_owners.kernel = dispatch.owner_of(
         value.core_class(value.C_OBJECT), SEND)
     helpers.modules.kernel = send_owners.kernel
@@ -161,7 +146,6 @@ def _refined_op(frame, mid):
 
 
 def _binop(frame, recv, arg, mid):
-    """Both operands back on the marked stack before the send allocates."""
     frame.push(recv)
     frame.push(arg)
     return _opt_send(frame, mid, 1)
@@ -176,7 +160,6 @@ def get_printable_location(pc, key, iseq):
     return '%s@%d %s' % (iseq.name, pc, insns.NAMES[iseq.code[pc]])
 
 
-# is_recursive: a portal call at an inlining limit escapes the virtualizable.
 try:
     jitdriver = JitDriver(greens=['pc', 'key', 'iseq'], reds=['frame'],
                           virtualizables=['frame'], is_recursive=True,
@@ -189,8 +172,6 @@ except TypeError:
 
 
 class _Reselection(object):
-    """One deliberate reselection: the first traces come off a cold profile."""
-    # Quasi-immutable, so disabling folds the counter below out of every trace.
     _immutable_fields_ = ['enabled?']
 
     def __init__(self):
@@ -199,7 +180,6 @@ class _Reselection(object):
         self.at = RESELECT_AT
 
 
-# Late enough for a warm profile, early enough to still be measured.
 RESELECT_AT = 2000000
 
 
@@ -207,7 +187,6 @@ reselection = _Reselection()
 
 
 def configure_reselection():
-    """RPYYARV_RESELECT_AT sets the backedge count to reselect at; 0 off."""
     spec = os.environ.get('RPYYARV_RESELECT_AT')
     if spec is None:
         return
@@ -223,17 +202,14 @@ def _tick_reselection():
     if reselection.enabled:
         reselection.count += 1
         if reselection.count > reselection.at:
-            # Disabling invalidates every trace, which is the reselection.
             reselection.enabled = False
 
 
 def _epc(iseq, pc):
-    """Catch-table ranges are against the pc *after* the raising instruction."""
     return pc + 1 + optable.NUM_OPERANDS[iseq.code[pc]]
 
 
 def execute(iseq, frame, pc=0):
-    """Two shapes: the handler shape stops the JIT inlining; iseq is green."""
     if iseq.catches_return:
         return _execute_returnable(iseq, frame, pc)
     if len(iseq.catches) == 0:
@@ -246,7 +222,6 @@ def execute(iseq, frame, pc=0):
 
 
 def _execute_returnable(iseq, frame, pc):
-    """A frame a `return` in one of its blocks names (valid_return)."""
     try:
         try:
             if len(iseq.catches) == 0:
@@ -265,7 +240,6 @@ def _execute_returnable(iseq, frame, pc):
 
 
 def _execute_guarded(iseq, frame, pc):
-    # No loop: it would stop the tracer inlining this and abort the trace.
     ref = gcroots.push(frame)
     try:
         try:
@@ -306,11 +280,9 @@ def _execute(iseq, frame, pc):
     iter_key = iteration.key_of(iseq, frame)
     while True:
         jitdriver.jit_merge_point(iseq=iseq, pc=pc, key=iter_key, frame=frame)
-        # Only an unwinding exception reads this; the store is free in a trace.
         frame.pc = pc
         if we_are_jitted():
             frame.trim_resume_stack(iseq.stack_max)
-        # Rebound each iteration: hoisting leaves a live non-green, non-red var.
         code = iseq.code
         opcode = code[pc]
         if debug.state.enabled:
@@ -397,7 +369,6 @@ def _execute(iseq, frame, pc):
             _expand(frame, frame.pop(), n, flag)
         elif opcode == insns.OBJTOSTRING:
             v = frame.pop()
-            # Our own send: a to_s RPyYARV defines need not cross to CRuby.
             frame.push(v if value.is_string(v) else _unop(frame, v, TO_S))
         elif opcode == insns.ANYTOSTRING:
             v_str = frame.pop()
@@ -489,7 +460,6 @@ def _execute(iseq, frame, pc):
             if kind == optable.SPECIAL_OBJECT_VMCORE:
                 frame.push(_vm_core())
             elif kind == optable.SPECIAL_OBJECT_CBASE:
-                # vm_get_cbase: an eval-pushed cref counts, unlike CONST_BASE.
                 frame.push(_cbase(frame))
             else:
                 frame.push(_const_base(frame))
@@ -534,7 +504,6 @@ def _execute(iseq, frame, pc):
             if obj == 0:
                 pc = target
             else:
-                # Receiver of the initialize send; below it, that send's result.
                 frame.slots[at] = obj
                 frame.slots[below] = obj
         elif opcode == insns.DEFINEMETHOD:
@@ -572,7 +541,6 @@ def _execute(iseq, frame, pc):
             w_ci = iseq.callinfos[idx]
             at = frame.sp - 1 - w_ci.argc
             assert at >= 0
-            # The frame's own block rides along, as a bare super forwards it.
             frame.push(_splat_invoke(frame, w_ci, at, w_ci.argc, frame.block,
                                      w_ci.mid, w_ci.fcall))
         elif opcode == insns.INVOKESUPERFORWARD:
@@ -643,7 +611,6 @@ def _execute(iseq, frame, pc):
             bit = code[pc + 1]
             pc += 2
             assert idx >= 0
-            # A set bit means unfilled, so the body computes the default.
             frame.push(value.newbool(
                 (value.fix2int(frame.local_get(idx)) & (1 << bit)) == 0))
         elif opcode == insns.THROW:
@@ -802,13 +769,9 @@ def run(iseq):
 
 
 def run_in_cruby():
-    """The whole script handed back; its answer is the exit status."""
     return boot.run_node()
 
 
-# Bottom import: breaks the cycle. By the time a sibling's
-# own bottom import asks this module for a name, everything
-# above is already bound.
 from rpyyarv.interp.builtins import _vm_core, encodings, fiber_kill, proxy, regexp_class
 from rpyyarv.interp.sends import _opt_send, _splat_invoke, invoke, method_classes, send_owners
 from rpyyarv.interp.supers import invoke_super, invoke_super_block

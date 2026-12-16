@@ -1,14 +1,6 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Pearson and Spearman of log(jit/yjit) against log1p of each mechanism
-# statistic in DIR/mechanisms.json, with benchmark-bootstrap 95% CIs.
-# --warmup PERF-DIR targets the time-to-stable ratio vs YJIT instead, from
-# PERF-DIR/warmup-comparison.csv, joined by (suite, benchmark) when the CSV
-# has a suite column, else by benchmark name.
-# usage: correlations.rb [--warmup PERF-DIR] MECHANISMS-DIR ...
-#   (writes DIR/correlations.csv, or DIR/correlations-warmup.csv)
-
 require "json"
 require_relative "run"
 
@@ -74,8 +66,6 @@ module Correlations
     end
   end
 
-  # Keyed by [suite, benchmark] when the CSV has a suite column (so AWFY's
-  # and ruby-bench's same-named benchmarks don't collide); else by name.
   def warmup_ratios(perf_dir)
     head, *lines = File.readlines(File.join(perf_dir, "warmup-comparison.csv"))
     cols = head.chomp.split(",")

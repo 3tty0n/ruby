@@ -1,7 +1,5 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
-#
-# Read the jsonl history written by bench.rb and emit SVGs. Not part of the worker.
 
 require "json"
 require "fileutils"

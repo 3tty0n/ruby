@@ -1,12 +1,5 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
-#
-# Drop-in replacement for AWFY's harness.rb + run.rb that rpyyarv runs natively.
-#
-# The original delegates: run.rb's class-name fallback uses $1/$2, and getspecial is
-# unimplemented, so rpyyarv sends the whole file -- and every benchmark it
-# requires -- to CRuby. Stdout here is byte-identical to the original apart from
-# the timing numbers.
 
 class Run
   attr_accessor :name, :benchmark_suite, :num_iterations, :inner_iterations
@@ -19,8 +12,6 @@ class Run
     @inner_iterations = 1
   end
 
-  # AWFY sits next to this script when it is copied into the suite, otherwise
-  # it is the checkout one level up from scripts/.
   def self.benchmark_dir
     here = File.dirname(File.expand_path(__FILE__))
     from_env = ENV['AWFY_BENCH_DIR']
@@ -30,7 +21,6 @@ class Run
     File.dirname(here) + '/awfy/benchmarks/Ruby'
   end
 
-  # run.rb spells this /([a-z])([A-Z])/ with $1/$2; backrefs are getspecial.
   def hyphenate(name)
     out = +''
     i = 0

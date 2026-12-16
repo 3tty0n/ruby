@@ -1,9 +1,5 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
-#
-# One driver for AWFY and ruby-bench; timing and aggregation are shared.
-# Suite harnesses use getspecial/retry, so they would silently time CRuby.
-# A TIMED RUN MUST NEVER CARRY INSTRUMENTATION ENV (coverage: cd 200->172 ms).
 
 require "open3"
 require "json"
@@ -29,8 +25,6 @@ BASE_ENGINES = [
   ["rpyyarv-jit", [File.join(ROOT, "rpyyarv-jit")]]
 ].freeze
 
-# name => [class, inner, warmup, measured]; inner targets ~80 ms under CRuby.
-# cd/havlak/mandelbrot/nbody verify only at fixed inner values, so fewer iters.
 AWFY_BENCHMARKS = {
   "bounce"     => ["Bounce",     200,    10, 15],
   "cd"         => ["CD",         100,    10, 15],
@@ -49,19 +43,12 @@ AWFY_BENCHMARKS = {
 }.freeze
 
 BIMODAL_RATIO = 1.15
-# Below this steady median an iteration is under timer resolution: elided.
 ELIDED_MS = 0.005
-# Per-process iterations kept in raw.json; elided loops ran ~10^8.
 RAW_ITER_CAP = 20_000
 
-# The shim's adaptive warm-up (scripts/ruby-bench/harness.rb), as ruby-bench
-# runs it: wall-clock floors on top of the iteration minimums.
 ADAPTIVE_ENV = { "WARMUP_TIME" => "5", "MIN_BENCH_TIME" => "5" }.freeze
 DRV_PREFIX = "bench_tmp_drv_"
 
-# --- shared machinery -------------------------------------------------------
-
-# Children only: pointing DYLD_LIBRARY_PATH at build breaks this harness's ruby.
 def base_env
   { LIBVAR => BUILD + File::PATH_SEPARATOR + (ENV[LIBVAR] || "") }
 end
@@ -72,10 +59,8 @@ def uninstalled_rubylib
    arch && File.dirname(arch), ENV["RUBYLIB"]].compact.join(File::PATH_SEPARATOR)
 end
 
-# Only the probe gets this; see the header note on cd 172 vs 200 ms.
 COVERAGE_ENV = { "RPYYARV_COVERAGE" => "1" }.freeze
 
-# The gem set bench-setup filled, so Bundler.setup finds the pinned versions.
 BENCH_GEMS = ENV.fetch("BENCH_GEMS", File.join(ROOT, ".bench-gems"))
 
 def bench_gems_env
@@ -86,7 +71,6 @@ def bench_gems_env
 end
 
 def rubylib
-  # Defaulted here too, so a direct run needs no per-host env.
   ENV.fetch("AWFY_RUBYLIB") { File.join(TOP, "lib") }
 end
 
@@ -122,29 +106,23 @@ def engine_env(name, env)
   ForeignEngine.foreign?(name) ? env.merge(ForeignEngine.env(name, BENCH_GEMS)) : env
 end
 
-# perl's alarm is what the rest of this repo uses to bound a child run.
 def timeout_argv(secs, argv)
   ["perl", "-e", "alarm shift; exec @ARGV", secs.to_s] + argv
 end
 
-# Returns [times, err, info]; a delegated run is an error, never a number.
 def run_once(argv, script, env, timeout)
   out, err, status = Open3.capture3(env, *timeout_argv(timeout, argv + [script]))
-  # Benchmarks emit binary data; scrub before any regex touches it.
   out = out.scrub
   err = err.scrub
   text = out + err
   info = coverage_of(text)
-  # Per-file delegation stays a number; only a wholesale CRuby run misleads.
   if text.include?("running under CRuby instead")
     return [nil, "DELEGATED", info.merge("delegated" => first_delegation(text))]
   end
-  # A detached worker can die without changing the process exit status.
   if err.include?("rpyyarv runs Ruby on the main thread only (ThreadError)")
     return [nil, "FAIL", info.merge("why" => "RPyYARV worker ThreadError")]
   end
   unless status.success?
-    # The head too: an RPython traceback prints before the memory map.
     return [nil, status.exitstatus == 142 ? "TIMEOUT" : "FAIL",
             info.merge("why" => why(err, status),
                        "err_head" => err[0, 1500],
@@ -190,12 +168,10 @@ def first_delegation(text)
   "delegated"
 end
 
-# Benign noise a run prints anyway: the reaper-thread refusal, debug counts.
 WHY_NOISE = /another thread is not supported|terminated with exception|invalidation #/
 
 def why(err, status)
   msg = err.lines.map(&:chomp)
-           # A warning names no failure; the path alone must not match below.
            .reject { |l| l.include?("not loaded") || l.include?(": warning: ") ||
                          l =~ WHY_NOISE }
            .grep(/rror|xception|undefined|rpyyarv|undler|ould not find/).first
@@ -203,7 +179,6 @@ def why(err, status)
   msg.gsub(%r{\S*/bench_tmp_drv_\S+\.rb:?}, "").strip[0, 100]
 end
 
-# Engines are interleaved process by process, not suite after suite.
 def time_engine(argv, script, env, warm, procs, timeout)
   pooled = []
   per_proc = []
@@ -216,7 +191,6 @@ def time_engine(argv, script, env, warm, procs, timeout)
       return { status: err, why: info["why"], err_head: info["err_head"],
                err_tail: info["err_tail"] }
     end
-    # The harness says where warmup ended when WARMUP_TIME stretched it.
     w = info["warmed"] || warm
     raw_iterations << times.first(RAW_ITER_CAP)
     totals << times.size
@@ -238,11 +212,6 @@ def render_table(headers, table)
   table.each { |r| puts line.call(r) }
 end
 
-# --- suites -----------------------------------------------------------------
-
-# AWFY: a generated driver next to the benchmark so require_relative resolves.
-# awfy-adaptive swaps the fixed iteration counts for the shim's adaptive
-# warm-up, so engines that need more iterations (TruffleRuby) reach peak.
 class AwfySuite
   attr_reader :name
 
@@ -261,7 +230,6 @@ class AwfySuite
 
   def timeout = 600
 
-  # A probe runs one iteration at the real inner count: enough to load the file.
   def with_script(bench, probe: false)
     klass, inner, warm, meas = AWFY_BENCHMARKS[bench]
     src = if @adaptive && !probe
@@ -302,7 +270,6 @@ class AwfySuite
   end
 end
 
-# ruby-bench: the benchmark file itself, run against the shim harness.
 class RubyBenchSuite
   attr_reader :name, :dir
 
@@ -311,7 +278,6 @@ class RubyBenchSuite
     @warm = opts[:warmup] || 5
     @meas = opts[:iters] || 5
     @gem_require = opts[:gem_require]
-    # An explicit --ruby-bench is used as given, never replaced by a fallback.
     candidates = opts[:dir] ? [opts[:dir]] : [ENV["RUBY_BENCH"], File.join(ROOT, "ruby-bench"),
                                               File.join(ROOT, "yjit-bench")].compact
     @dir = candidates.find { |d| File.directory?(File.join(d, "benchmarks")) }
@@ -333,18 +299,15 @@ class RubyBenchSuite
   def paths
     @paths ||= begin
       h = {}
-      # A driver left behind by a killed run must not look like a benchmark.
       Dir[File.join(@dir, "benchmarks", "**", "#{DRV_PREFIX}*.rb")].each { |f| File.unlink(f) }
       Dir[File.join(@dir, "benchmarks", "*.rb")].each { |f| h[File.basename(f, ".rb")] = f }
       Dir[File.join(@dir, "benchmarks", "*", "benchmark.rb")].each { |f| h[File.basename(File.dirname(f))] = f }
-      # Only upstream benchmarks: untracked stand-in drivers are not ruby-bench.
       tracked = self.class.tracked(@dir)
       rel = ->(f) { f.delete_prefix("#{@dir}/") }
       tracked ? h.select { |_, f| tracked.include?(rel[f]) } : h
     end
   end
 
-  # nil outside a git checkout, where nothing can tell a leftover apart.
   def self.tracked(dir)
     out, status = Open3.capture2("git", "-C", dir, "ls-files", "benchmarks")
     status.success? ? out.lines.map(&:chomp) : nil
@@ -352,7 +315,6 @@ class RubyBenchSuite
     nil
   end
 
-  # Commit and local changes of the checkout, for the manifest.
   def self.checkout(dir)
     commit, = Open3.capture2("git", "-C", dir, "rev-parse", "HEAD")
     dirty, = Open3.capture2("git", "-C", dir, "status", "--porcelain")
@@ -361,7 +323,6 @@ class RubyBenchSuite
 
   def gems?(bench) = File.exist?(File.join(File.dirname(paths[bench]), "Gemfile"))
 
-  # Probed once and cached: a gem tree RPyYARV cannot load must not crash it.
   def native_requires?(bench)
     return @gem_require unless @gem_require.nil?
     @native ||= {}
@@ -379,12 +340,9 @@ class RubyBenchSuite
     ok
   end
 
-  # The shim is inlined and harness/loader dropped: loader.rb uses retry.
-  # The driver sits in the benchmark's dir so __dir__ and requires resolve.
   def with_script(bench, probe: false, force_native: false)
     warm = probe ? 0 : @warm
     meas = probe ? 1 : @meas
-    # Before the driver is written: the probe's ensure would delete it.
     no_require = gems?(bench) && !force_native && !native_requires?(bench)
     src = File.read(paths[bench]).gsub(/^\s*require_relative\s+['"][.\/]*harness\/loader['"].*$/, "")
     path = File.join(File.dirname(paths[bench]), "#{DRV_PREFIX}#{bench}_#{Process.pid}.rb")
@@ -392,10 +350,7 @@ class RubyBenchSuite
     env = base_env.merge("WARMUP_ITRS" => warm.to_s,
                          "MIN_BENCH_ITRS" => meas.to_s,
                          "RUBYLIB" => uninstalled_rubylib).merge(bench_gems_env)
-    # Wall-clock floors: a tracing JIT needs the warm-up one, and ~300 ms
-    # stalls must land in every measured window.
     env.merge!(probe ? { "WARMUP_TIME" => "0", "MIN_BENCH_TIME" => "0" } : ADAPTIVE_ENV)
-    # RPyYARV must not re-load RubyGems' tree: it redefines Gem and crashes.
     env["RPYYARV_NO_REQUIRE"] = "1" if no_require
     yield path, env, warm
   ensure
@@ -403,9 +358,6 @@ class RubyBenchSuite
   end
 end
 
-# --- coverage ---------------------------------------------------------------
-
-# A probe, never a timed run: RPYYARV_COVERAGE=1 changes JIT selection.
 def foreign_report(suite, names, top)
   names.each do |bench|
     suite.with_script(bench, probe: true) do |script, env, _warm|
@@ -417,7 +369,6 @@ def foreign_report(suite, names, top)
       text.scan(/^\[rpyyarv\]   cruby (?:send|site): (.*)$/).flatten.first(top).each do |l|
         puts format("  %-22s %s", "", l)
       end
-      # Why files delegate, folded to the root cause so gems aggregate.
       reasons = Hash.new(0)
       text.scan(/^\[rpyyarv\]   delegated to cruby: (.*)$/).flatten.each do |l|
         reasons[l[/'\w+' is not implemented/] || l.sub(/\A\S+ /, "")] += 1
@@ -429,16 +380,12 @@ def foreign_report(suite, names, top)
   end
 end
 
-# --- inventory --------------------------------------------------------------
-
 def load_inventory
   File.exist?(INVENTORY_PATH) ? JSON.parse(File.read(INVENTORY_PATH)) : {}
 rescue JSON::ParserError
   {}
 end
 
-# Classify: NATIVE / DELEGATED / CRASH / TIMEOUT / NEEDS-GEMS.
-# A Gemfile alone is not a verdict; it only explains a failure.
 def probe(suite, bench)
   suite.with_script(bench, probe: true) do |script, env, _warm|
     _times, err, info = run_once([File.join(ROOT, "rpyyarv")], script, env.merge(COVERAGE_ENV), 90)
@@ -457,7 +404,6 @@ def probe(suite, bench)
 end
 
 def inventory_for(suite, names, refresh)
-  # A benchmark no longer in the suite must not linger in coverage.
   cache = load_inventory.select { |bench, _| suite.paths.key?(bench) }
   names.each do |bench|
     next if cache[bench] && !refresh
@@ -468,8 +414,6 @@ def inventory_for(suite, names, refresh)
   File.write(INVENTORY_PATH, JSON.pretty_generate(cache))
   cache
 end
-
-# --- run --------------------------------------------------------------------
 
 def resolve_engines(extra, env, only)
   list = BASE_ENGINES.map { |n, a| [n, a] } + extra
@@ -497,7 +441,6 @@ def run_suite(suite, names, engines, procs, raw)
       rows << [bench, suite.label(bench), {}, skip]
       next
     end
-    # Verdict and coverage come from the probe; the timed series runs clean.
     probes = {}
     suite.with_script(bench, probe: true) do |script, env, _warm|
       engines.each do |ename, eargv|
@@ -513,7 +456,6 @@ def run_suite(suite, names, engines, procs, raw)
         r[:info] = pinfo
         result[ename] = r
         raw["#{suite.name}/#{bench}/#{ename}"] = r
-        # The reason, not just the verdict: a bare FAIL cannot be diagnosed.
         verdict = r[:status] && [r[:status], r[:why]].compact.reject(&:empty?).join(": ")
         puts format("  %-16s %-12s %s", bench, ename,
                     verdict || format("median %.2f ms  min %.2f  spread %.2fx  (n=%d)",
@@ -583,7 +525,6 @@ def summarize(all_rows, engines)
   table = []
   totals = Hash.new { |h, k| h[k] = [] }
   all_rows.each do |suite_name, rows|
-    # From rpyyarv-jit's verdict: a cruby number says nothing about rpyyarv.
     primary = engines.map(&:first).include?("rpyyarv-jit") ? "rpyyarv-jit" : engines.first.first
     verdicts = rows.map { |_b, _l, r, s| s ? "SKIP" : (r[primary] && r[primary][:status]) }
     native = verdicts.count(&:nil?)
@@ -712,7 +653,6 @@ def main(argv)
     end
     if suite.is_a?(RubyBenchSuite)
       inv = inventory_for(suite, names, refresh || inventory_only)
-      # Delegated benchmarks are still timed; only unrunnable ones become rows.
       suite.define_singleton_method(:skip_reason) do |bench|
         s = inv[bench] && inv[bench]["status"]
         s && !%w[NATIVE DELEGATED].include?(s) ? "#{s}: #{inv[bench]['why']}" : nil

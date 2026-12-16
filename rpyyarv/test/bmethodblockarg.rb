@@ -1,6 +1,3 @@
-# A block written at the call site must reach a bmethod's &parameter, while
-# yield in the body still takes the block of the frame the body was written in.
-
 class T
   define_method(:go) { |&blk| blk && blk.call }
   define_method(:one) { |x, &blk| [x, blk && blk.call] }
@@ -20,7 +17,6 @@ end
 k = defining_block { :from_defining }
 puts k.new.z { :from_call }
 
-# A splat call site and a super chain both take the same route.
 class Base
   def greet(&b); ['base', b && b.call]; end
 end

@@ -1,4 +1,3 @@
-"""Interned method-id symbols, in original interning order."""
 from __future__ import absolute_import
 
 import os
@@ -35,7 +34,6 @@ BANG = symbols.intern('!')
 EVAL = symbols.intern('eval')
 
 
-# The empty leading segment the loader puts in a `::Foo` constant path.
 ROOT_CBASE = symbols.intern('')
 
 
@@ -172,7 +170,6 @@ ABS = symbols.intern('abs')
 ORD = symbols.intern('ord')
 
 
-# opt_regexpmatch2 falls through to this send; CRuby sets $~ there.
 MATCH = symbols.intern('=~')
 
 
@@ -185,7 +182,6 @@ METHOD_MISSING = symbols.intern('method_missing')
 RUBY2_KEYWORDS = symbols.intern('ruby2_keywords')
 
 
-# alias/undef compile to a send of one of these (vm.c); registry must see.
 CORE_ALIAS = symbols.intern('core#set_method_alias')
 
 
@@ -195,14 +191,12 @@ CORE_UNDEF = symbols.intern('core#undef_method')
 CORE_GVAR_ALIAS = symbols.intern('core#set_variable_alias')
 
 
-# Literal keywords beside a **, and bare super forwarding (vm.c:4261).
 HASH_MERGE_PTR = symbols.intern('core#hash_merge_ptr')
 
 
 HASH_MERGE_KWD = symbols.intern('core#hash_merge_kwd')
 
 
-# 4.1's owned-Hash merges (f01bf185f6); plain sends like the two above.
 HASH_MERGE_BANG_PTR = symbols.intern('core#hash_merge_bang_ptr')
 
 
@@ -261,7 +255,6 @@ LOCAL_VARIABLE_SET = symbols.intern('local_variable_set')
 ENC_FIND = symbols.intern('find')
 
 
-# CGI is absent at install(); const_at's version-keyed cache is memo enough.
 CGI_CONST = symbols.intern('CGI')
 
 

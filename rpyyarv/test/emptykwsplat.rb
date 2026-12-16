@@ -1,4 +1,3 @@
-# CALLER_SETUP_ARG: an empty **splat is no argument at all, attr_* included.
 class Logger
   attr_accessor :formatter
   def initialize; @formatter = :fmt; end

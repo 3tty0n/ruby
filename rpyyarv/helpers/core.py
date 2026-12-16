@@ -1,4 +1,3 @@
-"""Shared bop/registry machinery every fast-path group depends on."""
 from __future__ import absolute_import
 
 from rpyyarv import boot
@@ -99,12 +98,10 @@ SPRINTF_MID = symbols.intern('sprintf')
 ESCAPE_HTML_MID = symbols.intern('escapeHTML')
 
 
-# RB_FIXABLE for a double (arithmetic/fixnum.h); bounds are exact powers of 2.
 FIXNUM_MAX_PLUS_1_DBL = float(value.FIXNUM_MAX + 1)
 FIXNUM_MIN_DBL = float(value.FIXNUM_MIN)
 
 
-# One bit per (class, op), in boot_shim.c's rpyyarv_bop_mask order.
 B_INT_PLUS = 0
 B_INT_MINUS = 1
 B_INT_MULT = 2
@@ -177,20 +174,16 @@ _INT_MID = [PLUS, MINUS, MULT, DIV, MOD, EQ, LT, LE, GT, GE, AND, OR, XOR,
 _ARY_MID = [AREF, ASET, LENGTH, SIZE, EMPTY_P]
 _SYM_MID = [EQ]
 _FLT_MID = [PLUS, MINUS, MULT, DIV, LT, LE, GT, GE, EQ]
-# The Integer bit the same operator takes when the *receiver* is the Fixnum.
 _FLT_AS_INT = [B_INT_PLUS, B_INT_MINUS, B_INT_MULT, B_INT_DIV, B_INT_LT,
                B_INT_LE, B_INT_GT, B_INT_GE, B_INT_EQ]
 
 
 class _Bops(object):
-    # Quasi-immutable: refresh() invalidates the guard a fast path folded in.
     _immutable_fields_ = ['mask?', 'disabled?', 'projections?']
 
     def __init__(self):
-        # Every bit set until refresh(): no fast path before CRuby is asked.
         self.mask = -1
         self.projections = 0
-        # RPYYARV_FAST_PATHS=0 keeps that state, disabling every opt_* path.
         self.disabled = False
 
 
@@ -198,7 +191,6 @@ bops = _Bops()
 
 
 class _Modules(object):
-    # Quasi-immutable: interp.install() writes it once before Ruby runs.
     _immutable_fields_ = ['kernel?']
 
     def __init__(self):
@@ -209,19 +201,13 @@ modules = _Modules()
 
 
 def disable_fast_paths():
-    """Startup-only switch; refresh() then leaves every opt_* path off."""
     bops.disabled = True
 
 
 def refresh():
-    """Re-ask CRuby for the watched operators. No blanket invalidation: the
-    method hook reports every cache clear CRuby makes, by name."""
     count, mask = boot.bop_mask()
     if count != B_COUNT:
         return False
-    # Left at -1 the fast paths never fire; only refresh() reads the switch,
-    # so the per-send guard still folds on the quasi-immutable mask alone.
-    # Written only on a change: a same-value write still kills every trace.
     if not bops.disabled and mask != bops.mask:
         bops.mask = mask
     projections = 0 if bops.disabled else boot.projection_mask()
@@ -236,7 +222,6 @@ def projection_allowed(klass_i, bit, mid):
 
 
 def measure_allowed(klass, base, mid):
-    # Offsets match the shared measurement list in boot.vm.
     if mid == LENGTH:
         return projection_allowed(klass, base, mid)
     if mid == SIZE:
@@ -251,7 +236,6 @@ def _cruby_owns(bit):
 
 
 def kernel_send_pristine():
-    """Kernel#send is still rb_f_send, so a send may be resolved here."""
     return _cruby_owns(B_KERNEL_SEND)
 
 
@@ -260,12 +244,10 @@ def basic_send_pristine():
 
 
 def kernel_public_send_pristine():
-    """Kernel#public_send is still rb_f_public_send, so it resolves here."""
     return _cruby_owns(B_KERNEL_PUBLIC_SEND)
 
 
 def _int_op(bit):
-    """CRuby owns the op and RPyYARV defined none; elidable on the version."""
     return (_cruby_owns(bit)
             and dispatch.lookup_core(value.core_class(value.C_INTEGER),
                                      _INT_MID[bit]) is None)
@@ -309,7 +291,6 @@ def _fix2(a, b, bit):
     return value.is_fixnum(a) and value.is_fixnum(b) and _int_op(bit)
 
 
-# Above this a Fixnum is not exact as a double; rb_integer_float_cmp differs.
 FLOAT_EXACT_INT = 1 << 53
 
 
@@ -323,7 +304,6 @@ def _mixable(v, exact):
 
 
 def _flt2(a, b, bit, exact=False):
-    """Float with Float/Fixnum, the class still owning it; Bignum goes back."""
     if value.is_float(a):
         if not (value.is_float(b) or _mixable(b, exact)):
             return False
@@ -340,7 +320,6 @@ def _dbl(v):
 
 
 def _from_dbl(d):
-    """A flonum when the encoding reaches d, else DBL2NUM's heap Float."""
     v = value.dbl2flonum(d)
     if v != value.Q_UNDEF:
         return v
@@ -348,7 +327,6 @@ def _from_dbl(d):
 
 
 def _core_op(klass_i, bit, mid):
-    """CRuby has its own definition and RPyYARV defined none over it."""
     return (_cruby_owns(bit)
             and dispatch.lookup_core(value.core_class(klass_i), mid) is None)
 
@@ -363,20 +341,17 @@ START_WITH_P = symbols.intern('start_with?')
 
 
 def _owned_by_core(recv, klass_i, mid):
-    """CRuby's core method still answers mid; elidable on the version."""
     return not bops.disabled and dispatch.owner_of(
         promote(value.class_of(recv)), mid) == value.core_class(klass_i)
 
 
 def _int_owns(mid):
-    """No BOP flag watches these, so ask CRuby who owns them."""
     klass = value.core_class(value.C_INTEGER)
     return (not bops.disabled and dispatch.owner_of(klass, mid) == klass
             and dispatch.lookup_core(klass, mid) is None)
 
 
 def _flt_owns(mid):
-    """No BOP flag watches these, so ask CRuby who owns them."""
     klass = value.core_class(value.C_FLOAT)
     return (not bops.disabled and dispatch.owner_of(klass, mid) == klass
             and dispatch.lookup_core(klass, mid) is None)

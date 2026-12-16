@@ -1,7 +1,3 @@
-# Stress the trampoline's method-resolution cache: CRuby drives the calls
-# (Array#map(&:tag), a cfunc), rpyyarv redefines the target mid-loop by both
-# `def` and a `class << self` monkeypatch, and every call must see whatever
-# definition is live at that moment, never one the cache remembers.
 class Tag
   def self.tag
     "v1"

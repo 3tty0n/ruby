@@ -1,4 +1,3 @@
-"""Lookup is elidable in (klass, mid, version), so a send folds to one guard."""
 from __future__ import absolute_import
 
 from rpyyarv import boot
@@ -9,8 +8,6 @@ from rpyyarv.dispatch.consts import *
 from rpyyarv.dispatch.caches import *
 from rpyyarv.dispatch.refine import *
 
-# "from X import *" skips underscore-prefixed names; the flat module used
-# to expose these too, so pull every one of them into the facade by name.
 from rpyyarv.dispatch.core import (_table_for, _walk, _module_lookup,
     _lookup, _own_lookup, _lookup_core, _is_known_class, _is_known_module)
 from rpyyarv.dispatch.trampoline import (_Trampoline, _install_trampoline,
@@ -29,7 +26,6 @@ from rpyyarv.dispatch.refine import _refine_query, _refine_stamp
 
 
 def install():
-    """Subscribe the method and constant caches to host invalidations."""
     boot.set_const_hook(invalidate_consts)
     boot.set_method_hook(method_state_changed)
     boot.set_cvar_hook(cvar_state_changed)

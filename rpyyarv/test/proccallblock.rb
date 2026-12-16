@@ -1,5 +1,3 @@
-# A block handed to Proc#call binds the proc's &param; yield still takes the
-# block of the method the proc was written in.
 scope = proc { |&b| b ? b.call : "none" }
 p scope.call { 42 }
 p scope.call

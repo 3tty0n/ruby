@@ -1,18 +1,6 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Physical footprint at the end of a run, split into components that sum
-# to it: vmmap's per-region dirty+swapped bytes, each region given to one
-# component, with the host's and the framework's own accounting carving
-# the malloc and anonymous-VM regions.  One niced process at a time.
-#
-#   ruby evaluation/footprint.rb --out DIR [--suite all|awfy|ruby-bench]
-#        [--filter NAME ...] [--engine NAME ...] [--dump NAME ...]
-#   ruby evaluation/footprint.rb --report DIR/footprint.jsonl
-#
-# --dump NAME also dumps the host heap of NAME under cruby and rpyyarv-jit
-# (with RPYYARV_COVERAGE=1 for its root inventory) for retention.rb.
-
 require "fileutils"
 require "json"
 require "optparse"
@@ -52,7 +40,6 @@ module Footprint
   REGION = /^(.+?)\s+(\h+|kernel)-(\h+|kernel)\s+\[\s*(\S+)\s+(\S+)\s+(\S+)\s+
             (\S+)\]\s+\S+\s+SM=\S+\s*(.*)$/x
 
-  # Two vmmap sections (non-writable, writable) list disjoint regions.
   def parse_vmmap(text)
     regions = text.each_line.filter_map do |l|
       m = REGION.match(l) or next
@@ -77,8 +64,6 @@ module Footprint
       code: code }
   end
 
-  # Arenas are freed only by a major collection, so the count after the
-  # last one bounds the arena bytes below; minor logs give the total used.
   def rpython_resident(py)
     return 0 if py[:nursery].zero?
 
@@ -90,9 +75,6 @@ module Footprint
     text.each_line.to_h { |l| k, v = l.split; [k, v.to_i] }
   end
 
-  # Every region goes to exactly one bucket; carving never exceeds a bucket,
-  # so a component overestimate shows up as a smaller residual, not a sum
-  # beyond the footprint.
   def attribute(vm, st, py, exe)
     code_regions = vm[:regions].select do |r|
       r[:type].start_with?("VM_ALLOCATE") &&
@@ -132,7 +114,6 @@ module Footprint
     c
   end
 
-  # SIGALRM does not reliably stop an rpyyarv process; a kill loop does.
   def run(argv, env, out, timeout)
     pid = Process.spawn(env, *argv, out: out, err: [:child, :out],
                         pgroup: true)
@@ -168,7 +149,6 @@ module Footprint
     row.merge(analyse(row))
   end
 
-  # From the raw files alone, so a report can re-attribute old runs.
   def analyse(row)
     raw = row["raw"]
     return { "status" => "FAIL" } unless File.exist?("#{raw}.vmmap") &&
@@ -191,8 +171,6 @@ module Footprint
         "loops" => py[:code].size) }
   end
 
-  # Live bytes by the innermost non-allocator frame's image: libruby's are
-  # the host's, the binary's pypy_g_* are RPython's, rpyyarv_* the shim's.
   def msl(ename, argv, script, env, raw, timeout)
     env = env.merge("FOOTPRINT_OUT" => "#{raw}.m",
                     "MallocStackLogging" => "lite",
@@ -205,8 +183,6 @@ module Footprint
   MSL_NODE = /^ +[+!: ]*?(\d+) \(([\d.]+ ?\w*)\) (.+?)  \(in ([^)]+)\)/
   ALLOCATOR = /^lib(system_\w+|c\+\+|c\+\+abi)[.\d]*\.dylib/
 
-  # Inverted call tree: a node is a leaf frame, its children its callers;
-  # below allocator frames, the first other frame is the allocation site.
   def msl_classes(path)
     return nil unless File.exist?(path)
 
@@ -297,7 +273,6 @@ module Footprint
                     opts[:filters].any? { |x| bench == x }
 
         eng.each do |ename, eargv|
-          # nbody is in both suites: the suite keeps their files apart.
           raw = File.join(rawdir, "#{suite.name}.#{bench}.#{ename}")
           row = { "suite" => suite.name, "benchmark" => bench }
           suite.with_script(bench) do |script, env, _|
@@ -320,8 +295,6 @@ module Footprint
 
   def mb(b) = b ? format("%.1f", b / 1_048_576.0) : "-"
 
-  # Per benchmark and engine: footprint and its components (MB), then the
-  # decomposition of rpyyarv(-jit)'s excess over cruby and cruby+yjit.
   def report(path)
     rows = File.readlines(path).map { JSON.parse(_1) }
                 .select { _1["status"] == "ok" }

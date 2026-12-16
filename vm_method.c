@@ -359,23 +359,18 @@ rb_rpyyarv_set_iseq_hook(const void *(*fn)(const void *))
     rpyyarv_iseq_hook = fn;
 }
 
-/* rpyyarv installs a Ruby def as a cfunc trampoline; this is the ISeq behind
- * one, so introspection reports the Ruby definition and not a native method. */
 const void *
 rb_rpyyarv_def_iseq(const void *def)
 {
     return rpyyarv_iseq_hook ? rpyyarv_iseq_hook(def) : NULL;
 }
 
-/* mid 0 when the change is a chain move with no single name behind it. */
 void
 rb_rpyyarv_method_state_changed(VALUE klass, ID mid)
 {
     if (rpyyarv_method_hook) rpyyarv_method_hook(klass, (VALUE)mid);
 }
 
-/* rpyyarv caches a lookup per receiver class, so a chain move under klass
- * stales klass and everything that inherits from it, and nothing else. */
 #define RPYYARV_CHAIN_BUDGET 512
 
 static void
@@ -384,7 +379,6 @@ rpyyarv_chain_moved_i(VALUE sub, VALUE arg)
     int *budget = (int *)arg;
     if (*budget <= 0) return;
     --*budget;
-    /* An iclass is no receiver's class, but real subclasses hang under it. */
     if (!RB_TYPE_P(sub, T_ICLASS)) rpyyarv_method_hook(sub, 0);
     rb_class_foreach_subclass(sub, rpyyarv_chain_moved_i, arg);
 }
@@ -396,11 +390,9 @@ rb_rpyyarv_chain_moved(VALUE klass)
     if (!rpyyarv_method_hook) return;
     rpyyarv_method_hook(klass, 0);
     rb_class_foreach_subclass(klass, rpyyarv_chain_moved_i, (VALUE)&budget);
-    /* Too wide to name: fall back to the clear that stales everything. */
     if (budget <= 0) rpyyarv_method_hook(0, 0);
 }
 
-// The owner CRuby's dispatch chose, so a trampoline can honor super/bind_call.
 VALUE
 rb_rpyyarv_frame_owner(void)
 {
@@ -409,7 +401,6 @@ rb_rpyyarv_frame_owner(void)
     return me ? me->owner : Qnil;
 }
 
-// The def identity; shared by aliases, define_method(Method) and bind_call.
 const void *
 rb_rpyyarv_frame_method_def(void)
 {
@@ -418,7 +409,6 @@ rb_rpyyarv_frame_method_def(void)
     return me ? (const void *)me->def : NULL;
 }
 
-// A bmethod frame's identity, so a proc run as a method supers correctly.
 int
 rb_rpyyarv_frame_bmethod(VALUE *owner_out, ID *mid_out, VALUE *proc_out)
 {
@@ -434,17 +424,12 @@ rb_rpyyarv_frame_bmethod(VALUE *owner_out, ID *mid_out, VALUE *proc_out)
 const void *
 rb_rpyyarv_method_def(VALUE klass, ID mid)
 {
-    // Own table only (behind any prepend origin), never the chain: a
-    // shadowing method's def must not poison the identity map, and every
-    // fresh define must overwrite a recycled def address.
     const rb_method_entry_t *me =
         lookup_method_table(RCLASS_ORIGIN(klass), mid);
     if (!me) me = lookup_method_table(klass, mid);
     return me ? (const void *)me->def : NULL;
 }
 
-/* The module a lookup lands in, without dispatching Module#instance_method:
-   a class may override it (delegate.rb does) and a probe must not run that. */
 VALUE
 rb_rpyyarv_method_owner(VALUE klass, ID mid)
 {
@@ -1804,8 +1789,6 @@ rb_add_method_iseq(VALUE klass, ID mid, const rb_iseq_t *iseq, rb_cref_t *cref, 
     rb_add_method(klass, mid, VM_METHOD_TYPE_ISEQ, &iseq_body, visi);
 }
 
-/* rb_add_method_cfunc, but the def is read before method_added runs: a hook
- * may replace the method, and the def would then name someone else's entry. */
 const void *
 rb_rpyyarv_add_cfunc(VALUE klass, ID mid, VALUE (*func)(ANYARGS), int visi)
 {

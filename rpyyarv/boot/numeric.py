@@ -1,4 +1,3 @@
-"""numeric.c: Integer, Float, and Range construction."""
 from __future__ import absolute_import
 
 from rpython.rtyper.lltypesystem import lltype, rffi
@@ -9,7 +8,6 @@ from rpyyarv.boot._shim import shim
 
 int2inum = shim('int2inum', 'long n', 'VALUE', 'rb_int2inum(n)')
 
-# Only for a double no flonum can hold: value.py encodes the rest itself.
 float_new = shim('float_new', 'double d', 'VALUE', 'rb_float_new(d)')
 
 rb_float_layout = _ext('rpyyarv_float_layout', [INTP], lltype.Void,

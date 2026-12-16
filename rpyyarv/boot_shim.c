@@ -11,27 +11,20 @@
 #include <ruby/re.h>
 #include <ruby/thread.h>
 
-/* internal.h first, as CRuby's own files do: later headers rely on it. */
 #include "internal.h"
-/* In-tree: the object-shape API libruby does not export stays reachable. */
 #include "shape.h"
 #include "internal/array.h"
 #include "internal/gc.h"
-/* RCLASS_SINGLETON_P/RCLASS_INITIALIZED_P: raises alloc_fast must rule out. */
 #include "internal/class.h"
-/* RHASH_PASS_AS_KEYWORDS: the ruby2_keywords forwarding flag on a Hash. */
 #include "internal/hash.h"
-/* Its STATIC_ASSERTs let the ivar fast path read imemo/fields as RObject. */
 #include "internal/imemo.h"
 #include "internal/numeric.h"
 #include "internal/range.h"
-/* rb_str_eql_internal, which YJIT relies on to neither allocate nor raise. */
 #include "internal/string.h"
 #include "internal/struct.h"
 #include "iseq.h"
 #include "vm_core.h"
 #include "vm_callinfo.h"
-/* rb_hrtime_t, for a Regexp's onigmo timelimit and the global one. */
 #include "hrtime.h"
 #include "rpyyarv.h"
 #include "host/compat.h"
@@ -41,14 +34,11 @@
 #include "insns.inc"
 #include "insns_info.inc"
 
-/* From the internal iseq.h, redeclared rather than including iseq.h. */
 struct rb_iseq_struct;
 VALUE rb_iseqw_new(const struct rb_iseq_struct *iseq);
 
 static _Thread_local int block_unwind;
-/* The Ruby exception block_yielder re-raises into CRuby's own frames. */
 static _Thread_local VALUE block_exc;
-/* A tag rb_protect caught inside a yield, re-issued past the trampoline. */
 static _Thread_local int pending_tag;
 static _Thread_local int rpyyarv_ractor_callback_depth;
 
@@ -86,8 +76,6 @@ static struct rpyyarv_native_method *rpyyarv_native_methods;
 static st_table *rpyyarv_native_by_def;
 static pthread_mutex_t rpyyarv_native_lock = PTHREAD_MUTEX_INITIALIZER;
 
-/* The ISeq behind a trampoline def, so CRuby's Method#source_location,
- * #parameters and #arity report the Ruby definition (proc.c). */
 static const void *
 native_iseq_for(const void *def)
 {
@@ -159,7 +147,6 @@ set_callback_depth(int depth)
                                       INT2FIX(depth));
 }
 
-/* Not the thread rpyyarv_boot ran on, or a Ractor that may have migrated. */
 static int
 foreign_thread_p(void)
 {
@@ -169,8 +156,6 @@ foreign_thread_p(void)
         rb_ractor_local_storage_value(rpyyarv_main_marker_key) != Qtrue;
 }
 
-/* The method entry for our own iseq, so CRuby can run the body itself.
- * A thread we cannot run the interpreter on still runs the right Ruby. */
 static const void *
 native_me_for(uintptr_t defkey)
 {
@@ -226,7 +211,6 @@ reserve_ractor_block(long handle)
 static int
 enter_rpython(long handle)
 {
-    /* Until Ractor mode splits the interpreter state, only main may run it. */
     if (!rpyyarv_threaded &&
             !pthread_equal(pthread_self(), rpyyarv_main_thread)) {
         rb_raise(rb_eThreadError,
@@ -429,12 +413,10 @@ cancel_ractor_block(long handle)
     pthread_mutex_unlock(&rpyyarv_foreign_lock);
 }
 
-/* rpyyarv_call_with_proc: the tag rides in pending_tag, not errinfo. */
 #define RPYYARV_PARKED_TAG (-2)
 
 static VALUE unwind_klass = Qundef;
 
-/* Unwind crosses libruby's C frames; under Exception so `rescue` misses it. */
 static VALUE
 unwind_class(void)
 {
@@ -452,14 +434,12 @@ rpyyarv_set_block_unwind(void)
     block_unwind = 1;
 }
 
-/* The block parked a tag CRuby owns; block_yielder re-issues it. */
 void
 rpyyarv_set_block_jumptag(void)
 {
     block_unwind = 2;
 }
 
-/* A real Ruby exception: raised into CRuby so intervening rescues see it. */
 void
 rpyyarv_set_block_raise(uintptr_t exc)
 {
@@ -467,11 +447,8 @@ rpyyarv_set_block_raise(uintptr_t exc)
     block_unwind = 3;
 }
 
-/* internal/thread.h's RUBY_FATAL_FIBER_KILLED, spelled out here. */
 #define RPYYARV_FIBER_KILLED RB_INT2FIX(2)
 
-/* rb_protect for a probe whose failure is swallowed: putting Qnil back would
-   drop the $! an enclosing rescue is holding. */
 static VALUE
 protect_keeping_errinfo(VALUE (*body)(VALUE), VALUE arg, int *state)
 {
@@ -482,14 +459,11 @@ protect_keeping_errinfo(VALUE (*body)(VALUE), VALUE arg, int *state)
 }
 
 
-/* The RPython side holds the real unwind, so report success. */
 static void
 absorb_unwind(int *state)
 {
     VALUE err;
     if (!*state) return;
-    /* break/return/throw name a frame past ours: park the tag for the shim to
-       re-issue. errinfo then holds throw data, never an exception. */
     if (*state != RUBY_TAG_RAISE) {
         pending_tag = *state;
         *state = RPYYARV_PARKED_TAG;
@@ -503,7 +477,6 @@ absorb_unwind(int *state)
     }
 }
 
-/* Fiber#kill rides as a raise so ensures run, fatal again at its last frame. */
 uintptr_t
 rpyyarv_fiber_killed_value(void)
 {
@@ -515,16 +488,14 @@ rpyyarv_rethrow_if_fiber_kill(uintptr_t v)
 {
     if ((VALUE)v != RPYYARV_FIBER_KILLED) return 0;
     rb_rpyyarv_fiber_kill_rethrow();
-    return 1;                     /* not reached */
+    return 1;
 }
 
 void *
 rpyyarv_boot(int argc, char **argv, int *status_out)
 {
-    /* ruby_init_stack takes its address as the conservative scan bound. */
     VALUE variable_in_this_stack_frame;
 
-    /* main.c does this first, or the locale encoding is US-ASCII. */
     setlocale(LC_CTYPE, "");
 
     ruby_sysinit(&argc, &argv);
@@ -535,7 +506,6 @@ rpyyarv_boot(int argc, char **argv, int *status_out)
 
     void *n = ruby_options(argc, argv);
 
-    /* --version, --help and syntax errors answer a VALUE, not an ISeq. */
     int status = 0;
     if (!ruby_executable_node(n, &status)) {
         *status_out = status;
@@ -557,7 +527,6 @@ rpyyarv_cleanup(int status)
     return result;
 }
 
-/* The boot node is ISEQ_TYPE_MAIN; vm_set_top_stack (vm.c:888) refuses it. */
 int
 rpyyarv_run_node(void *n)
 {
@@ -589,7 +558,6 @@ rpyyarv_call0(uintptr_t recv, const char *mid, int *state)
     absorb_unwind(state);
     if (*state == RPYYARV_PARKED_TAG) return (uintptr_t)Qnil;
     if (*state) {
-        /* Put back what an enclosing rescue holds, not Qnil. */
         rb_set_errinfo(saved);
         return (uintptr_t)Qnil;
     }
@@ -622,7 +590,6 @@ rpyyarv_getspecial(int type, int *state)
     return (uintptr_t)r;
 }
 
-/* Qundef unless 7-bit: one byte is one character only then. */
 uintptr_t
 rpyyarv_str_char_at(uintptr_t str, uintptr_t idx)
 {
@@ -688,7 +655,6 @@ struct funcallv_args {
     int   flags;
 };
 
-/* rb_funcallv is CALL_FCALL: it reaches private methods, a send must not. */
 static VALUE
 funcallv_body(VALUE argp)
 {
@@ -725,7 +691,6 @@ uintptr_t
 rpyyarv_funcallv_id(uintptr_t recv, uintptr_t mid, int argc,
                     const uintptr_t *argv, int flags, int *state)
 {
-    /* On the machine stack: scanned until rb_funcallv copies the args. */
     VALUE buf[RPYYARV_MAX_ARGC];
     int i;
 
@@ -737,7 +702,6 @@ rpyyarv_funcallv_id(uintptr_t recv, uintptr_t mid, int argc,
     return funcallv_buf((VALUE)recv, (ID)mid, argc, buf, flags, state);
 }
 
-/* argc <= 3 straight from registers: no argv pool on the RPython side. */
 uintptr_t
 rpyyarv_funcall3_id(uintptr_t recv, uintptr_t mid, int argc, uintptr_t a0,
                     uintptr_t a1, uintptr_t a2, int flags, int *state)
@@ -834,7 +798,6 @@ uintptr_t
 rpyyarv_iseqw_new(void *iseq)
 {
     VALUE v = rb_iseqw_new((const struct rb_iseq_struct *)iseq);
-    /* Held only where the GC never scans; pinning marks the iseq too. */
     rb_gc_register_mark_object(v);
     return (uintptr_t)v;
 }
@@ -843,7 +806,6 @@ void *
 rpyyarv_iseqw_ptr(uintptr_t iseqw)
 {
     rb_iseq_t *iseq = *(rb_iseq_t **)RTYPEDDATA_DATA((VALUE)iseqw);
-    /* The wrapper marks its ISeq movable; RPyYARV keeps the raw address. */
     rb_gc_register_mark_object((VALUE)iseq);
     return iseq;
 }
@@ -880,8 +842,6 @@ rpyyarv_iseqw_children(uintptr_t iseqw)
     return (uintptr_t)children;
 }
 
-/* Children come out in the order the loader asks for them, so start the
-   scan at the caller's cursor: a plain scan is quadratic in child count. */
 long
 rpyyarv_iseqw_child_index(uintptr_t children, uintptr_t ary, long hint)
 {
@@ -982,7 +942,6 @@ rpyyarv_patch_method_equality(void)
 
 static void (*gc_mark_hook)(void);
 
-/* Singleton classes held weakly; a dead one is reported before sweeping. */
 static VALUE *weak_classes;
 static long weak_len, weak_capa;
 static VALUE *gone_classes;
@@ -1006,7 +965,6 @@ push_value(VALUE **buf, long *len, long *capa, VALUE v)
     (*buf)[(*len)++] = v;
 }
 
-/* A singleton class of a plain object; a class's own lives with it. */
 int
 rpyyarv_weak_class_p(uintptr_t v)
 {
@@ -1020,7 +978,6 @@ rpyyarv_weak_class_p(uintptr_t v)
 void
 rpyyarv_weak_class_add(uintptr_t v)
 {
-    /* Without the hook a death would go unreported: never hold one weakly. */
     if (!classes_gone_hook) rb_bug("rpyyarv: weak class before its hook");
     push_value(&weak_classes, &weak_len, &weak_capa, (VALUE)v);
 }
@@ -1041,10 +998,6 @@ gc_major_p(void)
     return !NIL_P(rb_gc_latest_gc_info(sym_major_by));
 }
 
-/* Kept, and pinned, in a minor GC (forgetting flushes caches) or a move;
- * kept too when GC_END_MARK will be skipped, as no purge would follow, or
- * when RPython sits in a call compiled as unable to collect, as a purge
- * allocates. An incremental GC calls this again as it finishes marking. */
 static int
 weak_classes_held_p(void)
 {
@@ -1068,7 +1021,6 @@ value_cmp(const void *a, const void *b)
     return x < y ? -1 : x > y;
 }
 
-/* No lock or unlink: the world is stopped, and its holder may be us. */
 static void
 forget_native_methods(void)
 {
@@ -1085,7 +1037,6 @@ forget_native_methods(void)
     }
 }
 
-/* Marking is complete and nothing is swept yet: unmarked means dead. */
 static void
 weak_classes_sweep(VALUE tpval, void *data)
 {
@@ -1124,7 +1075,6 @@ rpyyarv_set_classes_gone_hook(void (*fn)(long), long *nocollect_count)
     sym_major_by = ID2SYM(rb_intern("major_by"));
     id_marked = rb_intern("marked");
     id_pinned = rb_intern("pinned");
-    /* Outside any GC: the first call interns its names. */
     (void)rb_gc_object_metadata(pin_probe);
     (void)rb_gc_latest_gc_info(sym_major_by);
     tp = rb_tracepoint_new(0, RUBY_INTERNAL_EVENT_GC_END_MARK,
@@ -1133,7 +1083,6 @@ rpyyarv_set_classes_gone_hook(void (*fn)(long), long *nocollect_count)
     rb_tracepoint_enable(tp);
 }
 
-/* A to_a tree being loaded: its members move freely until their pool. */
 static VALUE *load_pins;
 static long load_len, load_capa;
 
@@ -1174,7 +1123,6 @@ rpyyarv_unpin_load_trees(void)
     load_len = 0;
 }
 
-/* dmark runs with the data pointer; the hook itself needs no state. */
 static void
 gc_hook_dmark(void *unused)
 {
@@ -1198,7 +1146,6 @@ static const rb_data_type_t gc_hook_type = {
     0, 0, 0,
 };
 
-/* T_DATA with a NULL data pointer never has its dmark called. */
 static int gc_hook_payload;
 static VALUE gc_hook_obj = Qnil;
 
@@ -1304,13 +1251,11 @@ struct super_args {
     ID    id;
 };
 
-/* The method super lands on: the one past owner on klass's chain. */
 static VALUE
 super_method_after(VALUE klass, VALUE owner, ID id)
 {
     ID owner_id = rb_intern("owner");
     ID super_id = rb_intern("super_method");
-    /* super_method carries the iclass, so prepended/included modules count. */
     VALUE first = rb_funcall(klass, rb_intern("instance_method"), 1,
                              ID2SYM(id));
     VALUE m = first;
@@ -1319,7 +1264,6 @@ super_method_after(VALUE klass, VALUE owner, ID id)
         m = rb_funcall(m, super_id, 0);
         if (found == owner) return m;
     }
-    /* Module#dup copied the entry to a fresh singleton, so owner is stale. */
     if (NIL_P(first)) return Qnil;
     return rb_funcall(first, super_id, 0);
 }
@@ -1360,7 +1304,6 @@ static VALUE
 responds_body(VALUE argp)
 {
     struct owner_args *p = (struct owner_args *)argp;
-    /* respond_to? excludes protected too (rb_method_boundp BOUND_RESPONDS). */
     return rb_funcall(p->klass, rb_intern("public_method_defined?"), 1,
                       ID2SYM(p->id));
 }
@@ -1372,7 +1315,6 @@ struct super_call_args {
     ID    id;
     int   argc;
     const VALUE *argv;
-    /* RB_PASS_KEYWORDS when the last argument is the keyword Hash. */
     int   kw_splat;
     VALUE proc;
 };
@@ -1402,7 +1344,6 @@ call_super_method_body(VALUE argp)
                                     p->argc + 1, args, p->proc, p->kw_splat);
 }
 
-/* rpyyarv_call_super with the method already resolved: m is its klass slot. */
 uintptr_t
 rpyyarv_call_super_method(uintptr_t m, uintptr_t recv, int argc,
                           const uintptr_t *argv, int kw, uintptr_t proc,
@@ -1477,7 +1418,6 @@ static VALUE
 dir_of_body(VALUE argp)
 {
     VALUE path = *(VALUE *)argp;
-    /* __dir__ is dirname(realpath(the running file)) (vm_eval.c's f_dir). */
     VALUE real = rb_funcall(rb_cFile, rb_intern("realpath"), 1, path);
     return rb_funcall(rb_cFile, rb_intern("dirname"), 1, real);
 }
@@ -1509,7 +1449,6 @@ rpyyarv_responds(uintptr_t klass, uintptr_t sym)
     if (!RB_STATIC_SYM_P((VALUE)sym)) return -1;
     a.klass = (VALUE)klass;
     a.id = SYM2ID((VALUE)sym);
-    /* An overridden respond_to? answers per receiver, not per class. */
     if (!rb_method_basic_definition_p(a.klass, rb_intern("respond_to?")) ||
         !rb_method_basic_definition_p(a.klass, rb_intern("respond_to_missing?")))
         return -1;
@@ -1545,7 +1484,6 @@ rpyyarv_obj_alloc(uintptr_t klass, int *state)
     return (uintptr_t)r;
 }
 
-/* A corrupt shape tree would otherwise spin here forever. */
 #define RPYYARV_SHAPE_MAX_DEPTH 256
 
 int
@@ -1553,7 +1491,6 @@ rpyyarv_shape_iv_index(unsigned int shape_id, uintptr_t id, int *index)
 {
     *index = -1;
     if (shape_id == INVALID_SHAPE_ID) return -1;
-    /* A too-complex object keeps its ivars in an st_table, not in slots. */
     if (rb_shape_too_complex_p((shape_id_t)shape_id)) return -1;
 
     rb_shape_t *shape = RSHAPE((shape_id_t)shape_id);
@@ -1570,7 +1507,6 @@ rpyyarv_shape_iv_index(unsigned int shape_id, uintptr_t id, int *index)
     return 0;
 }
 
-/* False when rb_gc_writebarrier is a modular-GC pointer, not that barrier. */
 int
 rpyyarv_wb_direct(void)
 {
@@ -1591,24 +1527,18 @@ rpyyarv_object_layout(long *out)
     out[4] = (int)RUBY_T_MASK;
     out[5] = (int)RUBY_T_OBJECT;
     out[6] = (int)RUBY_FL_FREEZE;
-    /* Nonzero puts the shape id in its own word, not in the flags read here. */
     out[7] = (int)RBASIC_SHAPE_ID_FIELD;
     out[8] = (int)RUBY_T_DATA;
     out[9] = (int)RPYYARV_FL_TYPED_DATA;
-    /* Where a typed T_DATA keeps imemo/fields; RData puts a pointer here. */
     out[10] = (int)(offsetof(struct RTypedData, fields_obj) / SIZEOF_VALUE);
-    /* Set on the objects ivar_ractor_check (variable.c:1220) may raise for. */
     out[11] = (int)RUBY_FL_SHAREABLE;
-    /* A class keeps its ivars in the prime classext's fields_obj. */
     out[12] = (int)(offsetof(struct RClass_and_rb_classext_t, classext.fields_obj) / SIZEOF_VALUE);
-    /* Only a boxable class holds another classext (internal/class.h:314). */
     out[13] = (int)RCLASS_BOXABLE;
     out[14] = (long)RPYYARV_IV_HEAP_BITS;
     out[15] = (int)RPYYARV_IV_HEAP_BASE;
     out[16] = (int)RPYYARV_IV_HEAP_IS_OBJECT;
 }
 
-/* Neither allocates nor raises, so boot.py may declare it without reenters. */
 int
 rpyyarv_shape_add_ivar_fits(unsigned int before, unsigned int after,
                             uintptr_t id, int *index)
@@ -1618,16 +1548,13 @@ rpyyarv_shape_add_ivar_fits(unsigned int before, unsigned int after,
     if (rb_shape_too_complex_p((shape_id_t)before)) return 0;
     if (rb_shape_too_complex_p((shape_id_t)after)) return 0;
     if (!RPYYARV_IV_RAW_ADD_P((shape_id_t)before)) return 0;
-    /* Same flags and parent, so the shape id write changes only the offset. */
     if (!RSHAPE_DIRECT_CHILD_P((shape_id_t)before, (shape_id_t)after)) return 0;
 
     rb_shape_t *shape = RSHAPE((shape_id_t)after);
     if (shape->type != SHAPE_IVAR || shape->edge_name != (ID)id) return 0;
-    /* One field more: the slot is the first unused, none left uninitialized. */
     if (shape->next_field_index != RSHAPE_LEN((shape_id_t)before) + 1) return 0;
 
     attr_index_t slot = shape->next_field_index - 1;
-    /* When obj_field_set reallocates the fields (variable.c:1957): not raw. */
     if (slot >= RSHAPE_CAPACITY((shape_id_t)before)) return 0;
 
     *index = (int)slot;
@@ -1666,14 +1593,12 @@ struct ary_store_args {
     long  idx;
 };
 
-/* rb_ary_initialize's non-block half (array.c:1194): one VALUE, not copies. */
 static VALUE
 ary_new_filled_body(VALUE argp)
 {
     struct ary_store_args *p = (struct ary_store_args *)argp;
     VALUE ary = rb_ary_resize(rb_ary_new_capa(p->idx), p->idx);
     if (p->val != Qnil) {
-        /* ary_memfill: one barrier covers n copies of the same VALUE. */
         RARRAY_PTR_USE(ary, ptr, {
             for (long i = 0; i < p->idx; i++) ptr[i] = p->val;
             RB_OBJ_WRITTEN(ary, Qundef, p->val);
@@ -1694,7 +1619,6 @@ rpyyarv_ary_new_filled(long len, uintptr_t val, int *state)
     return (uintptr_t)r;
 }
 
-/* No rb_protect: 0 <= len <= ARY_NEW_FILL_MAX, so only NoMemoryError. */
 uintptr_t
 rpyyarv_ary_new_filled_fast(long len, uintptr_t val)
 {
@@ -1738,7 +1662,6 @@ static rpyyarv_block_fn block_callback;
 
 static void block_escaped(VALUE procval);
 
-/* Handle Procs whose call returned unescaped; a later call reuses one. */
 #define PROC_POOL_MAX 32
 static VALUE proc_pool[PROC_POOL_MAX];
 static int n_proc_pool;
@@ -1755,7 +1678,6 @@ rpyyarv_set_block_callback(rpyyarv_block_fn fn)
     rooted = 1;
 }
 
-/* Kept alive by the ifunc (imemo.c marks ifunc->data); dfree queues it. */
 static long *dead_handles;
 static int n_dead, cap_dead;
 
@@ -1765,14 +1687,13 @@ handle_owner_dfree(void *p)
     if (n_dead == cap_dead) {
         int cap = cap_dead ? cap_dead * 2 : 64;
         long *grown = realloc(dead_handles, cap * sizeof(long));
-        if (!grown) return; /* leak the slot rather than crash in sweep */
+        if (!grown) return;
         dead_handles = grown;
         cap_dead = cap;
     }
     dead_handles[n_dead++] = (long)(uintptr_t)p - 1;
 }
 
-/* Swapped here, not in RPython: the copy needs none of our frames on stack. */
 static rpyyarv_fiber_save_fn fiber_park_callback;
 static rpyyarv_fiber_arrive_fn fiber_unpark_callback;
 static rpyyarv_fiber_key_fn fiber_died_callback;
@@ -1799,15 +1720,13 @@ fiber_unpark(long key, long stack_base, long stack_size)
     char *buf = fiber_unpark_callback(key, stack_base, stack_size);
     char *base = (char *)*fiber_ss_base;
     long len;
-    if (!buf) return;             /* a fiber that never parked: nothing saved */
+    if (!buf) return;
     len = *(long *)buf;
     memcpy(base, buf + sizeof(long), (size_t)len);
     *fiber_ss_top = base + len;
-    *(long *)buf = 0;             /* the copy is live again; trace nothing */
+    *(long *)buf = 0;
 }
 
-/* 4.1 frees a retiring Ractor's fibers on its own thread, which must not
- * run RPython: queue those keys for the main thread's next death notice. */
 static void
 fiber_died(long key)
 {
@@ -1869,7 +1788,6 @@ rpyyarv_set_handle_mark_callback(rpyyarv_handle_mark_fn fn)
     handle_mark_callback = fn;
 }
 
-/* The owner traces its block's frames, so an unheld Proc dies with them. */
 static void
 handle_owner_dmark(void *p)
 {
@@ -1880,7 +1798,6 @@ handle_owner_dmark(void *p)
 static const rb_data_type_t handle_owner_type = {
     "rpyyarv/block_handle",
     { handle_owner_dmark, handle_owner_dfree, 0 },
-    /* It holds a handle, no VALUE, so freezing it really does share it. */
     0, 0, RUBY_TYPED_FREE_IMMEDIATELY | RUBY_TYPED_FROZEN_SHAREABLE
 };
 
@@ -1896,7 +1813,6 @@ rpyyarv_dead_handle_count(void)
     return n_dead;
 }
 
-/* Handle procs capture this self: a rebind test that no receiver collides. */
 static VALUE block_self_sentinel = Qnil;
 
 static VALUE
@@ -1904,14 +1820,12 @@ sentinel_self(void)
 {
     if (NIL_P(block_self_sentinel)) {
         block_self_sentinel = rb_obj_alloc(rb_cBasicObject);
-        /* Frozen so Ractor.make_shareable can walk a handle Proc's self. */
         rb_obj_freeze(block_self_sentinel);
         rb_gc_register_mark_object(block_self_sentinel);
     }
     return block_self_sentinel;
 }
 
-/* Set once CRuby can reach a call's handle Proc after the call returns. */
 #define OWNER_ESCAPED FL_USER5
 static VALUE block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, arg));
 
@@ -1933,7 +1847,6 @@ rpyyarv_block_sentinel(void)
 static VALUE
 block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
 {
-    /* On the machine stack: the yielded values stay scannable until copied. */
     VALUE buf[RPYYARV_MAX_ARGC];
     int i, n = argc;
     VALUE r, here;
@@ -1954,18 +1867,11 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
     else {
         for (i = 0; i < n; i++) buf[i] = argv[i];
     }
-    /* A Fixnum handle is permanent (proc_new); a TypedData one is GC-owned. */
     here = rb_current_receiver();
     {
         VALUE bowner = Qnil;
         ID bmid = 0;
         VALUE bproc = Qnil;
-        /* Run as a bmethod, the proc IS the method: super needs its identity.
-           The proc must be this very handle-proc, not an enclosing bmethod.
-           Only an escaped handle can be a method body: define_method takes
-           the Proc through the escape hook (proc_new), and a materialized
-           Proc is escaped from birth (proc_new_body). An unescaped one,
-           the common yield, skips the frame walk. */
         if ((FIXNUM_P(callback_arg) ||
              FL_TEST_RAW(callback_arg, OWNER_ESCAPED)) &&
             rb_rpyyarv_frame_bmethod(&bowner, &bmid, &bproc) &&
@@ -1980,7 +1886,6 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
                               (uintptr_t)bowner, (uintptr_t)bmid,
                               rb_keyword_given_p() ? 1 : 0);
     }
-    /* The block left early and parked why; abort the CRuby method. */
     if (block_unwind) {
         int how = block_unwind;
         block_unwind = 0;
@@ -1988,7 +1893,6 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
         if (how == 2) {
             int tag = pending_tag;
             pending_tag = 0;
-            /* Our frames are gone; the tag can finish the jump it started. */
             if (tag) rb_jump_tag(tag);
         }
         if (how == 3) {
@@ -2041,7 +1945,6 @@ struct blockcall_args {
     long  handle;
     void *native_iseq;
     void *native_cref;
-    /* RB_PASS_KEYWORDS when the last argument is a keyword Hash. */
     int   kw_splat;
     int   ractor_new;
     VALUE owner;
@@ -2083,12 +1986,10 @@ static VALUE
 call_with_proc_body(VALUE argp)
 {
     struct proccall_args *a = (struct proccall_args *)argp;
-    /* Private-allowed like rb_funcallv; funcall_with_block is public-only. */
     return rb_rpyyarv_call_with_proc_kw(a->recv, a->mid, a->argc, a->argv,
                                         a->proc, a->kw_splat);
 }
 
-/* The Proc itself, not an ifunc: a bounce through RPyYARV loses its cref. */
 uintptr_t
 rpyyarv_call_with_proc(uintptr_t recv, uintptr_t mid, int argc,
                        const uintptr_t *argv, uintptr_t proc, int kw,
@@ -2113,9 +2014,6 @@ rpyyarv_call_with_proc(uintptr_t recv, uintptr_t mid, int argc,
 
     *state = 0;
     VALUE r = rb_rpyyarv_protect(call_with_proc_body, (VALUE)&a, state);
-    /* A foreign Proc's break/return names a frame outside ours. Park the tag
-       for the trampoline to re-issue; errinfo holds the throw's target, so it
-       is left alone and never read as an exception. */
     if (*state && *state != RUBY_TAG_RAISE) {
         pending_tag = *state;
         *state = RPYYARV_PARKED_TAG;
@@ -2282,10 +2180,6 @@ yield_body(VALUE argp)
     return rb_yield_values2(p->argc, p->argv);
 }
 
-/* Yield to the block of the trampoline frame we are still inside, so that a
-   CRuby block's rb_iter_break finds its own frame as the target. Calling a
-   proc-ized copy instead leaves vm_throw with no matching frame.
-   state: 0 value, 1 the block broke, 2 it raised. */
 uintptr_t
 rpyyarv_yield_values(int argc, const uintptr_t *argv, int kw, int *state)
 {
@@ -2304,14 +2198,10 @@ rpyyarv_yield_values(int argc, const uintptr_t *argv, int kw, int *state)
         return (uintptr_t)Qnil;
     }
     if (st == RUBY_TAG_BREAK) {
-        /* The value rides in the tag, which rb_protect does not hand back;
-           every CRuby iterator that breaks ignores what `each` returned. */
         *state = 1;
         rb_set_errinfo(saved);
         return (uintptr_t)Qnil;
     }
-    /* return/next/redo/retry/throw belong to a frame further out. Park the
-       tag and re-issue it once the RPython frames have unwound. */
     pending_tag = st;
     *state = 3;
     return (uintptr_t)Qnil;
@@ -2320,14 +2210,10 @@ rpyyarv_yield_values(int argc, const uintptr_t *argv, int kw, int *state)
 static VALUE
 rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
 {
-    /* argv is on the VM stack, already covered by rb_execution_context_mark. */
     ID mid = rb_frame_this_func();
-    /* super/bind_call name an owner; resolving from self would re-derive. */
     VALUE owner = rb_rpyyarv_frame_owner();
-    /* The def survives alias/define_method copies where (owner, mid) lies. */
     uintptr_t defkey = (uintptr_t)rb_rpyyarv_frame_method_def();
     VALUE blockproc = rb_block_given_p() ? rb_block_proc() : Qnil;
-    /* A -1 cfunc gets the keyword Hash as a positional; only this flags it. */
     int kw = rb_keyword_given_p() ? 1 : 0;
     int status = RPYYARV_TRAMP_OK;
     VALUE err = Qnil;
@@ -2352,7 +2238,6 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
                               (uintptr_t *)argv, (uintptr_t)blockproc, kw,
                               &status, (uintptr_t *)&err);
     leave_rpython(acquired);
-    /* Raised here: an RPython exception must not unwind through this frame. */
     if (status == RPYYARV_TRAMP_RAISE) rb_exc_raise(err);
     if (status == RPYYARV_TRAMP_UNWIND) {
         rb_raise(unwind_class(), "rpyyarv: non-local exit from a method");
@@ -2360,7 +2245,6 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
     if (status == RPYYARV_TRAMP_JUMPTAG) {
         int tag = pending_tag;
         pending_tag = 0;
-        /* Our frames are gone; the tag can finish the jump it started. */
         if (tag) rb_jump_tag(tag);
     }
     if (status != RPYYARV_TRAMP_OK) {
@@ -2372,7 +2256,7 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
 struct defmeth_args {
     VALUE klass;
     ID    mid;
-    int   visibility;   /* 0 public, 1 private, 2 protected */
+    int   visibility;
     const rb_iseq_t *native_iseq;
     const void *native_cref;
     const void *def;
@@ -2382,8 +2266,6 @@ static VALUE
 define_method_body(VALUE argp)
 {
     struct defmeth_args *p = (struct defmeth_args *)argp;
-    /* Visibility up front, and the def before method_added: CRuby sets both
-       that way, and a hook that replaces the method must not steal our def. */
     p->def = rb_rpyyarv_add_cfunc(
         p->klass, p->mid, RUBY_METHOD_FUNC(rpyyarv_trampoline),
         p->visibility == 2 ? METHOD_VISI_PROTECTED :
@@ -2422,14 +2304,12 @@ rpyyarv_define_method(uintptr_t klass, uintptr_t mid, int visibility,
     *state = 0;
     rb_rpyyarv_protect(define_method_body, (VALUE)&a, state);
     if (*state) return 0;
-    /* The def identity aliases and define_method(Method) copies share. */
     return (uintptr_t)a.def;
 }
 
 static VALUE
 proc_new_body(VALUE handle)
 {
-    /* The ifunc marks its data (imemo.c), so the owner lives with the Proc. */
     VALUE owner = TypedData_Wrap_Struct(0, &handle_owner_type,
                                         (void *)(uintptr_t)(FIX2LONG(handle) + 1));
     FL_SET_RAW(owner, OWNER_ESCAPED);
@@ -2445,7 +2325,6 @@ rpyyarv_proc_new(long handle, int *state)
     return (uintptr_t)r;
 }
 
-/* The handle a live handle-proc stands for, from the proc itself; -1 else. */
 long
 rpyyarv_proc_handle(uintptr_t v)
 {
@@ -2509,7 +2388,6 @@ hash_pairs_body(VALUE h)
     return out;
 }
 
-/* [k0, v0, k1, v1, ...] in entry order: one call, one Array. */
 uintptr_t
 rpyyarv_hash_pairs(uintptr_t hash, int *state)
 {
@@ -2519,7 +2397,6 @@ rpyyarv_hash_pairs(uintptr_t hash, int *state)
     return (uintptr_t)r;
 }
 
-/* String#casecmp of two 7-bit Strings: the ASCII fold CRuby uses there. */
 uintptr_t
 rpyyarv_str_casecmp(uintptr_t a, uintptr_t b)
 {
@@ -2561,7 +2438,6 @@ str_gsub2_body(VALUE argp)
     return rb_funcallv(a->recv, a->mid, 2, argv);
 }
 
-/* gsub/sub, backref-free replacement: only encoding and timeout raise. */
 uintptr_t
 rpyyarv_str_gsub2(uintptr_t str, uintptr_t pat, uintptr_t rep, uintptr_t mid,
                   int *state)
@@ -2588,7 +2464,6 @@ rpyyarv_str_gsub2(uintptr_t str, uintptr_t pat, uintptr_t rep, uintptr_t mid,
     }
 }
 
-/* String#downcase/#upcase and bang forms for 7-bit strings: a byte map. */
 static uintptr_t
 str_change_case(uintptr_t str, int up, int bang)
 {
@@ -2624,7 +2499,6 @@ rpyyarv_str_upcase(uintptr_t s) { return str_change_case(s, 1, 0); }
 uintptr_t
 rpyyarv_str_upcase_bang(uintptr_t s) { return str_change_case(s, 1, 1); }
 
-/* String#start_with? of a same-encoding String: a byte compare, no raise. */
 uintptr_t
 rpyyarv_str_start_with(uintptr_t str, uintptr_t prefix)
 {
@@ -2642,7 +2516,6 @@ rpyyarv_str_start_with(uintptr_t str, uintptr_t prefix)
         ? (uintptr_t)Qtrue : (uintptr_t)Qfalse;
 }
 
-/* The encoding rb_enc_check picks for two Strings, NULL where it may raise. */
 static rb_encoding *
 str_pair_enc(VALUE s, VALUE t)
 {
@@ -2654,7 +2527,6 @@ str_pair_enc(VALUE s, VALUE t)
     return NULL;
 }
 
-/* rb_check_to_array is internal; this is the same to_a conversion. */
 static VALUE
 check_to_array(VALUE v)
 {
@@ -2666,14 +2538,12 @@ struct splat_args {
     int   flag;
 };
 
-/* vm_splat_array, minus the frozen-empty-array shortcut it takes at flag==0. */
 static VALUE
 splat_array_body(VALUE argp)
 {
     struct splat_args *p = (struct splat_args *)argp;
     VALUE tmp;
     if (NIL_P(p->ary)) return rb_ary_new();
-    /* to_a, as rb_check_to_array does; to_ary leaves a Range as [range]. */
     tmp = check_to_array(p->ary);
     if (NIL_P(tmp)) return rb_ary_new3(1, p->ary);
     if (p->flag) return rb_ary_dup(tmp);
@@ -2697,7 +2567,6 @@ struct concat_args {
     int   to;
 };
 
-/* vm_concat_array and vm_concat_to_array (vm_insnhelper.c:5692). */
 static VALUE
 concat_array_body(VALUE argp)
 {
@@ -2730,7 +2599,6 @@ rpyyarv_concat_array(uintptr_t ary1, uintptr_t ary2, int to, int *state)
     return (uintptr_t)r;
 }
 
-/* FrozenCore has no constant (vm.c:4274); only the exported variable. */
 extern VALUE rb_mRubyVMFrozenCore;
 
 struct arity_args {
@@ -2744,7 +2612,6 @@ struct kwerr_args {
     VALUE keys;
 };
 
-/* rb_keyword_error_new (class.c:2859), which libruby does not export. */
 static VALUE
 keyword_error_body(VALUE argp)
 {
@@ -2763,7 +2630,6 @@ keyword_error_body(VALUE argp)
     return rb_exc_new_str(rb_eArgError, mesg);
 }
 
-/* rb_arity_error_new (vm_insnhelper.c:487), which is static there. */
 static VALUE
 arity_error_body(VALUE argp)
 {
@@ -2771,7 +2637,6 @@ arity_error_body(VALUE argp)
     VALUE mesg = rb_sprintf("wrong number of arguments (given %d, expected %d",
                             p->given, p->min);
     if (p->min == p->max) {
-        /* max is not needed */
     }
     else if (p->max < 0) {
         rb_str_cat_cstr(mesg, "+");
@@ -2789,7 +2654,6 @@ struct localjump_args {
     int reason;
 };
 
-/* make_localjump_error (vm.c:2175), which is static there. */
 static VALUE
 local_jump_error_body(VALUE argp)
 {
@@ -2823,7 +2687,6 @@ rpyyarv_local_jump_error(const char *mesg, uintptr_t value, int reason,
     return (uintptr_t)r;
 }
 
-/* class.c's rb_keyword_error_new, the one vm_args.c raises: same message. */
 uintptr_t
 rpyyarv_keyword_error(const char *kind, uintptr_t keys, int *state)
 {
@@ -2849,7 +2712,6 @@ rpyyarv_arity_error(int given, int min, int max, int *state)
     return (uintptr_t)r;
 }
 
-/* ruby_vm_redefined_flag is hidden; vm.c:2341 asks it per entry. */
 uintptr_t
 rpyyarv_bop_mask(int *count)
 {
@@ -2896,7 +2758,6 @@ rpyyarv_bop_mask(int *count)
     BOP(rb_cFloat, ">");
     BOP(rb_cFloat, ">=");
     BOP(rb_cFloat, "==");
-    /* Math.sqrt is a singleton method, so the pair is its metaclass. */
     BOP(CLASS_OF(rb_mMath), "sqrt");
     BOP(CLASS_OF(rb_cArray), "new");
     BOP(rb_cArray, "initialize");
@@ -2931,12 +2792,10 @@ rpyyarv_bop_mask(int *count)
     BOP(rb_cFloat, "<=>");
 #undef BOP
 
-    /* The count is an out-parameter, so every bit stays free for the mask. */
     *count = i;
     return mask;
 }
 
-/* Qundef unless a direct Range; fields from internal/range.h, no layout. */
 uintptr_t
 rpyyarv_range_part(uintptr_t range, int which)
 {
@@ -2988,16 +2847,13 @@ struct_arity_body(VALUE k)
 {
     VALUE members = rb_struct_s_members(k);
     VALUE m;
-    /* keyword_init: new takes a Hash, so the positional path is not it. */
     if (RTEST(rb_funcall(k, rb_intern("keyword_init?"), 0))) return Qnil;
     if (!RB_TYPE_P(members, T_ARRAY)) return Qnil;
-    /* struct.c installs a C `new`; a `def self.new` has a source location. */
     m = rb_funcall(k, rb_intern("method"), 1, ID2SYM(rb_intern("new")));
     if (!NIL_P(rb_funcall(m, rb_intern("source_location"), 0))) return Qnil;
     return LONG2NUM(RARRAY_LEN(members));
 }
 
-/* Members of a positional Struct class, -1 for anything else. Asked once. */
 long
 rpyyarv_struct_arity(uintptr_t klass)
 {
@@ -3020,7 +2876,6 @@ static VALUE
 class_le_body(VALUE argp)
 {
     struct owner_args *p = (struct owner_args *)argp;
-    /* Module#<=: true when klass is target or below, nil when unrelated. */
     return rb_funcall(p->klass, rb_intern("<="), 1, (VALUE)p->id);
 }
 
@@ -3047,7 +2902,6 @@ rpyyarv_str_append(uintptr_t str, uintptr_t other)
     VALUE o = (VALUE)other;
     if (!RB_TYPE_P(s, T_STRING) || RB_OBJ_FROZEN_RAW(s)) return (uintptr_t)Qundef;
     if (RB_FIXNUM_P(o)) {
-        /* rb_str_concat's codepoint arm: binary receiver, one-byte value. */
         long n = FIX2LONG(o);
         char c;
         if (n < 0 || n > 0xff) return (uintptr_t)Qundef;
@@ -3113,7 +2967,6 @@ rpyyarv_str_concat(int n, const uintptr_t *parts, int *state)
     return (uintptr_t)out;
 }
 
-/* Only .rb: an extension RPyYARV cannot compile itself stays CRuby's. */
 static const char *const rpyyarv_rb_ext[] = {".rb", NULL};
 
 struct require_args {
@@ -3122,7 +2975,6 @@ struct require_args {
     int kind;
 };
 
-/* load.c:1067 search_required, restricted to the cases that answer 'r'. */
 static VALUE
 require_resolve_body(VALUE argp)
 {
@@ -3174,7 +3026,6 @@ rpyyarv_require_resolve(uintptr_t fname, uintptr_t *path_out, int *state)
     return a.kind;
 }
 
-/* String#tr with two single-byte sets on a 7-bit string: mail's dasherize. */
 uintptr_t
 rpyyarv_str_tr1(uintptr_t str, uintptr_t from, uintptr_t to)
 {
@@ -3189,7 +3040,6 @@ rpyyarv_str_tr1(uintptr_t str, uintptr_t from, uintptr_t to)
         return (uintptr_t)Qundef;
     cf = RSTRING_PTR(f)[0];
     ct = RSTRING_PTR(t)[0];
-    /* ^ or - or \ would make the one byte a pattern, not a byte. */
     if (cf == '^' || cf == '-' || cf == '\\' ||
         ct == '^' || ct == '-' || ct == '\\')
         return (uintptr_t)Qundef;
@@ -3206,7 +3056,6 @@ rpyyarv_str_tr1(uintptr_t str, uintptr_t from, uintptr_t to)
     return (uintptr_t)out;
 }
 
-/* String#index of a String needle in a 7-bit haystack, no offset. */
 uintptr_t
 rpyyarv_str_index_of(uintptr_t str, uintptr_t needle)
 {
@@ -3252,7 +3101,6 @@ str_match_p_body(VALUE argp)
            == ONIG_MISMATCH ? Qfalse : Qtrue;
 }
 
-/* String#match?, no offset: no backref; only the search runs protected. */
 uintptr_t
 rpyyarv_str_match_p(uintptr_t str, uintptr_t re, int *state)
 {
@@ -3280,7 +3128,6 @@ eq_tilde_body(VALUE argp)
     return rb_reg_match(a->re, a->str);
 }
 
-/* =~ either way: rb_reg_match is the whole method and sets $~ itself. */
 uintptr_t
 rpyyarv_str_eq_tilde(uintptr_t a, uintptr_t b, int *state)
 {
@@ -3301,7 +3148,6 @@ rpyyarv_str_eq_tilde(uintptr_t a, uintptr_t b, int *state)
     }
 }
 
-/* Regexp#=== String: the rb_reg_match core as =~, true/false instead. */
 uintptr_t
 rpyyarv_reg_eqq(uintptr_t re, uintptr_t str, int *state)
 {
@@ -3327,7 +3173,6 @@ str_match_body(VALUE argp)
     return md;
 }
 
-/* String#match, no offset or block: rb_reg_match sets $~ as Regexp#match. */
 uintptr_t
 rpyyarv_str_match(uintptr_t str, uintptr_t re, int *state)
 {
@@ -3358,7 +3203,6 @@ hash_keys_fast_body(VALUE h)
     return out;
 }
 
-/* Hash#keys in entry order by rb_hash_foreach, not rpyyarv_hash_keys. */
 uintptr_t
 rpyyarv_hash_keys_fast(uintptr_t hash, int *state)
 {
@@ -3368,7 +3212,6 @@ rpyyarv_hash_keys_fast(uintptr_t hash, int *state)
     return (uintptr_t)r;
 }
 
-/* Array#flatten! one level, literal Arrays only; Q_UNDEF otherwise. */
 uintptr_t
 rpyyarv_ary_flatten_bang1(uintptr_t v)
 {
@@ -3407,9 +3250,8 @@ rpyyarv_ary_flatten_bang1(uintptr_t v)
     return (uintptr_t)a;
 }
 
-/* Mirrors ext/strscan/strscan.c's struct strscanner; ss_of checks the name. */
 struct rpyyarv_ss {
-    unsigned long flags;      /* bit 0: matched */
+    unsigned long flags;
     VALUE str;
     long prev;
     long curr;
@@ -3430,7 +3272,6 @@ ss_of(VALUE v)
             return NULL;
         ss_type = RTYPEDDATA_TYPE(v);
     }
-    /* 4.1 embeds strscan's struct: RTYPEDDATA_DATA is external only. */
     p = RTYPEDDATA_GET_DATA(v);
     if (!p || !RB_TYPE_P(p->str, T_STRING)) return NULL;
     return p;
@@ -3452,7 +3293,6 @@ rpyyarv_ss_set_pos(uintptr_t v, uintptr_t posv)
     if (!p || !FIXNUM_P((VALUE)posv)) return (uintptr_t)Qundef;
     i = FIX2LONG((VALUE)posv);
     if (i < 0) i += RSTRING_LEN(p->str);
-    /* Out of range raises upstream. */
     if (i < 0 || i > RSTRING_LEN(p->str)) return (uintptr_t)Qundef;
     p->curr = i;
     return (uintptr_t)LONG2FIX(i);
@@ -3511,7 +3351,6 @@ ss_skip_body(VALUE argp)
     return LONG2FIX(p->regs.end[0]);
 }
 
-/* StringScanner#skip: strscan_do_scan(headonly, succptr, no getstr). */
 uintptr_t
 rpyyarv_ss_skip(uintptr_t v, uintptr_t re, int *state)
 {
@@ -3530,7 +3369,6 @@ rpyyarv_ss_skip(uintptr_t v, uintptr_t re, int *state)
     return (uintptr_t)r;
 }
 
-/* String#byteslice of two Integers; rb_str_subseq indexes bytes, shares. */
 uintptr_t
 rpyyarv_str_byteslice2(uintptr_t str, uintptr_t begv, uintptr_t lenv)
 {
@@ -3549,7 +3387,6 @@ rpyyarv_str_byteslice2(uintptr_t str, uintptr_t begv, uintptr_t lenv)
     return (uintptr_t)rb_str_subseq(s, beg, len);
 }
 
-/* unpack1("E") only: Qundef unless 8 bytes fit; host assumed little-endian. */
 uintptr_t
 rpyyarv_unpack1_double(uintptr_t str, uintptr_t fmt, uintptr_t offv)
 {
@@ -3570,7 +3407,6 @@ rpyyarv_unpack1_double(uintptr_t str, uintptr_t fmt, uintptr_t offv)
     return (uintptr_t)rb_float_new(v);
 }
 
-/* Unprotected: Qundef unless pack_pack's raises are out; host assumed LE. */
 uintptr_t
 rpyyarv_pack_double_into(uintptr_t ary, uintptr_t fmt, uintptr_t buf)
 {
@@ -3606,7 +3442,6 @@ sprintf_body(VALUE argp)
     return rb_str_format(a->argc, a->argv, a->fmt);
 }
 
-/* rb_str_format itself; coercion may re-enter Ruby, so it runs protected. */
 uintptr_t
 rpyyarv_sprintf(int argc, const uintptr_t *argv, uintptr_t fmt, int *state)
 {
@@ -3627,7 +3462,6 @@ rpyyarv_sprintf(int argc, const uintptr_t *argv, uintptr_t fmt, int *state)
 
 struct cgi_esc { unsigned char len; char str[6]; };
 
-/* Mirrors ext/cgi/escape/escape.c's html_escape_table: five characters. */
 static const struct cgi_esc cgi_html_escape_table[UCHAR_MAX + 1] = {
     ['\''] = {5, "&#39;"},
     ['&']  = {5, "&amp;"},
@@ -3636,7 +3470,6 @@ static const struct cgi_esc cgi_html_escape_table[UCHAR_MAX + 1] = {
     ['>']  = {4, "&gt;"},
 };
 
-/* escape.c's optimized_escape_html loop, only when ascii-compatible. */
 uintptr_t
 rpyyarv_cgi_escape_html(uintptr_t str)
 {
@@ -3676,7 +3509,6 @@ rpyyarv_cgi_escape_html(uintptr_t str)
     return (uintptr_t)escaped;
 }
 
-/* Unprotected: encodings equal and rb_reg_timeout_p says no timeout armed. */
 extern bool rb_reg_timeout_p(regex_t *reg, void *end_time);
 
 uintptr_t
@@ -3691,7 +3523,6 @@ rpyyarv_str_match_p_fast(uintptr_t str, uintptr_t re)
         return (uintptr_t)Qundef;
     reg = RREGEXP_PTR(r);
     if (!reg) return (uintptr_t)Qundef;
-    /* rb_reg_prepare_enc keeps a US-ASCII pattern for a 7-bit String. */
     if (reg->enc != rb_enc_get(s) && !(reg->enc == rb_usascii_encoding() &&
             rb_enc_str_coderange(s) == ENC_CODERANGE_7BIT))
         return (uintptr_t)Qundef;

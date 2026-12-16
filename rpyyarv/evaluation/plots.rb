@@ -14,12 +14,10 @@ module RPyYARVEvaluation
     GRID = "#d0d7de"
     INK = "#24292f"
     MUTED = "#57606a"
-    # One SVG pixel is one printed point: canvases match \linewidth.
     FULL = 396
     HALF = 192
     TICK_FONT = 7
     AXIS_FONT = 8
-    # Advance width of one tick-label character, used for label boxes.
     CHAR = TICK_FONT * 0.58
 
     module_function
@@ -446,7 +444,6 @@ module RPyYARVEvaluation
         %(fill="#{color}"/>)
     end
 
-    # Shape varies with the series index so colour is never the only cue.
     def marker(x, y, radius, color, index = 0)
       r = radius
       case index % 4
@@ -471,7 +468,6 @@ module RPyYARVEvaluation
         %(text-anchor="#{anchor}">#{escape(value)}</text>)
     end
 
-    # Category label rotated 60 degrees, growing down-left from (x, y).
     def rotated_tick(x, y, label)
       %(<text x="#{fmt(x)}" y="#{fmt(y)}" ) +
         %(transform="rotate(60 #{fmt(x)} #{fmt(y)})" ) +
@@ -480,7 +476,6 @@ module RPyYARVEvaluation
         "#{escape(label)}</text>"
     end
 
-    # Vertical space a 60-degree label needs below the axis.
     def tick_drop(labels)
       longest = labels.map { |label| label.to_s.size }.max.to_i
       longest * CHAR * Math.sin(Math::PI / 3) + 6
@@ -553,7 +548,6 @@ module RPyYARVEvaluation
       end
     end
 
-    # Linear axis over values: 1-2-5 tick steps, never labelled past cap.
     def linear_axis(values, cap: nil, integral: false)
       low = [values.min, 0.0].min
       high = [values.max, low + 1e-9].max

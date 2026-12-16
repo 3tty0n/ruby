@@ -1,4 +1,3 @@
-"""gc.c: mark hooks and the write barrier."""
 from __future__ import absolute_import
 
 from rpython.rtyper.lltypesystem import lltype, rffi
@@ -58,8 +57,6 @@ rb_unpin_load_trees = _ext('rpyyarv_unpin_load_trees', [], lltype.Void,
 rb_gc_register = _ext('rpyyarv_gc_register_mark_object', [VALUE], lltype.Void, reenters=True)
 
 
-# No reenters: sets bits in preallocated bitmaps, reaching no mark callback.
-# Called with a heap b only, so RB_OBJ_WRITTEN's immediate test is done.
 rb_obj_written = _ext('rb_gc_writebarrier', [VALUE, VALUE], lltype.Void,
                       reenters=False, gc=False)
 
@@ -92,7 +89,6 @@ def gc_mark_value(v):
 
 
 def gc_mark_maybe(w):
-    """A word that may or may not be a VALUE; rb_gc_mark_maybe checks."""
     rb_gc_mark_maybe(rffi.cast(VALUE, w))
 
 
@@ -121,5 +117,4 @@ def gone_class(i):
 
 
 def set_handle_mark(fn):
-    """A plain function: rffi builds the enter-RPython-from-C wrapper."""
     rb_set_handle_mark(fn)

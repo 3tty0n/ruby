@@ -1,5 +1,3 @@
-"""RPYYARV_DEBUG names the channels to turn on, comma separated."""
-
 import os
 
 from rpyyarv import boot
@@ -25,11 +23,9 @@ CHANNELS = 'insn, stack, call, iseq, summary, load, frames, all'
 
 
 class _State(object):
-    # Quasi-immutable: written at startup only, read per insn and per send.
     _immutable_fields_ = ['enabled?']
 
     def __init__(self):
-        # Kept apart from `channels`: the dispatch loop reads it per insn.
         self.enabled = False
         self.channels = 0
         self.depth = 0
@@ -40,23 +36,21 @@ state = _State()
 
 
 class _Coverage(object):
-    # Quasi-immutable, so the count folds away when it is off.
     _immutable_fields_ = ['enabled?']
 
     def __init__(self):
         self.enabled = False
-        self.native = 0         # sends RPyYARV ran itself
-        self.foreign = 0        # sends that went out through rb_funcallv
-        # Every .rb file the program pulled in, main script included.
+        self.native = 0
+        self.foreign = 0
         self.files_native = 0
         self.files_cruby = 0
         self.iseqs_total = 0
         self.iseqs_native = 0
-        self.delegated = []     # 'path: why RPyYARV would not run it'
-        self.by_name = {}       # method name -> foreign sends of it
-        self.report_classes = {}  # pinned while coverage retains raw class keys
-        self.by_site = {}       # (mid, receiver class, arg class) -> the same
-        self.by_inval = {}      # (klass, rid) -> method-cache flushes it caused
+        self.delegated = []
+        self.by_name = {}
+        self.report_classes = {}
+        self.by_site = {}
+        self.by_inval = {}
         self.declines = {}
         self.host_why = {}
 
@@ -71,7 +65,6 @@ def count_native():
 
 @dont_look_inside
 def count_foreign(mid):
-    # The mid, not its name: resolving costs a lookup per foreign send.
     if coverage.enabled:
         coverage.foreign += 1
         name = symbols.name_of(mid)
@@ -79,15 +72,11 @@ def count_foreign(mid):
 
 
 def count_foreign_site(mid, recv, arg, kind=''):
-    """count_foreign, plus receiver and argument classes, named at report."""
-    # Small enough to inline, so a send with coverage off makes no call.
     if coverage.enabled:
         _count_foreign_site(mid, recv, arg, kind)
 
 
 def _report_class(klass):
-    # Report formatting calls inspect after arbitrary collections. These
-    # addresses must remain valid even for anonymous refinement modules.
     from rpyyarv import gcroots
     if klass != 0 and klass not in coverage.report_classes:
         coverage.report_classes[klass] = None
@@ -187,7 +176,6 @@ def _ranked_items(table, limit):
 
 @dont_look_inside
 def count_invalidation(klass, rid):
-    """Who keeps flushing the method cache; named at report, not here."""
     if coverage.enabled:
         key = (_report_class(klass), rid)
         coverage.by_inval[key] = coverage.by_inval.get(key, 0) + 1
@@ -201,7 +189,6 @@ def configure_coverage():
 
 
 def record_file(path, total, supported, reason):
-    """One .rb file's outcome; a non-empty reason means CRuby ran it."""
     if not coverage.enabled:
         return
     coverage.iseqs_total += total
@@ -214,7 +201,6 @@ def record_file(path, total, supported, reason):
 
 
 def report():
-    """What actually ran: an iseq figure alone reads as 100%."""
     if not coverage.enabled:
         return
     note('sends: rpyyarv %d, cruby %d' % (coverage.native, coverage.foreign))
@@ -320,7 +306,6 @@ def _top_sites():
 
 
 def _top_foreign():
-    """The 20 method names most often sent out to CRuby, most frequent first."""
     counts = []
     names = []
     for name, n in coverage.by_name.items():
@@ -343,17 +328,14 @@ def write(s):
 
 
 def note(msg):
-    """Unconditional one-liner, for a print dropped in while hunting a bug."""
     write('[rpyyarv] %s\n' % msg)
 
 
-# Deep enough to show a cycle, short enough to read.
 FRAME_DUMP_MAX = 60
 
 
 @dont_look_inside
 def dump_frames(why):
-    """The RPython frame chain, so a runaway recursion names its own cycle."""
     if state.channels & FRAMES == 0:
         return
     from rpyyarv import gcroots
@@ -379,8 +361,6 @@ loads = _Loads()
 
 
 def note_load(path, kind):
-    """One line per file the require path touched, to watch load progress.
-    A `start` with no `done` after it names the file the load is stuck in."""
     if state.channels & LOAD == 0:
         return
     loads.n += 1
@@ -388,7 +368,6 @@ def note_load(path, kind):
 
 
 def note_invalidation(n):
-    """One line per invalidation; timing tells load noise from a killer."""
     if coverage.enabled:
         note('invalidation #%d' % n)
 
@@ -398,7 +377,6 @@ def on(channel):
 
 
 def configure(spec):
-    """Turn on the named channels; returns the names it did not recognise."""
     unknown = []
     for raw in spec.split(','):
         name = raw.strip()
@@ -481,7 +459,6 @@ def summary():
 
 
 def disasm(w_iseq):
-    """The loaded code as text, operands decoded back through optable."""
     lines = []
     _disasm_into(w_iseq, lines)
     return ''.join(lines)
@@ -550,7 +527,6 @@ def _list_repr(args):
 
 
 def _ranked():
-    """Executed instructions, most frequent first."""
     counts = []
     names = []
     for op in range(len(state.counts)):
@@ -560,7 +536,7 @@ def _ranked():
         at = len(counts)
         while at > 0 and counts[at - 1] < n:
             at -= 1
-        assert at >= 0                  # RPython proof for insert()
+        assert at >= 0
         counts.insert(at, n)
         names.insert(at, insns.NAMES[op])
     return counts, names

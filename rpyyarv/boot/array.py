@@ -1,4 +1,3 @@
-"""array.c: Array construction, access, and mutation."""
 from __future__ import absolute_import
 
 from rpython.rtyper.lltypesystem import lltype, rffi
@@ -9,7 +8,6 @@ from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
 from rpyyarv.boot._shim import shim
 
 
-# The uncommon bsearch result can run a user-defined <=> or raise.
 bsearch_sign = shim('bsearch_sign', 'VALUE v', 'VALUE', """
     if (!rb_obj_is_kind_of(v, rb_cNumeric))
         rb_raise(rb_eTypeError, "wrong argument type %"PRIsVALUE
@@ -22,8 +20,6 @@ cmp_sign = shim('cmp_sign', 'VALUE cmp, VALUE lhs, VALUE rhs', 'VALUE', """
     return INT2FIX(rb_cmpint(cmp, lhs, rhs));""", protect='rb_cmpint')
 
 
-# Short literals can stay in registers until their elements are on the
-# machine stack, where a GC during allocation sees them.
 ary_new_short = shim('ary_new_short', 'int n, VALUE a, VALUE b, VALUE c',
                      'VALUE', """
     const VALUE values[3] = {a, b, c};
@@ -45,14 +41,12 @@ ary_resurrect = shim('ary_resurrect', 'VALUE ary', 'VALUE',
 ary_store = shim('ary_store', 'VALUE ary, long idx, VALUE val', 'void',
                  'rb_ary_store(ary, idx, val)', protect='Array#[]=')
 
-# No rb_protect: a fresh array, unfrozen, unshared, 0 <= idx < capacity.
 ary_store_fresh = shim('ary_store_fresh', 'VALUE ary, long idx, VALUE val',
                        'void', 'rb_ary_store(ary, idx, val)')
 
 ary_new_capa = shim('ary_new_capa', 'long capa', 'VALUE',
                     'rb_ary_new_capa(capa)', protect='Array.new')
 
-# No rb_protect: interp.py checks 0 <= capa; only NoMemoryError remains.
 ary_new_capa_fast = shim('ary_new_capa_fast', 'long capa', 'VALUE',
                          'rb_ary_new_capa(capa)')
 
@@ -77,7 +71,6 @@ ary_hash_freeze = shim('ary_hash_freeze', 'VALUE v', 'VALUE', '''
     return rb_obj_freeze(v);''', reenters=False)
 
 
-# to_ary when the object has one, otherwise a one-element Array.
 ary_to_ary = shim('ary_to_ary', 'VALUE obj', 'VALUE', 'rb_ary_to_ary(obj)',
                   protect='to_ary')
 
@@ -156,7 +149,6 @@ def ary_new(values):
 
 
 def _ary_new_chunked(values):
-    """`ary` is an RPython local; the conservative stack scan covers it."""
     n = len(values)
     ary = ary_new_capa(n)
     at = 0

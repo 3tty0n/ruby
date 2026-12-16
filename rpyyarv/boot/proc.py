@@ -1,4 +1,3 @@
-"""proc.c + vm_method.c: Proc, blocks, and the C trampoline."""
 from __future__ import absolute_import
 
 from rpython.rtyper.lltypesystem import lltype, rffi
@@ -21,12 +20,10 @@ from rpyyarv.boot._shim import shim
 is_proc = shim('is_proc', 'VALUE v', 'bool', 'rb_obj_is_proc(v) == Qtrue',
                reenters=False, gc=False)
 
-# RHASH_PASS_AS_KEYWORDS: a ruby2_keywords-forwarded Hash.
 kw_hash_p = shim('kw_hash_p', 'VALUE v', 'bool',
                  'RB_TYPE_P(v, T_HASH) && (RBASIC(v)->flags & '
                  'RHASH_PASS_AS_KEYWORDS)', reenters=False, gc=False)
 
-# A flagged copy, as Hash.ruby2_keywords_hash makes; the input is unharmed.
 kw_hash_dup = shim('kw_hash_dup', 'VALUE v', 'VALUE', '''
     VALUE dup = rb_hash_dup(v);
     FL_SET(dup, RHASH_PASS_AS_KEYWORDS);
@@ -36,7 +33,6 @@ kw_hash_dup = shim('kw_hash_dup', 'VALUE v', 'VALUE', '''
 rb_call0 = _ext('rpyyarv_call0', [VALUE, rffi.CCHARP, INTP], VALUE, reenters=True)
 
 
-# flags: boot_shim.h RPYYARV_CALL_{PUBLIC,KW,BLOCKING}.
 CALL_PUBLIC, CALL_KW, CALL_BLOCKING = 1, 2, 4
 rb_funcallv_id = _ext('rpyyarv_funcallv_id',
                       [VALUE, VALUE, rffi.INT, VALUEP, rffi.INT, INTP], VALUE,
@@ -124,9 +120,6 @@ YIELD_TAG = 3
 
 
 def _pack(nesting, args):
-    """Borrow scratch space until the matching status is consumed.
-    The shim copies these unscanned words before it can re-enter Ruby.
-    """
     argv = _enter_argv_at(nesting, len(args))
     i = 0
     while i < len(args):
@@ -143,7 +136,6 @@ def _begin_call(nesting, args, mid):
 
 @always_inline
 def _finish_call(nesting, argv, state, result, mid):
-    # Release both cells before translating a host exit into an exception.
     code = _leave_status_code_at(nesting, state)
     if argv:
         _leave_argv_at(nesting, argv)
@@ -155,7 +147,6 @@ def _finish_call(nesting, argv, state, result, mid):
 
 
 def yield_values(args, kw):
-    """Yield has its own exit protocol, but shares the nested scratch pools."""
     argc = len(args)
     if argc > MAX_ARGC:
         raise RubyError('yield')
@@ -199,7 +190,6 @@ def _call_flags(public_only, blocking, kw):
 
 
 def funcallv(recv, rid, args, mid, public_only=False, blocking=False, kw=False):
-    """Select the ABI after splat expansion and keyword packing."""
     argc = len(args)
     if kw and argc == 0:
         raise RubyError(symbols.name_of(mid))
@@ -218,7 +208,6 @@ def funcallv(recv, rid, args, mid, public_only=False, blocking=False, kw=False):
 
 def funcalln(recv, rid, a0, a1, a2, argc, mid, public_only=False,
              blocking=False, kw=False):
-    """Pass up to three words without borrowing an argument buffer."""
     assert 0 <= argc <= 3
     flags = _call_flags(public_only, blocking, kw)
     nesting = _current_nesting()
@@ -268,7 +257,6 @@ def call_entryv(recv, rid, klass, cme, args, mid, flags):
 
 
 def call_with_proc(recv, rid, args, proc, mid, kw=False):
-    """CRuby runs the Proc itself, so its cref and break/return stay CRuby's."""
     argc = len(args)
     nesting = _current_nesting()
     argv = _begin_call(nesting, args, mid)
@@ -307,7 +295,6 @@ def call_with_block(recv, rid, args, handle, native, native_cref, mid,
 
 
 def install_block_callback(fn):
-    """Plain function, not an llhelper: rffi builds the enter-from-C wrapper."""
     rb_set_block_callback(fn)
 
 
@@ -316,8 +303,6 @@ def install_trampoline_callback(fn):
 
 
 def define_method_entry(klass, rid, visibility, native, native_cref):
-    """A CRuby method entry over the generic trampoline; returns its def key.
-    visibility is 0 public, 1 private, 2 protected, as the shim spells it."""
     state = _enter_status()
     key = rb_define_method_id(_v(klass), _v(rid),
                               rffi.cast(rffi.INT, visibility),
@@ -334,7 +319,6 @@ def as_signed(v):
 
 
 def as_int(v):
-    """An rffi.INT from the shim, widened for RPython arithmetic."""
     return rffi.cast(lltype.Signed, v)
 
 
@@ -347,7 +331,6 @@ def store_value(p, v):
 
 
 def read_values(argv, argc):
-    """The yielded values out of the shim's machine-stack buffer."""
     n = rffi.cast(lltype.Signed, argc)
     out = [0] * n
     i = 0
@@ -358,7 +341,6 @@ def read_values(argv, argc):
 
 
 def read_value_at(argv, i):
-    """One argv slot, for a caller that writes straight into Frame locals."""
     return rffi.cast(lltype.Signed, argv[i])
 
 
@@ -367,7 +349,6 @@ def as_value(n):
 
 
 def call_super_method(m, recv, args, mid, kw=False, proc=0):
-    """call_super through the UnboundMethod super_method resolved."""
     argc = len(args)
     nesting = _current_nesting()
     argv = _begin_call(nesting, args, mid)
@@ -414,17 +395,14 @@ def call_super_lent(recv, rid, klass, cme, m, args, mid, kw, handle):
 
 
 def block_sentinel():
-    """The self handle procs capture; equality means CRuby did not rebind."""
     return rffi.cast(lltype.Signed, rb_block_sentinel())
 
 
 def proc_handle(v):
-    """The handle a live handle-proc stands for, from the proc itself."""
     return rffi.cast(lltype.Signed, rb_proc_handle(_v(v)))
 
 
 def proc_new(handle):
-    """A Proc whose call re-enters RPyYARV through the block callback."""
     state = _enter_status()
     v = rb_proc_new(rffi.cast(rffi.LONG, handle), state)
     failed = _leave_status(state)

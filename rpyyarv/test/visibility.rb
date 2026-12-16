@@ -1,7 +1,3 @@
-# remove_method / undef_method / private / public: intercepted the way
-# module_function and private_class_method already are, since none of them
-# reach CRuby's own send with RPyYARV's registry in view.
-
 class RM
   def m
     1
@@ -16,7 +12,6 @@ rescue NoMethodError => e
   puts "remove: #{e.message}"
 end
 
-# remove_method exposes the parent's method; undef_method must not.
 class RMP
   def m
     :parent
@@ -58,7 +53,6 @@ rescue NameError => e
   puts "undef_nonexistent: #{e.class}"
 end
 
-# Bare `private` flips the body's default; `public` flips it back.
 class Vis
   private
 
@@ -95,7 +89,6 @@ class ViaSelf
 end
 puts "private_implicit_self: #{ViaSelf.new.call_bar}"
 
-# `private :name` after the fact, and `private def x; end`.
 class NamedPrivate
   def m
     1
@@ -119,8 +112,6 @@ rescue NoMethodError => e
   puts "private_def_form: #{e.message}"
 end
 
-# `private :name` on a name only the ancestor owns: CRuby gives the
-# receiver its own private override, and the parent's copy stays public.
 class NamedPrivateParent
   def m
     :parent
@@ -136,7 +127,6 @@ rescue NoMethodError => e
 end
 puts "private_name_inherited_parent: #{NamedPrivateParent.new.m}"
 
-# define_method and attr_accessor both pick up the body's default visibility.
 class PrivateBmethod
   private
 

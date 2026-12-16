@@ -1,5 +1,3 @@
-# Method and Symbol#to_proc enter through the host. Bound and aliased
-# methods must keep their old definition after the name is replaced.
 class CallbackTarget
   attr_accessor :number
   def read

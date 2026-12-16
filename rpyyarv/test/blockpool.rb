@@ -1,5 +1,3 @@
-# Blocks handed to C methods: $~/$_ set by C calls inside them, nesting,
-# escape, Enumerator/Fiber interleaving and early exits, as CRuby does them.
 require 'stringio'
 
 def m(x) = x.is_a?(MatchData) ? x[0] : x.inspect

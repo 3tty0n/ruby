@@ -1,5 +1,3 @@
-"""Field positions in iseqw.to_a, as iseq_data_to_ary (iseq.c) pushes them."""
-
 MAGIC = 'YARVInstructionSequence/SimpleDataFormat'
 LENGTH = 14
 
@@ -24,7 +22,6 @@ K_SYMBOL = 'Symbol'
 K_ARRAY = 'Array'
 K_HASH = 'Hash'
 
-# Enough shape that no single field can move undetected (bootiseq.check()).
 EXPECTED = [
     (I_MAGIC, K_STRING),
     (I_MAJOR, K_INTEGER),

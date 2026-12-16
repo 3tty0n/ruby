@@ -1,17 +1,3 @@
-# Emit YARV instruction facts as an RPython-loadable module.
-#
-# Reads tool/ruby_vm/models (CRuby's own instruction metadata loader) and
-# writes rpyyarv/insns.py. Reading only
-#
-# This emits FACTS derived from insns.def and never DECISIONS about
-# which instructions RPyYARV implements or how it encodes them.
-#
-# Opcode is the index into insns.def, and every table is a flat list indexed
-# by it. Containers hold one RPython type each, or the annotator cannot type
-# the prebuilt constants.
-#
-#   ruby generate.rb [-o OUTPUT]
-
 require 'optparse'
 require 'pathname'
 
@@ -21,7 +7,6 @@ require 'ruby_vm/models/instructions'
 
 DEFAULT_OUT = HOST_DIR + 'insns.py'
 
-# An instruction whose upcased name hit one of these would shadow it.
 RESERVED = %w[
   RUBY_API_VERSION SOURCE_REVISION INSTRUCTION_COUNT
   NAMES NAME_TO_OP OPERAND_TYPES TYPE_NAMES
@@ -41,15 +26,11 @@ def source_revision
   rev.empty? ? 'unknown' : rev
 end
 
-# insns.def writes variadic stack effects as "..."; @sig keeps the raw form
-# while #pops drops it, so ask @sig.
 def variadic?(insn)
   sig = insn.instance_variable_get(:@sig)
   sig[:pop].include?('...') || sig[:ret].include?('...')
 end
 
-# 'leaf' is always generated with a default of !handles_sp, and its value is a
-# C expression, so classify by evaluating the text.
 def leafness(insn)
   expr = insn.instance_variable_get(:@attrs)['leaf'].expr.expr.strip.chomp(';')
   case expr
@@ -67,7 +48,6 @@ def unified_instructions
   RubyVM::Instructions.select { |i| i.class.name =~ /OperandsUnification/ }
 end
 
-# Refuse anything not representable as a plain operand word.
 def decode_spec_value(insn, operand, text)
   case text
   when /\AINT2FIX\((-?\d+)\)\z/ then $1.to_i

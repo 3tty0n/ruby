@@ -1,5 +1,3 @@
-# The first two array elements are live operands across the loop.
-# An exit must restore those slots even with many dead slots above sp.
 def live_operands(n)
   return [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n] if n < 0
   local = "local".dup

@@ -1,5 +1,3 @@
-# A redefined Integer#+ must not change how many times a core iterator
-# yields: CRuby's Integer#times counts with succ and Array#each is C.
 class Integer
   alias_method :__orig_plus, :+
   def +(o) = __orig_plus(o).__orig_plus(100)

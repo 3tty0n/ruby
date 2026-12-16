@@ -1,9 +1,3 @@
-"""Literal instructions and their materialization boundaries.
-
-The interpreter supplies a frame and the first operand PC. A successful
-trace-local consumer commits the stack effect and advances past the consumer.
-A miss produces a fresh VALUE and leaves the consumer PC unchanged.
-"""
 from __future__ import absolute_import
 
 from rpyyarv import boot, debug, dispatch, gcroots, helpers, insns, optable
@@ -17,7 +11,6 @@ from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp.sends import _opt_send, send_owners
 
 ArrayProxy = make_virtual_sequence(arrays, arrays.new_short)
-# Bound the number of guards emitted for a dynamic index into frame slots.
 MAX_VIRTUAL_ITEMS = 8
 
 
@@ -52,12 +45,9 @@ def _restore_hash(template, mode):
 
 
 def _scalar(iseq, pc, a, b):
-    """Evaluate only pure, non-allocating instructions before commit."""
     op = iseq.code[pc]
     if op == insns.PUTOBJECT:
         return iseq.consts[iseq.code[pc + 1]]
-    # Unlike normal arithmetic, promotion to a heap number must be
-    # deferred until the original bytecode runs with the frame restored.
     if op == insns.OPT_PLUS and helpers._fix2(a, b, helpers.B_INT_PLUS):
         n = value.fix2int(a) + value.fix2int(b)
     elif op == insns.OPT_MINUS and helpers._fix2(a, b, helpers.B_INT_MINUS):
@@ -130,7 +120,6 @@ def _borrow_string(frame, op, literal):
     else:
         if not helpers._core_op(value.C_STRING, helpers.B_STR_LTLT, helpers.LTLT):
             return False
-        # Frozen receivers and encoding negotiation decline before mutation.
         result = boot.str_append(recv, literal)
     if result == value.Q_UNDEF:
         return False
@@ -216,13 +205,11 @@ def _try_array_read(frame, iseq, pc, proxy):
     return value.Q_UNDEF, pc
 
 
-# vm_opt_newarray_send_type (vm_core.h), indexed by method-1.
 NEWARRAY_SEND_MID = [helpers.MAX, helpers.MIN, helpers.HASH, helpers.PACK,
                      helpers.PACK, helpers.INCLUDE_P]
 
 
 def _compare_pair(frame, a, b, mid):
-    # The callee can overwrite its arguments and trigger GC.
     gcroots.hold(a)
     gcroots.hold(b)
     try:
@@ -260,13 +247,11 @@ def _minmax_sending(frame, at, count, mid):
 
 
 def dup_array_send(frame, template, mid):
-    # The argument must remain rooted while the receiver is allocated.
     recv = arrays.resurrect(template)
     return rubycall.call1(recv, mid, frame.pop())
 
 
 def new_array_send(frame, n, meth):
-    """CRuby already fused this send. Retain all inputs until allocation."""
     argc = optable.NEWARRAY_SEND_ARGC[meth - 1]
     at = frame.sp - n
     count = n - argc
@@ -319,7 +304,6 @@ def new_array_send(frame, n, meth):
 
 
 def _pack_buffer(recv, fmt, buffer):
-    # fmt and buffer stay in the frame. The newly created array has no slot.
     gcroots.hold(recv)
     try:
         if send_owners.array_pack != 0 \

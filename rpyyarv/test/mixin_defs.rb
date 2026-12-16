@@ -1,5 +1,3 @@
-# Modules for test/mixins.rb. Required, so CRuby owns them and the registry
-# only ever sees the classes that include them.
 module MixWho
   def who; "MixWho"; end
 end

@@ -7,8 +7,6 @@ raise unless host.split(1, 2, 3, 4) == [[1, 2, 3, 4], {}]
 raise unless host.split(x: 1) == [[], {x: 1}]
 raise unless host.split(1, 2, x: 3) == [[1, 2], {x: 3}]
 raise unless host.split(1, 2, 3, x: 4) == [[1, 2, 3], {x: 4}]
-# Pack several live keywords into one stack slot. Include the first
-# vector arity and the empty double-splat (a positional call).
 item = Object.new
 opts = {x: item, y: false, z: nil}
 raise unless host.split(x: item, y: false, z: nil) == [[], opts]
@@ -34,7 +32,6 @@ raise unless relayed == [[1, 2], opts]
   end
 end
 
-# Cross the status and argument pool depth, then unwind and reuse both.
 def descend(host, n, fail_at_bottom)
   host.fail_with(1, 2, 3, 4) if n == 0 && fail_at_bottom
   return host.split(1, 2, 3, 4) if n == 0

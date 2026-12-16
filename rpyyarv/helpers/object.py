@@ -1,4 +1,3 @@
-"""Generic-receiver Kernel/BasicObject fast paths."""
 from __future__ import absolute_import
 
 from rpyyarv import boot
@@ -22,7 +21,6 @@ from rpyyarv.helpers.symbol import _sym_eq, sym_name, sym_to_s
 
 
 def instance_eval_pristine(mid):
-    """instance_eval/exec still CRuby's; a BasicObject def needs registry."""
     if mid == INSTANCE_EVAL:
         return _core_op(value.C_BASIC_OBJECT, B_BASIC_INSTANCE_EVAL,
                         INSTANCE_EVAL)
@@ -30,7 +28,6 @@ def instance_eval_pristine(mid):
 
 
 def identity_op(recv, mid):
-    """vm_opt_equality's second half: mid still resolves to BasicObject's."""
     if bops.disabled:
         return False
     klass = value.class_of(recv)
@@ -38,21 +35,18 @@ def identity_op(recv, mid):
         return False
     klass = promote(klass)
     if mid == NEQ:
-        # BasicObject#!= is defined in terms of #==, so both must be untouched.
         return (dispatch.owns_identity(klass, NEQ)
                 and dispatch.owns_identity(klass, EQ))
     return dispatch.owns_identity(klass, mid)
 
 
 def identity_send(recv, mid):
-    """==, != or equal? that comes down to comparing the two words."""
     if mid != EQUAL_P and _sym_eq(recv, mid):
         return True
     return identity_op(recv, mid)
 
 
 def kind_of(recv, target, mid):
-    """Kernel#kind_of?/#is_a? cached per (class, module), so it folds."""
     bit = B_KERNEL_KIND_OF if mid == KIND_OF_P else B_KERNEL_IS_A
     if not _cruby_owns(bit):
         return value.Q_UNDEF
@@ -68,7 +62,6 @@ def kind_of(recv, target, mid):
 
 
 def responds_to(recv, sym):
-    """respond_to? cached per (class, symbol); an override is per-receiver."""
     if (sym & value.SYMBOL_MASK) != value.SYMBOL_FLAG:
         return value.Q_UNDEF
     klass = value.class_of(recv)
@@ -81,7 +74,6 @@ def responds_to(recv, sym):
 
 
 def _real_class_of(recv, mid):
-    """Kernel#class's answer: no singleton, mid still Kernel's; else 0."""
     if modules.kernel == 0 or bops.disabled:
         return 0
     klass = value.class_of(recv)
@@ -98,7 +90,6 @@ def _real_class_of(recv, mid):
 
 
 def instance_of(recv, target):
-    """Kernel#instance_of? is one class compare; a bad target must raise."""
     klass = _real_class_of(recv, INSTANCE_OF_P)
     if klass == 0:
         return value.Q_UNDEF
@@ -120,7 +111,6 @@ def obj_class(recv):
 
 
 def frozen_p(recv):
-    """Kernel#frozen? is the FL_FREEZE bit; immediates go back to CRuby."""
     if value.is_immediate(recv):
         return value.Q_UNDEF
     if _real_class_of(recv, FROZEN_P) == 0:
@@ -129,7 +119,6 @@ def frozen_p(recv):
 
 
 def str_eqq(a, b):
-    """String#=== is rb_str_equal, the same function as ==."""
     if not value.is_plain_string(a) \
             or not _core_op(value.C_STRING, B_STR_EQQ, EQQ):
         return value.Q_UNDEF
@@ -144,7 +133,6 @@ def str_eqq(a, b):
 
 
 def mod_eqq(a, b):
-    """Module#=== is kind_of? with the operands swapped, from the classes."""
     if value.is_immediate(a):
         return value.Q_UNDEF
     t = value.heap_type(a)
@@ -168,7 +156,6 @@ def eq(a, b):
         return value.newbool(a == b)
     if _flt2(a, b, B_FLT_EQ, True):
         return value.newbool(_dbl(a) == _dbl(b))
-    # n == nil: Integer#== defers to the arg's == (numeric.c num_equal).
     if b == value.Q_NIL and value.is_fixnum(a) and _int_op(B_INT_EQ) \
             and identity_op(b, EQ):
         return value.Q_FALSE
@@ -183,12 +170,10 @@ def eq(a, b):
 
 
 def neq(a, b):
-    # BOP_NEQ is never flagged: vm_opt_neq defers to opt_equality's Integer#==
     if _fix2(a, b, B_INT_EQ):
         return value.newbool(a != b)
     if _flt2(a, b, B_FLT_EQ, True):
         return value.newbool(_dbl(a) != _dbl(b))
-    # As eq's nil arm: a Fixnum is never nil once both operators are untouched.
     if b == value.Q_NIL and value.is_fixnum(a) and _int_op(B_INT_EQ) \
             and identity_op(b, EQ):
         return value.Q_TRUE
@@ -206,7 +191,6 @@ def neq(a, b):
 
 
 def range_part(recv, mid):
-    """Range#begin/#end/#exclude_end?; the shim answers Qundef otherwise."""
     if value.is_immediate(recv):
         return value.Q_UNDEF
     if mid == BEGIN and _cruby_owns(B_RNG_BEGIN):
@@ -219,7 +203,6 @@ def range_part(recv, mid):
 
 
 def range_include(recv, arg, mid):
-    """r_cover_p over Integers; a numeric Range never iterates (range.c)."""
     if value.is_immediate(recv) or not value.is_fixnum(arg) \
             or value.heap_type(recv) \
             != value.T_STRUCT:
@@ -304,7 +287,6 @@ def zero_arg(recv, mid):
 
 
 def aref(recv, idx):
-    """Array[Fixnum] reads in place; a Hash goes straight to the lookup."""
     v = hash_aref(recv, idx)
     if v != value.Q_UNDEF:
         return v
@@ -317,7 +299,6 @@ def aref(recv, idx):
         if i >= 0 and i < n:
             return value.ary_at(recv, i)
         return value.Q_NIL
-    # No BOP flag covers String#[], so ask our own table for a redefinition.
     if value.is_plain_string(recv) and value.is_fixnum(idx) \
             and dispatch.lookup_core(value.core_class(value.C_STRING),
                                      AREF) is None:
@@ -328,7 +309,6 @@ def aref(recv, idx):
 
 
 def aset(recv, idx, val):
-    """In-place store; growth, sharing and FrozenError go to rb_ary_store."""
     if value.is_plain_array(recv) and value.is_fixnum(idx) \
             and _ary_op(B_ARY_ASET):
         arrays.store(recv, value.fix2int(idx), val)
@@ -366,7 +346,6 @@ def empty_p(recv):
 
 
 def nil_p(recv):
-    """vm_opt_nil_p; the owner is pristine Kernel, so a redefine is seen."""
     if recv == value.Q_NIL:
         if _cruby_owns(B_NIL_NIL_P) \
                 and dispatch.lookup_core(value.core_class(value.C_NILCLASS),
@@ -377,7 +356,6 @@ def nil_p(recv):
     if klass == 0 or modules.kernel == 0 or not _cruby_owns(B_KERNEL_NIL_P):
         return value.Q_UNDEF
     klass = promote(klass)
-    # The registry too: a module's nil? is invisible to CRuby's owner.
     if dispatch.lookup(klass, NIL_P) is not None:
         return value.Q_UNDEF
     if dispatch.owner_of(klass, NIL_P) != modules.kernel:
@@ -386,7 +364,6 @@ def nil_p(recv):
 
 
 def opt_not(recv):
-    # TODO: no BOP flag records #!, so a redefined #! is ignored here.
     if bops.disabled:
         return value.Q_UNDEF
     return value.newbool(not value.is_true(recv))

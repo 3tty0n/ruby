@@ -1,4 +1,3 @@
-# Prelude Hash#each/fetch and Array#any?/all?/count against CRuby's C ones.
 H = {a: 1, b: [2, 3], c: nil}
 
 def pairs

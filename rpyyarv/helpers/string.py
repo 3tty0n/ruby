@@ -1,4 +1,3 @@
-"""String, StringScanner and Kernel#format fast paths."""
 from __future__ import absolute_import
 
 from rpyyarv import boot
@@ -11,7 +10,6 @@ from rpyyarv.helpers.core import (_core_op, _cruby_owns, _owned_by_core,
 
 
 def str_to_s(recv):
-    """String#to_s is the receiver; not for a subclass (string.c:11845)."""
     if not value.is_plain_string(recv):
         return value.Q_UNDEF
     if not _core_op(value.C_STRING, B_STR_TO_S, TO_S):
@@ -23,7 +21,6 @@ END_WITH_P = symbols.intern('end_with?')
 
 
 def str_end_with(recv, suffix):
-    """String/Symbol#end_with? of one String; the shim refuses what raises."""
     if bops.disabled or not value.is_plain_string(suffix):
         return value.Q_UNDEF
     klass = promote(value.class_of(recv))
@@ -39,7 +36,6 @@ def str_end_with(recv, suffix):
 
 
 def str_include(recv, sub):
-    """String#include? of a String; the shim refuses what may raise."""
     if not value.is_plain_string(recv) or not value.is_plain_string(sub) \
             or not _owned_by_core(recv, value.C_STRING, INCLUDE_P):
         return value.Q_UNDEF
@@ -47,7 +43,6 @@ def str_include(recv, sub):
 
 
 def str_start_with(recv, prefix):
-    """String#start_with? with one String arg: a byte compare in the shim."""
     if not value.is_plain_string(recv) \
             or not _core_op(value.C_STRING, B_STR_START_WITH, START_WITH_P):
         return value.Q_UNDEF
@@ -55,7 +50,6 @@ def str_start_with(recv, prefix):
 
 
 def str_casecmp(recv, arg):
-    """String#casecmp for two Strings: C only, nothing to raise."""
     if value.is_immediate(recv) or value.is_immediate(arg) \
             or not boot.is_string(recv):
         return value.Q_UNDEF
@@ -65,7 +59,6 @@ def str_casecmp(recv, arg):
 
 
 def str_case(recv, mid):
-    """String#down/upcase(!): shim takes 7-bit only; a subclass goes back."""
     if not value.is_plain_string(recv):
         return value.Q_UNDEF
     if not _owned_by_core(recv, value.C_STRING, mid):
@@ -80,7 +73,6 @@ def str_case(recv, mid):
 
 
 def str_dup(recv):
-    """String#dup on the exact class; string.c defines its own dup since 3.3."""
     if not value.is_plain_string(recv):
         return value.Q_UNDEF
     if not _owned_by_core(recv, value.C_STRING, DUP):
@@ -89,7 +81,6 @@ def str_dup(recv):
 
 
 def ss_zero(recv, mid):
-    """StringScanner's struct reads; the shim's TypedData check is the guard."""
     if value.is_immediate(recv):
         return value.Q_UNDEF
     if mid == POS_MID:
@@ -120,7 +111,6 @@ def str_byteslice(recv, beg, length):
 
 
 def kernel_format(recv, fmt, args, mid):
-    """Kernel#format/sprintf via rb_str_format; the shim rb_protects it."""
     if modules.kernel == 0 or not value.is_plain_string(fmt):
         return value.Q_UNDEF
     klass = promote(value.class_of(recv))
@@ -132,14 +122,12 @@ def kernel_format(recv, fmt, args, mid):
 
 
 def cgi_escape_html(str_arg):
-    """CGI.escapeHTML; the shim answers Qundef for anything not ascii."""
     if value.is_immediate(str_arg):
         return value.Q_UNDEF
     return boot.cgi_escape_html(str_arg)
 
 
 def str_uminus(recv):
-    """String#-@: the interned frozen copy."""
     if not value.is_plain_string(recv):
         return value.Q_UNDEF
     if not _owned_by_core(recv, value.C_STRING, UMINUS):
@@ -148,7 +136,6 @@ def str_uminus(recv):
 
 
 def str_tr(recv, frm, to):
-    """String#tr of one plain byte for another; anything wider goes back."""
     if not value.is_plain_string(recv):
         return value.Q_UNDEF
     if not _owned_by_core(recv, value.C_STRING, TR):
@@ -157,7 +144,6 @@ def str_tr(recv, frm, to):
 
 
 def str_index(recv, arg):
-    """String#index of a String needle, both 7-bit, no offset."""
     if value.is_immediate(recv) or value.is_immediate(arg) \
             or not boot.is_string(recv):
         return value.Q_UNDEF
@@ -167,7 +153,6 @@ def str_index(recv, arg):
 
 
 def string_measure(recv, mid):
-    """Plain receiver or literal template. Count characters, not bytes."""
     if not measure_allowed(value.C_STRING, boot.STRING_MEASURE, mid):
         return value.Q_UNDEF
     if mid == EMPTY_P:
@@ -176,7 +161,6 @@ def string_measure(recv, mid):
 
 
 def str_bytesize(recv):
-    """String#bytesize is RSTRING_LEN: no allocation, nothing to raise."""
     if value.is_immediate(recv) or not boot.is_string(recv):
         return value.Q_UNDEF
     if not _owned_by_core(recv, value.C_STRING, BYTESIZE):
@@ -185,7 +169,6 @@ def str_bytesize(recv):
 
 
 def str_ascii_only_p(recv):
-    """String#ascii_only?: the coderange scan neither allocates nor raises."""
     if value.is_immediate(recv) or not boot.is_string(recv):
         return value.Q_UNDEF
     if not _owned_by_core(recv, value.C_STRING, ASCII_ONLY_P):
@@ -194,13 +177,11 @@ def str_ascii_only_p(recv):
 
 
 def _str_eq(a, b):
-    """vm_opt_str_eq (vm_insnhelper.c:2540); no to_str false (string.c:4271)."""
     if not (value.is_plain_string(a) and _str_eq_op()):
         return value.Q_UNDEF
     v = boot.str_eq(a, b)
     if v != value.Q_UNDEF:
         return v
-    # TODO: a respond_to_missing? claiming an undefined to_str reads as none.
     if value.is_immediate(b) \
             and dispatch.owner_of(promote(value.class_of(b)),
                                   TO_STR) == value.Q_NIL:
@@ -209,7 +190,6 @@ def _str_eq(a, b):
 
 
 def str_concat(a, b):
-    """String#<< a String or byte; frozen or re-encoding stays with CRuby."""
     if not value.is_plain_string(a):
         return value.Q_UNDEF
     if not (value.is_plain_string(b) or value.is_fixnum(b)):
@@ -219,12 +199,10 @@ def str_concat(a, b):
     v = boot.str_append(a, b)
     if v != value.Q_UNDEF or not value.is_plain_string(b):
         return v
-    # The raw arm refused: still one protected call, not a full send.
     return boot.str_push(a, b)
 
 
 def str_freeze_pristine():
-    """String#freeze still CRuby's, so opt_str_freeze may push the literal."""
     return (_cruby_owns(B_STR_FREEZE)
             and dispatch.lookup_core(value.core_class(value.C_STRING),
                                      FREEZE) is None)

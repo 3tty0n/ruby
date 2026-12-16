@@ -1,5 +1,3 @@
-# instance_of?/class/frozen?/key?/===/map/find_index fast paths against CRuby.
-
 class Animal; end
 class Dog < Animal; end
 

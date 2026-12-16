@@ -1,7 +1,3 @@
-/* Emit host/<version>/consts.py: each host constant RPyYARV compiles in,
-   read from the host's own headers so a port never re-types one.
-   Built and run by `make host`; the boot checks re-read the same macros
-   from the linked libruby, so a stale description fails loudly. */
 #include <stdio.h>
 #include <stddef.h>
 #include <ruby.h>
@@ -30,7 +26,6 @@ main(void)
     printf("RUBY_API_VERSION = '%d.%d.%d'\n", RUBY_API_VERSION_MAJOR,
            RUBY_API_VERSION_MINOR, RUBY_API_VERSION_TEENY);
 
-    /* special_consts.h */
     C("Q_FALSE", RUBY_Qfalse);
     C("Q_NIL", RUBY_Qnil);
     C("Q_TRUE", RUBY_Qtrue);
@@ -42,7 +37,6 @@ main(void)
     C("SYMBOL_MASK", ~(~0UL << RUBY_SPECIAL_SHIFT));
     C("SYMBOL_FLAG", RUBY_SYMBOL_FLAG);
 
-    /* rbasic.h, value_type.h, fl_type.h */
     W("FLAGS_WORD", struct RBasic, flags);
     W("KLASS_WORD", struct RBasic, klass);
     C("T_MASK", RUBY_T_MASK);
@@ -60,10 +54,8 @@ main(void)
     C("FL_SHAREABLE", RUBY_FL_SHAREABLE);
     C("FL_TYPED_DATA", RPYYARV_FL_TYPED_DATA);
 
-    /* internal/numeric.h */
     W("FLOAT_VALUE_WORD", struct RFloat, float_value);
 
-    /* shape.h, robject.h, internal/class.h */
     C("SHAPE_SHIFT", SHAPE_FLAG_SHIFT);
     C("SHAPE_ID_BITS", SHAPE_ID_NUM_BITS);
     C("SHAPE_ID_IN_FLAGS", RBASIC_SHAPE_ID_FIELD);
@@ -76,7 +68,6 @@ main(void)
       classext.fields_obj);
     C("RCLASS_BOXABLE", RCLASS_BOXABLE);
 
-    /* rarray.h, internal/array.h */
     C("ARY_EMBED_FLAG", RARRAY_EMBED_FLAG);
     C("ARY_EMBED_LEN_SHIFT", RARRAY_EMBED_LEN_SHIFT);
     C("ARY_EMBED_LEN_MASK", RARRAY_EMBED_LEN_MASK);
@@ -95,14 +86,12 @@ main(void)
     C("HASH_PASS_AS_KEYWORDS", RHASH_PASS_AS_KEYWORDS);
     C("HASH_ST_TABLE", RHASH_ST_TABLE_FLAG);
 
-    /* internal/struct.h */
     C("STRUCT_EMBED_LEN_SHIFT", RSTRUCT_EMBED_LEN_SHIFT);
     C("STRUCT_EMBED_LEN_MASK", RSTRUCT_EMBED_LEN_MASK);
     W("STRUCT_HEAP_LEN_WORD", struct RStruct, as.heap.len);
     W("STRUCT_HEAP_PTR_WORD", struct RStruct, as.heap.ptr);
     W("STRUCT_EMBED_WORD", struct RStruct, as.ary);
 
-    /* vm_core.h */
     C("ENV_DATA_SIZE", VM_ENV_DATA_SIZE);
     C("KW_SPECIFIED_BITS_MAX", VM_KW_SPECIFIED_BITS_MAX);
     C("TAG_MASK", RUBY_TAG_MASK);
@@ -133,7 +122,6 @@ main(void)
     C("NEWARRAY_SEND_PACK_BUFFER", VM_OPT_NEWARRAY_SEND_PACK_BUFFER);
     C("NEWARRAY_SEND_INCLUDE_P", VM_OPT_NEWARRAY_SEND_INCLUDE_P);
 
-    /* vm_callinfo.h */
     C("CALL_FLAG_ARGS_SPLAT", VM_CALL_ARGS_SPLAT);
     C("CALL_FLAG_ARGS_BLOCKARG", VM_CALL_ARGS_BLOCKARG);
     C("CALL_FLAG_FCALL", VM_CALL_FCALL);
@@ -149,7 +137,6 @@ main(void)
     C("CALL_FLAG_ARGS_SPLAT_MUT", VM_CALL_ARGS_SPLAT_MUT);
     C("CALL_FLAG_FORWARDING", VM_CALL_FORWARDING);
 
-    /* iseq.h, enum defined_type */
     C("DEFINED_IVAR", DEFINED_IVAR);
     C("DEFINED_GVAR", DEFINED_GVAR);
     C("DEFINED_CVAR", DEFINED_CVAR);

@@ -1,4 +1,3 @@
-"""object.c: type predicates, allocation, shapes, struct access."""
 from __future__ import absolute_import
 
 from rpython.rtyper.lltypesystem import lltype, rffi
@@ -44,7 +43,6 @@ num2long = shim('num2long', 'VALUE v', 'long', '''
     if (!RB_INTEGER_TYPE_P(v)) return 0;
     return NUM2LONG(v);''')
 
-# Unprotected: only a class dispatch.py defined, with Object's allocator.
 alloc_entry = shim('alloc_entry', 'VALUE klass', 'VALUE',
                    '(VALUE)rb_rpyyarv_alloc_entry(klass)',
                    reenters=False, gc=False)
@@ -65,7 +63,6 @@ struct_get = shim('struct_get', 'VALUE obj, int index', 'VALUE', '''
 struct_set = shim('struct_set', 'VALUE obj, int index, VALUE v', 'void',
                   'RSTRUCT_SET(obj, index, v)', reenters=False, gc=False)
 
-# Unprotected: only for a class struct_arity has already blessed.
 struct_alloc = shim('struct_alloc', 'VALUE klass', 'VALUE', '''
     if (SPECIAL_CONST_P(klass) || !RB_TYPE_P(klass, T_CLASS)
         || RCLASS_SINGLETON_P(klass) || !RCLASS_INITIALIZED_P(klass))
@@ -104,14 +101,13 @@ rb_core_classes = _ext('rpyyarv_core_classes', [VALUEP], lltype.Void,
                        reenters=False, gc=False)
 
 
-# marks: rb_obj_alloc runs no Ruby code; only a GC can re-enter us.
 rb_obj_alloc = _ext('rpyyarv_obj_alloc', [VALUE, INTP], VALUE, marks=True,
                     reenters=False)
 
 
 
 
-rb_shape_iv_index = _ext('rpyyarv_shape_iv_index', # no reenters: see rb_intern_
+rb_shape_iv_index = _ext('rpyyarv_shape_iv_index',
                          [rffi.UINT, VALUE, INTP], rffi.INT,
                          reenters=False, gc=False)
 
@@ -131,7 +127,6 @@ rb_obj_is_kind_of = _ext('rpyyarv_obj_is_kind_of', [VALUE, VALUE, INTP],
                          rffi.INT, reenters=True)
 
 
-# No reenters: reads two struct fields after a type test, allocating nothing.
 rb_range_part = _ext('rpyyarv_range_part', [VALUE, rffi.INT], VALUE,
                      reenters=False, gc=False)
 
@@ -165,7 +160,6 @@ def inspect(v):
 
 
 def special_consts():
-    """(Qfalse, Qnil, Qtrue, FIXNUM_FLAG) as this libruby defines them."""
     with lltype.scoped_alloc(rffi.CArray(VALUE), 4) as out:
         rb_special_consts(rffi.ptradd(out, 0), rffi.ptradd(out, 1),
                           rffi.ptradd(out, 2), rffi.ptradd(out, 3))
@@ -192,7 +186,6 @@ RANGE_EXCL = 2
 
 
 def range_part(v, which):
-    """One Range field, or Qundef when v is not a direct Range."""
     return rffi.cast(lltype.Signed,
                      rb_range_part(_v(v), rffi.cast(rffi.INT, which)))
 
@@ -203,7 +196,6 @@ def struct_member_index(klass, rid):
 
 
 def struct_arity(klass):
-    """Members of a positional Struct class, -1 otherwise; asked once."""
     return rffi.cast(lltype.Signed, rb_struct_arity(_v(klass)))
 
 
@@ -242,7 +234,6 @@ def object_layout():
 
 
 def shape_iv_index(shape_id, rid):
-    """Slot holding rid in shape_id: >= 0 found, -1 absent, -2 no fast path."""
     with lltype.scoped_alloc(INTP.TO, 1) as idx:
         idx[0] = rffi.cast(rffi.INT, -1)
         found = rffi.cast(lltype.Signed,
@@ -257,7 +248,6 @@ def shape_iv_index(shape_id, rid):
 
 
 def shape_add_ivar_slot(before, after, rid):
-    """Slot a raw store may put rid in going before->after, else -1."""
     with lltype.scoped_alloc(INTP.TO, 1) as idx:
         idx[0] = rffi.cast(rffi.INT, -1)
         ok = rffi.cast(lltype.Signed,

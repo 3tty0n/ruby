@@ -1,6 +1,3 @@
-# A suspended fiber's frames are traced by its Fiber: a cycle through
-# them dies with it, while a held fiber keeps what only its frames hold.
-
 N = 500
 
 def fiber_cycle(wm)
@@ -28,7 +25,6 @@ end
   puts "#{m} #{wm.keys.size < N / 10}"
 end
 
-# Only the suspended frame holds s; a closure writes a young value into it.
 setter = nil
 held = Fiber.new do
   s = "x" * 40

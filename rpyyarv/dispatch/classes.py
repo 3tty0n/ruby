@@ -1,4 +1,3 @@
-"""Class/module creation and adoption from CRuby."""
 from __future__ import absolute_import
 
 from rpyyarv import boot
@@ -13,7 +12,6 @@ from rpyyarv.dispatch.trampoline import _record_ancestry, flush_trampoline_cache
 
 @dont_look_inside
 def _reopened(cbase, rid):
-    """cbase's own table only, as vm_const_get_under: const_get inherits."""
     try:
         v = boot.const_at(cbase, rid)
     except RubyException:
@@ -39,14 +37,12 @@ def define_class(cbase, mid, super_v):
     if parent == 0 or value.is_immediate(parent):
         parent = value.core_class(value.C_OBJECT)
     record_class(klass, parent)
-    # An inherited singleton needs meta(Bar) -> meta(Foo) in the map.
     _record_ancestry(boot.singleton_class(klass))
     return klass
 
 
 @dont_look_inside
 def define_module(cbase, mid):
-    """No entry in registry.supers: a module has no superclass to walk."""
     mod = boot.define_module(cbase, rubycall.rid(mid))
     registry.module_owned = True
     registry.modules[mod] = True
@@ -54,14 +50,12 @@ def define_module(cbase, mid):
     flush_trampoline_cache()
     boot.gc_register(mod)
     gcroots.register_class(mod)
-    # `def self.x` and module_function land on the singleton class.
     _record_ancestry(boot.singleton_class(mod))
     return mod
 
 
 @dont_look_inside
 def adopt(mod):
-    """Adopt a CRuby-made class/module, exactly as reopening it would."""
     kind = value.heap_type(mod)
     if kind == value.T_CLASS:
         boot.gc_register(mod)

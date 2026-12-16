@@ -1,7 +1,3 @@
-# Megamorphic send: 8 classes round-robin at one call site.
-
-# One call site (o.val) sees 8 receiver class(es) in round-robin order.
-
 class C0
   def initialize(v)
     @v = v

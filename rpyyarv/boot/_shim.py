@@ -1,4 +1,3 @@
-"""One declaration per shim call: emits its C wrapper and RPython caller."""
 from __future__ import absolute_import
 import os
 
@@ -9,7 +8,6 @@ from rpyyarv.boot import _core
 from rpyyarv.boot._core import _ext, VALUE, INTP, _HERE
 
 
-# kind -> (C param type, C local type, RPython FFI type)
 _ARGS = {
     'VALUE': ('uintptr_t', 'VALUE', VALUE),
     'ID': ('uintptr_t', 'ID', VALUE),
@@ -19,7 +17,6 @@ _ARGS = {
     'double': ('double', 'double', rffi.DOUBLE),
     'str': ('const char *', 'const char *', rffi.CCHARP),
 }
-# kind -> (C return type, impl return type, RPython FFI type)
 _RETS = {
     'VALUE': ('uintptr_t', 'VALUE', VALUE),
     'bool': ('int', 'int', rffi.INT),
@@ -140,7 +137,6 @@ def _make_caller(name, params, ret, fn, protect, fail_arg):
 @not_rpython
 def shim(name, sig, ret, body, protect=None, fail_arg=None, raw=False,
          reenters=True, gc=True, marks=None, releasegil=False):
-    """protect: failure label; the call then runs under rb_rpyyarv_protect."""
     assert protect is None or reenters, 'a protected call re-enters Ruby'
     params = _params(sig)
     _emit_c(name, params, ret, body, protect)

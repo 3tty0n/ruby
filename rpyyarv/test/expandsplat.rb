@@ -1,4 +1,3 @@
-# expandarray with the splat (1) and post (2) flags, against vm_expandarray.
 a, *b = [1, 2, 3]
 p [a, b]
 
@@ -26,7 +25,6 @@ p [r, s]
 *t, u = []
 p [t, u]
 
-# A to_ary object expands like the Array it answers.
 class ToAry
   def to_ary
     [10, 20, 30]
@@ -36,8 +34,6 @@ end
 v, *w = ToAry.new
 p [v, w]
 
-# A splat expanding past 32 arguments still crosses to CRuby (fileutils
-# does public(*METHODS) with 47).
 wide = (1..100).to_a
 p [].push(*wide).length
 
@@ -48,7 +44,6 @@ module WideMod
 end
 p WideMod.probe(*wide)
 
-# In a block's parameters, where net-smtp's capabilities parser uses it.
 [[1, 2, 3], [4]].each do |x, *rest|
   p [x, rest]
 end

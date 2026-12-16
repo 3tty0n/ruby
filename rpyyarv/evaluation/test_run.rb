@@ -51,7 +51,6 @@ end
 Dir.mktmpdir("rpyyarv-warmup-test") do |dir|
   steady = [4.0] * 6
   raw = {
-    # flat, warmup, slowdown, and never stable, one process each.
     "awfy/a/rpyyarv-jit" => { "raw_iterations" => [steady],
                               "warmed_at" => [0] },
     "awfy/b/rpyyarv-jit" => { "raw_iterations" => [[40.0] + steady],
@@ -64,7 +63,6 @@ Dir.mktmpdir("rpyyarv-warmup-test") do |dir|
     },
     "awfy/b/cruby+yjit" => { "raw_iterations" => [[10.0] + [2.0] * 6],
                              "warmed_at" => [1] },
-    # ruby-bench has its own unrelated "b", same name as awfy's above.
     "ruby-bench/b/rpyyarv-jit" => { "raw_iterations" => [[80.0] + steady],
                                     "warmed_at" => [1] },
     "ruby-bench/b/cruby+yjit" => { "raw_iterations" => [[20.0] + [2.0] * 6],
@@ -214,7 +212,6 @@ assert(corr[["bridges_per_loop", "spearman"]]["r"].round(9) == -1.0,
        "spearman ranks")
 
 Dir.mktmpdir("rpyyarv-correlations-warmup-test") do |dir|
-  # AWFY's and ruby-bench's "nbody" must not collide once keyed by suite.
   File.write(File.join(dir, "warmup-comparison.csv"), <<~CSV)
     suite,benchmark,time_to_stable_ratio
     awfy,nbody,2.0
@@ -294,7 +291,6 @@ Dir.mktmpdir("rpyyarv-footprint-test") do |dir|
   assert(r["rpyyarv_only"] == 3, "rpyyarv-only objects")
 end
 
-# The paper's 85 benchmarks: AWFY, then ruby-bench at 09b76c8b0f.
 CORPUS = AE::AWFY + %w[
   30k_ifelse 30k_methods activerecord attr_accessor binarytrees blurhash
   cfunc_itself chunky-png erubi erubi-rails etanni fannkuchredux fib fluentd
@@ -311,7 +307,6 @@ CORPUS = AE::AWFY + %w[
 ]
 assert(CORPUS.size == 85, "corpus size")
 quick = AE.selected(CORPUS, "quick")
-# Substring filters: the AWFY json/nbody filters pull in four ruby-bench.
 assert(quick.size == 39, "quick subset: 14 AWFY + 25 ruby-bench")
 assert((quick - AE::FILTERS["quick"]).sort ==
          %w[json_parse_float json_parse_string ruby-json],

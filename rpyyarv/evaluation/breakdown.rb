@@ -1,16 +1,6 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Where rpyyarv-jit's wall time goes: macOS `sample` stacks, one bucket each.
-# Attribution rule, per sample of the main thread (the innermost owner wins):
-#   1. a CRuby or RPython GC frame anywhere: the innermost of them (gc)
-#   2. else a tracer, optimizer or backend frame anywhere: compile
-#   3. else the leafmost non-system frame decides: libruby or shim C code is
-#      delegated CRuby, JIT code is compiled code, and an RPython frame looks
-#      rootward for JIT code (a residual call from a trace) or the portal,
-#      blackhole or a CRuby frame (T interpreting outside traces).
-# Unwinding stops at JIT code: the aarch64 backend keeps the jitframe in x29.
-
 require "fileutils"
 require "json"
 require "open3"
@@ -22,14 +12,11 @@ module Breakdown
 
   BUCKETS = %w[interp trace compile cruby cruby_gc rpython_gc
                unattributed].freeze
-  # Internals too, not just entry points: a stack cut by a tail call keeps
-  # only its leaf.
   CRUBY_GC = /\A(gc_|garbage_collect|rb_gc_(obj_free|mark|impl_start|
                  impl_garbage_collect|start\z)|rb_gc\z|rb_\w+_mark_and_move\z)/x
   RPYTHON_GC = /\Apypy_g_(IncrementalMiniMarkGC_|ArenaCollection_|
                           _?trace\w*__gc_callback|collect_and_reserve|
                           AddressStack_|AddressDeque_)/x
-  # Any tracer, optimizer or backend frame: the entry often is not visible.
   COMPILE = /\Apypy_g_(MetaInterp_|MIFrame_|Trace_|TraceIterator_|Optimiz|
                        Opt[A-Z]|IntBound|HeapCache|Regalloc|RegisterManager|
                        \w*Assembler\w*_|AbstractAarch64Builder_|\w*ResOp\w*_|
@@ -59,7 +46,6 @@ module Breakdown
 
   module_function
 
-  # [[frames leaf-first, self samples], ...] for the main thread.
   def parse_sample(path)
     return [] unless File.exist?(path)
 
@@ -102,7 +88,6 @@ module Breakdown
     return :jit if mod == "<unknown binary>"
     return name.match?(CRUBY_GC) ? :cgc : :cruby if mod.start_with?("libruby")
     return :sys unless mod == exe
-    # mark_roots itself is inlined into the shim's hook; _mark_all is the walk.
     return :root if name.match?(/\Apypy_g__?mark_(roots|all)\b/)
     return :rgc if name.match?(RPYTHON_GC)
     return :compile if name.match?(COMPILE)
@@ -113,7 +98,6 @@ module Breakdown
     :glue
   end
 
-  # Returns [bucket, detail]; detail names the sub-bucket.
   def classify(frames, exe)
     kinds = frames.map { |f| kind(f, exe) }
     gc_at = kinds.index { |k| k == :cgc || k == :rgc }
@@ -137,8 +121,6 @@ module Breakdown
     end
   end
 
-  # dispatch splits into the send machinery's own frames (leaf is one of
-  # them), a delegated ISeq in CRuby's interpreter, and the callee's C work.
   def boundary(frames, kinds, first)
     stop = kinds.index.with_index do |k, i|
       i > first && %i[t portal jit blackhole compile].include?(k)
@@ -212,7 +194,6 @@ module Breakdown
     load File.join(ROOT, "scripts", "bench.rb") unless defined?(RubyBenchSuite)
   end
 
-  # Line-buffered, with CRuby's GC clock on every ITER line for a cross-check.
   def instrument(script)
     src = File.read(script)
     src.sub!('puts "ITER " + n.to_s + " " + ms.to_s + " true"',
@@ -237,8 +218,6 @@ module Breakdown
     [spid, thread, marks]
   end
 
-  # :warmup samples launch to WARMED, then stops the child; :steady samples
-  # a window from WARMED. Never both: symbolicating one delays the other.
   def run_one(suite, exe, bench, dir, window, tag, phase)
     lines = []
     samples = {}
@@ -308,7 +287,6 @@ module Breakdown
       "cruby_gc_share" => ms.positive? ? gc / (ms - inside.first["ms"]) : nil }
   end
 
-  # Foreign sends per steady iteration: two coverage runs, differenced.
   def sends(suite, bench, exe, dir, iters)
     counts = [0, iters].map do |n|
       text = ""
@@ -339,7 +317,6 @@ module Breakdown
       "by_name" => per.call("by_name"), "by_site" => per.call("by_site") }
   end
 
-  # Samples pooled over processes, as percent of wall time per bucket.
   def report(path, phase)
     recs = File.readlines(path).map { |l| JSON.parse(l) }
     recs.group_by { |r| r["benchmark"] }.filter_map do |bench, rs|

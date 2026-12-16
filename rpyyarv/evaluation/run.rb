@@ -41,7 +41,6 @@ module RPyYARVEvaluation
       "uname" => uname }
   end
 
-  # What the launcher hashes miss: libruby, the RPython tree and its patches.
   def build_provenance
     libs = Dir[File.join(build_dir, "libruby.*.{dylib,so}"),
                File.join(build_dir, "libruby.so"),
@@ -60,7 +59,6 @@ module RPyYARVEvaluation
       end }
   end
 
-  # The benchmark lists bench.rb would time, and the ruby-bench checkout.
   def benchmark_manifest
     load File.join(ROOT, "scripts", "bench.rb") unless defined?(RubyBenchSuite)
     suite = RubyBenchSuite.new({})
@@ -169,14 +167,12 @@ module RPyYARVEvaluation
     end
   end
 
-  # Hierarchical percentile bootstrap: benchmarks, then per-process medians.
   module Bootstrap
     RESAMPLES = 10_000
     SEED = 20_260_927
 
     module_function
 
-    # pairs: [[numerator per_proc, denominator per_proc], ...]; [lo, hi].
     def geomean_ci(pairs, resamples: RESAMPLES, seed: SEED)
       pairs = pairs.select { |n, d| usable?(n) && usable?(d) }
       return [nil, nil] if pairs.empty?
@@ -205,9 +201,6 @@ module RPyYARVEvaluation
   module Analyzer
     module_function
 
-    # delegated_raw_path is item 8's second (--no-gem-require) pass: same
-    # binary, gem benchmarks run delegated instead of native. See item 1 and
-    # 8 in docs/evaluation-plan.org for the native/delegated policy.
     def analyze(raw_path, out_dir, delegated_raw_path: nil)
       raw = JSON.parse(File.read(raw_path))
       delegated_raw = delegated_raw_path && File.exist?(delegated_raw_path) ?
@@ -247,7 +240,6 @@ module RPyYARVEvaluation
       }
     end
 
-    # "12/34" iseqs owned/total -> 35.3 percent; nil when the line is absent.
     def iseq_pct(iseqs)
       match = iseqs.to_s.match(/\A(\d+)\/(\d+)\z/)
       return nil unless match && match[2].to_i.positive?
@@ -326,8 +318,6 @@ module RPyYARVEvaluation
       end
     end
 
-    # Barrett et al. (OOPSLA 2017) categories, decided by stable_iteration and
-    # the median of the iterations before it.
     def classify_process(samples, center, stable)
       return "no steady state" unless stable
       return "flat" if stable.zero?
@@ -366,7 +356,6 @@ module RPyYARVEvaluation
 
     def warmup_comparison_rows(warmup, engine = "rpyyarv-jit",
                                reference = "cruby+yjit")
-      # Key by (suite, benchmark): AWFY and ruby-bench both have an "nbody".
       by_pair = warmup.group_by { |row| [row["suite"], row["benchmark"]] }
       by_pair.keys.sort.map do |suite, benchmark|
         rows = by_pair[[suite, benchmark]].group_by { |row| row["engine"] }
@@ -425,9 +414,6 @@ module RPyYARVEvaluation
       Math.exp(vals.sum { |v| Math.log(v) } / vals.size)
     end
 
-    # geomean_jit_over_* is always native (raw.json's rpyyarv-jit column);
-    # geomean_native_over_delegated is the same benchmarks' second number,
-    # printed alongside rather than folded into a best-of. Item 1/8 policy.
     def summarize(ratios, rows)
       groups = ratios.group_by { |r| r["suite"] }
       groups["all"] = ratios
@@ -461,7 +447,6 @@ module RPyYARVEvaluation
       end
     end
 
-    # A geomean over survivors only is a lie without the excluded counts.
     def attach_status_counts(summary, rows)
       jit = rows.select { |row| row["engine"] == "rpyyarv-jit" }
       summary.map do |entry|
@@ -540,7 +525,6 @@ module RPyYARVEvaluation
                 warmup_comparison_rows(warmup))
     end
 
-    # Recompute the warm-up CSVs from a finished results directory.
     def warmup_only(dir)
       raw = JSON.parse(File.read(File.join(dir, "raw.json")))
       rows = warmup_rows(raw)
@@ -573,7 +557,6 @@ module RPyYARVEvaluation
       rows.size
     end
 
-    # The --foreign probe runs one iteration, so its counts are per-iteration.
     def reasons(log_path)
       benchmark = nil
       File.readlines(log_path, chomp: true).each_with_object([]) do |line, all|
@@ -621,7 +604,6 @@ module RPyYARVEvaluation
     end
   end
 
-  # Turns any CSV this harness writes into an org table for the paper draft.
   module Org
     module_function
 
@@ -680,7 +662,6 @@ module RPyYARVEvaluation
       "AWFY_RUBYLIB" => ENV.fetch("AWFY_RUBYLIB") { File.join(TOP, "lib") } }
   end
 
-  # RbConfig.ruby names the install prefix, which an uninstalled build lacks.
   def driver_ruby
     built = File.join(build_dir, "ruby")
     File.executable?(built) ? built : RbConfig.ruby
@@ -694,7 +675,6 @@ module RPyYARVEvaluation
     nil
   end
 
-  # Newest first within each rbenv/asdf root.
   def installed_rubies(pattern, executable)
     roots = []
     roots << ENV["RBENV_ROOT"] if ENV["RBENV_ROOT"]
@@ -712,8 +692,6 @@ module RPyYARVEvaluation
     installed_rubies(pattern, executable).first
   end
 
-  # TruffleRuby's JVM and native builds are separate engines.  A path does
-  # not say which one it is, so each candidate is classified by --version.
   def truffleruby_engines
     graal = ENV["GRAALVM_HOME"] && File.join(ENV["GRAALVM_HOME"], "bin", "ruby")
     candidates = [ENV["TRUFFLERUBY_BIN"], ENV["TRUFFLERUBY_NATIVE_BIN"], graal,
@@ -739,7 +717,6 @@ module RPyYARVEvaluation
 
   def optional_engines
     return @optional_engines if defined?(@optional_engines)
-    # Reruns of a protocol that had no optional engine must not gain one.
     return @optional_engines = {} if ENV["EVAL_OPTIONAL_ENGINES"] == "0"
 
     jruby = ENV["JRUBY_BIN"]
@@ -781,8 +758,6 @@ module RPyYARVEvaluation
     paths
   end
 
-  # A foreign engine's executable is a launcher, so its hash alone does not
-  # identify the runtime; its --version line does.
   def binary_metadata(paths)
     paths.to_h do |name, path|
       next [name, { "path" => path, "missing" => true }] unless File.file?(path)
@@ -798,24 +773,18 @@ module RPyYARVEvaluation
     end
   end
 
-  # Item 1/8: peak performance is native by default; gem benchmarks also get
-  # a --no-gem-require pass on the same binary, so measurements.csv carries
-  # both native_ms and delegated_ms instead of picking a best-of.
   def performance(args, results_root)
     run = Run.new("performance", results_root)
     raw = File.join(run.dir, "raw.json")
     delegated_raw = File.join(run.dir, "raw-delegated.json")
     argv = [driver_ruby, File.join(ROOT, "scripts", "bench.rb"),
             "--raw", raw, "--gem-require"] + optional_engine_args + args
-    # RPYYARV_NO_REQUIRE means nothing to a foreign engine: time it once.
     delegated_argv = [driver_ruby, File.join(ROOT, "scripts", "bench.rb"),
                       "--raw", delegated_raw, "--no-gem-require", "--no-jsonl"] +
                      args
     run.manifest["optional_engines"] = optional_engines
     run.manifest["engine_binaries"] = binary_metadata(engine_paths(args))
     ok = run.execute("performance", base_env, argv)
-    # Delegated pass is supplementary: its failure does not fail the run.
-    # ae-quick/ae-smoke skip it and run EVAL=delegation on gem benchmarks.
     unless ENV["EVAL_DELEGATED_PASS"] == "0"
       run.execute("performance-delegated", base_env, delegated_argv)
     end
@@ -867,7 +836,6 @@ module RPyYARVEvaluation
     ok ? 0 : 1
   end
 
-  # Item 8: one binary, RPYYARV_NO_REQUIRE forced off and left to the probe.
   def delegation(args, results_root)
     run = Run.new("delegation", results_root)
     bench = [driver_ruby, File.join(ROOT, "scripts", "bench.rb")]
@@ -905,7 +873,6 @@ module RPyYARVEvaluation
                            native_penalty], rows)
   end
 
-  # Item 5: crash rate versus nursery size, the hexapdf dose-response.
   def nursery(args, results_root)
     trials = Integer(ENV.fetch("EVAL_TRIALS", "5"))
     script = args.shift or abort "usage: nursery SCRIPT [SIZE ...]"
@@ -939,13 +906,10 @@ module RPyYARVEvaluation
     0
   end
 
-  # Item 6: runtime ablations only; build variants are reported, not run.
   def ablate(args, results_root)
     names = args.take_while { |arg| EvaluationConfig::ABLATIONS.key?(arg) }
     names = EvaluationConfig::DEFAULT_ABLATIONS if names.empty?
     rest = args.drop(names.size)
-    # Env switches only affect rpyyarv/rpyyarv-jit; the CRuby rows are timed
-    # elsewhere (the performance run), so skip them here unless overridden.
     rest += %w[--only-engine rpyyarv --only-engine rpyyarv-jit] \
       unless rest.include?("--only-engine")
     run = Run.new("ablation", results_root)
@@ -1034,7 +998,6 @@ module RPyYARVEvaluation
       "skipped" => match && match[2].to_i, "failed" => match && match[3].to_i }
   end
 
-  # A separate probe run: the coverage report is never a timed measurement.
   def mark_overhead(limit, script)
     env = base_env.merge("RPYYARV_COVERAGE" => "1",
                          "RUBY_GC_MALLOC_LIMIT" => limit.to_s)
@@ -1047,7 +1010,6 @@ module RPyYARVEvaluation
     {}
   end
 
-  # GC/compaction stresses over the corpus; not a timed measurement.
   def stress(args, results_root)
     names = []
     timeout = 600
@@ -1153,7 +1115,6 @@ module RPyYARVEvaluation
     ok ? "ok" : "broken"
   end
 
-  # Paper figures: read-only over any mix of results directories.
   def figures(args)
     out = File.join(__dir__, "figures")
     dirs = []

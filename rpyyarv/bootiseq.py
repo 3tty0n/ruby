@@ -1,7 +1,3 @@
-"""Front end over an embedded CRuby: iseqw.to_a -> rawiseq objects."""
-
-# Only this module and boot.py import rpython; the rest is CPython-safe.
-
 from rpyyarv import boot
 from rpyyarv import gcroots
 from rpyyarv import rawiseq
@@ -14,12 +10,10 @@ EVENT_PREFIX = 'RUBY_EVENT_'
 
 _MOVED = 'iseq_data_to_ary in iseq.c moved a field; update to_a_layout.py'
 
-# params hash keys that are not parameters (iseq.c:3425-3462, 615).
 PLAIN_PARAM_KEYS = ['lead_num', 'use_block', 'opt', 'rest_start',
                     'post_start', 'post_num', 'ambiguous_param0',
                     'block_start', 'keyword', 'kwbits', 'kwrest']
 
-# Outside this the ISeq has real params, so arg_size isn't lead_num.
 NO_PARAM_KEYS = ['use_block', 'ambiguous_param0']
 
 
@@ -47,7 +41,6 @@ def kind_of(v):
 
 
 def check(ary):
-    """Refuse a to_a whose shape is not the one to_a_layout.py describes."""
     moved = 'iseq_data_to_ary in iseq.c moved a field; update to_a_layout.py'
     n = boot.ary_len(ary)
     if n != to_a_layout.LENGTH:
@@ -65,12 +58,9 @@ def check(ary):
 
 
 def load(iseqw):
-    """A RawProgram whose iseq 0 is iseqw."""
-    # RawISeqs retain native child pointers, so retain their owning ISeq tree.
     boot.gc_register(iseqw)
     program = rawiseq.RawProgram('', _path(iseqw))
     root = boot.call0(iseqw, 'to_a')
-    # Every member, not just root: an array marks its elements movable.
     boot.pin_load_tree(root)
     pending = [root]
     native_pending = [iseqw]
@@ -126,7 +116,6 @@ def _read_iseq(program, pending, native_pending, owners, ary, iseqw, parent):
         for _i in range(len(raw.local_names)):
             if raw.local_names[_i] == '...':
                 raw.rest_start = _i
-                # arg_size counted the `...`; it is the rest, not a lead.
                 raw.lead_num = 0
                 raw.forwardable = True
                 break
@@ -152,12 +141,10 @@ def _read_iseq(program, pending, native_pending, owners, ary, iseqw, parent):
             if not name.startswith(EVENT_PREFIX):
                 raw.add_label(name)
         elif boot.is_fixnum(e):
-            # A bare Integer in the body is the source line that follows it.
             raw.set_line(boot.num2long(e))
 
 
 def _child(children, ary, child_at):
-    """The native ISeq for ary; child_at keeps the scan off O(n^2)."""
     i = boot.iseqw_child_index(children, ary, child_at[0])
     child_at[0] = i + 1
     return boot.ary_entry(children, i)
@@ -187,7 +174,6 @@ def _operand(pending, native_pending, owners, v, me, children, child_at):
     if boot.is_symbol(v):
         return rawiseq.RawOperand(rawiseq.OP_SYM, 0, boot.sym_of(v))
     if boot.is_string(v):
-        # The VALUE, not its bytes: rb_str_new would lose the encoding.
         return rawiseq.RawOperand(rawiseq.OP_VALUE, v, boot.str_of(v))
     if boot.is_array(v):
         if is_iseq(v):
@@ -210,7 +196,6 @@ def _operand(pending, native_pending, owners, v, me, children, child_at):
         mid = boot.hash_aref(v, 'mid')
         argc = boot.hash_aref(v, 'orig_argc')
         if not boot.is_nil(argc):
-            # invokesuper's call data names no method: the running one is.
             name = ''
             if boot.is_symbol(mid):
                 name = boot.sym_of(mid)
@@ -219,12 +204,10 @@ def _operand(pending, native_pending, owners, v, me, children, child_at):
                 rawiseq.OP_CALL, boot.num2long(argc), name,
                 _int_or(boot.hash_aref(v, 'flag'), 0),
                 len(kw_names) > 0, None, kw_names)
-    # Float, Range, Regexp and the rest cross as the VALUE itself.
     return rawiseq.RawOperand(rawiseq.OP_VALUE, v, boot.inspect(v))
 
 
 def _catches(pending, native_pending, owners, catch, me, children, child_at):
-    """An entry's ISeq joins the same pending queue as nested ISeqs."""
     out = []
     n = boot.ary_len(catch)
     i = 0
@@ -262,14 +245,12 @@ def _label(v):
 
 
 def _lead_num(misc, params):
-    """iseq.c:3437 omits lead_num without has_lead; arg_size counts it."""
     if len(_param_keys(params, NO_PARAM_KEYS)) == 0:
         return _int_or(boot.hash_aref(misc, 'arg_size'), 0)
     return _int_or(boot.hash_aref(params, 'lead_num'), 0)
 
 
 def _opt_labels(params):
-    """Entry i starts the body with i optionals filled (vm_args.c:906)."""
     v = boot.hash_aref(params, 'opt')
     if boot.is_nil(v):
         return []
@@ -287,7 +268,6 @@ def _opt_labels(params):
 
 def _keywords(pending, native_pending, owners, params, me, children,
               child_at):
-    """iseq.c:3442: bare Symbol required, [name] computed, [n, v] static."""
     v = boot.hash_aref(params, 'keyword')
     if boot.is_nil(v):
         return [], 0, []
@@ -327,7 +307,6 @@ def _keywords(pending, native_pending, owners, params, me, children,
 
 
 def _kw_arg_names(v):
-    """The call site's keyword names (iseq.c:3532), one per value."""
     kw = boot.hash_aref(v, 'kw_arg')
     if boot.is_nil(kw):
         return []
@@ -347,7 +326,6 @@ def _kw_arg_names(v):
 
 
 def _local_names(ary):
-    """One name per slot in local_slot's order; a hidden slot stays ''."""
     out = []
     n = boot.ary_len(ary)
     i = 0
@@ -365,7 +343,6 @@ def _int_or(v, default):
 
 
 def _extra_params(params):
-    """The parameter kinds RPyYARV cannot place."""
     return ','.join(_param_keys(params, PLAIN_PARAM_KEYS))
 
 

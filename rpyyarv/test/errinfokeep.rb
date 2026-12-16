@@ -1,5 +1,3 @@
-# A method_missing send makes RPyYARV probe CRuby, which raises internally.
-# That probe must not clear the $! the enclosing rescue is holding.
 class Ghost
   def method_missing(name, *args)
     name

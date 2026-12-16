@@ -1,4 +1,3 @@
-"""RPyYARV target policy. Only the constants are read by translated code."""
 from __future__ import absolute_import
 
 TRACE_REQUIRES = True

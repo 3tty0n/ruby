@@ -1,45 +1,8 @@
 #!/usr/bin/env ruby
-#
-# Dump a compiled ISeq in the text format rpyyarv/iseqdump.py parses.
-#
-#   ruby scripts/dump_iseq.rb SCRIPT.rb > SCRIPT.iseq
-#
-# A transliteration of RubyVM::InstructionSequence#to_a, not an
-# interpretation of it: what RPyYARV supports is decided on the Python side.
-# The boot path will build the same records straight from the to_a VALUEs.
-#
-# Records are tab-separated and only their last field may contain spaces.
-# Nested ISeqs are flattened into a numbered table and referenced by index.
-#
-#   dump      <version> <ruby version> <source path>
-#   iseq      <index> <type> <label>
-#   locals    <count>
-#   stackmax  <count>
-#   params    <lead_num> <other param keys, comma separated>
-#   catch     <catch table size>
-#   insn      <name> <operand>...
-#   label     <name>          -- sits in front of the next insn
-#   event     <name>          -- RUBY_EVENT_*
-#   line      <number>
-#   endiseq
-#
-# Operand tokens, one per to_a operand:
-#
-#   i:<int>   Integer          n:  nil        t:  true       f:  false
-#   y:<name>  Symbol: an ID, a Symbol literal, or a label reference
-#   s:<text>  String
-#   q:<index> nested ISeq
-#   a:<item>,<item>...  Array; each item is a token whose backslashes and
-#             commas are escaped again, so nesting stays unambiguous
-#   c:<argc>,<flags>,<kwarg?>,<mid>   CALL_DATA
-#   x:<text>  anything else, verbatim, so a refusal can name it
-#
-# In y:/s:/x: text, backslash, tab, newline and return are backslash-escaped.
 
 FORMAT_VERSION = 1
 ISEQ_MAGIC = 'YARVInstructionSequence/SimpleDataFormat'
 
-# Must match rpyyarv/to_a_layout.py, which bootiseq.py enforces at run time.
 TO_A_LENGTH = 14
 TO_A_LAYOUT = [[0, String], [1, Integer], [2, Integer], [4, Hash],
                [5, String], [8, Integer], [9, Symbol], [10, Array],
@@ -110,7 +73,6 @@ class Dumper
     @io.puts(fields.join("\t"))
   end
 
-  # Each nested ISeq appears exactly once in to_a.
   def intern(ary)
     @queue << ary
     @queue.size - 1

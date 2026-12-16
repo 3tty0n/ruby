@@ -1,6 +1,3 @@
-# protected: an explicit receiver is allowed while the caller is kin, and
-# refused otherwise. A `protected :sym` after a `private` pragma has to move
-# the method out of private, which is how rubocop-ast declares its API.
 class A
   def call_other(o) = o.prot
   def call_self = prot

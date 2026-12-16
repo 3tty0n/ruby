@@ -1,6 +1,3 @@
-# A define_method block resolves constants in the scope it was written in,
-# not in the scope of the method it became.
-
 module M
   OPTS = { :o => 1 }.freeze
   KIND = 'outer'
@@ -31,7 +28,6 @@ end
 p g.typed(2)
 p g.direct
 
-# A plain block still reads its writer's scope.
 module M
   class G
     def self.each_kind
@@ -41,7 +37,6 @@ module M
 end
 p M::G.each_kind
 
-# module_function's define_method keeps the same scope on both copies.
 module F
   WHERE = 'F'
   module_function

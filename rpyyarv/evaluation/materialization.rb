@@ -1,5 +1,3 @@
-# Run each variant in a fresh process. The final case stores the receiver
-# in a real host array, but only the most recent receiver stays reachable.
 def direct(n)
   sum = 0
   i = 0

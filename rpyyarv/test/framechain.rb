@@ -1,6 +1,3 @@
-# Host GC from the innermost of deeply inlined frames: outer frames' locals,
-# held by nothing but the frame chain, must survive marking and compaction.
-
 N = 3000
 $bt_size = {}
 $mode = nil
@@ -10,7 +7,6 @@ def gc_now(i)
   i % 100 == 0 ? GC.compact : GC.start
 end
 
-# caller forces the frame chain from the innermost inlined frame.
 def check_caller(i)
   return if i % 50 != 7
   bt = caller
@@ -48,7 +44,6 @@ def mid1(i)
   n
 end
 
-# Recursion deep enough that the JIT calls itself rather than inline.
 def rec(d, i)
   return mid1(i) if d == 0
   k = "r#{d}-#{i}"
@@ -71,7 +66,6 @@ end
 puts run(:flat)
 puts run(:rec)
 
-# Suspended fibers: their frames are marked only through their own chains.
 $mode = :fiber
 fibers = (0...8).map do |j|
   Fiber.new do

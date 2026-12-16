@@ -1,4 +1,3 @@
-# StringScanner's struct-read fast paths against the real strscan.
 require "strscan"
 
 s = StringScanner.new("hello world foo")

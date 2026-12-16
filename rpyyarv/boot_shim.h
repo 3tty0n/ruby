@@ -1,4 +1,3 @@
-/* Thin C layer over CRuby macros, variadics, and anything that may longjmp. */
 #ifndef RPYYARV_BOOT_SHIM_H
 #define RPYYARV_BOOT_SHIM_H
 
@@ -8,12 +7,10 @@
 extern "C" {
 #endif
 
-/* Compiled ISeq unexecuted; ruby_init_stack needs a machine-stack address. */
 void *rpyyarv_boot(int argc, char **argv, int *status_out);
 
 int rpyyarv_cleanup(int status);
 
-/* Serialize foreign Ractor entries without waiting under CRuby's VM lock. */
 void rpyyarv_set_thread_callbacks(void (*enter)(void), void (*leave)(void),
                                   void (*acquire)(void),
                                   void (*release)(void));
@@ -22,13 +19,10 @@ int rpyyarv_ractor_callback_p(void);
 int rpyyarv_native_ractors_p(void);
 void rpyyarv_native_ractors_poll(uintptr_t waited);
 
-/* ruby_run_node on the boot node: runs under CRuby, cleans up, exit status. */
 int rpyyarv_run_node(void *n);
 
-/* Zero-arg method call guarded by rb_protect. *state is non-zero on raise. */
 uintptr_t rpyyarv_call0(uintptr_t recv, const char *mid, int *state);
 
-/* $~ or one of its captures from the active CRuby frame. */
 uintptr_t rpyyarv_getspecial(int type, int *state);
 
 uintptr_t rpyyarv_str_char_at(uintptr_t str, uintptr_t idx);
@@ -36,14 +30,12 @@ uintptr_t rpyyarv_str_char_at(uintptr_t str, uintptr_t idx);
 uintptr_t rpyyarv_toregexp(int opt, int n, const uintptr_t *parts,
                            int *state);
 
-/* Largest argc rpyyarv_funcallv* copies onto the machine stack. */
 #define RPYYARV_MAX_ARGC 256
 
 #define RPYYARV_CALL_PUBLIC   1
-#define RPYYARV_CALL_KW       2  /* the last argument, a Hash, is keywords */
-#define RPYYARV_CALL_BLOCKING 4  /* the RPython GIL is released around it */
+#define RPYYARV_CALL_KW       2
+#define RPYYARV_CALL_BLOCKING 4
 
-/* rb_funcallv under rb_protect; argv is copied to the machine stack first. */
 uintptr_t rpyyarv_funcallv_id(uintptr_t recv, uintptr_t mid, int argc,
                               const uintptr_t *argv, int flags, int *state);
 uintptr_t rpyyarv_funcall3_id(uintptr_t recv, uintptr_t mid, int argc,
@@ -60,14 +52,11 @@ uintptr_t rpyyarv_call_entryv(uintptr_t recv, uintptr_t mid, uintptr_t klass,
                               uintptr_t cme, int argc, const uintptr_t *argv,
                               int flags, int *state);
 
-/* The toplevel `main`, pinned on first use. */
 uintptr_t rpyyarv_top_self(void);
 
-/* The immediate tags this libruby uses, checked against compiled-in ones. */
 void rpyyarv_special_consts(uintptr_t *qfalse, uintptr_t *qnil,
                             uintptr_t *qtrue, uintptr_t *fixnum_flag);
 
-/* rb_iseq_t is incomplete here, so the ISeq crosses the FFI as void *. */
 uintptr_t rpyyarv_iseqw_new(void *iseq);
 void *rpyyarv_iseqw_ptr(uintptr_t iseqw);
 uintptr_t rpyyarv_iseqw_children(uintptr_t iseqw);
@@ -80,22 +69,17 @@ const char *rpyyarv_inspect_cstr(uintptr_t obj);
 
 void rpyyarv_patch_method_equality(void);
 
-/* Escaped VALUEs are invisible to the stack scan; a TypedData dmark marks. */
 void rpyyarv_gc_set_mark_hook(void (*fn)(void));
 
-/* rb_gc_mark on a VALUE; only meaningful while the mark hook is running. */
 void rpyyarv_gc_mark_value(uintptr_t v);
 
-/* rb_gc_mark_maybe on a word that may not be a VALUE; jitframes use it. */
 void rpyyarv_gc_mark_maybe(uintptr_t v);
 
-/* A singleton class held weakly; fn(n) reports the ones a GC found dead. */
 int rpyyarv_weak_class_p(uintptr_t v);
 void rpyyarv_weak_class_add(uintptr_t v);
 void rpyyarv_set_classes_gone_hook(void (*fn)(long), long *nocollect_count);
 uintptr_t rpyyarv_gone_class(long i);
 
-/* Pin every member of a to_a tree until the loader releases it. */
 void rpyyarv_pin_load_tree(uintptr_t v);
 void rpyyarv_unpin_load_trees(void);
 
@@ -123,27 +107,19 @@ uintptr_t rpyyarv_str_byteslice2(uintptr_t str, uintptr_t begv, uintptr_t lenv);
 uintptr_t rpyyarv_unpack1_double(uintptr_t str, uintptr_t fmt, uintptr_t offv);
 uintptr_t rpyyarv_pack_double_into(uintptr_t ary, uintptr_t fmt, uintptr_t buf);
 
-/* Kernel#format: rb_str_format(argc, argv, fmt) under rb_protect. */
 uintptr_t rpyyarv_sprintf(int argc, const uintptr_t *argv, uintptr_t fmt,
                           int *state);
-/* CGI.escapeHTML for a String; Qundef for anything else. */
 uintptr_t rpyyarv_cgi_escape_html(uintptr_t str);
-/* String#match? unprotected, only if the search cannot raise (boot_shim.c). */
 uintptr_t rpyyarv_str_match_p_fast(uintptr_t str, uintptr_t re);
 
-/* RUBY_FATAL_FIBER_KILLED, the errinfo a killed fiber unwinds with. */
 uintptr_t rpyyarv_fiber_killed_value(void);
 
-/* 0 unless v is the fiber kill, which never returns: a fatal unwind. */
 int rpyyarv_rethrow_if_fiber_kill(uintptr_t v);
 
-/* One fiber switch: park returns the copy-into buffer, unpark copy-from. */
 typedef void *(*rpyyarv_fiber_save_fn)(long key);
-/* unpark/born get the arriving stack's bounds for the stack-depth window. */
 typedef void *(*rpyyarv_fiber_arrive_fn)(long key, long stack_base, long stack_size);
 typedef void (*rpyyarv_fiber_born_fn)(long key, long stack_base, long stack_size);
 typedef void (*rpyyarv_fiber_key_fn)(long key);
-/* base_slot/top_slot: addresses of RPython's shadowstack base and top. */
 void rpyyarv_set_fiber_hooks(rpyyarv_fiber_save_fn park,
                              rpyyarv_fiber_arrive_fn unpark,
                              rpyyarv_fiber_born_fn born,
@@ -151,14 +127,11 @@ void rpyyarv_set_fiber_hooks(rpyyarv_fiber_save_fn park,
                              rpyyarv_fiber_key_fn mark,
                              void **base_slot, void **top_slot);
 
-/* From the handle owner's dmark: block frames live as long as the Proc. */
 typedef void (*rpyyarv_handle_mark_fn)(long handle);
 void rpyyarv_set_handle_mark_callback(rpyyarv_handle_mark_fn fn);
 
-/* From rb_clear_constant_cache_for_id; the ID says which name changed. */
 void rpyyarv_set_const_hook(void (*fn)(uintptr_t id));
 
-/* From rb_clear_method_cache: CRuby's funnel for def/undef/alias/include. */
 void rpyyarv_set_method_hook(void (*fn)(uintptr_t, uintptr_t));
 void rpyyarv_set_cvar_hook(void (*fn)(void));
 void rpyyarv_set_alloc_hook(void (*fn)(void));
@@ -173,35 +146,25 @@ uintptr_t rpyyarv_call_super_lent(uintptr_t recv, uintptr_t mid,
 
 void rpyyarv_gc_start(void);
 
-/* Both copy their input onto the machine stack first, as funcallv does. */
 uintptr_t rpyyarv_ary_new(int n, const uintptr_t *elems);
 uintptr_t rpyyarv_str_concat(int n, const uintptr_t *parts, int *state);
 
-/* Fetched once at boot; slot order is value.py's C_* constants. */
 #define RPYYARV_NCLASS 14
 void rpyyarv_core_classes(uintptr_t *out);
 
-/* The module `super` from owner's id reaches next along klass's chain. */
 uintptr_t rpyyarv_super_owner(uintptr_t klass, uintptr_t owner, uintptr_t id);
 
-/* Module#<=: 1 klass is target or below, 0 not, -1 not a module. */
 int rpyyarv_class_le(uintptr_t klass, uintptr_t target);
 
-/* respond_to? for every instance of klass: 1 yes, 0 no, -1 receiver only. */
 int rpyyarv_responds(uintptr_t klass, uintptr_t sym);
 
-/* The self of the frame running now; a yield can spot instance_eval's swap. */
 uintptr_t rpyyarv_current_receiver(void);
 
-/* dirname(realpath(path)), what __dir__ answers; Qundef without a realpath. */
 uintptr_t rpyyarv_dir_of(uintptr_t path);
 
-/* String#<< of two Strings of one encoding; else Qundef (rb_str_concat). */
 uintptr_t rpyyarv_str_append(uintptr_t str, uintptr_t other);
 
-/* That method as an UnboundMethod, or Qnil; callers cache it. */
 uintptr_t rpyyarv_super_method(uintptr_t klass, uintptr_t owner, uintptr_t id);
-/* rpyyarv_call_super through a method rpyyarv_super_method returned. */
 uintptr_t rpyyarv_call_super_method(uintptr_t m, uintptr_t recv, int argc,
                                     const uintptr_t *argv, int kw,
                                     uintptr_t proc, int *state);
@@ -209,40 +172,31 @@ uintptr_t rpyyarv_call_super_method(uintptr_t m, uintptr_t recv, int argc,
 void rpyyarv_float_layout(int *out);
 
 uintptr_t rpyyarv_obj_alloc(uintptr_t klass, int *state);
-/* shape_iv_index: 1 found, 0 absent, -1 no fast path, allocating nothing. */
-/* Write barrier alone for a raw-word ivar store; wb_direct vouches for it. */
 int rpyyarv_wb_direct(void);
 
 #define RPYYARV_LAYOUT_N 12
 int rpyyarv_shape_iv_index(unsigned int shape_id, uintptr_t id, int *index);
 void rpyyarv_object_layout(long *out);
 
-/* 1 when a raw store to *index plus a raw write of `after` can add `id`. */
 int rpyyarv_shape_add_ivar_fits(unsigned int before, unsigned int after,
                                 uintptr_t id, int *index);
 
-/* Likewise RArray, for the opt_aref/opt_aset/opt_length fast paths. */
 #define RPYYARV_ARRAY_LAYOUT_N 10
 void rpyyarv_array_layout(int *out);
 void rpyyarv_struct_layout(int *out);
 
 uintptr_t rpyyarv_ary_new_filled(long len, uintptr_t val, int *state);
 uintptr_t rpyyarv_ary_new_filled_fast(long len, uintptr_t val);
-/* Copies elems onto the machine stack first, as funcallv does. */
 void rpyyarv_ary_cat(uintptr_t ary, int n, const uintptr_t *elems, int *state);
-/* An integer handle, not a pointer: RPython's GC moves objects. */
-/* bowner/bmid: the bmethod identity when the proc runs as one, else Qnil/0. */
 typedef uintptr_t (*rpyyarv_block_fn)(long handle, int argc,
                                       uintptr_t *argv, uintptr_t sub_self,
                                       uintptr_t bowner, uintptr_t bmid,
                                       int kw);
 void rpyyarv_set_block_callback(rpyyarv_block_fn fn);
-/* kw != 0 means the last argument is a Hash the callee takes as keywords. */
 uintptr_t rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
                                   const uintptr_t *argv, long handle,
                                   void *native_iseq, void *native_cref, int kw,
                                   uintptr_t klass, uintptr_t cme, int *state);
-/* Same, for a block that is already a CRuby Proc: it goes through as itself. */
 uintptr_t rpyyarv_call_with_proc(uintptr_t recv, uintptr_t mid, int argc,
                                  const uintptr_t *argv, uintptr_t proc, int kw,
                                  int *state);
@@ -255,18 +209,15 @@ uintptr_t rpyyarv_scoped_call(uintptr_t self, uintptr_t recv, uintptr_t mid,
                               const uintptr_t *argv, uintptr_t proc,
                               int flags, int *state);
 
-/* Early exit raises RPyYARV::Unwind for EC_JUMP_TAG (vm_insnhelper.c:1929). */
 void rpyyarv_set_block_unwind(void);
 void rpyyarv_set_block_jumptag(void);
-/* An exception instead: raised so CRuby's own rescue/ensure frames run. */
 void rpyyarv_set_block_raise(uintptr_t exc);
 
-/* No RPython exception may cross into libruby; failures use *status. */
 #define RPYYARV_TRAMP_OK          0
-#define RPYYARV_TRAMP_RAISE       1   /* *errval is the exception to re-raise */
-#define RPYYARV_TRAMP_UNSUPPORTED 2   /* *errval is the message String */
-#define RPYYARV_TRAMP_UNWIND      3   /* an unwind parked on the RPython side */
-#define RPYYARV_TRAMP_JUMPTAG     4   /* a tag caught in a yield, to re-issue */
+#define RPYYARV_TRAMP_RAISE       1
+#define RPYYARV_TRAMP_UNSUPPORTED 2
+#define RPYYARV_TRAMP_UNWIND      3
+#define RPYYARV_TRAMP_JUMPTAG     4
 
 typedef uintptr_t (*rpyyarv_tramp_fn)(uintptr_t self, uintptr_t mid,
                                       uintptr_t owner, uintptr_t defkey,
@@ -278,21 +229,16 @@ uintptr_t rpyyarv_define_method(uintptr_t klass, uintptr_t mid, int visibility,
                                 void *native_iseq, void *native_cref,
                                 int *state);
 
-/* The handle must outlive the Proc, so the handle table never releases it. */
 uintptr_t rpyyarv_proc_new(long handle, int *state);
 
-/* One handle whose GC owner died, or -1 when none are pending. */
 long rpyyarv_pop_dead_handle(void);
-/* How many handles rpyyarv_pop_dead_handle has not drained yet. */
 long rpyyarv_dead_handle_count(void);
 uintptr_t rpyyarv_block_sentinel(void);
 long rpyyarv_proc_handle(uintptr_t v);
 uintptr_t rpyyarv_hash_pairs(uintptr_t hash, int *state);
 uintptr_t rpyyarv_str_start_with(uintptr_t str, uintptr_t prefix);
-/* rb_ec_get_errinfo (eval.c) falls back to ec->errinfo; `$!` must go there. */
 uintptr_t rpyyarv_swap_errinfo(uintptr_t v);
 
-/* make_localjump_error (vm.c:2175); reason is a ruby_tag_type. */
 uintptr_t rpyyarv_local_jump_error(const char *mesg, uintptr_t value,
                                    int reason, int *state);
 
@@ -300,23 +246,17 @@ int rpyyarv_obj_is_kind_of(uintptr_t obj, uintptr_t klass, int *state);
 
 uintptr_t rpyyarv_splat_array(uintptr_t ary, int flag, int *state);
 
-/* vm_concat_array (to == 0) and vm_concat_to_array (to != 0). */
 uintptr_t rpyyarv_concat_array(uintptr_t ary1, uintptr_t ary2, int to,
                                int *state);
 
-/* Pin a VALUE for the process lifetime; used for the classes RPyYARV made. */
 void rpyyarv_gc_register_mark_object(uintptr_t v);
 
-/* ArgumentError as rb_arity_error_new words it; max < 0 is unlimited. */
 uintptr_t rpyyarv_arity_error(int given, int min, int max, int *state);
 
-/* kind is "missing" or "unknown"; keys is an Array of Symbols. */
 uintptr_t rpyyarv_keyword_error(const char *kind, uintptr_t keys, int *state);
 
-/* One bit per (class, basic operator) pair redefined; count rides above. */
 uintptr_t rpyyarv_bop_mask(int *count);
 
-/* One field of a direct Range instance, or Qundef for anything else. */
 #define RPYYARV_RANGE_BEG  0
 #define RPYYARV_RANGE_END  1
 #define RPYYARV_RANGE_EXCL 2
@@ -325,10 +265,9 @@ int rpyyarv_struct_member_index(uintptr_t klass, uintptr_t id);
 long rpyyarv_struct_arity(uintptr_t klass);
 uintptr_t rpyyarv_yield_values(int argc, const uintptr_t *argv, int kw,
                                int *state);
-/* As load.c's search_required, public API only; *path_out on REQ_RB. */
-#define RPYYARV_REQ_LOADED   0  /* $LOADED_FEATURES already has it */
-#define RPYYARV_REQ_RB       1  /* a .rb file RPyYARV may compile itself */
-#define RPYYARV_REQ_FOREIGN  2  /* .so/.bundle, or nowhere on $LOAD_PATH */
+#define RPYYARV_REQ_LOADED   0
+#define RPYYARV_REQ_RB       1
+#define RPYYARV_REQ_FOREIGN  2
 int rpyyarv_require_resolve(uintptr_t fname, uintptr_t *path_out, int *state);
 
 #include "boot_gen.h"
@@ -337,4 +276,4 @@ int rpyyarv_require_resolve(uintptr_t fname, uintptr_t *path_out, int *state);
 }
 #endif
 
-#endif /* RPYYARV_BOOT_SHIM_H */
+#endif

@@ -1,10 +1,6 @@
-"""VALUEs are signed machine words: FIX2LONG is an arithmetic right shift."""
-
 from rpyyarv.rlib import (LONG_BIT, bits2float, elidable, float2bits, intmask,
                   r_uint, header_word, raw_word, set_raw_word)
 
-# Header constants and struct offsets of the host CRuby, generated per
-# version (host/hostconsts.c); the boot checks re-read them from libruby.
 from rpyyarv.hostconsts import (
     Q_FALSE, Q_NIL, Q_TRUE, Q_UNDEF, FIXNUM_FLAG, IMMEDIATE_MASK,
     FLONUM_MASK, FLONUM_FLAG, SYMBOL_MASK, SYMBOL_FLAG,
@@ -22,15 +18,13 @@ from rpyyarv.hostconsts import (
     STRUCT_EMBED_LEN_SHIFT, STRUCT_EMBED_LEN_MASK, STRUCT_HEAP_LEN_WORD,
     STRUCT_HEAP_PTR_WORD, STRUCT_EMBED_WORD)
 
-# The flonum encoding of internal/numeric.h, which rotates rather than shifts.
-FLONUM_ZERO = -0x7ffffffffffffffe    # 0x8000000000000002, DBL2NUM(+0.0)
-FLONUM_RESERVED = 0x3000000000000000  # rotates onto FLONUM_ZERO: heap only
+FLONUM_ZERO = -0x7ffffffffffffffe
+FLONUM_RESERVED = 0x3000000000000000
 FLONUM_ROT = 3
 
 SHAPE_MASK = (1 << SHAPE_ID_BITS) - 1
-SHAPE_FLAG_MASK = SHAPE_MASK    # shape.h: the flags bits a shape id write keeps
+SHAPE_FLAG_MASK = SHAPE_MASK
 
-# Every header bit an ivar access decides on, so one guard covers all.
 IV_HEADER_MASK = -(1 << SHAPE_SHIFT) | IV_HEAP_MASK | T_MASK
 IV_SET_HEADER_MASK = IV_HEADER_MASK | FL_FREEZE
 
@@ -44,14 +38,12 @@ def struct_len(v):
 
 
 def struct_at(v, i):
-    """Caller has checked 0 <= i < struct_len(v)."""
     flags = header_word(v, FLAGS_WORD)
     if flags & STRUCT_EMBED_LEN_MASK:
         return raw_word(v, STRUCT_EMBED_WORD + i)
     return raw_word(raw_word(v, STRUCT_HEAP_PTR_WORD), i)
 
 
-# Slots of the table rpyyarv_core_classes fills, in its order.
 C_OBJECT = 0
 C_INTEGER = 1
 C_FLOAT = 2
@@ -65,7 +57,7 @@ C_HASH = 9
 C_CLASS = 10
 C_MODULE = 11
 C_BASIC_OBJECT = 12
-C_MATH = 13                     # Math, receiver of the sqrt fast path
+C_MATH = 13
 NCLASS = 14
 
 FIXNUM_MAX = (1 << (LONG_BIT - 2)) - 1
@@ -99,12 +91,10 @@ def newbool(flag):
 
 
 def is_immediate(v):
-    # 0 is both Qfalse and a cleared stack slot; neither needs marking.
     return v == 0 or (v & IMMEDIATE_MASK) != 0
 
 
 class _Classes(object):
-    # Not _immutable_fields_: the rtyper would fold in the pre-boot zeros.
     def __init__(self):
         self.tab = [0] * NCLASS
 
@@ -118,12 +108,10 @@ def install_classes(tab):
 
 @elidable
 def core_class(i):
-    """install_classes runs before any Ruby code, so this never changes."""
     return classes.tab[i]
 
 
 def heap_type(v):
-    """The caller has already excluded immediates."""
     return header_word(v, FLAGS_WORD) & T_MASK
 
 
@@ -143,7 +131,6 @@ def is_plain_hash(v):
 
 
 def class_of(v):
-    """The receiver's class VALUE, without an rb_* call."""
     if v != 0 and (v & IMMEDIATE_MASK) == 0:
         return header_word(v, KLASS_WORD)
     if (v & FIXNUM_FLAG) != 0:
@@ -158,7 +145,7 @@ def class_of(v):
         return core_class(C_NILCLASS)
     if v == Q_TRUE:
         return core_class(C_TRUECLASS)
-    return 0            # Qundef, or an immediate this build invented
+    return 0
 
 
 def is_flonum(v):
@@ -166,7 +153,6 @@ def is_flonum(v):
 
 
 def is_heap_float(v):
-    """A heap Float, as vm_opt_plus tests it (vm_insnhelper.c:6893)."""
     return (v != 0 and (v & IMMEDIATE_MASK) == 0
             and header_word(v, KLASS_WORD) == core_class(C_FLOAT))
 
@@ -176,23 +162,19 @@ def is_float(v):
 
 
 def float_val(v):
-    """The double in a checked Float VALUE (internal/numeric.h:249)."""
     if not is_flonum(v):
         return bits2float(raw_word(v, FLOAT_VALUE_WORD))
     if v == FLONUM_ZERO:
         return 0.0
     u = r_uint(v)
-    # The exponent's top bit comes back from bit 63.
     x = (r_uint(2) - (u >> (LONG_BIT - 1))) | (u & ~r_uint(FLONUM_MASK))
     return bits2float(intmask((x >> FLONUM_ROT)
                               | (x << (LONG_BIT - FLONUM_ROT))))
 
 
 def dbl2flonum(v):
-    """The flonum for a double, else Q_UNDEF (internal/numeric.h:294)."""
     w = float2bits(v)
     u = r_uint(w)
-    # Bits 62..60 must be 3 or 4; `exp3 == k` would pin one octave.
     exp3 = intmask(u >> (LONG_BIT - 4)) & 0x7
     if ((exp3 + 1) >> 1) == 2 and w != FLONUM_RESERVED:
         return intmask((((u << FLONUM_ROT)
@@ -204,7 +186,6 @@ def dbl2flonum(v):
 
 
 def is_plain_array(v):
-    """A direct Array instance: a subclass may have redefined #[]."""
     return (v != 0 and (v & IMMEDIATE_MASK) == 0
             and header_word(v, KLASS_WORD) == core_class(C_ARRAY))
 
@@ -260,7 +241,6 @@ def str_ptr(v):
 
 
 def is_plain_string(v):
-    """A direct String instance: a subclass may have redefined #==."""
     return (v != 0 and (v & IMMEDIATE_MASK) == 0
             and header_word(v, KLASS_WORD) == core_class(C_STRING))
 
@@ -273,7 +253,6 @@ def ary_len(v):
 
 
 def ary_at(v, i):
-    """Caller has checked 0 <= i < ary_len(v)."""
     flags = header_word(v, FLAGS_WORD)
     if flags & ARY_EMBED_FLAG:
         return raw_word(v, ARY_EMBED_WORD + i)
@@ -281,13 +260,11 @@ def ary_at(v, i):
 
 
 def ary_writable(v):
-    """What ARY_SET asserts (array.c:177), plus the shared root a view reads."""
     flags = header_word(v, FLAGS_WORD)
     return (flags & (FL_FREEZE | ARY_SHARED_FLAG | ARY_SHARED_ROOT_FLAG)) == 0
 
 
 def ary_set(v, i, val):
-    """Caller checked ary_writable and bounds; the barrier is the caller's."""
     flags = header_word(v, FLAGS_WORD)
     if flags & ARY_EMBED_FLAG:
         set_raw_word(v, ARY_EMBED_WORD + i, val)
@@ -296,7 +273,6 @@ def ary_set(v, i, val):
 
 
 def ary_try_append(v, val):
-    """Initialise and publish one slot. The caller owns the write barrier."""
     flags = header_word(v, FLAGS_WORD)
     if flags & (FL_FREEZE | ARY_SHARED_FLAG | ARY_SHARED_ROOT_FLAG):
         return False
@@ -311,7 +287,6 @@ def ary_try_append(v, val):
 
 
 def repr_of(v):
-    """A description that costs no rb_* call, for the debug channels."""
     if is_fixnum(v):
         return str(fix2int(v))
     if v == Q_NIL:

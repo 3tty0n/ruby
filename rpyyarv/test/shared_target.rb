@@ -11,7 +11,6 @@ class Other < SharedBase
   end
 end
 
-# Reuse both call sites before and after the targets diverge.
 def check_targets(objects, deltas)
   i = 0
   while i < 4000

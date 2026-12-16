@@ -29,7 +29,6 @@ a = A2.new; b = B2.new
 a.shared = 1; b.shared = 2
 p [a.shared, b.shared]
 
-# A redefinition on the including class wins over the module's.
 class A2
   def shared = "own"
 end

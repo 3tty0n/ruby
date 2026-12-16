@@ -1,5 +1,3 @@
-# Singleton classes die while hot loops fold their methods; the GCs that
-# find them dead start inside allocations compiled as unable to collect.
 class Box
   def initialize(v); @v = v; end
   attr_reader :v

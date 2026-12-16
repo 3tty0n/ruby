@@ -1,4 +1,3 @@
-# The file that creates a worker must retain the host's lexical environment.
 class Worker
   OFFSET = 2
 

@@ -1,7 +1,3 @@
-# Polymorphic send: 4 classes round-robin; probes bridge growth.
-
-# One call site (o.val) sees 4 receiver class(es) in round-robin order.
-
 class C0
   def initialize(v)
     @v = v

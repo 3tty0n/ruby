@@ -73,7 +73,6 @@ p Derived.new.base_c
 p Derived.new.from_ancestor
 p Derived::BASE_C
 
-# A constant read before it exists raises, and succeeds once defined.
 class Late
   def read
     LATER
@@ -94,7 +93,6 @@ end
 p Late.new.read
 p Late.new.read
 
-# Nested class method called from outside, and a block inside a method.
 class Outer
   W = 10
 
@@ -109,7 +107,6 @@ end
 
 p Outer::Inner.new.sum
 
-# Reopening picks the same lexical scope back up.
 class A
   class B
     def again
@@ -120,7 +117,6 @@ end
 
 p A::B.new.again
 
-# Same-name constant at toplevel and inside; the inner one wins.
 DUP_C = 'outer-dup'
 
 class Holder

@@ -1,5 +1,3 @@
-# ---- immediate and heap values through the same writer ----
-
 class Box
   attr_accessor :a, :b
 
@@ -43,8 +41,6 @@ puts bx.a
 bx.b = 'via writer'
 puts bx.b
 
-# ---- a frozen receiver still raises ----
-
 fr = Box.new
 i = 0
 while i < 200
@@ -67,8 +63,6 @@ rescue FrozenError => e
 end
 puts fr.a
 puts fr.b.inspect
-
-# ---- a new ivar after the fast path is warm forces a shape transition ----
 
 class Grow
   def initialize
@@ -110,7 +104,6 @@ while i < 200
 end
 puts g.dump.inspect
 
-# Many instances, each transitioning at a different point.
 objs = []
 i = 0
 while i < 50
@@ -124,8 +117,6 @@ end
 sum = 0
 objs.each { |o| sum += o.dump.compact.size }
 puts sum
-
-# ---- generational barrier: an old object written with a young value ----
 
 class Node
   attr_accessor :child, :n
@@ -157,7 +148,6 @@ puts kept.map { |k| k.n }.inspect
 puts old.child.n
 puts old.n
 
-# A long-lived object repeatedly given young strings, with majors in between.
 holder = Node.new
 GC.start
 seen = []
@@ -174,8 +164,6 @@ puts seen.first
 puts seen.last
 puts holder.child
 
-# ---- a too-complex object falls back ----
-
 class Complex1
   def initialize(order)
     order.each { |k| instance_variable_set("@iv#{k}", k) }
@@ -190,8 +178,6 @@ class Complex1
   end
 end
 
-# Enough distinct transition orders on one class to blow the shape variation
-# limit, which is what pushes an object's ivars into a hash table.
 cs = []
 i = 0
 while i < 24
@@ -208,8 +194,6 @@ while i < 100
 end
 puts last.get(0)
 puts cs.first.get(0)
-
-# ---- a constructor run often enough for the transitions to be warm ----
 
 class Point4
   attr_reader :x, :y, :z, :w
@@ -240,7 +224,6 @@ puts tags.keys.sort.inspect
 last = Point4.new(7)
 puts [last.x, last.y, last.z, last.w].inspect
 
-# Same ivar names, a second class: the shape edges already exist.
 class Point4b
   def initialize(i)
     @x = i
@@ -260,7 +243,6 @@ while i < 3000
 end
 puts acc
 
-# Two orders on one class, so the shape tree branches under the same parent.
 class Either
   def initialize(flip)
     if flip
@@ -287,7 +269,6 @@ while i < 2000
 end
 puts sums.inspect
 
-# An extra ivar appears only after the two-ivar transition is warm.
 class Late
   def initialize(i)
     @a = i
@@ -309,7 +290,6 @@ while i < 3000
 end
 puts lates.map { |o| o.dump }.inspect
 
-# A frozen instance of a class whose transitions are warm.
 frozen = Point4.new(1)
 frozen.freeze
 begin
@@ -320,9 +300,6 @@ rescue FrozenError
 end
 puts frozen.x
 
-# ---- ivars on things that are not plain objects ----
-
-# A typed T_DATA keeps its ivars in a separate imemo/fields object.
 class Random
   def initialize
     @seed = 74_755
@@ -370,7 +347,6 @@ rescue FrozenError
 end
 puts fr.dump.inspect
 
-# Enough ivars on one T_DATA to reach the hash-table fallback.
 big = Random.new
 i = 0
 while i < 90

@@ -1,5 +1,3 @@
-"""RPython objects CRuby's stack scan misses, for the shim's mark hook."""
-
 from rpython.rlib import jit
 
 from rpyyarv import boot
@@ -14,19 +12,17 @@ from rpyyarv.settle import make_settle_returning
 
 class Registry(object):
     def __init__(self):
-        self.top = jit.vref_None    # vref of the innermost live Frame
-        self.literals = []      # non-immediate roots from immutable pools
-        self.consts = []        # mutable once caches
-        self.pinned = []        # VALUEs built during load, before their pool
-        self.classes = []       # classes RPyYARV defined, keys of the registry
-        # The same as a set, with the singleton classes the shim holds weakly.
+        self.top = jit.vref_None
+        self.literals = []
+        self.consts = []
+        self.pinned = []
+        self.classes = []
         self.class_seen = {}
-        self.held = []          # exception VALUEs parked outside any frame
-        self.forever = []       # VALUEs rooted for the life of the process
-        self.blocks = None      # interp's handle table, once it exists
-        self.fibers = None      # fibers' registry, once it exists
-        self.const_cache = None # dispatch.consts, whose entries hold VALUEs
-        # ponytail: leaks redefined blocks, bounded by define_method count.
+        self.held = []
+        self.forever = []
+        self.blocks = None
+        self.fibers = None
+        self.const_cache = None
         self.bmethods = []
 
 
@@ -34,17 +30,14 @@ state = Registry()
 
 
 def register_blocks(blocks):
-    """Handle-reachable blocks: nothing else keeps their locals marked."""
     state.blocks = blocks
 
 
 def register_fibers(registry):
-    """fibers.registry, for R1 stats: gcroots must not import fibers."""
     state.fibers = registry
 
 
 def register_bmethod(w_block):
-    """A define_method body, kept alive for the life of the process."""
     capture(w_block)
     state.bmethods.append(w_block)
 
@@ -59,7 +52,6 @@ def capture(w_block):
 
 
 def register_class(v):
-    """Deduplicated; a singleton class of a plain object is held weakly."""
     if value.is_immediate(v) or v in state.class_seen:
         return
     state.class_seen[v] = None
@@ -75,12 +67,10 @@ def forget_class(v):
 
 
 def seen_class(v):
-    """True once a cache fill or a def has named this class."""
     return v in state.class_seen
 
 
 def register_literals(consts):
-    # Pool slots never change. Flatten only the references CRuby must pin.
     for v in consts:
         if not value.is_immediate(v):
             state.literals.append(v)
@@ -92,12 +82,10 @@ def register_cache(consts):
 
 
 def consts_mark():
-    """Where a file's pools start, so a delegated file can drop its own."""
     return len(state.consts), len(state.literals)
 
 
 def consts_rollback(mark):
-    """A delegated file leaves no live ISeq: its pools are dead weight."""
     n, roots = mark
     while len(state.literals) > roots:
         state.literals.pop()
@@ -116,17 +104,14 @@ def release_load_temporaries():
 
 
 def hold(v):
-    """Keep a VALUE reachable while no frame covers it."""
     state.held.append(v)
 
 
 def pin_forever(v):
-    """A root with no scope; held is a stack that release() searches."""
     state.forever.append(v)
 
 
 def release(v):
-    # Loop-free top hit, so a trace pairs it with hold() inline.
     held = state.held
     if len(held) > 0 and held[-1] == v:
         held.pop()
@@ -135,7 +120,6 @@ def release(v):
 
 
 def _release_below(v):
-    # Backwards: hold/release nest, so the match is at or near the top.
     i = len(state.held) - 1
     while i >= 0:
         if state.held[i] == v:
@@ -145,7 +129,6 @@ def _release_below(v):
 
 
 def push(frame):
-    """PyPy's topframeref: a flush escapes one vref, the Frames stay virtual."""
     frame.f_backref = state.top
     ref = jit.virtual_ref(frame)
     state.top = ref
@@ -154,7 +137,6 @@ def push(frame):
 
 def pop(frame, ref):
     state.top = frame.f_backref
-    # A Proc's defining frame must not keep its callers alive.
     frame.f_backref = jit.vref_None
     jit.virtual_ref_finish(ref, frame)
     if frame.captured:
@@ -169,7 +151,6 @@ settle_returning = make_settle_returning(_captured)
 
 
 def frames():
-    """The live Frames, innermost first; forces any still-virtual one."""
     out = []
     f = state.top()
     while f is not None:
@@ -179,7 +160,6 @@ def frames():
 
 
 class _MarkTags(object):
-    """RPYYARV_MARK_TAG=1: name the root set a swept slot came from."""
 
     def __init__(self):
         self.on = False
@@ -189,7 +169,6 @@ tags = _MarkTags()
 
 
 def _mark(v, tag):
-    """A swept slot is reported and skipped, not handed to rb_gc_mark."""
     if tags.on and value.heap_type(v) == 0:
         debug.note('corpse in %s' % tag)
         return
@@ -220,7 +199,6 @@ def _mark_frame_now(f):
         _mark_array(s.values, 'frame-shared')
     if not value.is_immediate(f.self_val):
         _mark(f.self_val, 'frame-self')
-    # Its lexical classes: a weakly held singleton must outlive the frame.
     c = f.cref
     if c is None and f.entry is not None:
         c = f.entry.lexical
@@ -241,7 +219,6 @@ def _mark_frame_now(f):
 
 
 def _mark_block_procs(w_block):
-    """Frames are marked elsewhere; only the Proc it carries is left."""
     while w_block is not None:
         if not value.is_immediate(w_block.proc_value):
             _mark(w_block.proc_value, 'block-proc')
@@ -249,9 +226,7 @@ def _mark_block_procs(w_block):
 
 
 def _mark_block_deep(w_block):
-    """Undeduplicated: an incremental remark must see stores since pass 1."""
     while w_block is not None:
-        # An ISEQ block's memoised Proc too: a dup may be what keeps us alive.
         if not value.is_immediate(w_block.proc_value):
             _mark(w_block.proc_value, 'block-deep-proc')
         f = w_block.frame
@@ -263,7 +238,6 @@ def _mark_block_deep(w_block):
 
 @dont_look_inside
 def mark_handle(h):
-    """One handle's env, alive exactly as long as its owner Proc."""
     acquired = threading.enter_callback()
     try:
         _mark_handle(h)
@@ -294,12 +268,10 @@ def _mark_word(w):
     boot.gc_mark_maybe(w)
 
 
-# Import time: force_now walks jitframe words (virtualizable.py, 0003).
 gc_mark_state.mark_word = _mark_word
 
 
 class _MarkCost(object):
-    """Root-marking overhead; only the GC-time path ever writes it."""
 
     def __init__(self):
         self.walks = 0
@@ -323,8 +295,6 @@ def mark_roots():
 
 
 def _mark_roots():
-    # Reading a frame mid-trace is not an escape; else every GC aborts it.
-    # Restored, not cleared: a handle's dmark re-enters us from this walk.
     prev = gc_mark_state.marking
     gc_mark_state.generation += 1
     gc_mark_state.marking = True
@@ -335,7 +305,6 @@ def _mark_roots():
 
 
 def _mark_all():
-    # Not _mark_array: resizable list, which the annotator keeps apart.
     pinned = state.pinned
     k = 0
     while k < len(pinned):
@@ -362,7 +331,6 @@ def _mark_all():
         if not value.is_immediate(v):
             _mark(v, 'forever')
         k += 1
-    # $! of every running rescue: ec->errinfo no longer roots it.
     errs = errinfos.stack
     k = 0
     while k < len(errs):
@@ -385,8 +353,6 @@ def _mark_all():
     while i < len(bmethods):
         _mark_block_deep(bmethods[i])
         i += 1
-    # Cached constant values: the host marks them movable, so the walk
-    # pins them while a cache or a trace can still read the address.
     cache = state.const_cache
     if cache is not None:
         entries = cache.entries
@@ -396,13 +362,10 @@ def _mark_all():
             if e.live and not value.is_immediate(e.value):
                 _mark(e.value, 'const-cache')
             i += 1
-    # Not the handle table: mark_handle does it, so dead Procs can die.
-    # A compiled frame is not forced; mark_word walks its jitframe words.
     _mark_chain(state.top)
 
 
 def _mark_chain(ref):
-    # Marking, vref() rebuilds a virtual Frame as a copy (pypy-patches/0005).
     f = ref()
     while f is not None:
         _mark_frame(f)
@@ -410,7 +373,6 @@ def _mark_chain(ref):
 
 
 def mark_suspended(ref):
-    """A new generation: an incremental remark must see stores since pass 1."""
     prev = gc_mark_state.marking
     gc_mark_state.generation += 1
     gc_mark_state.marking = True
@@ -421,7 +383,6 @@ def mark_suspended(ref):
 
 
 def root_inventory():
-    """Sizes of every root set the mark hook walks, for the coverage report."""
     pools = 0
     i = 0
     while i < len(state.consts):
@@ -438,12 +399,10 @@ def root_inventory():
                len(state.class_seen) - len(state.classes)))
 
 
-# What they read is what a GC-starting call reads (pypy-patches/0006).
 jit.register_gc_mark_hook(mark_roots)
 jit.register_gc_mark_hook(mark_handle)
 
 
 def install():
-    # A plain function, so rffi adds the enter-RPython-from-C prologue.
     boot.set_mark_hook(mark_roots)
     boot.set_handle_mark(mark_handle)

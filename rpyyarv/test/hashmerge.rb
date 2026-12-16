@@ -1,4 +1,3 @@
-# Hash#merge! converts a non-Hash argument with to_hash, like rb_to_hash_type.
 class Convertible
   def to_hash
     { a: 1 }

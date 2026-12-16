@@ -1,5 +1,3 @@
-# One ivar site sees missing, embedded, and out-of-line slots. A stored nil
-# must not be confused with a missing slot when querying the same shape.
 class StorageProbe
   attr_accessor :payload
 

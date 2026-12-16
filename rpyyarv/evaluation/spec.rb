@@ -1,16 +1,6 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Run ruby/spec one file per process under each engine and tally examples.
-# A file is the unit because a crash or hang under rpyyarv must not take
-# the rest of the suite with it, and because rpyyarv delegates whole files
-# to CRuby when an iseq is unsupported; RPYYARV_DEBUG=load reports that.
-#
-#   ruby evaluation/spec.rb --suite language --suite core [--engine NAME=PATH]
-#
-# Writes <results>/spec.csv (one row per file and engine) and spec-summary.csv
-# (one row per suite directory and engine).
-
 require "fileutils"
 require "json"
 require "open3"
@@ -61,13 +51,8 @@ module SpecEval
   end
 
   def run_file(engine_path, file, timeout)
-    # No mspec --timeout: its TimeoutAction needs a Thread, which rpyyarv
-    # refuses; the whole process is killed from outside instead.
     cmd = [File.join(BUILD, "ruby"), MSPEC, "run", "-t", engine_path,
            "-f", "yaml"]
-    # The C-API specs compile an extension with mkmf against the uninstalled
-    # build; CRuby's own fake rbconfig points mkmf at it. rpyyarv boots with
-    # --disable-gems, so rbconfig must be loaded before the fake's hooks.
     if file.include?("/optional/capi/")
       fake = Dir.glob(File.join(BUILD, "*-fake.rb")).first
       cmd += ["-T", "-rrbconfig", "-T", "-r#{fake}"] if fake
@@ -100,8 +85,6 @@ module SpecEval
     %w[examples expectations failures errors tagged].each do |k|
       row[k.to_sym] = Regexp.last_match(1).to_i if out =~ /^#{k}: (\d+)/
     end
-    # RPYYARV_DEBUG=load prints one line per file the require path finished:
-    # "done" ran on rpyyarv, "cruby" was handed to the host as a whole.
     loads = err.scan(/^\[rpyyarv\] load #\d+ (done|cruby) (\S+)/)
     unless loads.empty?
       row[:files_native] = loads.count { |k, _| k == "done" }
@@ -139,7 +122,6 @@ module SpecEval
       o.on("--jobs N", Integer) { |j| opts[:jobs] = j }
       o.on("--out DIR") { |d| opts[:out] = d }
       o.on("--filter RE") { |re| opts[:filter] = Regexp.new(re) }
-      # A GC stress, for mspec and the engine under test alike.
       o.on("--env K=V") { |kv| (@extra_env ||= {}).store(*kv.split("=", 2)) }
     end.parse!(argv)
     opts[:suites] = %w[language core] if opts[:suites].empty?
@@ -202,9 +184,6 @@ module SpecEval
     warn "wrote #{out}"
   end
 
-  # One row per (suite directory, engine): files by outcome and example tallies.
-  # A file that crashed or hung contributes its CRuby example count to the
-  # "lost" column so the pass rate is over the same denominator for every engine.
   def summarise(rows, path)
     by_dir = Hash.new { |h, k| h[k] = [] }
     rows.each do |r|

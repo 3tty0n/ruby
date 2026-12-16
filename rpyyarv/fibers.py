@@ -1,5 +1,3 @@
-"""Every process-global stack is saved and restored at each switch."""
-
 from rpython.rlib import jit
 from rpython.rlib import rgc
 from rpython.rlib import rstack
@@ -21,7 +19,6 @@ SIZEADDR = llmemory.sizeof(llmemory.Address)
 
 
 class _Anchors(object):
-    """Stack-depth window; left on the main stack, a fiber reads as full."""
 
     def __init__(self):
         self.end_adr = 0
@@ -34,7 +31,6 @@ anchors = _Anchors()
 
 
 def _anchor_stack(base, size):
-    """Point the depth window at the running stack; base 0 is the root."""
     if anchors.end_adr == 0:
         return
     if base == 0:
@@ -46,15 +42,12 @@ def _anchor_stack(base, size):
 
 
 class FiberState(object):
-    """ss.s_sscopy holds the shadowstack copy while the fiber is suspended."""
 
     def __init__(self):
         self.ss = alloc_stacklet()
-        self.cap = 0                # bytes s_sscopy can hold, minus the header
+        self.cap = 0
         self.dead = False
-        self.top = jit.vref_None    # gcroots' innermost frame
-        # Past SHIM_DEPTH every shim cell is freshly malloced.
-        # ponytail: raw_malloc per boundary call; give FiberState a pool if hot.
+        self.top = jit.vref_None
         self.status_depth = boot.SHIM_DEPTH
         self.argv_depth = boot.SHIM_DEPTH
         self.foreign_depth = 0
@@ -64,7 +57,7 @@ class FiberState(object):
 
 class _Registry(object):
     def __init__(self):
-        self.states = {}        # rb_fiber_t* -> FiberState
+        self.states = {}
         self.dead = 0
 
 
@@ -72,7 +65,6 @@ registry = _Registry()
 
 
 def _reap():
-    """Entries fiber_free could only flag, running in CRuby's sweep."""
     if registry.dead == 0:
         return
     registry.dead = 0
@@ -86,7 +78,6 @@ def _state_for(key):
         st = registry.states[key]
         if not st.dead:
             return st
-        # CRuby reused the address for a new fiber; drop the old entry.
         _reap()
     st = FiberState()
     registry.states[key] = st
@@ -108,7 +99,6 @@ def _restore(st):
     boot.set_foreign_depth(st.foreign_depth)
     requires.files.stack = st.files
     rubycall.relative.path = st.relative
-    # The stack-depth check is one process-wide flag; it follows the fiber.
     if st.foreign_depth > 0:
         unchecked_stack_start()
     else:
@@ -116,12 +106,10 @@ def _restore(st):
 
 
 def park(key):
-    """Nothing may allocate once the buffer is attached: its length reads 0."""
     st = _state_for(key)
     _save(st)
     top = llop.gc_adr_of_root_stack_top(llmemory.Address).address[0]
     base = llop.gc_adr_of_root_stack_base(llmemory.Address).address[0]
-    # Measured with this frame on the stack, so never too small.
     length = top - base
     buf = st.ss.s_sscopy
     if length > st.cap or not buf:
@@ -141,7 +129,6 @@ def park(key):
 
 
 def unpark(key, stack_base, stack_size):
-    """The buffer the shim copies back; it stays attached for the next park."""
     _anchor_stack(stack_base, stack_size)
     if key not in registry.states:
         return lltype.nullptr(rffi.VOIDP.TO)
@@ -152,7 +139,6 @@ def unpark(key, stack_base, stack_size):
 
 
 def born(key, stack_base, stack_size):
-    """First instruction: the shadowstack is empty and no globals are ours."""
     _anchor_stack(stack_base, stack_size)
     _reap()
     st = _state_for(key)
@@ -167,7 +153,6 @@ def born(key, stack_base, stack_size):
 
 
 def died(key):
-    """Called during CRuby's sweep: only flag, the next born reclaims."""
     if key not in registry.states:
         return
     st = registry.states[key]
@@ -180,7 +165,6 @@ def died(key):
 
 @dont_look_inside
 def mark(key):
-    """From the Fiber's mark function: its frames live exactly as long."""
     acquired = threading.enter_callback()
     try:
         st = registry.states.get(key, None)
@@ -197,7 +181,6 @@ jit.register_gc_mark_hook(died)
 def install():
     gcroots.register_fibers(registry)
     rgc.register_custom_trace_hook(STACKLET, lambda_customtrace)
-    # Capture the window as-is; writing length would undo the 4MB limit.
     anchors.end_adr = rstack._stack_get_end_adr()
     anchors.length_adr = rstack._stack_get_length_adr()
     if raw_word(anchors.end_adr, 0) == 0:
@@ -208,5 +191,4 @@ def install():
                           llop.gc_adr_of_root_stack_base(llmemory.Address))
     top_slot = rffi.cast(rffi.VOIDP,
                          llop.gc_adr_of_root_stack_top(llmemory.Address))
-    # Plain functions, so rffi builds the enter-RPython-from-C wrappers.
     boot.set_fiber_hooks(park, unpark, born, died, mark, base_slot, top_slot)

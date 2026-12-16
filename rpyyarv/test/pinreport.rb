@@ -1,4 +1,3 @@
-# pinstat.rb dump -> {live, pinned, by_type: {type => [live, pinned]}}
 require 'json'
 tab = Hash.new { |h, k| h[k] = [0, 0] }
 File.foreach(ARGV[0]) do |l|

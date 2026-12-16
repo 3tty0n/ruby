@@ -11,7 +11,6 @@ def read_header(a, b)
 end
 read_header([3], [7, 8])
 
-# A host call can change both the layout and the singleton class.
 a = [1]
 host = ReceiverMutation.new
 i = 0

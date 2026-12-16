@@ -1,5 +1,3 @@
-# Block arguments: &blk parameters, block pass-through, escaping Procs.
-
 def call_it(&b)
   b.call(1)
 end
@@ -65,7 +63,6 @@ def apply_sym(a, &b)
 end
 puts apply_sym([4, 5]) { |x| x - 1 }.join(',')
 
-# A block passed on twice, through a method that only forwards it.
 def inner(&b)
   b.call(3)
 end
@@ -77,13 +74,11 @@ def outer(&b)
 end
 puts outer { |x| x * x }
 
-# yield still reaches the block a &b parameter also names.
 def both(&b)
   yield(1) + b.call(2)
 end
 puts both { |x| x * 3 }
 
-# A Proc that outlives every frame that made it.
 def maker(n)
   make_adder(n)
 end
@@ -97,7 +92,6 @@ add3 = maker(3)
 puts add3.call(4)
 puts add3.call(10)
 
-# A materialised Proc handed back to a CRuby method as its block.
 def each_with(a, &b)
   p = b
   a.each(&p)
@@ -116,8 +110,6 @@ out = []
 procs.each { |p| out.push(p.call(2)) }
 puts out.join(',')
 
-# break unwinds to the send the block was written at, not to one that only
-# forwarded it.
 def b_inner(&b)
   b.call(3)
   99

@@ -1,5 +1,3 @@
-# The == cases the fast paths answer without calling CRuby, and the ones they
-# must hand back.
 a = [1, 2]
 empty = []
 p a == nil
@@ -50,16 +48,12 @@ p b1 == b2
 p b1 == nil
 p b1 != nil
 
-# An argument that answers to_ary is compared the other way round, so the
-# immediate shortcut must not fire for it.
 class Coercible
   def to_ary; [1, 2]; end
 end
 p a == Coercible.new
 p a == 7
 
-# Last: an immediate that grows a to_ary is compared the other way round too,
-# so the shortcut has to notice the definition that was not there before.
 class Symbol
   def to_ary; [1, 2]; end
   def ==(other); true; end

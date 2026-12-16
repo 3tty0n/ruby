@@ -1,4 +1,3 @@
-"""load.c: require/load resolution and $LOADED_FEATURES."""
 from __future__ import absolute_import
 
 from rpython.rtyper.lltypesystem import lltype, rffi
@@ -11,7 +10,6 @@ rb_require_resolve = _ext('rpyyarv_require_resolve', [VALUE, VALUEP, INTP],
                           rffi.INT, reenters=True)
 
 
-# Not rb_provide: rb_fstring_cstr keeps bytes the GC frees under it.
 provide = shim('provide', 'VALUE path', 'void', '''
     rb_ary_push(rb_gv_get("$LOADED_FEATURES"),
                 rb_str_new_frozen(rb_get_path(path)));''',
@@ -31,12 +29,10 @@ REQ_FOREIGN = 2
 
 
 def dir_of(path):
-    """dirname(realpath(path)); Qundef when the path has no realpath."""
     return rffi.cast(lltype.Signed, rb_dir_of(_v(path)))
 
 
 def require_resolve(fname):
-    """(REQ_*, expanded path VALUE); the path is 0 unless REQ_RB."""
     path = 0
     kind = REQ_FOREIGN
     with lltype.scoped_alloc(rffi.CArray(VALUE), 1) as out:

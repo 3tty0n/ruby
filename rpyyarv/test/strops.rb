@@ -1,5 +1,3 @@
-# String fast paths: ==, !=, length, size and [] must answer what CRuby does.
-
 a = "hello"
 b = "hello"
 c = "hellO"
@@ -14,7 +12,6 @@ puts a != c
 puts empty == ""
 puts empty != ""
 
-# Non-String arguments: false without asking, whatever the operand is.
 puts a == 5
 puts a == nil
 puts a == :hello
@@ -34,8 +31,6 @@ puts empty.length
 puts empty.size
 puts "a".length
 
-# Multibyte: length counts characters, not bytes. Built through pack, since a
-# non-ascii literal does not survive RPyYARV's loader with its encoding.
 m = [26085, 26412, 35486].pack("U*")
 m2 = [26085, 26412, 35486].pack("U*")
 puts m.length
@@ -51,7 +46,6 @@ puts m[-1] == m2[2]
 puts m[0].length
 puts m[0].bytesize
 
-# Mixed ascii/multibyte comparison.
 puts a == m
 puts m == a
 
@@ -70,7 +64,6 @@ puts a[0].frozen?
 puts a[0].length
 puts a[0] == "h"
 
-# A range and a string index still go to CRuby.
 puts a[1, 3]
 puts a[1..3]
 puts a["ell"]
@@ -96,7 +89,6 @@ rescue FrozenError
   puts "FrozenError on setbyte"
 end
 
-# A subclass may redefine anything, so it takes the send.
 class MyStr < String
   def length
     42
@@ -131,8 +123,6 @@ while i < 2000
 end
 puts n
 
-# A receiver no local holds: the fast path must keep it alive across the
-# allocation the one-character result costs.
 n2 = 0
 i = 0
 while i < 2000
@@ -143,7 +133,6 @@ while i < 2000
 end
 puts n2
 
-# Redefinitions: every fast path above must give way from here on.
 class String
   def length
     -1

@@ -46,8 +46,6 @@ end
 p key.calls
 GC.compact
 
-# A replaced method can mutate and return the fresh receiver. The constant
-# template must survive both the write and the next invocation.
 class String
   def size
     self << "!"
@@ -78,7 +76,6 @@ class Array
 end
 p first_read(7), last_read, last_read.equal?(last_read)
 
-# Re-enter the hot sites after their core method guards have changed.
 2000.times do |i|
   raise unless string_read == "猫é!"
   raise unless hash_read[:c] == 3

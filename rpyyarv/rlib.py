@@ -9,11 +9,9 @@ class _GCMarkState(object):
 
 
 try:
-    # Own try/except: reversing pypy-patch 0002 degrades only this symbol.
     from rpython.rlib.jit import gc_mark_state
 except ImportError:
     gc_mark_state = _GCMarkState()
-# Cleared around calls compiled as unable to collect (boot._core._ext).
 gc_mark_state.may_allocate = True
 
 try:
@@ -31,7 +29,6 @@ try:
     from rpython.rtyper.lltypesystem import lltype, rffi
 
     def set_stack_length(nbytes):
-        """Raise the soft stack limit; stack.c clamps it to 3/4 RLIMIT_STACK."""
         cur = rstack._stack_get_length()
         if cur > 0 and nbytes > cur:
             rstack._stack_set_length_fraction(float(nbytes) / float(cur))
@@ -40,7 +37,6 @@ try:
     from rpython.rtyper.lltypesystem.lloperation import llop
 
     def on_foreign_stack():
-        """True on a foreign stack; the depth check would read overflow."""
         current = llop.stack_current(lltype.Signed)
         return r_uint(rstack._stack_get_end() - current) \
             > r_uint(rstack._stack_get_length())
@@ -51,8 +47,6 @@ try:
     def unchecked_stack_stop():
         rstack._stack_criticalcode_stop()
 
-    # Only host headers protected by the VM lock opt in. The heap pass
-    # forgets these reads at calls and writes, even through other aliases.
     _HEADERP = lltype.Ptr(lltype.Array(rffi.LONG, hints={
         'nolength': True, 'cache_raw_reads': True}))
 
@@ -72,7 +66,6 @@ try:
         return rffi.cast(lltype.Signed, rffi.cast(_SHORTP, addr)[index])
 
     def bits2float(w):
-        """Word w as a double: a JIT-visible reinterpret, not a call."""
         return longlong2float(rffi.cast(rffi.LONGLONG, w))
 
     def float2bits(f):
@@ -84,7 +77,6 @@ try:
     from rpython.rlib import rgc
     from rpython.rlib.rtime import time as _clock
 
-    # rtime.time() raw-mallocs on purpose, so the mark hook may call it.
     def clock_ns():
         return int(_clock() * 1000000000.0)
 

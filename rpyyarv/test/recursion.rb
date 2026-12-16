@@ -1,6 +1,3 @@
-# Recursion depths that only fit once rpy_stacktoobig.stack_length is raised
-# past MAX_STACK_SIZE; the block form interposes a CRuby frame per level.
-
 def down(n)
   return 0 if n == 0
   1 + down(n - 1)
@@ -28,7 +25,5 @@ end
 
 puts sum_to(3000)
 
-# Back at the top: an unwound deep call must leave the shim nesting where it
-# started, or the next one reuses a live status slot.
 puts down(2500)
 puts down_block(900)

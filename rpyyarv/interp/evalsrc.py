@@ -1,7 +1,3 @@
-"""Runtime eval of Ruby source."""
-# No absolute_import here: it would change the level operand of the
-# in-function imports below. Every import in this file is absolute.
-
 from rpyyarv import boot
 from rpyyarv import dispatch
 from rpyyarv import gcroots
@@ -19,7 +15,6 @@ from rpyyarv.interp.args import _declare_locals, _slot_named
 
 @dont_look_inside
 def _eval_rpy(frame, klass, recv, source):
-    """The two binding-free eval forms used by optcarrot's code generator."""
     if value.is_immediate(source) or not boot.is_string(source):
         return value.Q_UNDEF
     if dispatch.owner_of(klass, EVAL) != send_owners.eval:
@@ -45,7 +40,6 @@ def _eval_rpy(frame, klass, recv, source):
 
 @dont_look_inside
 def _eval_receiver(recv):
-    """Out through CRuby a string eval's defs would lose their cref home."""
     if dispatch.is_known_class(recv) or dispatch.is_known_module(recv):
         return True
     if value.is_immediate(recv):
@@ -58,7 +52,6 @@ def _eval_receiver(recv):
 
 
 def _module_eval_rpy(frame, recv, source, file_v, line_v):
-    """String class_eval/module_eval keeping the caller's lexical CREF."""
     if value.is_immediate(source) or not boot.is_string(source):
         return value.Q_UNDEF
     from rpyyarv import bootiseq
@@ -67,10 +60,8 @@ def _module_eval_rpy(frame, recv, source, file_v, line_v):
     line = value.fix2int(line_v) if value.is_fixnum(line_v) else 1
     names = _eval_local_names(frame, text)
     if len(names) > 0:
-        # eval_string_with_cref runs in the caller's scope: declare its locals.
         text = _declare_locals(names) + text
         line -= 1
-    # An eval RPyYARV gives up on drops its ISeqs; unroot their pools too.
     mark = gcroots.consts_mark()
     try:
         iseqw = _compile_eval(text, file_v, line)
@@ -88,20 +79,17 @@ def _module_eval_rpy(frame, recv, source, file_v, line_v):
     if len(result.reasons) > 0:
         gcroots.consts_rollback(mark)
         return value.Q_UNDEF
-    # Not by_eval: eval_under pushes the receiver's cref (vm_eval.c:2269).
     cref = _push_cref(_cref_of(frame), recv)
     callee = Frame(result.w_iseq, recv, cref, frame.entry)
     _copy_eval_locals(frame, callee, result.w_iseq, False)
     try:
         return execute(result.w_iseq, callee)
     finally:
-        # ponytail: locals copied in/out; share the env if a Proc must see them.
         _copy_eval_locals(frame, callee, result.w_iseq, True)
 
 
 @dont_look_inside
 def _compile_eval(text, file_v, line):
-    """Compile eval source at the caller's file and line, for __FILE__."""
     rubyvm = boot.const_get(value.core_class(value.C_OBJECT),
                             boot.intern('RubyVM'))
     iseq_class = boot.const_get(rubyvm, boot.intern('InstructionSequence'))
@@ -117,7 +105,6 @@ def _compile_eval(text, file_v, line):
 
 @dont_look_inside
 def _binding_rpy(frame):
-    """Kernel#binding: a CRuby Binding refilled from this frame's locals."""
     src = boot.str_new('binding')
     gcroots.hold(src)
     try:
@@ -146,12 +133,10 @@ def _binding_rpy(frame):
             n += 1
     finally:
         gcroots.release(b)
-    # ponytail: a copy, so an assignment through it never reaches our frame.
     return b
 
 
 def _is_local_name(name):
-    """A name the eval source may declare; `_1` and `it` are the parser's."""
     if len(name) == 0 or name == 'it':
         return False
     c = name[0]
@@ -169,7 +154,6 @@ def _is_local_name(name):
 
 
 def _eval_local_names(frame, text):
-    """Every local the string names, innermost first, out to the method's."""
     names = []
     seen = {}
     f = frame
@@ -186,7 +170,6 @@ def _eval_local_names(frame, text):
 
 
 def _copy_eval_locals(frame, callee, w_iseq, back):
-    """Caller locals in and back out, so an assignment reaches the caller."""
     f = frame
     n = 0
     seen = {}
@@ -208,9 +191,6 @@ def _copy_eval_locals(frame, callee, w_iseq, back):
         n += 1
 
 
-# Bottom import: breaks the cycle. By the time a sibling's
-# own bottom import asks this module for a name, everything
-# above is already bound.
 from rpyyarv.interp.sends import send_owners
 from rpyyarv.interp.throws import MAX_SCOPES
 from rpyyarv.interp.consts import _const_lexical

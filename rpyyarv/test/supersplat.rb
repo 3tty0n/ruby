@@ -1,4 +1,3 @@
-# super with a *splat: explicit, zsuper-regenerated, and landing on CRuby.
 class A
   def m(a, b, c)
     [a, b, c]
@@ -53,7 +52,6 @@ rescue NoMethodError
   puts 'NoMethodError'
 end
 
-# A trailing hash stays positional through a splat super.
 class KW
   def take(a, h)
     [a, h]

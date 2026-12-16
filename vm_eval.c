@@ -1273,7 +1273,6 @@ send_internal(int argc, const VALUE *argv, VALUE recv, call_type scope, VALUE bl
     else {
         argv++; argc--;
     }
-    /* Qundef: no caller-supplied handler, so inherit the frame's own block. */
     if (UNDEF_P(block_handler)) {
         PASS_PASSED_BLOCK_HANDLER_EC(ec);
     }
@@ -1573,8 +1572,6 @@ rb_block_call(VALUE obj, ID mid, int argc, const VALUE * argv,
     return rb_block_call_kw(obj, mid, argc, argv, bl_proc, data2, RB_NO_KEYWORDS);
 }
 
-// rb_block_call_kw passing a proc handler whose captured self is chosen, so
-// a reified block keeps a self a caller can use as a rebind sentinel.
 VALUE
 rb_rpyyarv_block_call_kw(VALUE obj, ID mid, int argc, const VALUE *argv,
                          rb_block_call_func_t bl_proc, VALUE data2,
@@ -1585,7 +1582,6 @@ rb_rpyyarv_block_call_kw(VALUE obj, ID mid, int argc, const VALUE *argv,
     return rb_call(obj, mid, argc, argv, kw_splat ? CALL_FCALL_KW : CALL_FCALL);
 }
 
-// Like the above with an existing proc: private-allowed, as rb_funcallv is.
 VALUE
 rb_rpyyarv_call_with_proc_kw(VALUE obj, ID mid, int argc, const VALUE *argv,
                              VALUE proc, int kw_splat)
@@ -1596,7 +1592,6 @@ rb_rpyyarv_call_with_proc_kw(VALUE obj, ID mid, int argc, const VALUE *argv,
     return rb_call(obj, mid, argc, argv, kw_splat ? CALL_FCALL_KW : CALL_FCALL);
 }
 
-// rb_protect that leaves $! as it found it on a normal return; one ec lookup.
 VALUE
 rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate)
 {

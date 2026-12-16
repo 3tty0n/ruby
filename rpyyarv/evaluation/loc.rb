@@ -1,9 +1,6 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Engineering-cost measurement: physical source lines of RPyYARV, of the
-# CRuby patch it needs, and of the systems a reviewer would compare it with.
-
 require "json"
 require "fileutils"
 require "time"
@@ -13,7 +10,6 @@ module Loc
   ROOT = File.expand_path("../..", __dir__)
   UPSTREAM_TAG = "v4.0.6"
 
-  # Extensions we can count, with their comment syntax.
   SYNTAX = {
     ".py" => { line: "#", block: nil, language: "python" },
     ".rb" => { line: "#", block: :ruby_document, language: "ruby" },
@@ -23,7 +19,6 @@ module Loc
     ".java" => { line: "//", block: %w[/* */], language: "java" }
   }.freeze
 
-  # First match wins; every remaining file lands in the "other" bucket.
   RPYYARV_COMPONENTS = [
     ["bytecode interpreter", %w[
       interp/execute.py interp/stackops.py interp/args.py interp/blocks.py
@@ -58,17 +53,14 @@ module Loc
     ["debugging and diagnostics", %w[debug.py]]
   ].freeze
 
-  # Directories that are not RPyYARV's own implementation.
   RPYYARV_EXCLUDED = %w[
     test/ evaluation/ scripts/ benchmark/ awfy/ docs/ pypy/ ruby-bench/
     .bench-gems/ rpyvmgen/
   ].freeze
 
-  # RPython JIT hints, counted separately as an informational figure.
   JIT_HINTS = /jit_merge_point|can_enter_jit|JitDriver|@elidable|
                unroll_safe|promote\(|hint\(|virtualizable/x
 
-  # CRuby patch taxonomy, keyed by path prefix; first match wins.
   CRUBY_TAXONOMY = [
     ["rpyyarv.h", "new hook or API export"],
     ["vm_method.c", "new hook or API export"],
@@ -104,8 +96,6 @@ module Loc
                                 undef: :replace), syntax)
   end
 
-  # Non-blank, non-comment physical lines.  Python and Ruby docstrings are
-  # counted as code, which is the conservative direction for our own totals.
   def count_lines(text, syntax)
     open, close = syntax[:block] if syntax[:block].is_a?(Array)
     document = syntax[:block] == :ruby_document
@@ -180,7 +170,6 @@ module Loc
     (git(dir, "rev-parse", "HEAD") || "unknown").strip
   end
 
-  # Files under dir matching the extensions, tracked-only when it is a repo.
   def source_files(dir, extensions)
     listed = git(dir, "ls-files")
     paths =
@@ -218,7 +207,6 @@ module Loc
     rows + [patch_row]
   end
 
-  # RPython toolchain patches: lines this project adds to PyPy.
   def patch_row
     patches = Dir.glob(File.join(RPYYARV, "pypy-patches", "*.patch")).sort
     added = patches.sum do |patch|

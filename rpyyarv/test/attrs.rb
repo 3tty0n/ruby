@@ -24,13 +24,11 @@ puts p1.respond_to?(:x)
 puts p1.respond_to?(:y=)
 puts Point.instance_methods(false).sort.inspect
 
-# An ivar the constructor never set reads as nil.
 class Empty
   attr_accessor :never
 end
 puts Empty.new.never.inspect
 
-# A def after the generated accessor wins.
 class Over
   attr_accessor :v
   def v
@@ -41,7 +39,6 @@ o = Over.new
 o.v = 1
 puts o.v
 
-# ... and the generated accessor wins when it comes second.
 class Under
   def w
     98
@@ -52,14 +49,12 @@ u = Under.new
 u.w = 2
 puts u.w
 
-# A reopened class gains accessors too.
 class Point
   attr_reader :extra
 end
 p2 = Point.new(1)
 puts p2.extra.inspect
 
-# super into an inherited accessor.
 class Base
   attr_accessor :b
 end
@@ -76,7 +71,6 @@ d = Derived.new
 d.b = 5
 puts d.b
 
-# Accessors named for the opt_* instructions still route to the ivar.
 class Boxy
   attr_accessor :size, :length
 end
@@ -86,19 +80,15 @@ bx.length = 12
 puts bx.size
 puts bx.length
 
-# Accessors reached from CRuby's own dispatch.
 puts p1.public_send(:x)
 puts [p1, p2].map { |q| q.x }.inspect
 
-# String arguments name accessors as well.
 class Strung
   attr_accessor 'sv'
 end
 sv = Strung.new
 sv.sv = 'hello'
 puts sv.sv
-
-# ---- identity == / != / equal? ----
 
 class Plain
 end
@@ -146,7 +136,6 @@ puts Cmp.new(1) != Cmp.new(2)
 puts Cmp.new(1) < Cmp.new(2)
 puts Cmp.new(1).equal?(Cmp.new(1))
 
-# A subclass of a class whose == is identity still is; one below Comparable is not.
 class PlainSub < Plain
 end
 class CmpSub < Cmp
@@ -156,7 +145,6 @@ ps = PlainSub.new
 puts ps == ps
 puts CmpSub.new(3) == CmpSub.new(3)
 
-# Immediates and core classes keep value equality.
 puts(1 == 1)
 puts(1 == 2)
 puts(1 != 2)
@@ -180,7 +168,6 @@ puts([1, 2] != [1, 2])
 puts([1, 2].equal?([1, 2]))
 puts({ 'a' => 1 } == { 'a' => 1 })
 
-# A == defined after the first comparison must be seen.
 class Late
 end
 l1 = Late.new

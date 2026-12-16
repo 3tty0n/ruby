@@ -1,5 +1,3 @@
-# Keep the loop in the host to measure callbacks into translated Ruby defs.
-# Both engines run without host YJIT.
 class CallbackProbe
   attr_accessor :x
   def value

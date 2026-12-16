@@ -1,6 +1,3 @@
-# A block handed to a C method from code with no CRuby frame of its own must
-# not stay rooted by the frame rpyyarv runs on once the call returns.
-
 def run(wm)
   big = Object.new
   wm[big] = true

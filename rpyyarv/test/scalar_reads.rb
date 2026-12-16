@@ -41,7 +41,6 @@ while i < 4000
   i += 1
 end
 
-# Allocation or dispatch during arithmetic must take the original path.
 p weighted(1 << 61), weighted(1 << 62), weighted(1.25)
 p checked_sum((1 << 62) - 1)
 p late_index(3, 0..1)
@@ -60,8 +59,6 @@ probe = Effect.new
 p late_index(probe, 0..0).first, probe.calls
 raise unless probe.calls == 1
 
-# If a reader becomes observable, the earlier arithmetic result and the
-# fresh receiver must both reach the original instructions.
 class Array
   def last
     11

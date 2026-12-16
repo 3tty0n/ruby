@@ -1,7 +1,3 @@
-# Monomorphic send: hot loop calling x.val on one class.
-
-# One call site (o.val) sees 1 receiver class(es) in round-robin order.
-
 class C0
   def initialize(v)
     @v = v

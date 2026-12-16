@@ -1,4 +1,3 @@
-# Blocks handed to CRuby: kept when CRuby keeps them, freed when it does not.
 class Box
   define_method(:twice) { |x| x * 2 }
 end

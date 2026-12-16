@@ -1,10 +1,5 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
-#
-# Run benchmark/*.rb on every available engine and compare best-of-N wall times.
-#
-# Every benchmark prints a checksum, so a run is only reported when all engines
-# agree on stdout; disagreement is flagged as MISMATCH and exits nonzero.
 
 require "open3"
 
@@ -13,7 +8,6 @@ ROOT = File.dirname(HERE)
 TOP = File.dirname(ROOT)
 BUILD = ENV.fetch("RPYYARV_BUILD", File.join(TOP, "build"))
 
-# Shared-library lookup for the CRuby build tree the engines link against.
 LIBVAR = RUBY_PLATFORM.include?("darwin") ? "DYLD_LIBRARY_PATH" : "LD_LIBRARY_PATH"
 
 ENGINES = [
@@ -35,14 +29,12 @@ def run_once(argv, script, env)
   out, err, status = Open3.capture3(env, *argv, script)
   elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
   unless status.success?
-    # The boot path always warns about unloaded default gems; drop that noise.
     msg = err.lines.map(&:chomp).reject { |l| l.include?("not loaded") }.join("\n").strip
     return [nil, elapsed, format("exit %d: %s", status.exitstatus.to_i, msg[-300..] || msg)]
   end
   [out.strip, elapsed, nil]
 end
 
-# A JIT flag the build lacks makes ruby exit nonzero before running anything.
 def flags_supported?(argv, env)
   system(env, *argv, "-e", "", out: File::NULL, err: File::NULL)
 end
@@ -136,7 +128,6 @@ def main(argv)
   table = []
   rows.each do |name, _checksum, times, _notes|
     cells = [name] + engines.map { |e, _| fmt(times[e]) }
-    # Speedup vs the fastest CRuby variant: >1 means rpyyarv-jit is faster.
     best_c = CRUBY_ENGINES.map { |e| times[e] }.compact.min
     j = times["rpyyarv-jit"]
     cells << (best_c && j && j > 0 ? format("%.2fx", best_c / j) : "-")

@@ -1,5 +1,3 @@
-# An exception a block raises must reach the rescue and ensure clauses of the
-# CRuby frames between the block and whoever catches it.
 require_relative "blockraise_helper"
 
 class MissingT < StandardError; end
@@ -21,7 +19,6 @@ rescue MissingT => e
   puts "ensure #{log.inspect} then #{e.class}"
 end
 
-# A rescue inside the block still wins over the CRuby frame's.
 puts(convert do
   begin
     raise MissingT, "inner"
@@ -30,7 +27,6 @@ puts(convert do
   end
 end)
 
-# The round trip leaves the enclosing rescue's $! alone.
 begin
   raise KeyError, "outer"
 rescue KeyError
@@ -41,7 +37,6 @@ rescue KeyError
   puts "dollar-bang #{$!.class}"
 end
 
-# The exception unwinds our own frames too, not just CRuby's.
 def two_deep
   convert { raise MissingT, "deep" }
 rescue ArgumentError => e
@@ -49,7 +44,6 @@ rescue ArgumentError => e
 end
 puts two_deep
 
-# break and return keep the non-exception path they had.
 def finder
   [1, 2, 3].each { |x| return x * 10 if x == 2 }
   :none

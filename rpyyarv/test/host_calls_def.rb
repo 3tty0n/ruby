@@ -1,4 +1,3 @@
-# Keep these methods on the host even when require interception is on.
 require_relative 'refinements_def'
 using Doubler
 

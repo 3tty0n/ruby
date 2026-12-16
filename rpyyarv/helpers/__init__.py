@@ -1,4 +1,3 @@
-"""opt_* fast paths: no rb_* call, else Q_UNDEF (vm_insnhelper.c:6880)."""
 from __future__ import absolute_import
 
 from rpyyarv.helpers.core import *

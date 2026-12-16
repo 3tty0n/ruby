@@ -1,4 +1,3 @@
-# Dispatch must not run a user Module#instance_method: delegate.rb defines one.
 require "delegate"
 class Target
   def foo = :foo

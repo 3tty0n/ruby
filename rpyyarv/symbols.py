@@ -1,12 +1,8 @@
-"""Interned names: an ID is an index into this table, as in CRuby."""
-
 _ids = {}
-# A dict, not a list: len() of a prebuilt list folds at translation time.
 _names = {}
 
 
 class _Next(object):
-    # Likewise: len(_ids) would fold and run-time IDs would alias.
     def __init__(self):
         self.mid = 0
 

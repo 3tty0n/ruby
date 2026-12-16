@@ -1,4 +1,3 @@
-"""class.c: class/module definition, ancestry, method lookup."""
 from __future__ import absolute_import
 
 from rpython.rtyper.lltypesystem import lltype, rffi
@@ -16,7 +15,6 @@ define_class = shim('define_class', 'VALUE cbase, ID rid, VALUE super_v',
                     'VALUE', 'rb_define_class_id_under(cbase, rid, super_v)',
                     protect='Class.new')
 
-# rb_define_module_id_under reopens an existing module, so no lookup.
 define_module = shim('define_module', 'VALUE cbase, ID rid', 'VALUE',
                      'rb_define_module_id_under(cbase, rid)',
                      protect='Module.new')
@@ -25,11 +23,9 @@ rb_class_superclass = shim('class_superclass', 'VALUE klass', 'VALUE',
                            'rb_class_superclass(klass)',
                            protect='class_superclass', raw=True)
 
-# The receiver may have one and is unfrozen (vm_insnhelper.c:6035).
 singleton_class = shim('singleton_class', 'VALUE obj', 'VALUE',
                        'rb_singleton_class(obj)', protect='singleton_class')
 
-# No such method, or klass is not a Module: Qnil, never an error.
 method_owner = shim('method_owner', 'VALUE klass, ID rid', 'VALUE',
                     'rb_rpyyarv_method_owner(klass, rid)')
 
@@ -49,9 +45,6 @@ call_entry_declines = shim('call_entry_declines', 'int which', 'long',
                            'rb_rpyyarv_call_entry_declines(which)',
                            reenters=False, gc=False)
 
-# attr_reader's ivar ID (attr_writer's when writer), through aliases;
-# negated when private, 0 for any other method. 3/1 are vm_method.c's
-# BOUND_RESPONDS|BOUND_PRIVATE and BOUND_PRIVATE.
 attr_ivar = shim('attr_ivar', 'VALUE klass, ID mid, int writer', 'long', '''
     const rb_method_definition_t *def;
     VALUE owner;
@@ -84,7 +77,6 @@ rb_class_le = _ext('rpyyarv_class_le', [VALUE, VALUE], rffi.INT,
                    reenters=True)
 
 
-# 2 is vm_get_ev_const's cbase form: a hit on Object does not count.
 const_defined = shim('const_defined', 'VALUE klass, ID rid, int inherit',
                      'bool', '''
     if (inherit == 2) return rb_const_defined_from(klass, rid) ? 1 : 0;
@@ -98,23 +90,19 @@ method_defined = shim('method_defined',
 
 
 def class_le(klass, target):
-    """Module#<=: 1 below or equal, 0 not, -1 when target is not a Module."""
     return rffi.cast(lltype.Signed, rb_class_le(_v(klass), _v(target)))
 
 
 def responds(klass, sym):
-    """Every instance of klass responds to sym: 1 yes, 0 no, -1 unanswerable."""
     return rffi.cast(lltype.Signed, rb_responds(_v(klass), _v(sym)))
 
 
 def super_owner(klass, owner, rid):
-    """The module `super` from owner's rid reaches next, or Qnil."""
     return rffi.cast(lltype.Signed,
                      rb_super_owner(_v(klass), _v(owner), _v(rid)))
 
 
 def super_method(klass, owner, rid):
-    """The UnboundMethod `super` from owner's rid calls, or Qnil."""
     return rffi.cast(lltype.Signed,
                      rb_super_method(_v(klass), _v(owner), _v(rid)))
 

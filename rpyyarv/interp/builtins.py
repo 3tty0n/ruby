@@ -1,4 +1,3 @@
-"""Primitive/builtin fast paths invoke falls through to."""
 from __future__ import absolute_import
 
 from rpyyarv import boot
@@ -16,23 +15,18 @@ from rpyyarv.rlib import (dont_look_inside, rpython_gc_collect,
 from rpyyarv.interp.consts_ids import (ENC_FIND, HASH_MERGE_BANG_PTR,
                                        HASH_MERGE_PTR)
 
-# Above this, back to CRuby: the loop is traced, not a jitdriver.
 ARY_NEW_BLOCK_MAX = 64
 
 
-# rb_ary_resize nil-fills; past this the second pass costs more.
 ARY_NEW_FILL_MAX = 128
 
 
 @dont_look_inside
 def _array_new(size, fill, argc):
-    """rb_ary_s_new for a direct Array (array.c:1071); Qundef otherwise."""
-    # Out of line: inlining these grew cd's and havlak's traces ~5%.
     if argc > 2:
         return value.Q_UNDEF
     if argc == 0:
         return arrays.new_capa(0)
-    # FIXNUM_P: to_int, to_ary and Bignum take rb_ary_initialize's slow paths.
     if not value.is_fixnum(size):
         return value.Q_UNDEF
     n = value.fix2int(size)
@@ -45,8 +39,6 @@ def _array_new(size, fill, argc):
 
 @unroll_safe
 def _array_new_block(frame, recv_at, argc, w_block):
-    """Traced through: an enclosing-local read forces caller's virtualizable."""
-    # argc 0 and argc 2 are rb_warning cases in rb_ary_initialize.
     if argc != 1:
         return value.Q_UNDEF
     size = frame.slots[recv_at + 1]
@@ -56,12 +48,10 @@ def _array_new_block(frame, recv_at, argc, w_block):
     if n < 0 or n > ARY_NEW_BLOCK_MAX:
         return value.Q_UNDEF
     ary = arrays.new_capa(n)
-    # Into the receiver's slot: the frame marks it, nothing else holds it.
     frame.slots[recv_at] = ary
     i = 0
     while i < n:
         v = call_block(w_block, [value.int2fix(i)])
-        # rb_ary_store, so a block that raises leaves the length CRuby would.
         arrays.store_fresh(ary, i, v)
         i += 1
     _drop(frame, recv_at)
@@ -69,7 +59,6 @@ def _array_new_block(frame, recv_at, argc, w_block):
 
 
 def _array_each_slice(ary, size, w_block):
-    """Enumerable#each_slice for a plain Array, no CRuby callback per slice."""
     at = 0
     while at < value.ary_len(ary):
         remaining = value.ary_len(ary) - at
@@ -96,7 +85,6 @@ def _local_name(w_iseq, slot):
 
 
 def _param(out, kind, name):
-    """An anonymous parameter is one element, as rb_iseq_parameters emits."""
     if name == '':
         boot.ary_push1(out, arrays.new([rubycall.sym_value(kind)]))
     else:
@@ -106,7 +94,6 @@ def _param(out, kind, name):
 
 
 def _iseq_parameters(w_iseq, is_proc):
-    """rb_iseq_parameters (iseq.c): the ISeq table, not CRuby's cfunc view."""
     lead = P_OPT if is_proc else P_REQ
     out = arrays.new([])
     gcroots.hold(out)
@@ -141,7 +128,6 @@ def _iseq_parameters(w_iseq, is_proc):
 
 
 def _integer_step(recv, limit, step, w_block):
-    """Integer#step over fixnums; every value stays inside [recv, limit]."""
     i = value.fix2int(recv)
     stop = value.fix2int(limit)
     by = value.fix2int(step)
@@ -157,25 +143,20 @@ def _integer_step(recv, limit, step, w_block):
 
 
 def _array_each_with_index(ary, w_block):
-    """Enumerable#each_with_index for a plain Array, no CRuby per element."""
     i = 0
-    # Length re-read each pass: mutation mid-iteration behaves like CRuby.
     while i < value.ary_len(ary):
         call_block(w_block, [value.ary_at(ary, i), value.int2fix(i)])
         i += 1
     return ary
 
 
-# A deeper chain than this is a runaway; caller only ever reads the top anyway.
 MAX_BACKTRACE = 4096
 
 
-# What InstructionSequence.compile names a fileless source (prelude.rb).
 COMPILED_PATH = '<compiled>'
 
 
 def _running_method(frame):
-    """__method__: the innermost method frame's entry; nil at the toplevel."""
     f = frame
     n = 0
     while f is not None and n < MAX_SCOPES:
@@ -189,9 +170,7 @@ def _running_method(frame):
 
 @dont_look_inside
 def _backtrace():
-    """path, line and label of every live RPyYARV frame, innermost first."""
     ary = arrays.new([])
-    # Held: the strings below allocate, and an RPython list is no GC root.
     gcroots.hold(ary)
     try:
         n = 0
@@ -216,7 +195,6 @@ def _backtrace():
 
 @dont_look_inside
 def _dir_of(frame):
-    """__dir__ for this frame's ISeq file; Qundef when it has none."""
     path = frame.w_iseq.path
     if path == '' or path.startswith('<'):
         return value.Q_UNDEF
@@ -225,9 +203,6 @@ def _dir_of(frame):
 
 @dont_look_inside
 def _r1_stats():
-    """[live handles, handle-table length, dead-handle queue length,
-    live fiber states, RPython heap bytes]. Table length vs. live handles
-    across rounds shows whether freed slots are reused, not left to grow."""
     live_handles = 0
     i = 0
     while i < len(block_table.table):
@@ -255,13 +230,11 @@ def _r1_stats():
 
 @dont_look_inside
 def _r1_collect():
-    """rgc.collect(): the framework collector R1 says reclaims dead state."""
     rpython_gc_collect()
     return value.Q_NIL
 
 
 class _Proxy(object):
-    # Quasi-immutable: the compare folds away; prebuilt, so not plain.
     _immutable_fields_ = ['value?']
 
     def __init__(self):
@@ -269,7 +242,6 @@ class _Proxy(object):
 
 
 class _FiberKill(object):
-    """RUBY_FATAL_FIBER_KILLED (internal/thread.h), asked of the shim once."""
     _immutable_fields_ = ['value?']
 
     def __init__(self):
@@ -279,7 +251,6 @@ class _FiberKill(object):
 fiber_kill = _FiberKill()
 
 
-# rb_block_param_proxy's stand-in (insns.def:144): a Symbol, unmarked.
 proxy = _Proxy()
 
 
@@ -294,7 +265,6 @@ encodings = _Encodings()
 
 
 class _RegexpClass(object):
-    """Regexp itself, cached to tell Regexp.last_match from a method call."""
     _immutable_fields_ = ['value?']
 
     def __init__(self):
@@ -304,7 +274,6 @@ class _RegexpClass(object):
 regexp_class = _RegexpClass()
 
 
-# Encoding.find is pure and Encodings immortal: one call per name.
 enc_cache = {}
 
 
@@ -313,7 +282,6 @@ SPACESHIP_CI = W_CallInfo(helpers.SPACESHIP, 1)
 
 @unroll_safe
 def _comparable_op(frame, mid, recv_at):
-    """Comparable#< and friends: <=> natively, not out through compar.c."""
     recv = frame.slots[recv_at]
     arg = frame.slots[recv_at + 1]
     cmp = invoke(frame, SPACESHIP_CI)
@@ -326,7 +294,6 @@ def _comparable_op(frame, mid, recv_at):
         if mid == helpers.GT:
             return value.newbool(c > 0)
         return value.newbool(c >= 0)
-    # nil or an exotic Integer: CRuby's own operator raises the ArgumentError.
     gcroots.hold(recv)
     gcroots.hold(arg)
     try:
@@ -353,7 +320,6 @@ def _encoding_find(frame, recv, recv_at):
 
 
 class _VMCore(object):
-    # Quasi-immutable: a prebuilt plain field would fold to its pre-boot 0.
     _immutable_fields_ = ['value?', 'merge_in_place?']
 
     def __init__(self):
@@ -366,20 +332,15 @@ vm_core = _VMCore()
 
 @dont_look_inside
 def _vm_core():
-    """RubyVM::FrozenCore, receiver of core# (vm_insnhelper.c:5668)."""
     if vm_core.value == 0:
         v = boot.vm_core()
         boot.gc_register(v)
-        # The core# send that grows its Hash argument, asked of the host.
         vm_core.merge_in_place = HASH_MERGE_PTR \
             if boot.vmcore_merge_ptr_in_place() else HASH_MERGE_BANG_PTR
         vm_core.value = v
     return vm_core.value
 
 
-# Bottom import: breaks the cycle. By the time a sibling's
-# own bottom import asks this module for a name, everything
-# above is already bound.
 from rpyyarv.interp.sends import invoke
 from rpyyarv.interp.blocks import call_block, blocks as block_table
 from rpyyarv.interp.throws import MAX_SCOPES

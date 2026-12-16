@@ -1,4 +1,3 @@
-"""The send path: method lookup, dispatch and native fast paths."""
 from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
@@ -27,10 +26,8 @@ from rpyyarv.interp.cref import _cref_of, _is_toplevel, _push_cref, _using_cref
 
 @always_inline
 def zero_arg_native(recv, klass, mid):
-    """argc 0 core methods, Q_UNDEF when none matches; &:sym shares this."""
     if helpers.bops.disabled:
         return value.Q_UNDEF
-    # Symbol#to_sym and Array#to_a answer with the receiver itself.
     if mid == TO_SYM and klass == value.core_class(value.C_SYMBOL) \
             and dispatch.owner_of(klass, TO_SYM) == klass:
         return recv
@@ -67,7 +64,6 @@ def zero_arg_native(recv, klass, mid):
             v = value.dbl2flonum(d)
             if v != value.Q_UNDEF:
                 return v
-    # String#to_sym: rb_str_intern, protected (encoding table can raise).
     if mid == TO_SYM and value.is_plain_string(recv) \
             and dispatch.owner_of(klass, TO_SYM) == \
             value.core_class(value.C_STRING):
@@ -85,19 +81,16 @@ def zero_arg_native(recv, klass, mid):
 @unroll_safe
 def invoke(frame, w_ci, w_block=None):
     if w_ci.blockarg:
-        # Read before pop, so frame marks it across the alloc (vm_args.c:1119).
         top = frame.sp - 1
         if top < 0:
             raise UnsupportedOperation(
                 "call to '%s' passes a &block the stack does not hold"
                 % symbols.name_of(w_ci.mid))
         w_block = _blockarg(frame, top)
-    # A `send` rewrites these three; the callinfo keeps the rest of the site.
     mid = w_ci.mid
     argc = w_ci.argc
     fcall = w_ci.fcall
     if mid == rubycall.REQUIRE_RELATIVE:
-        # Green, so this store is only in the trace of a real such site.
         rubycall.relative.path = frame.w_iseq.path
     recv_at = frame.sp - argc - 1
     if recv_at < 0:
@@ -116,7 +109,6 @@ def invoke(frame, w_ci, w_block=None):
             return _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall)
         kw_splat = w_ci.kw_splat
         if kw_splat:
-            # Restated so the codewriter sees the stack index as non-negative.
             at = recv_at + argc
             assert at >= 0
             if _empty_kw(frame.slots[at]):
@@ -126,7 +118,6 @@ def invoke(frame, w_ci, w_block=None):
     rubycall.gc_stress_point()
     recv = frame.slots[recv_at]
     klass = value.class_of(recv)
-    # Keywords stay topmost, so only the name below them is shifted off.
     while mid == SEND or mid == SEND2 or mid == PUBLIC_SEND:
         klass = dispatch.site_class(w_ci, klass)
         public = mid == PUBLIC_SEND
@@ -197,7 +188,6 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
         else:
             note_generic('', mid, recv, entry, None, False)
             ret = _host_send(frame, recv, recv_at, mid, argc, public_only)
-        # A Proc of ours cannot raise through libruby's frames; it parked.
         _check_block_error()
         return ret
     target = _block_callee(klass, mid, entry, w_block)
@@ -211,7 +201,6 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
         try:
             return _call_with_block(recv, mid, args, w_block, False, target)
         except block_mod.BlockBreak, e:
-            # Only the send the block was written at catches it.
             if e.w_block is not w_block:
                 raise
             return e.value
@@ -232,7 +221,6 @@ def _answered(frame, recv_at, v):
 @unroll_safe
 def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
                  entry):
-    """A send RPyYARV answers without crossing to CRuby, or Qundef."""
     if mid == USING and fcall and argc == 1 and w_block is None \
             and entry is None:
         v = _using(frame, recv, recv_at, klass)
@@ -274,7 +262,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
     if entry is None and argc <= 1 and not dispatch.site_declines_class(w_ci):
-        # A send an opt_* instruction would have caught if YARV had one for it.
         if argc == 1:
             v = _native_binop(recv, frame.slots[recv_at + 1], mid)
         else:
@@ -304,7 +291,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
     if entry is None and argc == 1 and mid == helpers.ESCAPE_HTML_MID \
             and recv == dispatch.const_at(value.core_class(value.C_OBJECT),
                                           CGI_CONST):
-        # const_at is Qundef until cgi/escape defines CGI: an elidable miss.
         v = helpers.cgi_escape_html(frame.slots[recv_at + 1])
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
@@ -374,7 +360,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
                              frame.slots[recv_at + 3] if argc >= 3 else 0)
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    # rb_mod_initialize module_execs the block, so a def lands on the class.
     if mid == NEW and w_block is not None and entry is None and argc <= 1 \
             and w_block.kind == block_mod.KIND_ISEQ \
             and (recv == value.core_class(value.C_CLASS)
@@ -383,19 +368,16 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             and dispatch.owner_of(klass, NEW) == \
             value.core_class(value.C_CLASS):
         return _class_new_block(frame, recv, recv_at, argc, w_block)
-    # rb_struct_s_def module_execs its block the same way, on the new Struct.
     if mid == NEW and w_block is not None and entry is None \
             and w_block.kind == block_mod.KIND_ISEQ \
             and send_owners.struct_class != 0 \
             and recv == send_owners.struct_class:
         return _class_new_block(frame, recv, recv_at, argc, w_block)
-    # Data.define does the same for the Data class it makes (struct.c).
     if mid == DEFINE and w_block is not None and entry is None \
             and w_block.kind == block_mod.KIND_ISEQ \
             and send_owners.data_class != 0 \
             and recv == send_owners.data_class:
         return _class_new_block(frame, recv, recv_at, argc, w_block, DEFINE)
-    # &proc too: out through CRuby the def would land on the proc's cref.
     if w_block is not None and entry is None and argc == 0 \
             and (mid == CLASS_EVAL or mid == MODULE_EVAL) \
             and w_block.kind == block_mod.KIND_ISEQ \
@@ -420,15 +402,12 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         return _define_singleton_bmethod(frame, mid, recv, recv_at, w_block)
     if mid == DEFINE_METHOD and argc == 1 and frame.module_func \
             and _attr_name(frame.slots[recv_at + 1]) != '':
-        # CRuby's send never learns RPyYARV's module_function pragma.
         return _define_bmethod_modfunc(frame, mid, recv, recv_at, w_block)
     if mid == BLOCK_GIVEN and fcall and argc == 0:
-        # rb_funcallv would give rb_f_block_given_p a CRuby caller (vm.c:1862).
         _drop(frame, recv_at)
         return value.newbool(frame.block is not None)
     if (mid == METHOD_UNDERSCORE or mid == CALLEE_UNDERSCORE) \
             and fcall and argc == 0 and entry is None:
-        # rb_f_method_name reads the running CRuby frame; RPyYARV pushes none.
         _drop(frame, recv_at)
         debug.count_native()
         return _running_method(frame)
@@ -437,12 +416,9 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         debug.count_native()
         return _backtrace()
     if mid == REQUIRE_PRIM and fcall and argc == 1:
-        # A require CRuby dispatched (autoload) reaches RPyYARV only here.
         v = rubycall.hooks.require.from_cruby(frame.slots[recv_at + 1])
         _drop(frame, recv_at)
         return v
-    # Array iterators use storage directly even on subclasses overriding
-    # length or []. A block can shrink the array during a binary search.
     if mid == ARRAY_LENGTH_PRIM and fcall and argc == 0 and value.is_array(recv):
         _drop(frame, recv_at)
         return value.int2fix(value.ary_len(recv))
@@ -471,7 +447,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         _drop(frame, recv_at)
         return value.Q_NIL
     if mid == PAIR_YIELD_PRIM and fcall and argc == 0:
-        # rb_block_pair_yield_optimizable: a literal block of 2+ lead params.
         _drop(frame, recv_at)
         b = frame.block
         return value.newbool(b is not None and b.kind == block_mod.KIND_ISEQ
@@ -484,7 +459,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         _drop(frame, recv_at)
         return _r1_collect()
     if mid == DIR_UNDERSCORE and fcall and argc == 0:
-        # f_dir: the running file is this frame's ISeq, not a CRuby frame's.
         v = _dir_of(frame)
         if v != value.Q_UNDEF:
             _drop(frame, recv_at)
@@ -532,9 +506,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         v = _parameters_of(recv)
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    # Struct#initialize is a C method, so a send would leave for CRuby.
-    # Only reached for a simple call: keywords route through _kw_fallback, and
-    # a positional Struct takes those as members (struct.c:315).
     if mid == NEW and entry is None and w_block is None \
             and send_owners.struct_class != 0 \
             and dispatch.owner_of(promote(recv), INITIALIZE) == \
@@ -589,7 +560,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
     if _is_proxy_call(mid) or mid == ARITY or mid == LAMBDA_P:
         w_own = _proc_block_of(recv)
         if w_own is not None:
-            # A Proc RPyYARV made: run its block here, not out through CRuby.
             return _block_send(frame, mid, recv_at, argc, w_own,
                                passed=w_block)
     if w_block is not None and entry is None \
@@ -606,7 +576,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             and w_block.kind == block_mod.KIND_ISEQ \
             and helpers.modules.kernel != 0 \
             and dispatch.owner_of(klass, mid) == helpers.modules.kernel:
-        # rb_funcall_with_block would wrap a handle that dies with the call.
         _drop(frame, recv_at)
         debug.count_native()
         if mid == CORE_LAMBDA:
@@ -616,7 +585,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
     if mid == MODULE_FUNCTION and fcall \
             and (_in_body_of(frame, recv)
                  or (argc > 0 and dispatch.is_known_module(recv))):
-        # With names it works from a method body; registry mirrors singletons.
         return _module_function(frame, recv, recv_at, argc)
     if mid == PRIVATE_CLASS_METHOD and argc > 0 \
             and (dispatch.is_known_class(recv)
@@ -637,7 +605,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
     if mid == RUBY2_KEYWORDS and fcall and argc == 1:
         owner = recv
         if value.is_immediate(recv) or not _is_class_or_module(recv):
-            # Toplevel: Object holds the def, as rb_top_main_class names it.
             owner = value.core_class(value.C_OBJECT) \
                 if _is_toplevel(frame.cref) \
                 else 0
@@ -652,13 +619,11 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             and dispatch.owner_of(klass, mid) == \
             value.core_class(value.C_MODULE):
         return _alias_method(frame, recv, recv_at)
-    # core_hash_merge: one aset per pair, so a big literal never hits MAX_ARGC.
     if vm_core.value != 0 and recv == vm_core.value \
             and (mid == vm_core.merge_in_place or mid == HASH_MERGE_PTR) \
             and argc >= 1 and (argc & 1) == 1 \
             and value.is_plain_hash(frame.slots[recv_at + 1]):
         if mid != vm_core.merge_in_place:
-            # The copying merge (4.1): the host copies, the pairs go in here.
             frame.slots[recv_at + 1] = rubycall.call1(
                 recv, HASH_MERGE_PTR, frame.slots[recv_at + 1])
         h = frame.slots[recv_at + 1]
@@ -680,7 +645,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             return value.Q_NIL
         if mid == CORE_LAMBDA and w_block is not None \
                 and w_block.kind == block_mod.KIND_ISEQ:
-            # `->`: the block re-tagged as a lambda, over a persistent handle.
             _drop(frame, recv_at)
             debug.count_native()
             return _to_proc(block_mod.W_Block(
@@ -695,7 +659,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
 @unroll_safe
 def _method_missing(frame, klass, recv, recv_at, argc, mid, w_block,
                     blockarg):
-    """vm_call_method_missing for a method_missing of ours; else Qundef."""
     if dispatch.owner_of(klass, mid) != value.Q_NIL:
         return value.Q_UNDEF
     mm = dispatch.lookup(klass, METHOD_MISSING)
@@ -712,7 +675,6 @@ def _method_missing(frame, klass, recv, recv_at, argc, mid, w_block,
 
 
 def _protected_ok(frame, entry, fcall):
-    """protected: an explicit receiver is fine while the caller is kin."""
     if fcall or entry is None or not entry.prot:
         return False
     return dispatch.kind_of(promote(value.class_of(frame.self_val)),
@@ -730,7 +692,6 @@ def _is_attr_mid(mid):
 
 
 class _MethodClasses(object):
-    # Quasi-immutable: install() writes them once, before any Ruby code runs.
     _immutable_fields_ = ['method?', 'unbound?']
 
     def __init__(self):
@@ -742,7 +703,6 @@ method_classes = _MethodClasses()
 
 
 class _SendOwners(object):
-    # Quasi-immutable: install() writes it once, before any Ruby code runs.
     _immutable_fields_ = ['kernel?', 'basic?', 'array_each_slice?',
                           'array_each_with_index?', 'integer_step?',
                           'struct_class?', 'data_class?', 'comparable?',
@@ -763,7 +723,6 @@ class _SendOwners(object):
         self.array_pack = 0
 
 
-# Kernel#send and BasicObject#__send__, so an override of either is seen.
 send_owners = _SendOwners()
 
 
@@ -774,7 +733,6 @@ def _send_target(frame, klass, mid, argc, recv_at):
 
 
 def _send_target_of(klass, mid, name):
-    """vm_call_opt_send: the method a send names, or NO_MID if not pristine."""
     if mid == SEND:
         if not helpers.kernel_send_pristine():
             return rubycall.NO_MID
@@ -795,7 +753,6 @@ def _send_target_of(klass, mid, name):
 
 
 def _name_mid(v):
-    """rb_check_id of a send's first argument (vm_eval.c:1245)."""
     if (v & value.SYMBOL_MASK) == value.SYMBOL_FLAG:
         v = promote(v)
         mid = _static_sym_cached(v)
@@ -807,7 +764,6 @@ def _name_mid(v):
 
 class _StaticSyms(object):
     def __init__(self):
-        # A static Symbol is never freed, so its mid is fixed for the process.
         self.tab = {}
 
 
@@ -837,7 +793,6 @@ def _dynamic_name_mid(v):
 
 @unroll_safe
 def _shift_off(frame, recv_at):
-    """Drop a send's method-name argument, closing the gap under recv."""
     i = recv_at + 1
     assert i >= 0
     while i < frame.sp - 1:
@@ -910,7 +865,6 @@ _native_binop = make_name_table(BINARY_NATIVES, value.Q_UNDEF)
 
 
 def _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, fcall):
-    """CRuby's own attr_reader/writer or a boot.native entry, not a send."""
     if argc > 2 or helpers.bops.disabled or debug.state.enabled:
         return value.Q_UNDEF
     got = dispatch.cruby_attr(klass, mid)
@@ -997,7 +951,6 @@ def _call_entry(frame, entry, recv, recv_at, args, mid, w_block, blockarg,
 @unroll_safe
 def _attr_send(frame, entry, recv, recv_at, args, w_block=None,
                kw_names=NO_KEYWORDS, kw_splat=False):
-    """attr_* entry: getinstancevariable's ivar access, without a frame."""
     argc = _count(args)
     if entry.kind == dispatch.KIND_BMETHOD:
         given = _arg_list(frame, args, recv_at)
@@ -1012,7 +965,6 @@ def _attr_send(frame, entry, recv, recv_at, args, w_block=None,
         return objects.ivar_get(recv, entry.ivar)
     if argc != 1:
         _arity_error(argc, 1, 1)
-    # Stored before the drop: ivar_set may allocate, and the frame marks it.
     v = _arg(frame, args, recv_at, 0)
     objects.ivar_set(recv, entry.ivar, v)
     return _answered(frame, recv_at, v)
@@ -1020,7 +972,6 @@ def _attr_send(frame, entry, recv, recv_at, args, w_block=None,
 
 @dont_look_inside
 def _parameters_of(recv):
-    """CRuby sees an RPyYARV def as a cfunc, so answer from the ISeq itself."""
     w_block = _proc_block_of(recv)
     if w_block is not None:
         if w_block.w_iseq is None:
@@ -1031,7 +982,6 @@ def _parameters_of(recv):
     klass = value.class_of(recv)
     if klass != method_classes.method and klass != method_classes.unbound:
         return value.Q_UNDEF
-    # CRuby reads our def's ISeq now, so only a block it cannot see needs us.
     if rubycall.call0(recv, SOURCE_LOCATION) != value.Q_NIL:
         return value.Q_UNDEF
     owner = rubycall.call0(recv, OWNER)
@@ -1053,14 +1003,12 @@ def _parameters_of(recv):
 
 @unroll_safe
 def _struct_new(frame, recv, recv_at, argc):
-    """Allocate and fill the slots; rb_struct_initialize does only that."""
     n = dispatch.struct_arity(promote(recv))
     if n < 0 or argc > n:
         return value.Q_UNDEF
     obj = boot.struct_alloc(recv)
     if obj == value.Q_UNDEF:
         return value.Q_UNDEF
-    # Into the marked slot the class held: a constant still names the class.
     frame.slots[recv_at] = obj
     i = 0
     while i < argc:
@@ -1071,11 +1019,9 @@ def _struct_new(frame, recv, recv_at, argc):
 
 
 def _new_with_block(frame, entry, klass, recv_at, argc, w_block):
-    """Klass.new { }: CRuby's Class#new gives initialize a dying handle."""
     obj = objects.alloc(klass)
     if obj == 0:
         return value.Q_UNDEF
-    # Into the caller's marked slot; _enter drops it after placing args.
     frame.slots[recv_at] = obj
     _enter(frame, entry, obj, recv_at, argc, INITIALIZE, w_block)
     return obj
@@ -1083,8 +1029,6 @@ def _new_with_block(frame, entry, klass, recv_at, argc, w_block):
 
 @unroll_safe
 def _kw_splat_hash(frame, at):
-    """vm_caller_setup_keyword_hash: to_hash first; nil means no keywords."""
-    # Restated so the codewriter sees the stack index as non-negative.
     assert at >= 0
     v = frame.slots[at]
     if v == value.Q_NIL or (not value.is_immediate(v) and _is_hash(v)):
@@ -1099,7 +1043,6 @@ def _is_hash(v):
 
 @dont_look_inside
 def _empty_kw(v):
-    """CALLER_SETUP_ARG: an empty **splat is no keywords at all."""
     if v == value.Q_NIL:
         return True
     return not value.is_immediate(v) and _is_hash(v) \
@@ -1118,7 +1061,6 @@ def _makes_class(recv, mid):
 @unroll_safe
 def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
                  fcall, entry, kw_splat):
-    # String#unpack1's one keyword shape, without building the Hash.
     if entry is None and w_block is None and argc == 2 and mid == UNPACK1 \
             and len(w_ci.kw_names) == 1 and w_ci.kw_names[0] == OFFSET \
             and send_owners.string_unpack1 != 0 \
@@ -1128,7 +1070,6 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
                                 frame.slots[recv_at + 2])
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    # protoboeuf's encoder packs with this shape; no Hash built.
     if entry is None and w_block is None and argc == 2 \
             and mid == helpers.PACK \
             and len(w_ci.kw_names) == 1 and w_ci.kw_names[0] == BUFFER \
@@ -1139,7 +1080,6 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
                                   frame.slots[recv_at + 2])
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    # A block RPyYARV holds runs here, keywords never crossing libruby.
     if proxy.value != 0 and recv == proxy.value:
         return _block_send(frame, mid, recv_at, argc, frame.block,
                            w_ci.kw_names, kw_splat, w_block)
@@ -1148,17 +1088,14 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
         if w_own is not None:
             return _block_send(frame, mid, recv_at, argc, w_own,
                                w_ci.kw_names, kw_splat, w_block)
-    # Left in the marked frame until rb_hash_aset has copied each one.
     kw_names = w_ci.kw_names
     nkw = len(kw_names)
     base = recv_at + 1
     n = argc - nkw
-    # Restated so the codewriter sees every stack index as non-negative.
     assert base >= 0
     assert n >= 0
     pass_kw = kw_splat or nkw > 0
     if nkw > 0:
-        # Resolved first: rb_intern allocates, an RPython list is no GC root.
         rubycall.ensure_rid(mid)
         i = 0
         while i < nkw:
@@ -1170,8 +1107,6 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
             rubycall.hash_aset(h, rubycall.sym_value(kw_names[i]),
                                frame.slots[base + n + i])
             i += 1
-        # All keyword values are now reachable through the hash. Reuse
-        # their first slot so a short send needs no intermediate list.
         frame.slots[base + n] = h
         argc = n + 1
     if w_block is None:
@@ -1194,7 +1129,6 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
                      w_ci.blockarg)
     args = copy_slots(frame, base, argc)
     _drop(frame, recv_at)
-    # Struct.new(..., keyword_init: true) still module_execs its block.
     if entry is None and not w_ci.blockarg \
             and w_block.kind == block_mod.KIND_ISEQ \
             and _makes_class(recv, mid):
@@ -1208,7 +1142,6 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
     try:
         return _call_with_block(recv, mid, args, w_block, pass_kw, target)
     except block_mod.BlockBreak, e:
-        # Only the send the block was written at catches it.
         if e.w_block is not w_block:
             raise
         return e.value
@@ -1238,7 +1171,6 @@ def _splat_trailing(frame, args, at, npos, trailing):
 
 
 def _splat_args(frame, at, npos, trailing):
-    """A *splat call's args as a list, pinned until the frame's next one."""
     args = _splat_list(frame, at, npos, trailing)
     if not we_are_jitted():
         frame.splat_args = args
@@ -1247,7 +1179,6 @@ def _splat_args(frame, at, npos, trailing):
 
 @unroll_safe
 def _splat_list(frame, at, npos, trailing):
-    # Restated so the codewriter sees every stack index as non-negative.
     assert at >= 0
     args = []
     i = 0
@@ -1260,14 +1191,12 @@ def _splat_list(frame, at, npos, trailing):
     assert splat_at >= 0
     ary = frame.slots[splat_at]
     if value.is_plain_array(ary):
-        # Read in place: a call per element would force the virtualizable.
         n = promote(value.ary_len(ary))
         i = 0
         while i < n:
             args.append(value.ary_at(ary, i))
             i += 1
         return _splat_trailing(frame, args, at, npos, trailing)
-    # Promoted: a fixed-size args list is one the trace can keep virtual.
     n = promote(_ary_len(ary))
     i = 0
     while i < n:
@@ -1283,7 +1212,6 @@ def _splat_list(frame, at, npos, trailing):
 
 
 def _splat_kw(args, kw_splat, trailing):
-    """A ruby2_keywords-flagged trailing Hash turns a splat call into kw."""
     if kw_splat or trailing != 0 or len(args) == 0:
         return kw_splat
     return boot.kw_hash_p(args[len(args) - 1])
@@ -1291,7 +1219,6 @@ def _splat_kw(args, kw_splat, trailing):
 
 @unroll_safe
 def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
-    """A *splat call; the expansion may outrun the frame's sized stack."""
     assert recv_at >= 0
     kw_names = w_ci.kw_names
     nkw = len(kw_names)
@@ -1346,7 +1273,6 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
         if w_proc is not None:
             return _block_send_args(mid, w_proc, args, kw_names, kw_splat,
                                     w_block, frame, recv_at)
-    # Built while the arguments are still on the marked stack.
     pass_kw = kw_splat or nkw > 0
     if debug.coverage.enabled:
         reason = 'splat block' if w_block is not None else 'splat'
@@ -1379,7 +1305,6 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
 @unroll_safe
 def _enter(frame, entry, recv, recv_at, args, mid, w_block=None,
            kw_names=NO_KEYWORDS, kw_splat=False):
-    """Move argc arguments into a fresh frame and run it; also invokesuper."""
     callee_iseq = promote(entry.w_iseq)
     callee = Frame(callee_iseq, recv, None, entry)
     callee.block = w_block
@@ -1394,7 +1319,6 @@ def _enter(frame, entry, recv, recv_at, args, mid, w_block=None,
             i += 1
     else:
         _refuse_iseq(callee_iseq, mid)
-        # Copied out: the codewriter refuses a virtualizable array passed on.
         pc = setup_params(callee_iseq, callee, _arg_list(frame, args, recv_at),
                           False, kw_names, kw_splat)
     _drop(frame, recv_at)
@@ -1596,7 +1520,6 @@ def _refine(frame, recv, recv_at, w_block):
 
 @unroll_safe
 def _opt_send(frame, mid, argc):
-    """The send an opt_* falls through to on Qundef (CALL_SIMPLE_METHOD)."""
     recv_at = frame.sp - argc - 1
     assert recv_at >= 0
     rubycall.gc_stress_point()
@@ -1613,7 +1536,6 @@ def _opt_send(frame, mid, argc):
     if entry is not None and not entry.private:
         return _call_entry(frame, entry, recv, recv_at, argc, mid, None, False)
     if entry is None and argc <= 1:
-        # The same natives invoke gives a named send; opt_* falls through here.
         if argc == 1:
             v = _native_binop(recv, frame.slots[recv_at + 1], mid)
         else:
@@ -1625,7 +1547,6 @@ def _opt_send(frame, mid, argc):
                  or mid == helpers.LE or mid == helpers.GE) \
             and send_owners.comparable != 0 \
             and dispatch.owner_of(klass, mid) == send_owners.comparable:
-        # opt_lt and friends fall through here for a Comparable receiver.
         return _comparable_op(frame, mid, recv_at)
     if entry is None:
         v = _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, False)
@@ -1675,9 +1596,6 @@ def _block_callee(klass, mid, entry, w_block):
     return _host_callee(klass, mid, entry)
 
 
-# Bottom import: breaks the cycle. By the time a sibling's
-# own bottom import asks this module for a name, everything
-# above is already bound.
 from rpyyarv.interp.builtins import _iseq_parameters, _array_each_slice, _array_each_with_index, _integer_step, _array_new, _array_new_block, _backtrace, _comparable_op, _dir_of, _encoding_find, _r1_collect, _r1_stats, _running_method, encodings, proxy, regexp_class, vm_core
 from rpyyarv.interp.supers import _ruby2_keywords
 from rpyyarv.interp.defs import _class_new_block, _exec_on_made, _alias_method, _attr_name, _is_class_or_module, _core_method, _define_attrs, _define_bmethod, _define_bmethod_modfunc, _define_singleton_bmethod, _in_body_of, _instance_eval, _module_eval_block, _module_function, _private_class_method, _remove_or_undef, _visibility_names, _visibility_pragma

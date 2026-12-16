@@ -1,4 +1,3 @@
-# The native fast paths for plain Array/Hash boundary sends (liquid Context#initialize).
 h = { a: 1, b: 2 }
 p h.keys
 p({}.keys)

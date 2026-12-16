@@ -1,6 +1,3 @@
-# Integer#step with a block: the native loop must yield exactly what CRuby
-# does, and hand every other shape of the call back to CRuby.
-
 a = []
 1.step(10, 3) { |i| a << i }
 puts a.inspect
@@ -50,7 +47,6 @@ a = []
 1.step(to: 7, by: 3) { |i| a << i }
 puts a.inspect
 
-# A redefined Integer#step must win over the fast path.
 class Integer
   alias_method :orig_step, :step
   def step(*args, &blk) = "redefined"

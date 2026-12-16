@@ -1,5 +1,3 @@
-# opt_nil_p, opt_str_freeze, opt_case_dispatch and opt_newarray_send.
-
 def classify(x)
   case x
   when 1 then "one"
@@ -41,7 +39,6 @@ puts symbolic(:green)
 puts symbolic(:blue)
 puts symbolic(:violet)
 
-# A dispatchable key mixed with a non-dispatchable one keeps the sequential tests.
 def mixed(x)
   case x
   when 1 then "int"
@@ -56,7 +53,6 @@ puts mixed(2.5)
 puts mixed("s")
 puts mixed(nil)
 
-# Dense integer cases, the shape a CDHASH dispatch would take.
 def dense(n)
   case n
   when 0 then "zero"
@@ -79,7 +75,6 @@ while d < 9
 end
 puts acc
 
-# String cases in a loop, the shape json's read_value has.
 def chars(c)
   case c
   when "n" then 1
@@ -102,7 +97,6 @@ while k < src.length
 end
 puts sum
 
-# Keys no dispatch hash could answer for.
 puts dense(2.0)
 puts dense(nil)
 puts chars(:n)
@@ -159,7 +153,6 @@ end
 puts nil.nil?
 puts 2.nil?
 
-# A redefined Integer#=== every case above must go through.
 class Integer
   def ===(other)
     true

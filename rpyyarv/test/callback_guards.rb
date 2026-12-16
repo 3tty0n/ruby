@@ -1,6 +1,5 @@
 require_relative 'host_calls_def'
 
-# Warm the same host send on either side of the first parked exit.
 def normal_returns(host)
   i = 0
   while i < 4000

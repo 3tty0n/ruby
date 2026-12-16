@@ -1,4 +1,3 @@
-# Reuse each site across a redefinition and a change of dynamic name.
 class SendTarget
   def first(x, k:)
     x + k
@@ -30,7 +29,6 @@ end
 check_sites(obj, :first, 10, 10)
 check_sites(obj, :second, 10, 3)
 
-# Keep the first class hot while changing a secondary receiver.
 class OtherTarget < SendTarget
 end
 
@@ -44,7 +42,6 @@ end
 check_sites(obj, :first, 10, 10)
 check_sites(other, :first, 9, 9)
 
-# A per-object change must not affect the other instance of the same class.
 another = OtherTarget.new
 def other.first(x, k:)
   x - 2 * k

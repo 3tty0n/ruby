@@ -1,5 +1,3 @@
-# Range#include?/cover?/member?/=== over Integers is r_cover_p, and every
-# other shape still goes to CRuby.
 r = (1..5)
 x = (1...5)
 puts [r.include?(0), r.include?(1), r.include?(5), r.include?(6)].inspect

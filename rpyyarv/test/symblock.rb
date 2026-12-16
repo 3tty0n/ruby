@@ -1,4 +1,3 @@
-# &:sym is a public send; RPyYARV runs one it owns without crossing to CRuby.
 class R
   attr_reader :n
   def initialize(n) = @n = n
@@ -34,23 +33,19 @@ end
 p [[1, 2], [3, 4]].map(&:first)
 p %w[a b].map(&:upcase)
 p rs.map(&:frozen?)
-# a &:sym block that raises still raises out of the CFUNC
 begin
   [R.new(0), nil].map(&:big?)
 rescue NoMethodError => e
   puts e.class
 end
-# subclass overriding
 class S2 < R
   def big? = false
 end
 p [S2.new(9)].select(&:big?)
 p rs.map(&:n).map(&:to_s)
-# A &:sym block handed to a method CRuby owns: it has no ISeq and no frame.
 p [[1, 2], [3, 4]].flat_map(&:first)
 p({ :a => 1 }.any?(&:frozen?))
 p rs.min_by(&:n).n
-# The core fast paths a written-out send takes, reached through &:sym.
 p [[1, 2], [], [3]].map(&:first)
 p [[1, 2], [], [3]].map(&:last)
 p [1, -2].map(&:to_i)

@@ -30,7 +30,6 @@ def deep(...)
 end
 p deep(9, b: 10)
 
-# new(...) — opt_new fused with forwarding (json's Parser.parse shape).
 class FParser
   class << self
     def parse(...)

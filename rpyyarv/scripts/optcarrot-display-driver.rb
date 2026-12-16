@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-# Keep this SDL/FFI adapter owned by CRuby. RPyYARV still runs optcarrot itself.
 if false
   begin
     raise

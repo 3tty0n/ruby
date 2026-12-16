@@ -36,7 +36,6 @@ module MemoryHarness
     DARWIN ? ["/usr/bin/time", "-l"] + argv : ["/usr/bin/time", "-v"] + argv
   end
 
-  # macOS reports bytes; Linux reports kbytes.
   def parse_peak_rss(err)
     match = DARWIN ? err.match(/(\d+)\s+maximum resident set size/) :
       err.match(/Maximum resident set size \(kbytes\):\s*(\d+)/)
@@ -48,14 +47,10 @@ module MemoryHarness
 
   def cruby_engine?(argv) = argv[0] == File.join(BUILD, "ruby")
 
-  # Kept alive via the ivar so its finalizer never deletes the file early.
   def gcstat_prelude
     return @gcstat_prelude.path if @gcstat_prelude
 
     @gcstat_prelude = Tempfile.new(["memory_gcstat", ".rb"])
-    # The host heap as the host sees it, in every engine: rpyyarv delegates
-    # GC.stat and ObjectSpace to CRuby, so the same probe measures the host
-    # component under both runtimes. YJIT/ZJIT report their code size.
     @gcstat_prelude.write(<<~'RUBY')
       require "objspace"
       at_exit do
@@ -76,7 +71,6 @@ module MemoryHarness
 
   def run_measured(argv, script, env, timeout)
     full = timeout_argv(timeout, time_wrapper(argv) + [script])
-    # Elided loops print millions of ITER lines: stdout is never buffered.
     Tempfile.create("memory_err") do |err|
       Process.wait(Process.spawn(env, *full, out: File::NULL, err: err.path))
       [nil, File.read(err.path).scrub, $?]
@@ -85,7 +79,6 @@ module MemoryHarness
 
   def run_heap(argv, script, env, timeout)
     full = timeout_argv(timeout, argv + ["-r", gcstat_prelude, script])
-    # objspace is a built extension: the uninstalled build needs its path.
     env = env.merge("RUBYLIB" => [uninstalled_rubylib, env["RUBYLIB"]].compact
                                    .join(File::PATH_SEPARATOR))
     _out, err, status = Open3.capture3(env, *full)
@@ -117,7 +110,6 @@ module MemoryHarness
     row
   end
 
-  # The coverage report is a probe, never the timed run it sits beside.
   def run_rpython_report(argv, script, env, timeout)
     full = timeout_argv(timeout, argv + [script])
     log = Tempfile.new(["memory_pypylog", ".log"])
@@ -137,8 +129,6 @@ module MemoryHarness
     log&.close!
   end
 
-  # Peak of the framework heap over every collection, the arena bytes after
-  # the last major, and the machine code the JIT backend emitted.
   def parse_pypylog(text)
     used = text.scan(/total memory used: (\d+)/).flatten.map(&:to_i)
     arenas = text.scan(/bytes used in arenas:\s+\d+ => (\d+)/).flatten.map(&:to_i)

@@ -1,5 +1,4 @@
 def build(x)
-  # /o caches the regexp after the first evaluation, interpolation and all.
   /pre#{x}post/o
 end
 p build("A").source

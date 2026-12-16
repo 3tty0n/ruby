@@ -1,5 +1,3 @@
-# ---- Array#first / #last ----
-
 puts [1, 2, 3].first
 puts [1, 2, 3].last
 puts [].first.inspect
@@ -16,8 +14,6 @@ ma = MyArray.new([1, 2, 3])
 puts ma.first
 puts ma.last
 
-# ---- Integer#to_i / #to_int ----
-
 puts 5.to_i
 puts(-5.to_i)
 puts 5.to_int
@@ -28,8 +24,6 @@ class Integer
 end
 puts 5.to_i
 puts 5.to_int
-
-# ---- Float#abs ----
 
 puts 1.5.abs
 puts(-1.5.abs)
@@ -43,8 +37,6 @@ end
 puts 1.5.abs
 puts(-1.5.abs)
 
-# ---- String#to_sym ----
-
 puts "hello".to_sym.inspect
 puts "".to_sym.inspect
 class String
@@ -53,8 +45,6 @@ class String
   end
 end
 puts "hello".to_sym
-
-# ---- String#ord ----
 
 puts "a".ord
 puts "abc".ord
@@ -71,8 +61,6 @@ class String
 end
 puts "a".ord
 
-# ---- String#[] with a single Fixnum index ----
-
 s = "hello"
 puts s[0]
 puts s[4]
@@ -87,7 +75,6 @@ class String
 end
 puts s[0]
 
-# first/last with an argument, and on a subclass, still answer correctly
 p [1, 2, 3].first(2)
 p [1, 2, 3].last(2)
 p [1, 2, 3].first(0)

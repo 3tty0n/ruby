@@ -1,4 +1,3 @@
-"""vm.c + eval.c + cont.c: boot, run, fibers, and VM hooks."""
 from __future__ import absolute_import
 import os
 
@@ -20,7 +19,6 @@ ractor_p = shim('ractor_p', 'VALUE v', 'bool',
 
 vm_core = shim('vm_core', '', 'VALUE', 'rb_mRubyVMFrozenCore')
 
-# 4.0's core#hash_merge_ptr merges in place; f01bf185f6 made it copy.
 vmcore_merge_ptr_in_place = shim('vmcore_merge_ptr_in_place', '', 'bool', '''
     VALUE args[3] = { rb_hash_new(), ID2SYM(rb_intern("k")), Qnil };
     return rb_funcallv(rb_mRubyVMFrozenCore, rb_intern("core#hash_merge_ptr"),
@@ -189,17 +187,14 @@ def current_receiver():
 
 
 def set_block_unwind():
-    """Tell the shim the block it is running left early; see boot_shim.h."""
     rb_set_block_unwind()
 
 
 def set_block_jumptag():
-    """As set_block_unwind, but the shim re-issues the parked tag first."""
     rb_set_block_jumptag()
 
 
 def set_block_raise(exc):
-    """The shim raises this exception, so CRuby's rescues between us run."""
     rb_set_block_raise(_v(exc))
 
 
@@ -224,7 +219,6 @@ def native_ractors_poll(waited):
 
 
 def bop_mask():
-    """(pair count, one bit per redefined pair) as the shim orders them."""
     with lltype.scoped_alloc(INTP.TO, 1) as count:
         count[0] = rffi.cast(rffi.INT, 0)
         v = rffi.cast(lltype.Signed, rb_bop_mask(count))
@@ -236,7 +230,6 @@ def fiber_killed_value():
 
 
 def rethrow_if_fiber_kill(v):
-    """Fiber#kill resumes its fatal unwind here, not as a raise into CRuby."""
     rb_rethrow_if_fiber_kill(_v(v))
 
 
@@ -261,7 +254,6 @@ def set_alloc_hook(fn):
 
 
 class _Node(object):
-    # The compiled main script, kept so run_node() can hand it back to CRuby.
     def __init__(self):
         self.ptr = lltype.nullptr(VOIDP.TO)
 
@@ -270,7 +262,6 @@ node = _Node()
 
 
 def _uninstalled_dirs():
-    """The uninstalled build's lib/ and .ext, missed by the exe path."""
     build = os.environ.get('RPYYARV_BUILD')
     if build is None or build == '':
         return []
@@ -278,12 +269,10 @@ def _uninstalled_dirs():
     if cut <= 0:
         return []
     ext = build + '/.ext'
-    # rbconfig.rb is generated into the build root, not into .ext/common.
     return [build[:cut] + '/lib', ext + '/common', build, ext + '/' + _ARCH]
 
 
 def _boot_argv(argv):
-    """-I, not RUBYLIB: allocating before ruby_init swings AWFY towers 38%."""
     args = [argv[0]]
     if os.environ.get('RPYYARV_GEMS') != '1':
         args.append('--disable-gems')
@@ -293,9 +282,7 @@ def _boot_argv(argv):
 
 
 def boot(argv):
-    """Return (iseqw, status). iseqw is 0 when there is no ISeq to run."""
     argv = _boot_argv(argv)
-    # Never freed: ruby_sysinit keeps it in origarg (ruby.c) for process life.
     c_argv = rffi.liststr2charpp(argv)
     with lltype.scoped_alloc(INTP.TO, 1) as status:
         status[0] = rffi.cast(rffi.INT, 0)
@@ -307,7 +294,6 @@ def boot(argv):
 
 
 def run_node():
-    """Runs the script and cleans up; the answer is the process exit status."""
     return rffi.cast(lltype.Signed, rb_run_node(node.ptr))
 
 
@@ -315,7 +301,6 @@ def cleanup(status):
     return rffi.cast(lltype.Signed, rb_cleanup(rffi.cast(rffi.INT, status)))
 
 
-# Keep the projection guards separate from the full 64-bit operator mask.
 _projections = []
 
 

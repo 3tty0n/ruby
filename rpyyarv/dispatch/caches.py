@@ -1,4 +1,3 @@
-"""Elidable lookup caches: owner, respond_to?, kind_of?, struct, ivar slot."""
 from __future__ import absolute_import
 
 from rpython.rlib import rgc
@@ -26,23 +25,18 @@ from rpyyarv.dispatch.core import (lookup, registry, MethodEntry, Version,
 
 
 class _Owners(object):
-    # Tagged by registry.version: one quasi-immutable, one guard.
     def __init__(self):
-        self.tab = {}       # (klass VALUE, mid) -> owning module VALUE
-        self.stab = {}      # the same, for the module above that one
-        self.smtab = {}     # stab's keys -> the UnboundMethod super calls
-        self.atab = {}      # tab's keys -> a CRuby attr method's ivar
-        self.rtab = {}  # (klass VALUE, Symbol VALUE) -> respond_to? per inst
-        self.ktab = {}  # (klass VALUE, module VALUE) -> kind_of? per instance
-        # Which cached answers name each mid, so a def drops those and
-        # leaves every other name's answers standing.
-        self.by_mid = {}    # mid -> [klass, ...] keys held in tab
-        self.by_sup = {}    # mid -> [(klass, owner), ...] keys held in stab
-        self.by_sym = {}    # respond_to? Symbol -> [klass, ...] keys in rtab
-        # lookup's own answer, so a repeat send skips the ancestor walk.
-        self.res = {}       # klass VALUE -> {mid: MethodEntry}
-        self.res_by_mid = {}   # mid -> [klass, ...] keys held in res
-        # The same for lookup_core, which every core operator asks first.
+        self.tab = {}
+        self.stab = {}
+        self.smtab = {}
+        self.atab = {}
+        self.rtab = {}
+        self.ktab = {}
+        self.by_mid = {}
+        self.by_sup = {}
+        self.by_sym = {}
+        self.res = {}
+        self.res_by_mid = {}
         self.cres = None
         self.invalidations = 0
         self.skipped = 0
@@ -52,8 +46,6 @@ owners = _Owners()
 
 
 class _InvalidationScope(object):
-    """Ablation switch: fall back to invalidating the whole cache."""
-    # Quasi-immutable: startup writes it once, so the read folds away.
     _immutable_fields_ = ['method_global?', 'class_global?']
 
     def __init__(self):
@@ -65,7 +57,6 @@ invalidation_scope = _InvalidationScope()
 
 
 class _Invalidations(object):
-    """interp.install() puts the JIT's eagerness controller here."""
 
     def __init__(self):
         self.hook = None
@@ -79,10 +70,8 @@ def set_invalidation_hook(hook):
 
 
 class _OwnHook(object):
-    """Depth of our own trampoline installs, which CRuby reports back to us."""
     def __init__(self):
         self.depth = 0
-        # The name being installed; only a report for it is ours to skip.
         self.rid = 0
 
 
@@ -90,10 +79,6 @@ own_hook = _OwnHook()
 
 
 def method_state_changed(klass, rid):
-    """CRuby cleared its method cache. If our own def caused it, the precise
-    invalidate_for has already run; anything else is someone else's change.
-    A method_added hook can define or include under us, so only a report that
-    names what we are installing may be skipped."""
     host_effects.witness.invalidated()
     own_rid = boot.as_signed(rid)
     own_klass = boot.as_signed(klass)
@@ -124,8 +109,6 @@ def _refinement_changed(rid):
 
 @dont_look_inside
 def _drop_redefined(klass, rid):
-    """CRuby redefined rid on klass behind us, so our entry describes a method
-    that no longer exists; drop it and let lookup fall through to CRuby's."""
     if rid == 0:
         return
     table = registry.methods.get(klass, None)
@@ -140,21 +123,18 @@ OWNER_UNKNOWN = -1
 
 
 def _note_key(index, name, klass):
-    """Which classes hold a cached answer for this name."""
     if name in index:
         index[name].append(klass)
     else:
         index[name] = [klass]
 
 
-# A walk that has not run yet, and one that ran and found nothing.
 LOOKUP_PENDING = MethodEntry(None, False)
 LOOKUP_MISS = MethodEntry(None, False)
 
 
 @elidable
 def resolved(klass, mid, version, nversion):
-    """The cached answer, LOOKUP_PENDING when the walk still owes one."""
     table = owners.res.get(klass, None)
     if table is None:
         return LOOKUP_PENDING
@@ -217,8 +197,6 @@ class _Receiver(object):
         self.version = self.cell.version
 
 
-# Off-trace core operators have fixed names but no W_CallInfo. Give
-# each hot name the same bounded receiver cache as a polymorphic send.
 _CORE_NAMES = 256
 _RECEIVERS = 8
 
@@ -271,7 +249,6 @@ def keep_core(klass, mid, entry):
 
 
 class _SharedTarget(object):
-    """A profile hint, never authority to call a previously seen method."""
     _immutable_fields_ = ['left', 'right']
 
     def __init__(self, left, right):
@@ -279,11 +256,8 @@ class _SharedTarget(object):
         self.right = right
 
     def match(self, klass, mid):
-        # Both lookups fold under the existing registry, name and class
-        # dependencies. A redefinition may split or reunite the targets.
         entry = lookup(self.left, mid)
         if entry is not None and entry is lookup(self.right, mid):
-            # One guard on membership. Short-circuiting would split paths.
             if (klass == self.left) | (klass == self.right):
                 return entry
         return None
@@ -294,7 +268,6 @@ _BY_CLASS = _SharedTarget(0, 0)
 
 @elidable
 def _specialization(site):
-    """Freeze a hint at the first trace. Later PIC writes never kill code."""
     if site.shared_target is None:
         choice = _BY_CLASS
         table = site.ic_more
@@ -305,12 +278,9 @@ def _specialization(site):
                 not boot.weak_class_p(site.ic_klass)):
             other = None
             for slot in table:
-                # Check lifetime before inspecting a possibly dead singleton.
                 if slot is None or slot.version is not slot.cell.version:
                     continue
                 if other is not None or slot.entry is not site.ic_entry:
-                    # More than two classes or a different target already
-                    # observed. A pair would add a branch to the miss path.
                     other = None
                     break
                 other = slot
@@ -343,7 +313,6 @@ def site_declines_class(site):
 
 @always_inline
 def site_lookup(site, klass, mid):
-    """Choose the specialization before promoting a receiver class."""
     if we_are_jitted():
         at = send_ladder.level(site)
         if at == BY_CLASS:
@@ -365,7 +334,6 @@ def site_lookup(site, klass, mid):
 
 @always_inline
 def _cached_lookup(site, klass, mid):
-    # Keep monomorphic sites allocation-free. None is a cached host lookup.
     if site.ic_version is registry.version and site.ic_name is name_version(mid):
         if site.ic_klass != klass:
             return _other_receiver(site, klass)
@@ -389,8 +357,6 @@ def _fill_site(site, klass):
 
 
 def _other_receiver(site, klass):
-    # A small direct-mapped table bounds both miss cost and retention.
-    # A dead singleton bumps its cell before its address can be reused.
     table = site.ic_more
     if table is None:
         table = [None] * _RECEIVERS
@@ -416,9 +382,6 @@ def _drop_resolved(tables, by_mid, mid, only):
 
 
 def invalidate_for(mid, only=0):
-    """A def of mid stales only answers naming mid; drop exactly those.
-    only: the def's class has no heirs, so only its answers can change.
-    kind_of? does not depend on methods, so ktab is never touched here."""
     if invalidation_scope.method_global:
         flush_trampoline_cache()
         invalidate_owners()
@@ -462,7 +425,6 @@ def invalidate_for(mid, only=0):
                 del owners.rtab[(klass, sym)]
         if only == 0:
             del owners.by_sym[sym]
-            # respond_to? answers hang off the global version, not the name's.
             registry.version = Version()
     if only != 0:
         bump_singleton(only)
@@ -472,8 +434,6 @@ def invalidate_for(mid, only=0):
 
 
 def _purge_tables():
-    """The tables are a cache and are refilled; what a version bump decides
-    is which compiled traces die with them."""
     if owners.cres is None and len(owners.tab) == 0 and len(owners.stab) == 0 \
             and len(owners.smtab) == 0 and len(owners.atab) == 0 \
             and len(owners.rtab) == 0 and len(owners.ktab) == 0 \
@@ -497,34 +457,26 @@ def _purge_tables():
 
 
 def heirless(klass):
-    """klass itself when it is a plain object's singleton class, else 0."""
     return klass if klass != 0 and boot.weak_class_p(klass) else 0
 
 
 def invalidate_class(klass):
-    """A chain move under klass: only an answer reached through klass or one
-    of its subclasses can change, and CRuby reports every one of those."""
     if invalidation_scope.class_global:
         flush_trampoline_cache()
         invalidate_owners()
         return
-    # Nokogiri decorates each node with Object#extend, so most reports name a
-    # singleton class no lookup of ours ever touched. Nothing can be stale.
     if not gcroots.seen_class(klass):
         owners.skipped += 1
         return
     bump_class(klass)
     if _purge_tables():
         owners.invalidations += 1
-        # A class-scoped kill is still a kill: the eagerness controller
-        # counts these too, or a program that only moves chains stays greedy.
         if invalidations.hook is not None:
             invalidations.hook()
     flush_trampoline_cache()
 
 
 def invalidate_owners():
-    """rb_clear_method_cache with no class to name: def, undef, alias."""
     if not _purge_tables():
         return
     owners.invalidations += 1
@@ -540,14 +492,12 @@ def _owner_of(klass, mid, version, nversion, cversion):
     return owners.tab.get((klass, mid), OWNER_UNKNOWN)
 
 
-# Filling never bumps the version: only a real redefinition invalidates.
 @dont_look_inside
 def _fill_owner(klass, mid):
     got = owners.tab.get((klass, mid), OWNER_UNKNOWN)
     if got != OWNER_UNKNOWN:
         return got
     owner = boot.method_owner(klass, rubycall.rid(mid))
-    # Kept alive: a recycled class VALUE would otherwise read as a hit.
     gcroots.register_class(klass)
     gcroots.register_class(owner)
     owners.tab[(klass, mid)] = owner
@@ -557,7 +507,6 @@ def _fill_owner(klass, mid):
 
 @not_in_trace
 def _fill_untraced(klass, mid):
-    """Unsynced vable here: only a fill that cannot reach a host GC runs."""
     if rubycall.rid_known(mid):
         _fill_owner(klass, mid)
 
@@ -574,7 +523,6 @@ def _memo_owner(klass, mid):
 
 
 def owner_of(klass, mid):
-    """The module klass resolves mid through; CRuby answers, iclasses count."""
     if we_are_jitted() and not isconstant(klass):
         got = _memo_owner(klass, mid)
         if got == OWNER_UNKNOWN:
@@ -610,7 +558,6 @@ def _fill_responds(klass, sym):
 
 
 def responds(klass, sym):
-    """respond_to? from the class alone, or RESPONDS_RECV when per-receiver."""
     got = _responds(klass, sym, registry.version, class_version(klass))
     if got == RESPONDS_UNKNOWN:
         got = _fill_responds(klass, sym)
@@ -619,7 +566,7 @@ def responds(klass, sym):
 
 class _SymNames(object):
     def __init__(self):
-        self.tab = {}       # Symbol VALUE -> its frozen String VALUE
+        self.tab = {}
 
 
 sym_names = _SymNames()
@@ -636,7 +583,6 @@ def _fill_sym_name(sym):
     if got != 0:
         return got
     v = boot.sym_name(sym)
-    # A String in no frame, and never released: not on the held stack.
     gcroots.pin_forever(v)
     sym_names.tab[sym] = v
     return v
@@ -654,7 +600,6 @@ def _memo_sym_name(sym):
 
 
 def sym_name(sym):
-    """One frozen String per symbol for the process, so it is only filled."""
     if we_are_jitted() and not isconstant(sym):
         got = _memo_sym_name(sym)
         if got == 0:
@@ -694,7 +639,6 @@ def memo_known(klass):
 
 
 def kind_of(klass, target):
-    """kind_of? from the two classes; include or prepend clears the table."""
     got = _kind_of(klass, target, registry.version,
                    class_version(klass))
     if got == RESPONDS_UNKNOWN:
@@ -731,7 +675,6 @@ def _fill_struct_index(klass, mid):
 
 
 def struct_member_index(klass, mid):
-    """A Struct-generated reader/writer's slot, or -1 for another method."""
     got = _struct_index(klass, mid, registry.version, name_version(mid),
                         class_version(klass))
     if got == IV_UNKNOWN:
@@ -740,7 +683,6 @@ def struct_member_index(klass, mid):
 
 
 ATTR_NONE = -1
-# Below this, NATIVE_BASE - (entry * 4 + 1 if private, 2 if protected).
 NATIVE_BASE = -4
 
 
@@ -772,10 +714,6 @@ def _fill_cruby_attr(klass, mid):
 
 
 def cruby_attr(klass, mid):
-    """CRuby attr method: ivar mid * 4 + 2 if private + 1 if a writer.
-
-    At or below NATIVE_BASE, a boot.native entry instead.
-    """
     got = _cruby_attr(klass, mid, registry.version, name_version(mid),
                       class_version(klass))
     if got == IV_UNKNOWN:
@@ -904,7 +842,6 @@ def _fill_super_owner(klass, owner, mid):
 
 
 def super_owner(klass, owner, mid):
-    """Where `super` from owner's mid lands; CRuby counts the iclasses."""
     got = _super_owner(klass, owner, mid, registry.version,
                        name_version(mid), class_version(klass))
     if got == OWNER_UNKNOWN:
@@ -923,8 +860,6 @@ def _fill_super_method(klass, owner, mid):
     if m != 0:
         return m
     m = boot.super_method(klass, owner, rubycall.rid(mid))
-    # Forever: a trace folds m in and may outlive its smtab entry.
-    # shortcut: one leaked Method per refill, bounded by invalidations.
     gcroots.pin_forever(m)
     owners.smtab[(klass, owner, mid)] = m
     if mid in owners.by_sup:
@@ -935,7 +870,6 @@ def _fill_super_method(klass, owner, mid):
 
 
 def super_method(klass, owner, mid):
-    """The UnboundMethod `super` from owner's mid calls, or Qnil."""
     m = _super_method(klass, owner, mid, registry.version,
                       name_version(mid), class_version(klass))
     if m == 0:
@@ -945,7 +879,7 @@ def super_method(klass, owner, mid):
 
 class _StructArity(object):
     def __init__(self):
-        self.tab = {}       # class VALUE -> member count, -1 when not a Struct
+        self.tab = {}
 
 
 struct_arities = _StructArity()
@@ -970,7 +904,6 @@ def _fill_struct_arity(klass):
 
 
 def struct_arity(klass):
-    """Members of a positional Struct class; -1 for anything else."""
     got = _struct_arity(klass, registry.version, class_version(klass))
     if got == STRUCT_UNKNOWN:
         got = _fill_struct_arity(klass)
@@ -982,7 +915,6 @@ IV_UNKNOWN = -3
 
 @dont_look_inside
 def classes_gone(n):
-    """n held singleton classes a GC found dead, before their sweep."""
     acquired = threading.enter_callback()
     try:
         if rubycall.stress.purge:
@@ -1021,7 +953,6 @@ def _forget_classes(n):
         cell = singleton_cells.tab.get(k, None)
         if cell is not None:
             del singleton_cells.tab[k]
-            # Kills exactly the traces that folded an answer about k.
             cell.version = Version()
         table = registry.methods.get(k, None)
         if table is not None:
@@ -1037,9 +968,7 @@ def _forget_classes(n):
         forget_const_base(k)
         i += 1
     if len(dropped) > 0:
-        # Its method definitions are freed with it, and malloc reuses them.
         registry.defs.discard(dropped)
-    # Only their keys: a trace recorded after a purge keeps its slow fills.
     _drop_pairs(owners.tab, dead)
     _drop_pairs(owners.rtab, dead)
     _drop_pairs(owners.ktab, dead)
@@ -1075,8 +1004,6 @@ def _forget_classes(n):
         i += 1
 
 
-# Imported at the bottom: trampoline's own bottom import needs owner_of,
-# defined above, so caches must finish loading before trampoline does.
 from rpyyarv.dispatch.trampoline import (flush_trampoline_cache, _TC_SIZE,
                                          _tc_klasses)
 from rpyyarv.dispatch.consts import forget_const_base

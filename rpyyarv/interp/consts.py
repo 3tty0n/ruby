@@ -1,4 +1,3 @@
-"""Constants, class variables and defined?."""
 from __future__ import absolute_import
 
 from rpyyarv import boot
@@ -24,8 +23,6 @@ from rpyyarv.hostconsts import (DEFINED_CONST, DEFINED_CONST_FROM, DEFINED_CVAR,
 
 
 def _const_path(frame, iseq, idx):
-    """A per-site memo of _const_walk; the global cache is the fallback."""
-    # Keyed on the innermost class: _push_cref interns one node per pair.
     base = _const_base(frame)
     entry = dispatch.const_site(iseq.path_sites[idx])
     if entry is not None and entry.base == base:
@@ -42,8 +39,6 @@ def _const_path_miss(site, base, cref, path):
 
 
 def _const_walk(cref, path):
-    """vm_get_ev_const_chain; a leading empty segment is `::Foo`."""
-    # An id compare, not a name lookup: the dict read would stay in the trace.
     if path[0] == ROOT_CBASE:
         base = value.core_class(value.C_OBJECT)
     else:
@@ -56,9 +51,7 @@ def _const_walk(cref, path):
 
 
 def _const_lexical(cref, mid):
-    """vm_get_ev_const, nil cbase: lexical tables, then ancestors and Object."""
     node = cref
-    # The outermost entry is toplevel Object; only the walk below covers it.
     while node.outer is not None:
         if not node.by_eval:
             v = dispatch.const_at(node.klass, mid)
@@ -69,7 +62,6 @@ def _const_lexical(cref, mid):
 
 
 def _run_once(frame, iseq, idx):
-    """A `once` body, in a frame chained to this one; result cached."""
     body = iseq.iseqs[idx]
     callee = Frame(body, frame.self_val, _cref_of(frame), frame.entry)
     callee.defining_frame = frame
@@ -113,7 +105,6 @@ def _cvar_set(cref, mid, v):
 
 
 def _cbase(frame):
-    """vm_get_cbase: innermost cref klass, an eval-pushed one included."""
     node = frame.cref
     if node is not None and node.klass != 0:
         return _cref_class(node)
@@ -121,7 +112,6 @@ def _cbase(frame):
 
 
 def _const_base(frame):
-    """The cbase a `class Foo::Bar` or a setconstant resolves against."""
     node = frame.cref
     if node is not None and node.const_base != 0:
         return node.const_base
@@ -156,7 +146,6 @@ def _defined(frame, kind, obj, recv):
     if kind == DEFINED_CONST:
         return _defined_const(_cref_of(frame), rid)
     if kind == DEFINED_CONST_FROM:
-        # rb_public_const_defined_from: Object is not searched for a cbase.
         return recv != value.Q_NIL and boot.const_defined(recv, rid, 2)
     if (kind == DEFINED_FUNC or kind == DEFINED_METHOD) and \
             dispatch.refined_name(mid):
@@ -185,7 +174,6 @@ def _defineclass(frame, mid, w_body, cbase, super_v, is_module=False):
         klass = dispatch.define_class(cbase, mid, super_v)
     body = Frame(w_body, klass, _push_cref(_cref_of(frame), klass))
     ret = execute(w_body, body)
-    # Reopening a class is where CRuby-side operator redefinitions show up.
     helpers.refresh()
     return ret
 
@@ -199,13 +187,10 @@ def _definesingletonclass(frame, w_body, obj):
 
 
 def _opt_new_alloc(klass, site):
-    """A fresh instance, or 0; only RPyYARV's classes kept Class#new."""
-    # Promoted: both tests fold, leaving only the allocation in the trace.
     klass = dispatch.site_class(site, klass)
     meta = value.class_of(klass)
     if isconstant(klass):
         meta = promote(meta)
-    # String.new is Class#new for every class but String's own fast path.
     if dispatch.cruby_attr(meta, NEW) == \
             dispatch.NATIVE_BASE - natives.STR_S_NEW * 4:
         if klass == value.core_class(value.C_STRING) \
@@ -215,9 +200,7 @@ def _opt_new_alloc(klass, site):
     if not dispatch.is_known_class(klass):
         return 0
     if helpers.ary_new_pristine(klass):
-        # The miss branch's `send new` is where _array_new runs.
         return 0
-    # A `def self.new` (liquid-c's ResourceLimits) must win over the alloc.
     if dispatch.owner_of(meta, NEW) != value.core_class(value.C_CLASS):
         return 0
     return objects.alloc(klass)
@@ -247,15 +230,11 @@ def _match_one(target, pattern, flag, refs):
     if kind == optable.CHECKMATCH_TYPE_RESCUE and not is_module:
         raise UnsupportedOperation('class or module required for rescue clause')
     if is_module:
-        # TODO: a subclass redefining #=== is ignored, as in vm_opt_*.
         return boot.obj_is_kind_of(target, pattern)
     if refs is not None and dispatch.refined_name(EQQ):
         return value.is_true(_refined_call_now(pattern, EQQ, [target], refs))
     return value.is_true(rubycall.call1(pattern, EQQ, target))
 
 
-# Bottom import: breaks the cycle. By the time a sibling's
-# own bottom import asks this module for a name, everything
-# above is already bound.
 from rpyyarv.interp.sends import _name_mid, _refined_call_now
 from rpyyarv.interp.execute import execute
