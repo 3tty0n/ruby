@@ -1,5 +1,5 @@
 diff --git a/class.c b/class.c
-index 807899e804..12fdfe343d 100644
+index 807899e804..5c440da7e6 100644
 --- a/class.c
 +++ b/class.c
 @@ -33,6 +33,7 @@
@@ -10,10 +10,11 @@ index 807899e804..12fdfe343d 100644
  
  /* Flags of T_CLASS
   *
-@@ -1808,6 +1809,8 @@ do_include_modules_at(const VALUE klass, VALUE c, VALUE module, int search_super
+@@ -1808,6 +1809,9 @@ do_include_modules_at(const VALUE klass, VALUE c, VALUE module, int search_super
          // invalidate inline method cache
          RB_DEBUG_COUNTER_INC(cvar_include_invalidate);
          ruby_vm_global_cvar_state++;
++        rb_rpyyarv_cvar_state_changed();
 +        // The chain moved even when the module has no method to clear a cache for.
 +        rb_rpyyarv_chain_moved(klass);
          tbl = RCLASS_M_TBL(module);
@@ -355,10 +356,10 @@ index 6679ad1588..831ff97878 100644
  
 diff --git a/rpyyarv.h b/rpyyarv.h
 new file mode 100644
-index 0000000000..b5b73227ad
+index 0000000000..52b916f2c6
 --- /dev/null
 +++ b/rpyyarv.h
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,91 @@
 +#ifndef RPYYARV_H
 +#define RPYYARV_H 1
 +// Definitions rpyyarv exposes to the CRuby codebase.
@@ -394,6 +395,17 @@ index 0000000000..b5b73227ad
 +VALUE rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate);
 +const void *rb_rpyyarv_send_entry(VALUE klass, ID mid);
 +int rb_rpyyarv_send_entry_why(VALUE klass, ID mid);
++const void *rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid,
++                                   VALUE expect);
++VALUE rb_rpyyarv_enter_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
++                             int argc, const VALUE *argv, int with_recv,
++                             int kw_splat, VALUE block);
++VALUE rb_rpyyarv_enter_super(VALUE recv, ID mid, VALUE klass, const void *cme,
++                             int argc, const VALUE *argv, int kw_splat,
++                             VALUE block);
++VALUE rb_rpyyarv_cvar_holder(VALUE klass, ID id);
++void rb_rpyyarv_set_cvar_hook(void (*fn)(void));
++void rb_rpyyarv_cvar_state_changed(void);
 +long rb_rpyyarv_call_entry_declines(int which);
 +VALUE rb_rpyyarv_call_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
 +                            int argc, const VALUE *argv, int with_recv,
@@ -440,7 +452,7 @@ index 0000000000..b5b73227ad
 +
 +#endif // #ifndef RPYYARV_H
 diff --git a/variable.c b/variable.c
-index 4397ae339b..9e1fa6e827 100644
+index 4397ae339b..3ec4fcfea0 100644
 --- a/variable.c
 +++ b/variable.c
 @@ -21,6 +21,7 @@
@@ -464,6 +476,58 @@ index 4397ae339b..9e1fa6e827 100644
 +
  rb_gvar_getter_t *
  rb_gvar_getter_function_of(ID id)
+ {
+@@ -4287,6 +4295,21 @@ find_cvar(VALUE klass, VALUE * front, VALUE * target, ID id)
+     return v;
+ }
+ 
++static void (*rpyyarv_cvar_hook)(void);
++
++void
++rb_rpyyarv_set_cvar_hook(void (*fn)(void))
++{
++    rpyyarv_cvar_hook = fn;
++}
++
++// Every ruby_vm_global_cvar_state bump: the class a cvar resolves to moved.
++void
++rb_rpyyarv_cvar_state_changed(void)
++{
++    if (rpyyarv_cvar_hook) rpyyarv_cvar_hook();
++}
++
+ static void
+ check_for_cvar_table(VALUE subclass, VALUE key)
+ {
+@@ -4295,6 +4318,7 @@ check_for_cvar_table(VALUE subclass, VALUE key)
+     if (RTEST(rb_ivar_defined(subclass, key))) {
+         RB_DEBUG_COUNTER_INC(cvar_class_invalidate);
+         ruby_vm_global_cvar_state++;
++        rb_rpyyarv_cvar_state_changed();
+         return;
+     }
+ 
+@@ -4379,6 +4403,21 @@ rb_cvar_find(VALUE klass, ID id, VALUE *front)
+     return (VALUE)value;
+ }
+ 
++// The class or module rb_cvar_get(klass, id) would read from, or 0 when it
++// would raise or rewrite instead: not found, overtaken by a second
++// definition, or off the main Ractor. Valid until the next
++// rb_rpyyarv_cvar_state_changed.
++VALUE
++rb_rpyyarv_cvar_holder(VALUE klass, ID id)
++{
++    VALUE front = 0, target = 0;
++    if (!rb_ractor_main_p()) return 0;
++    find_cvar(klass, &front, &target, id);
++    if (!target || front != target) return 0;
++    if (RB_TYPE_P(target, T_ICLASS)) target = RBASIC(target)->klass;
++    return target;
++}
++
+ VALUE
+ rb_cvar_get(VALUE klass, ID id)
  {
 diff --git a/vm.c b/vm.c
 index b4ad304429..768e4655a9 100644
@@ -731,7 +795,7 @@ index b4ad304429..768e4655a9 100644
          if (block->type != block_type_symbol) rb_raise(rb_eRuntimeError, "not supported yet");
  
 diff --git a/vm_eval.c b/vm_eval.c
-index 34560d704a..600a610983 100644
+index 34560d704a..7e62ceff61 100644
 --- a/vm_eval.c
 +++ b/vm_eval.c
 @@ -29,7 +29,7 @@ static VALUE rb_eUncaughtThrow;
@@ -786,7 +850,7 @@ index 34560d704a..600a610983 100644
  }
  
  /*
-@@ -1566,6 +1573,215 @@ rb_block_call(VALUE obj, ID mid, int argc, const VALUE * argv,
+@@ -1566,6 +1573,283 @@ rb_block_call(VALUE obj, ID mid, int argc, const VALUE * argv,
      return rb_block_call_kw(obj, mid, argc, argv, bl_proc, data2, RB_NO_KEYWORDS);
  }
  
@@ -865,6 +929,43 @@ index 34560d704a..600a610983 100644
 +        return NULL;
 +    }
 +    // Marking it would pin a plain object's singleton class, and so the object.
++    if (rpyyarv_weak_class_p(cme->owner) ||
++        rpyyarv_weak_class_p(cme->defined_class)) {
++        return NULL;
++    }
++    return cme;
++}
++
++// The method a super from owner's mid lands on for an instance of klass, or
++// NULL, under the same rules as rb_rpyyarv_send_entry. As
++// UnboundMethod#super_method: past owner's place in klass's chain (its
++// origin, for a class with prepends), without refinements. expect is the
++// owner the caller already resolved; another owner declines.
++const void *
++rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid, VALUE expect)
++{
++    const rb_callable_method_entry_t *cme;
++    VALUE k;
++
++    if (rb_box_available() || !RB_TYPE_P(klass, T_CLASS)) return NULL;
++    for (k = klass; k; k = RCLASS_SUPER(k)) {
++        if (RB_TYPE_P(k, T_ICLASS)) {
++            if (!RICLASS_IS_ORIGIN_P(k) && RBASIC(k)->klass == owner) break;
++        }
++        else if (k == owner) {
++            break;
++        }
++    }
++    if (!k) return NULL;
++    k = RCLASS_SUPER(RCLASS_ORIGIN(k));
++    if (!k) return NULL;
++    cme = rb_callable_method_entry(k, mid);
++    if (UNDEFINED_METHOD_ENTRY_P(cme) || METHOD_ENTRY_INVALIDATED(cme) ||
++        cme->called_id != mid || cme->owner != expect ||
++        (cme->def->type != VM_METHOD_TYPE_CFUNC &&
++         cme->def->type != VM_METHOD_TYPE_ISEQ)) {
++        return NULL;
++    }
 +    if (rpyyarv_weak_class_p(cme->owner) ||
 +        rpyyarv_weak_class_p(cme->defined_class)) {
 +        return NULL;
@@ -997,6 +1098,37 @@ index 34560d704a..600a610983 100644
 +    if (state == TAG_NONE) ec->errinfo = saved;
 +    *pstate = state;
 +    return result;
++}
++
++// rb_rpyyarv_call_entry without its tag, for a caller that already runs
++// under one (a block call's shim). block, a Proc or Qnil, is the passed
++// block; the generic fallback inherits it as rb_call0 would.
++VALUE
++rb_rpyyarv_enter_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
++                       int argc, const VALUE *argv, int with_recv,
++                       int kw_splat, VALUE block)
++{
++    rb_execution_context_t *ec = GET_EC();
++    if (!NIL_P(block)) vm_passed_block_handler_set(ec, block);
++    return rpyyarv_call_entry_body(ec, recv, mid, klass, cme, argc, argv,
++                                   with_recv, kw_splat);
++}
++
++// super onto an entry rb_rpyyarv_super_entry resolved, without a tag. Qundef,
++// having done nothing, when klass or the entry went stale: the caller then
++// takes its generic super. Visibility never applies to super.
++VALUE
++rb_rpyyarv_enter_super(VALUE recv, ID mid, VALUE klass, const void *cme,
++                       int argc, const VALUE *argv, int kw_splat, VALUE block)
++{
++    rb_execution_context_t *ec = GET_EC();
++    const rb_callable_method_entry_t *me = cme;
++    if (UNLIKELY(CLASS_OF(recv) != klass || METHOD_ENTRY_INVALIDATED(me))) {
++        return Qundef;
++    }
++    if (!NIL_P(block)) vm_passed_block_handler_set(ec, block);
++    return rpyyarv_call_entry_body(ec, recv, mid, klass, me, argc, argv, 0,
++                                   kw_splat);
 +}
 +
  VALUE

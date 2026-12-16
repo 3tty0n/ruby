@@ -158,6 +158,11 @@ void rpyyarv_set_const_hook(void (*fn)(uintptr_t id));
 
 /* From rb_clear_method_cache: CRuby's funnel for def/undef/alias/include. */
 void rpyyarv_set_method_hook(void (*fn)(uintptr_t, uintptr_t));
+void rpyyarv_set_cvar_hook(void (*fn)(void));
+uintptr_t rpyyarv_call_super_entry(uintptr_t recv, uintptr_t mid,
+                                   uintptr_t klass, uintptr_t cme, int argc,
+                                   const uintptr_t *argv, int kw,
+                                   uintptr_t proc, int *state);
 
 void rpyyarv_gc_start(void);
 

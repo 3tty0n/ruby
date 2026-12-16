@@ -8,8 +8,10 @@ from rpyyarv.boot import native
 from rpyyarv import debug
 from rpyyarv import host_effects
 from rpyyarv import gcroots
-from rpyyarv.host_callee import make_callee_cache
+from rpyyarv.host_callee import make_host_entry
+from rpyyarv.site_resolution import make_site_resolver
 from rpyyarv import symbols
+from rpyyarv import value
 from rpyyarv import rubycall
 from rpyyarv import threading
 from rpyyarv.rlib import (always_inline, dont_look_inside, elidable,
@@ -364,7 +366,7 @@ def invalidate_for(mid, only=0):
     _drop_resolved(owners.res, owners.res_by_mid, mid, only)
     if owners.cres is not None:
         owners.cres[mid & (_CORE_NAMES - 1)] = None
-    callees.forget(mid, only)
+    sites.forget(mid, only)
     klasses = owners.by_mid.get(mid, None)
     if klasses is not None:
         for klass in klasses:
@@ -412,9 +414,9 @@ def _purge_tables():
     if owners.cres is None and len(owners.tab) == 0 and len(owners.stab) == 0 \
             and len(owners.smtab) == 0 and len(owners.atab) == 0 \
             and len(owners.rtab) == 0 and len(owners.ktab) == 0 \
-            and callees.size() == 0:
+            and sites.size() == 0:
         return False
-    callees.clear()
+    sites.clear()
     owners.tab = {}
     owners.stab = {}
     owners.smtab = {}
@@ -704,16 +706,97 @@ def _retain_callee(cme):
         gcroots.pin_forever(cme)
 
 
-callees = make_callee_cache(_resolve_callee, rubycall.call_entry_words,
-                            rubycall.call_entry_vector, _retain_callee)
+@dont_look_inside
+def _resolve_super_entry(klass, owner, mid):
+    """CRuby's entry for a super from owner's mid on an instance of klass,
+    0 for none; it must agree with super_owner, which the site asked first."""
+    expect = _fill_super_owner(klass, owner, mid)
+    gcroots.register_class(klass)
+    gcroots.register_class(owner)
+    if expect == value.Q_NIL:
+        return 0
+    return boot.super_entry(klass, owner, rubycall.rid(mid), expect)
+
+
+# Request kinds of the method-state family: answers depend on the method
+# tables of key's ancestry, so they share owners' three version cells and
+# its invalidation edges (invalidate_for, _purge_tables, classes_gone).
+SEND_ENTRY = 0      # a send of name to an instance of key
+SUPER_ENTRY = 1     # a super from qual's name on an instance of key
+
+
+def _resolve_method_site(kind, key, name, qual):
+    if kind == SEND_ENTRY:
+        return _resolve_callee(key, name)
+    return _resolve_super_entry(key, qual, name)
+
+
+def _retain_method_site(kind, handle):
+    _retain_callee(handle)
+
+
+sites = make_site_resolver(_resolve_method_site, _retain_method_site)
+callees = make_host_entry(rubycall.call_entry_words,
+                          rubycall.call_entry_vector)
 
 
 def host_callee(klass, mid):
-    """The Callee a send of mid to an instance of klass may enter directly,
+    """The Target a send of mid to an instance of klass may enter directly,
     or None. Folded under the same version cells as owner_of; every edge
     that drops owners.tab's answers also drops these."""
-    return callees.find(klass, mid, registry.version, name_version(mid),
-                        class_version(klass))
+    return sites.find(SEND_ENTRY, klass, mid, 0, registry.version,
+                      name_version(mid), class_version(klass))
+
+
+def super_callee(klass, owner, mid):
+    """The Target a super from owner's mid on klass may enter, or None.
+    The same cells as super_owner, whose answer it must agree with."""
+    return sites.find(SUPER_ENTRY, klass, mid, owner, registry.version,
+                      name_version(mid), class_version(klass))
+
+
+class _CvarState(object):
+    # Quasi-immutable: replaced at every bump of CRuby's cvar state.
+    _immutable_fields_ = ['version?']
+
+    def __init__(self):
+        self.version = Version()
+
+
+cvar_state = _CvarState()
+CVAR_HOLDER = 0     # the class or module holding name, read from key
+
+
+@dont_look_inside
+def _resolve_cvar_site(kind, key, name, qual):
+    holder = boot.cvar_holder(key, rubycall.rid(name))
+    gcroots.register_class(key)
+    return holder
+
+
+def _retain_cvar_site(kind, holder):
+    gcroots.register_class(holder)
+
+
+# Its own table: the cvar state family is cleared as a whole, and often
+# while classes load, so it must not walk the method-state answers.
+cvar_sites = make_site_resolver(_resolve_cvar_site, _retain_cvar_site)
+
+
+def cvar_holder(base, mid):
+    """The Target holding class variable mid as read from base, or None.
+    Valid while CRuby's cvar state is unchanged (CRuby's own inline cache
+    rule) and base's chain has not moved."""
+    return cvar_sites.find(CVAR_HOLDER, base, mid, 0, cvar_state.version,
+                           cvar_state.version, class_version(base))
+
+
+def cvar_state_changed():
+    """CRuby bumped ruby_vm_global_cvar_state: a cvar was overtaken or a
+    module entered a chain. Every holder answer may be stale."""
+    host_effects.witness.invalidated()
+    cvar_state.version = Version()
+    cvar_sites.clear()
 
 
 @elidable
@@ -879,7 +962,8 @@ def _forget_classes(n):
     _drop_pairs(owners.ktab, dead)
     _drop_pairs(struct_slots.tab, dead)
     _drop_pairs(owners.atab, dead)
-    callees.forget_keys(dead)
+    sites.forget_keys(dead)
+    cvar_sites.forget_keys(dead)
     skeys = []
     for skey in owners.stab:
         if skey[0] in dead:

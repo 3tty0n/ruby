@@ -4295,6 +4295,21 @@ find_cvar(VALUE klass, VALUE * front, VALUE * target, ID id)
     return v;
 }
 
+static void (*rpyyarv_cvar_hook)(void);
+
+void
+rb_rpyyarv_set_cvar_hook(void (*fn)(void))
+{
+    rpyyarv_cvar_hook = fn;
+}
+
+// Every ruby_vm_global_cvar_state bump: the class a cvar resolves to moved.
+void
+rb_rpyyarv_cvar_state_changed(void)
+{
+    if (rpyyarv_cvar_hook) rpyyarv_cvar_hook();
+}
+
 static void
 check_for_cvar_table(VALUE subclass, VALUE key)
 {
@@ -4303,6 +4318,7 @@ check_for_cvar_table(VALUE subclass, VALUE key)
     if (RTEST(rb_ivar_defined(subclass, key))) {
         RB_DEBUG_COUNTER_INC(cvar_class_invalidate);
         ruby_vm_global_cvar_state++;
+        rb_rpyyarv_cvar_state_changed();
         return;
     }
 
@@ -4385,6 +4401,21 @@ rb_cvar_find(VALUE klass, ID id, VALUE *front)
     }
     cvar_overtaken(*front, target, id);
     return (VALUE)value;
+}
+
+// The class or module rb_cvar_get(klass, id) would read from, or 0 when it
+// would raise or rewrite instead: not found, overtaken by a second
+// definition, or off the main Ractor. Valid until the next
+// rb_rpyyarv_cvar_state_changed.
+VALUE
+rb_rpyyarv_cvar_holder(VALUE klass, ID id)
+{
+    VALUE front = 0, target = 0;
+    if (!rb_ractor_main_p()) return 0;
+    find_cvar(klass, &front, &target, id);
+    if (!target || front != target) return 0;
+    if (RB_TYPE_P(target, T_ICLASS)) target = RBASIC(target)->klass;
+    return target;
 }
 
 VALUE

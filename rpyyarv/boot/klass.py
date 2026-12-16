@@ -39,6 +39,18 @@ method_owner = shim('method_owner', 'VALUE klass, ID rid', 'VALUE',
 send_entry = shim('send_entry', 'VALUE klass, ID rid', 'VALUE',
                   '(VALUE)rb_rpyyarv_send_entry(klass, rid)')
 
+# The method entry a super from owner's rid lands on for an instance of
+# klass, or 0 (vm_eval.c rb_rpyyarv_super_entry); expect is the owner
+# super_owner gave, so both answers agree.
+super_entry = shim('super_entry',
+                   'VALUE klass, VALUE owner, ID rid, VALUE expect', 'VALUE',
+                   '(VALUE)rb_rpyyarv_super_entry(klass, owner, rid, expect)')
+
+# The class or module a class variable read from klass reaches, or 0
+# (variable.c rb_rpyyarv_cvar_holder). Runs no Ruby code.
+cvar_holder = shim('cvar_holder', 'VALUE klass, ID rid', 'VALUE',
+                   'rb_rpyyarv_cvar_holder(klass, rid)')
+
 # Diagnostics (RPYYARV_COVERAGE): which test of send_entry refuses klass#rid
 # (vm_eval.c rb_rpyyarv_send_entry_why), and how many resolved sends the host
 # entry handed to the generic send at run time (0 class, 1 invalidated,
@@ -83,11 +95,6 @@ rb_responds = _ext('rpyyarv_responds', [VALUE, VALUE], rffi.INT,
 rb_class_le = _ext('rpyyarv_class_le', [VALUE, VALUE], rffi.INT,
                    reenters=True)
 
-# A `class << self` scope names no class variables (vm_get_cvar_base).
-is_singleton_class = shim('is_singleton_class', 'VALUE klass', 'bool', '''
-    if (SPECIAL_CONST_P(klass) || !RB_TYPE_P(klass, T_CLASS)) return 0;
-    return RTEST(rb_funcall(klass, rb_intern("singleton_class?"), 0))
-        ? 1 : 0;''')
 
 # 2 is vm_get_ev_const's cbase form: a hit on Object does not count.
 const_defined = shim('const_defined', 'VALUE klass, ID rid, int inherit',

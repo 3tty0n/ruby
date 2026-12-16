@@ -295,6 +295,15 @@ def call_super(m, recv, mid, args, kw=False, proc=0):
 
 
 @dont_look_inside
+def call_super_entry(target, recv, mid, args, kw=False, proc=0):
+    """super onto the entry dispatch.super_callee resolved; Qundef when
+    the host found it stale, having done nothing."""
+    debug.count_foreign_site(mid, recv, value.Q_UNDEF, 'super direct ')
+    return boot.call_super_entry(recv, rid(mid), target.key, target.handle,
+                                 args, mid, kw, proc)
+
+
+@dont_look_inside
 def call_with_proc(recv, mid, args, proc, kw=False):
     debug.count_foreign_site(mid, recv, value.Q_UNDEF, 'proc ')
     return boot.call_with_proc(recv, rid(mid), args, proc, mid, kw)

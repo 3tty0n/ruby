@@ -1241,6 +1241,12 @@ rpyyarv_set_method_hook(void (*fn)(uintptr_t, uintptr_t))
 }
 
 void
+rpyyarv_set_cvar_hook(void (*fn)(void))
+{
+    rb_rpyyarv_set_cvar_hook(fn);
+}
+
+void
 rpyyarv_gc_start(void)
 {
     rb_gc_start();
@@ -1407,6 +1413,54 @@ rpyyarv_call_super_method(uintptr_t m, uintptr_t recv, int argc,
     a.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
     a.proc = proc ? (VALUE)proc : Qnil;
     return (uintptr_t)rb_rpyyarv_protect(call_super_method_body, (VALUE)&a,
+                                         state);
+}
+
+struct super_entry_args {
+    VALUE recv;
+    ID    mid;
+    VALUE klass;
+    const void *cme;
+    int   argc;
+    const VALUE *argv;
+    int   kw_splat;
+    VALUE proc;
+};
+
+static VALUE
+call_super_entry_body(VALUE argp)
+{
+    struct super_entry_args *p = (struct super_entry_args *)argp;
+    return rb_rpyyarv_enter_super(p->recv, p->mid, p->klass, p->cme, p->argc,
+                                  p->argv, p->kw_splat, p->proc);
+}
+
+/* rpyyarv_call_super_method with the target entry resolved (vm_eval.c
+   rb_rpyyarv_super_entry): no UnboundMethod, no bind_call lookup. Qundef with
+   *state 0 when the entry went stale; the caller then takes that path. */
+uintptr_t
+rpyyarv_call_super_entry(uintptr_t recv, uintptr_t mid, uintptr_t klass,
+                         uintptr_t cme, int argc, const uintptr_t *argv,
+                         int kw, uintptr_t proc, int *state)
+{
+    struct super_entry_args a;
+    VALUE local[RPYYARV_MAX_ARGC];
+    int i;
+    if (argc < 0 || argc > RPYYARV_MAX_ARGC) {
+        *state = -1;
+        return (uintptr_t)Qnil;
+    }
+    *state = 0;
+    for (i = 0; i < argc; i++) local[i] = (VALUE)argv[i];
+    a.recv = (VALUE)recv;
+    a.mid = (ID)mid;
+    a.klass = (VALUE)klass;
+    a.cme = (const void *)cme;
+    a.argc = argc;
+    a.argv = local;
+    a.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
+    a.proc = proc ? (VALUE)proc : Qnil;
+    return (uintptr_t)rb_rpyyarv_protect(call_super_entry_body, (VALUE)&a,
                                          state);
 }
 

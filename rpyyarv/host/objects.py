@@ -9,6 +9,7 @@ from __future__ import absolute_import
 from rpyyarv import boot
 from rpyyarv import value
 from rpyyarv import rubycall
+from rpyyarv import threading
 from rpyyarv.rlib import (elidable, dont_look_inside, intmask, promote,
                           r_uint, raw_word, set_raw_word)
 
@@ -120,11 +121,42 @@ def _read(obj, mid, defined):
                        value.IV_HEAP_BASE + slot)
     else:
         got = raw_word(fields, value.FIELDS_WORD + slot)
-    # CRuby checks ractor isolation for unshareable class/module ivars.
-    if (kind == value.T_CLASS or kind == value.T_MODULE) and not (
+    # CRuby checks ractor isolation for unshareable class/module ivars, off
+    # the main Ractor only; before the first Ractor every frame is on it.
+    if (kind == value.T_CLASS or kind == value.T_MODULE) \
+            and threading.promotion.active and not (
+                value.is_immediate(got) or raw_word(got, value.FLAGS_WORD)
+                & value.FL_SHAREABLE):
+        return _read_slow(obj, mid, defined)
+    return got
+
+
+def class_field_peek(klass, mid):
+    """A class's or module's field mid read through its shape, or Qundef
+    when absent or not readable here (the caller then asks the host)."""
+    if value.is_immediate(klass):
+        return value.Q_UNDEF
+    rid = rubycall.const_rid(mid)
+    hdr = promote(raw_word(klass, value.FLAGS_WORD) & value.IV_HEADER_MASK)
+    kind = hdr & value.T_MASK
+    if kind != value.T_CLASS and kind != value.T_MODULE:
+        return value.Q_UNDEF
+    fields = _class_fields(klass, hdr)
+    if fields == 0:
+        return value.Q_UNDEF
+    fhdr = promote(raw_word(fields, value.FLAGS_WORD) & value.IV_HEADER_MASK)
+    slot = iv_slot(_shape_id(fhdr), rid)
+    if slot < 0:
+        return value.Q_UNDEF
+    if _heap_fields(fhdr):
+        got = raw_word(raw_word(fields, value.FIELDS_WORD),
+                       value.IV_HEAP_BASE + slot)
+    else:
+        got = raw_word(fields, value.FIELDS_WORD + slot)
+    if threading.promotion.active and not (
             value.is_immediate(got) or raw_word(got, value.FLAGS_WORD)
             & value.FL_SHAREABLE):
-        return _read_slow(obj, mid, defined)
+        return value.Q_UNDEF
     return got
 
 

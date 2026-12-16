@@ -385,3 +385,10 @@ $(PYPY):
 clean:
 	rm -f $(PROBE) $(SHIM) boot_gen.h boot_gen.inc rpyyarv rpyyarv-jit
 	rm -rf $(PROBE).dSYM $(SHIM).dSYM *.pyc
+
+test-site-resolution:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_site_resolution.py
+
+test: test-site-resolution
+
+GCSCRIPTS += test/super_entry.rb test/cvar_holder.rb

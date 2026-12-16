@@ -364,6 +364,25 @@ def call_super_method(m, recv, args, mid, kw=False, proc=0):
     return _finish_call(nesting, argv, state, v, mid)
 
 
+rb_call_super_entry = _ext('rpyyarv_call_super_entry',
+                           [VALUE, VALUE, VALUE, VALUE, rffi.INT, VALUEP,
+                            rffi.INT, VALUE, INTP], VALUE, reenters=True)
+
+
+def call_super_entry(recv, rid, klass, cme, args, mid, kw=False, proc=0):
+    """super onto the entry super_entry resolved; Qundef when it went
+    stale, having done nothing."""
+    argc = len(args)
+    nesting = _current_nesting()
+    argv = _begin_call(nesting, args, mid)
+    state = _enter_status_at(nesting)
+    v = rb_call_super_entry(_v(recv), _v(rid), _v(klass), _v(cme),
+                            rffi.cast(rffi.INT, argc), argv,
+                            rffi.cast(rffi.INT, 1 if kw else 0),
+                            rffi.cast(VALUE, proc), state)
+    return _finish_call(nesting, argv, state, v, mid)
+
+
 def block_sentinel():
     """The self handle procs capture; equality means CRuby did not rebind."""
     return rffi.cast(lltype.Signed, rb_block_sentinel())

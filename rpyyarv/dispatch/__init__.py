@@ -32,4 +32,5 @@ def install():
     """Subscribe the method and constant caches to host invalidations."""
     boot.set_const_hook(invalidate_consts)
     boot.set_method_hook(method_state_changed)
+    boot.set_cvar_hook(cvar_state_changed)
     boot.set_classes_gone_hook(classes_gone)

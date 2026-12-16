@@ -1655,6 +1655,43 @@ rb_rpyyarv_send_entry(VALUE klass, ID mid)
     return cme;
 }
 
+// The method a super from owner's mid lands on for an instance of klass, or
+// NULL, under the same rules as rb_rpyyarv_send_entry. As
+// UnboundMethod#super_method: past owner's place in klass's chain (its
+// origin, for a class with prepends), without refinements. expect is the
+// owner the caller already resolved; another owner declines.
+const void *
+rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid, VALUE expect)
+{
+    const rb_callable_method_entry_t *cme;
+    VALUE k;
+
+    if (rb_box_available() || !RB_TYPE_P(klass, T_CLASS)) return NULL;
+    for (k = klass; k; k = RCLASS_SUPER(k)) {
+        if (RB_TYPE_P(k, T_ICLASS)) {
+            if (!RICLASS_IS_ORIGIN_P(k) && RBASIC(k)->klass == owner) break;
+        }
+        else if (k == owner) {
+            break;
+        }
+    }
+    if (!k) return NULL;
+    k = RCLASS_SUPER(RCLASS_ORIGIN(k));
+    if (!k) return NULL;
+    cme = rb_callable_method_entry(k, mid);
+    if (UNDEFINED_METHOD_ENTRY_P(cme) || METHOD_ENTRY_INVALIDATED(cme) ||
+        cme->called_id != mid || cme->owner != expect ||
+        (cme->def->type != VM_METHOD_TYPE_CFUNC &&
+         cme->def->type != VM_METHOD_TYPE_ISEQ)) {
+        return NULL;
+    }
+    if (rpyyarv_weak_class_p(cme->owner) ||
+        rpyyarv_weak_class_p(cme->defined_class)) {
+        return NULL;
+    }
+    return cme;
+}
+
 // Diagnostic only (RPYYARV_COVERAGE): which test of rb_rpyyarv_send_entry
 // refuses klass#mid. 0 when it would hand an entry out; 1 boxes, 2 klass not
 // a T_CLASS, 3 no method, 4 invalidated, 5 an aliased entry (called_id),
@@ -1780,6 +1817,37 @@ rb_rpyyarv_call_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
     if (state == TAG_NONE) ec->errinfo = saved;
     *pstate = state;
     return result;
+}
+
+// rb_rpyyarv_call_entry without its tag, for a caller that already runs
+// under one (a block call's shim). block, a Proc or Qnil, is the passed
+// block; the generic fallback inherits it as rb_call0 would.
+VALUE
+rb_rpyyarv_enter_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
+                       int argc, const VALUE *argv, int with_recv,
+                       int kw_splat, VALUE block)
+{
+    rb_execution_context_t *ec = GET_EC();
+    if (!NIL_P(block)) vm_passed_block_handler_set(ec, block);
+    return rpyyarv_call_entry_body(ec, recv, mid, klass, cme, argc, argv,
+                                   with_recv, kw_splat);
+}
+
+// super onto an entry rb_rpyyarv_super_entry resolved, without a tag. Qundef,
+// having done nothing, when klass or the entry went stale: the caller then
+// takes its generic super. Visibility never applies to super.
+VALUE
+rb_rpyyarv_enter_super(VALUE recv, ID mid, VALUE klass, const void *cme,
+                       int argc, const VALUE *argv, int kw_splat, VALUE block)
+{
+    rb_execution_context_t *ec = GET_EC();
+    const rb_callable_method_entry_t *me = cme;
+    if (UNLIKELY(CLASS_OF(recv) != klass || METHOD_ENTRY_INVALIDATED(me))) {
+        return Qundef;
+    }
+    if (!NIL_P(block)) vm_passed_block_handler_set(ec, block);
+    return rpyyarv_call_entry_body(ec, recv, mid, klass, me, argc, argv, 0,
+                                   kw_splat);
 }
 
 VALUE

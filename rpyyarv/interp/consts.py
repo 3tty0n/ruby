@@ -12,7 +12,7 @@ from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
-from rpyyarv.rlib import dont_look_inside, promote
+from rpyyarv.rlib import dont_look_inside, elidable, promote
 
 from rpyyarv.interp.consts_ids import EQQ, NEW, ROOT_CBASE
 from rpyyarv.interp.cref import _cref_class, _cref_klass, _cref_of, _push_cref
@@ -77,13 +77,14 @@ def _run_once(frame, iseq, idx):
     return v
 
 
-@dont_look_inside
+@elidable
 def _cvar_base(cref):
-    """vm_get_cvar_base: innermost lexical scope that is a real class."""
+    """vm_get_cvar_base: innermost lexical scope that is a real class. The
+    chain is immutable and a class never becomes a singleton, so it folds."""
     node = cref
     while node is not None:
         if node.klass != 0 and not node.by_eval \
-                and not boot.is_singleton_class(node.klass):
+                and not value.is_class(node.klass, True):
             return node.klass
         if node.outer is None:
             break
@@ -91,9 +92,21 @@ def _cvar_base(cref):
     return value.core_class(value.C_OBJECT)
 
 
-@dont_look_inside
 def _cvar_get(cref, mid):
-    return boot.cvar_get(_cvar_base(cref), rubycall.rid(mid))
+    """Read through the holder the base resolves to (dispatch.cvar_holder);
+    a miss, or a holder that lost the variable, asks CRuby."""
+    base = promote(_cvar_base(promote(cref)))
+    target = dispatch.cvar_holder(base, mid)
+    if target is not None:
+        v = objects.class_field_peek(target.handle, mid)
+        if v != value.Q_UNDEF:
+            return v
+    return _cvar_get_slow(base, mid)
+
+
+@dont_look_inside
+def _cvar_get_slow(base, mid):
+    return boot.cvar_get(base, rubycall.rid(mid))
 
 
 @dont_look_inside

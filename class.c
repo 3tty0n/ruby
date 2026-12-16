@@ -1809,6 +1809,7 @@ do_include_modules_at(const VALUE klass, VALUE c, VALUE module, int search_super
         // invalidate inline method cache
         RB_DEBUG_COUNTER_INC(cvar_include_invalidate);
         ruby_vm_global_cvar_state++;
+        rb_rpyyarv_cvar_state_changed();
         // The chain moved even when the module has no method to clear a cache for.
         rb_rpyyarv_chain_moved(klass);
         tbl = RCLASS_M_TBL(module);

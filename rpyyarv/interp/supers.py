@@ -41,18 +41,24 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
             if v != value.Q_UNDEF:
                 _drop(frame, recv_at)
                 return v
-    if debug.coverage.enabled:
+    # First: resolving allocates, and args are still covered by the frame.
+    # Both answers, since a stale entry falls back with the frame dropped.
+    target = dispatch.super_callee(klass, owner, mid)
+    m = dispatch.super_method(klass, owner, mid)
+    if target is None and debug.coverage.enabled:
         debug.count_decline('super block' if w_block is not None else 'super',
                             mid, recv)
-    # First: resolving allocates, and args are still covered by the frame.
-    m = dispatch.super_method(klass, owner, mid)
     if len(kw_names) > 0:
         args = _kw_to_positional(args, kw_names)
     _drop(frame, recv_at)
+    kw = kw_splat or len(kw_names) > 0
     # blk: the frame's own for a bare super, the written one otherwise.
-    ret = rubycall.call_super(m, recv, mid, args,
-                              kw_splat or len(kw_names) > 0,
-                              _to_proc(w_block))
+    proc = _to_proc(w_block)
+    ret = value.Q_UNDEF
+    if target is not None:
+        ret = rubycall.call_super_entry(target, recv, mid, args, kw, proc)
+    if ret == value.Q_UNDEF:
+        ret = rubycall.call_super(m, recv, mid, args, kw, proc)
     if ret == value.Q_UNDEF:
         raise UnsupportedOperation(
             "super from '%s' reaches a method its owner does not define"
@@ -111,7 +117,9 @@ def _super_missing_args(frame, mid, recv_at, args, kw_splat, kw_names,
 @unroll_safe
 def invoke_super(frame, w_ci, w_block=None, has_block=False):
     """A send's lookup, resumed above the running method's owner."""
-    entry = frame.entry
+    # Promoted: super_owner and lookup_owned below then fold, instead of
+    # staying residual dictionary lookups on a red entry.
+    entry = promote(frame.entry)
     if entry is None:
         raise UnsupportedOperation(
             "super outside a method body is not supported (in '%s', %s)"

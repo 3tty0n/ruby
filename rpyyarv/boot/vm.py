@@ -117,6 +117,10 @@ rb_set_method_hook = _ext('rpyyarv_set_method_hook', [METHOD_HOOK],
                           lltype.Void, reenters=False)
 
 
+rb_set_cvar_hook = _ext('rpyyarv_set_cvar_hook', [THREAD_HOOK],
+                        lltype.Void, reenters=False)
+
+
 rb_set_block_unwind = _ext('rpyyarv_set_block_unwind', [], lltype.Void,
                            reenters=False)
 
@@ -245,6 +249,11 @@ def set_const_hook(fn):
 
 def set_method_hook(fn):
     rb_set_method_hook(fn)
+
+
+def set_cvar_hook(fn):
+    """fn() at every bump of CRuby's class-variable state."""
+    rb_set_cvar_hook(fn)
 
 
 class _Node(object):

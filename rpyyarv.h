@@ -33,6 +33,17 @@ VALUE rb_rpyyarv_frame_owner(void);
 VALUE rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate);
 const void *rb_rpyyarv_send_entry(VALUE klass, ID mid);
 int rb_rpyyarv_send_entry_why(VALUE klass, ID mid);
+const void *rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid,
+                                   VALUE expect);
+VALUE rb_rpyyarv_enter_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
+                             int argc, const VALUE *argv, int with_recv,
+                             int kw_splat, VALUE block);
+VALUE rb_rpyyarv_enter_super(VALUE recv, ID mid, VALUE klass, const void *cme,
+                             int argc, const VALUE *argv, int kw_splat,
+                             VALUE block);
+VALUE rb_rpyyarv_cvar_holder(VALUE klass, ID id);
+void rb_rpyyarv_set_cvar_hook(void (*fn)(void));
+void rb_rpyyarv_cvar_state_changed(void);
 long rb_rpyyarv_call_entry_declines(int which);
 VALUE rb_rpyyarv_call_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
                             int argc, const VALUE *argv, int with_recv,
