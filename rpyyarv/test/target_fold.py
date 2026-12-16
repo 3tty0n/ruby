@@ -1,8 +1,3 @@
-"""Portability test: translate with -Ojit or run directly. No libruby.
-
-A pure reduction over a borrowed range (VirtualSequence.fold): a hit never
-asks the host for a vector, a miss leaves the slots as they were.
-"""
 from __future__ import print_function
 
 from rpyyarv.virtual import make_virtual_sequence
@@ -39,9 +34,6 @@ class Frame(object):
         self.slots = words
 
 
-# The guest's ordering: words below 100 compare directly; anything else
-# would need a callback, so the step declines. op 0 keeps the larger,
-# op 1 the smaller, and a tie keeps the accumulator (CRuby's max/min).
 def step(acc, item, op):
     if acc >= 100 or item >= 100:
         return MISS
@@ -59,27 +51,22 @@ def checks(seed):
     if v.fold(frame, step, 1, MISS) != seed + 1:
         return 2
     if heap.made != 0:
-        return 3                      # a hit allocated
-    # A tie keeps the first of the equal items: slots 1 and 3 hold seed+7.
+        return 3
     tie = Frame([4, 4])
     if Vector.from_stack(0, 2).fold(tie, step, 0, MISS) != 4:
         return 4
-    # One item is its own answer, with no step; none is a miss.
     if Vector.from_stack(2, 1).fold(frame, step, 0, MISS) != seed + 1:
         return 5
     if Vector.from_stack(0, 0).fold(frame, step, 0, MISS) != MISS:
         return 6
-    # A miss late in the range leaves every slot as it was.
     frame.slots[4] = 500
     if v.fold(frame, step, 0, MISS) != MISS:
         return 7
     if frame.slots[:4] != words[:4] or frame.slots[4] != 500:
         return 8
-    # The miss path materializes once, from the untouched slots.
     h = v.materialize(frame)
     if heap.made != 1 or heap.vectors[h] != frame.slots:
         return 9
-    # A template folds through the storage reads.
     t = Vector.from_template(0)
     if t.fold(frame, step, 0, MISS) != 9 or t.fold(frame, step, 1, MISS) != 2:
         return 10

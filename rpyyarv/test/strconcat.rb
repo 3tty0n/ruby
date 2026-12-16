@@ -1,6 +1,3 @@
-# encoding: utf-8
-# concatstrings: one String sized for every part, CRuby's encoding rule,
-# and an incompatible encoding raises (rb_str_concat_literals).
 a = "\xff".b
 b = "é"
 begin
@@ -35,7 +32,6 @@ p [s.class, s, s.equal?(m)]
 s = "<#{m}>"
 p [s.class, s]
 
-# Fresh every time, even from frozen parts; the result is mutable.
 f = "frozen".freeze
 s1 = "#{f}#{f}"
 s2 = "#{f}#{f}"
@@ -48,7 +44,6 @@ p [s.size, s.encoding, s.start_with?("xxx-") || s[300] == "-"]
 s << "tail"
 p s.size
 
-# Parts a to_s builds stay alive while the host joins them.
 class Noisy
   def initialize(i) = @i = i
   def to_s

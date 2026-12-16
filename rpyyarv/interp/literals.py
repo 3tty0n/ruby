@@ -239,10 +239,6 @@ def _compare_pair(frame, a, b, mid):
 
 @unroll_safe
 def _minmax_sending(frame, at, count, mid):
-    """vm_opt_newarray_max/min where some pair needs <=>: item <=> best,
-    through rb_funcallv as OPTIMIZED_CMP calls it, and a tie keeps best.
-    Every operand stays in its slot, rooted, until the answer is known;
-    best is kept as a slot index so a moving collection cannot stale it."""
     best = at
     i = 1
     while i < count:
@@ -292,10 +288,6 @@ def new_array_send(frame, n, meth):
             return result
     if (mid == helpers.MAX or mid == helpers.MIN) and count != 2 \
             and count <= MAX_VIRTUAL_ITEMS:
-        # vm_opt_newarray_max/min: no Array while the method is the core
-        # one. The fold is pure; on a miss (a pair pair_minmax cannot order
-        # without a send) nothing has run, and the sending walk starts over
-        # with CRuby's operand order. Neither makes an Array.
         bit = helpers.B_ARY_MAX if mid == helpers.MAX else helpers.B_ARY_MIN
         if helpers._core_op(value.C_ARRAY, bit, mid):
             if count == 0:

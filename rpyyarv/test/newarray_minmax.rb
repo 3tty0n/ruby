@@ -1,5 +1,3 @@
-# opt_newarray_send max/min over more than two operands: no Array while
-# Array#max/min are the core ones, the same answer and identity as CRuby.
 def mx3(a, b, c) = [a, b, c].max
 def mn3(a, b, c) = [a, b, c].min
 def mx5(a, b, c, d, e) = [a, b, c, d, e].max
@@ -19,7 +17,6 @@ f = 0.0
 p f
 p mx1(:x), mx0, mn0
 
-# Ties keep the first operand: type and sign of zero show it.
 r = mx3(0, 0.0, -0.0)
 p [r, r.class]
 r = mn3(0.0, -0.0, 0)
@@ -32,8 +29,6 @@ neg = -(2.0 ** 300)
 p [mx3(neg, big, 1.0).equal?(big), mn3(neg, big, 1.0).equal?(neg)]
 s1 = "a"; s2 = "b"; s3 = "c"
 p [mx3(s1, s3, s2).equal?(s3), mn3(s2, s1, s3).equal?(s1)]
-# A pair the fold cannot order is sent item <=> best, as CRuby's
-# OPTIMIZED_CMP does, so the failing pair and the message match.
 begin
   mx3(1, Float::NAN, 2)
   puts "no error"
@@ -51,7 +46,6 @@ rescue => e
   p e.class
 end
 
-# A <=> sees its operands in CRuby's order (item <=> best), and a GC there.
 class Ranked
   attr_reader :n
   def initialize(n) = @n = n
@@ -68,10 +62,8 @@ p $log
 $log = []
 p mx5(Ranked.new(5), Ranked.new(1), Ranked.new(5), Ranked.new(2), Ranked.new(9)).n
 p $log
-# A tie keeps the first: the same n, different objects.
 a = Ranked.new(4); b = Ranked.new(4)
 p [mx3(a, b, Ranked.new(1)).equal?(a), mn3(Ranked.new(7), a, b).equal?(a)]
-# Integers and Ranked mixed: the fold misses at the first Ranked pair.
 class Integer
   alias_method :n, :itself
 end
@@ -79,8 +71,6 @@ $log = []
 p mx3(3, Ranked.new(4), Ranked.new(2)).n
 p $log
 
-# A <=> that moves objects, leaves by throw or break, or switches fibers
-# in the middle of the walk; the operands stay where the walk reads them.
 class Mover
   attr_reader :n
   def initialize(n, how) = (@n = n; @how = how)
@@ -106,7 +96,6 @@ p f.resume, f.resume, f.resume
 end
 p :mixed_ok
 
-# A redefined <=> is sent, item <=> best.
 class Float
   def <=>(other) = -1
 end

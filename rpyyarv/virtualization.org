@@ -205,6 +205,7 @@ packing, exceptions, nested re-entry past the pool depth and break.
 can order and answers =miss= for anything else. On a miss the slots are
 untouched, so the consumer materializes once and runs the general path.
 The result is a word already in the range, and no host object is made.
+An empty range answers =miss=.
 
 =[a, b, c].max= (=opt_newarray_send= with =max= or =min=) folds with
 =helpers.pair_minmax= while =Array#max= and =#min= are the core ones,

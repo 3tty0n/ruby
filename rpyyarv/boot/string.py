@@ -221,7 +221,6 @@ def str_of(v):
 
 
 def str_concat(parts):
-    """concatstrings: the parts go through the pooled argv, not a malloc."""
     n = len(parts)
     if n > MAX_ARGC:
         raise RubyError('String#concat')

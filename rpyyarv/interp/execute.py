@@ -471,7 +471,6 @@ def _execute(iseq, frame, pc):
             while i < n:
                 parts[i] = frame.slots[at + i]
                 i += 1
-            # The parts stay in the frame, rooted, until the result exists.
             v_str = _concat(parts)
             _drop(frame, at)
             frame.push(v_str)

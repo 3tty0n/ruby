@@ -3024,9 +3024,6 @@ struct str_concat_args {
     const VALUE *parts;
 };
 
-/* rb_str_concat_literals (string.c), which concatstrings runs: one result
-   sized for every part, so it is embedded when it fits a slot, and the
-   US-ASCII rule for its encoding. Each part is a String. */
 static VALUE
 str_concat_body(VALUE argp)
 {
@@ -3051,8 +3048,6 @@ str_concat_body(VALUE argp)
     return str;
 }
 
-/* The parts are copied to this stack frame before anything allocates. An
-   incompatible encoding raises; that comes back through state. */
 uintptr_t
 rpyyarv_str_concat(int n, const uintptr_t *parts, int *state)
 {

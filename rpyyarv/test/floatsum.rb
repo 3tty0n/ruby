@@ -1,5 +1,3 @@
-# Array#sum with a block (the prelude's): Kahan-Babuska over Floats, and
-# infinities and NaN as CRuby's C sum treats them.
 inf = Float::INFINITY
 nan = Float::NAN
 cases = [
@@ -32,11 +30,9 @@ cases.each do |c|
     p [e.class]
   end
 end
-# The block runs once per element, in order.
 seen = []
 p([1.5, 2, 3.25].sum { |e| seen << e; e * 2 })
 p seen
-# Many sums, so a trace forms.
 t = 0.0
 20000.times { |i| t += [i * 0.5, 1.0, 0.25].sum { |e| e } }
 p t
