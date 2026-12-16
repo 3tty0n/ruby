@@ -6,6 +6,7 @@ from rpyyarv import boot
 from rpyyarv.host import objects
 from rpyyarv import debug
 from rpyyarv import dispatch
+from rpyyarv import gcroots
 from rpyyarv import helpers
 from rpyyarv import rubycall
 from rpyyarv import symbols
@@ -57,6 +58,7 @@ blocks = _Blocks()
 
 def _alloc_handle(w_block):
     # Slots come back only when their GC owner died, so stored blocks live.
+    gcroots.capture(w_block)
     last = -1
     while True:
         h = boot.pop_dead_handle()

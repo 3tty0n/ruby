@@ -44,7 +44,18 @@ def register_fibers(registry):
 
 def register_bmethod(w_block):
     """A define_method body, kept alive for the life of the process."""
+    capture(w_block)
     state.bmethods.append(w_block)
+
+
+def capture(w_block):
+    """Flag every frame _mark_block_deep will walk from w_block's handle."""
+    while w_block is not None:
+        f = w_block.frame
+        while f is not None and not f.captured:
+            f.captured = True
+            f = f.defining_frame
+        w_block = w_block.outer
 
 
 def register_class(v):
@@ -146,6 +157,13 @@ def pop(frame, ref):
     # A Proc's defining frame must not keep its callers alive.
     frame.f_backref = jit.vref_None
     jit.virtual_ref_finish(ref, frame)
+    if frame.captured:
+        # A compiled run leaves vable_token on its finished jitframe, and a
+        # mark-time read walks every word of it (pypy-patches/0002): dead
+        # spills, and slots never written this run that hold old nursery
+        # words, rooted while the Proc lives. A plain access forces the
+        # fields back from the resume data and clears the token.
+        frame.pc = frame.pc
 
 
 def frames():

@@ -48,6 +48,10 @@ class Frame(object):
     # Generation that last marked this frame; block chains revisit frames.
     marked_gen = 0
 
+    # A handle's block reaches this frame, so the mark hook reads its fields
+    # after it returns: gcroots.pop settles them out of the jitframe first.
+    captured = False
+
     # The caller's vref while this frame runs (gcroots.push).
     f_backref = jit.vref_None
 
