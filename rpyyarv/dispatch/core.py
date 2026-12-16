@@ -111,7 +111,18 @@ def class_cell(klass):
 
 
 def class_version(klass):
-    """The version a lookup on klass depends on; folds, klass being green."""
+    """The version a lookup on klass depends on; folds, klass being green.
+    A trace with a red klass (a send site past BY_CLASS) reads it through a
+    residual call. A quasi-immutable read through a variable cell records
+    no dependency, and the optimizer may reuse it after the cell changes
+    (an include or extend bumps the class cell alone)."""
+    if we_are_jitted() and not isconstant(klass):
+        return _class_version_opaque(klass)
+    return class_cell(klass).version
+
+
+@dont_look_inside
+def _class_version_opaque(klass):
     return class_cell(klass).version
 
 

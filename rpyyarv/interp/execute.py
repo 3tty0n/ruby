@@ -612,7 +612,7 @@ def _execute(iseq, frame, pc):
                     % w_ci.argc)
             assert at >= 1
             assert below >= 0
-            obj = 0 if _refined_op(frame, NEW) else _opt_new_alloc(frame.slots[at])
+            obj = 0 if _refined_op(frame, NEW) else _opt_new_alloc(frame.slots[at], w_ci)
             if obj == 0:
                 pc = target
             else:

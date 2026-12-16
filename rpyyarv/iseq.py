@@ -163,6 +163,8 @@ class W_CallInfo(object):
         self.fcall = fcall
         # The first trace snapshots one specialization from the live PIC.
         self.shared_target = None
+        # dispatch.send_ladder's state for the site, once a trace asks.
+        self.rung = None
         # Interpreter-only send cache. Additional classes share the name
         # and registry guards with the first receiver (dispatch.site_lookup).
         self.ic_klass = 0

@@ -13,7 +13,7 @@ from rpyyarv import threading
 from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
-from rpyyarv.rlib import dont_look_inside, elidable, promote
+from rpyyarv.rlib import dont_look_inside, elidable, isconstant, promote
 
 from rpyyarv.interp.consts_ids import EQQ, NEW, ROOT_CBASE
 from rpyyarv.interp.cref import _cref_class, _cref_klass, _cref_of, _push_cref
@@ -206,11 +206,14 @@ def _definesingletonclass(frame, w_body, obj):
     return ret
 
 
-def _opt_new_alloc(klass):
+def _opt_new_alloc(klass, site):
     """A fresh instance, or 0; only RPyYARV's classes kept Class#new."""
     # Promoted: both tests fold, leaving only the allocation in the trace.
-    klass = promote(klass)
-    meta = promote(value.class_of(klass))
+    # Past the site's class budget both stay variables: residual tests.
+    klass = dispatch.site_class(site, klass)
+    meta = value.class_of(klass)
+    if isconstant(klass):
+        meta = promote(meta)
     # String.new is Class#new for every class but String's own fast path.
     if dispatch.cruby_attr(meta, NEW) == \
             dispatch.NATIVE_BASE - natives.STR_S_NEW * 4:

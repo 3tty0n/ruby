@@ -20,7 +20,8 @@ try:
     from rpython.rlib.jit import (
         JitDriver, elidable, promote, unroll_safe, dont_look_inside, hint,
         isconstant, not_in_trace, set_user_param, we_are_jitted)
-    from rpython.rlib.objectmodel import always_inline, newlist_hint
+    from rpython.rlib.objectmodel import (always_inline, compute_identity_hash,
+                                          newlist_hint)
     from rpython.rlib.longlong2float import float2longlong, longlong2float
     from rpython.rlib.rarithmetic import LONG_BIT, intmask, ovfcheck, r_uint
     from rpython.rlib.rfloat import INFINITY, NAN
@@ -184,6 +185,9 @@ except ImportError:
 
     def newlist_hint(sizehint):
         return []
+
+    def compute_identity_hash(x):
+        return id(x)
 
     def always_inline(func):
         return func

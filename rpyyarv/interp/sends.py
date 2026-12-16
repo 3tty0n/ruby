@@ -127,7 +127,7 @@ def invoke(frame, w_ci, w_block=None):
     klass = value.class_of(recv)
     # Keywords stay topmost, so only the name below them is shifted off.
     while mid == SEND or mid == SEND2 or mid == PUBLIC_SEND:
-        klass = promote(klass)
+        klass = dispatch.site_class(w_ci, klass)
         public = mid == PUBLIC_SEND
         target = _send_target(frame, klass, mid, argc - len(w_ci.kw_names),
                               recv_at)
@@ -178,7 +178,7 @@ def invoke(frame, w_ci, w_block=None):
                                        fcall, w_block, kw_splat)
         return _refined_invoke(frame, target_r, recv, recv_at, argc, mid,
                                fcall, w_block, w_ci.blockarg)
-    klass = promote(klass)
+    klass = dispatch.site_class(w_ci, klass)
     if not w_ci.simple:
         return _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid,
                             argc, fcall, entry, kw_splat)
@@ -194,7 +194,7 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
     if v != value.Q_UNDEF:
         return v
     if entry is None:
-        if w_block is None:
+        if w_block is None and not dispatch.site_declines_class(w_ci):
             v = _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, fcall)
             if v != value.Q_UNDEF:
                 return v
@@ -288,8 +288,9 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             _drop(frame, recv_at)
             debug.count_native()
             return v
-    if entry is None and argc <= 1:
+    if entry is None and argc <= 1 and not dispatch.site_declines_class(w_ci):
         # A send an opt_* instruction would have caught if YARV had one for it.
+        # These promote the receiver's class: not where the site declined it.
         if argc == 1:
             v = _native_binop(recv, frame.slots[recv_at + 1], mid)
         else:
@@ -1458,7 +1459,7 @@ def _attr_send_args(frame, entry, recv, recv_at, args, w_block=None,
 def _enter_args(frame, entry, recv, recv_at, args, mid, w_block=None,
                 kw_names=NO_KEYWORDS, kw_splat=False):
     """_enter for a *splat call; the caller's stack holds the Array still."""
-    callee_iseq = entry.w_iseq
+    callee_iseq = promote(entry.w_iseq)     # a green, as in _enter
     callee = Frame(callee_iseq, recv, None, entry)
     callee.block = w_block
     pc = 0
@@ -1488,7 +1489,8 @@ def _enter_args(frame, entry, recv, recv_at, args, mid, w_block=None,
 def _enter(frame, entry, recv, recv_at, argc, mid, w_block=None,
            kw_names=NO_KEYWORDS, kw_splat=False):
     """Move argc arguments into a fresh frame and run it; also invokesuper."""
-    callee_iseq = entry.w_iseq
+    # A green of the portal call: constant even where the entry is not.
+    callee_iseq = promote(entry.w_iseq)
     callee = Frame(callee_iseq, recv, None, entry)
     callee.block = w_block
     pc = 0

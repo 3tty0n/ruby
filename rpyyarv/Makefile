@@ -411,3 +411,10 @@ GCSCRIPTS += test/host_block_entry.rb
 
 # Blocks lent to a host method by super (host_entry.org).
 GCSCRIPTS += test/super_lent.rb
+
+test-specialization:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_specialization.py
+
+test: test-specialization
+
+GCSCRIPTS += test/megamorphic_send.rb

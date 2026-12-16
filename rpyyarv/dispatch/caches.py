@@ -10,12 +10,13 @@ from rpyyarv import host_effects
 from rpyyarv import gcroots
 from rpyyarv.host_callee import make_host_entry
 from rpyyarv.site_resolution import make_site_resolver
+from rpyyarv.specialization import make_ladder
 from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv import rubycall
 from rpyyarv import threading
 from rpyyarv.rlib import (always_inline, dont_look_inside, elidable,
-                          isconstant, not_in_trace, promote, we_are_jitted)
+                          isconstant, not_in_trace, we_are_jitted)
 from rpyyarv.dispatch.refine import note_refined_name, bump_refinements
 from rpyyarv.dispatch.core import (lookup, registry, MethodEntry, Version,
                                    bump_name, name_version,
@@ -286,17 +287,53 @@ def _specialization(site):
     return site.shared_target
 
 
+# Ruby's ladder for a send site (specialization.org): promote the receiver
+# class; past SITE_CLASSES distinct classes off trace, promote only the
+# method the class resolves to. No third level: a host send there cost
+# more than the exits it saved.
+BY_CLASS = 0
+BY_TARGET = 1
+SITE_CLASSES = 32
+send_ladder = make_ladder([SITE_CLASSES])
+
+
+@always_inline
+def site_class(site, klass):
+    """The receiver class as the send site's level wants it on a trace:
+    promoted at BY_CLASS, a variable above. Off trace, only reported."""
+    if we_are_jitted():
+        if send_ladder.level(site) == BY_CLASS:
+            return send_ladder.key_int(site, BY_CLASS, klass)
+        return klass
+    send_ladder.observe(site, BY_CLASS, klass)
+    return klass
+
+
+@always_inline
+def site_declines_class(site):
+    """On a trace (and in the blackhole) past BY_CLASS: whatever answers
+    the send for the site, a native included, must not promote the class."""
+    return we_are_jitted() and send_ladder.level(site) != BY_CLASS
+
+
 @always_inline
 def site_lookup(site, klass, mid):
     """Choose the specialization before promoting a receiver class."""
     if we_are_jitted():
-        if isconstant(site) and mid == site.mid and not isconstant(klass):
-            pair = _specialization(site)
-            if pair is not _BY_CLASS:
-                entry = pair.match(klass, mid)
-                if entry is not None:
-                    return entry
-        return lookup(promote(klass), mid)
+        at = send_ladder.level(site)
+        if at == BY_CLASS:
+            if isconstant(site) and mid == site.mid and \
+                    not isconstant(klass):
+                pair = _specialization(site)
+                if pair is not _BY_CLASS:
+                    entry = pair.match(klass, mid)
+                    if entry is not None:
+                        return entry
+            return lookup(send_ladder.key_int(site, BY_CLASS, klass), mid)
+        entry = lookup(klass, mid)      # lookup_opaque: one residual call
+        return send_ladder.key_ref(site, BY_TARGET, entry)
+    # Off trace: report the class (BY_TARGET is the top: nothing to count).
+    send_ladder.observe(site, BY_CLASS, klass)
     if mid != site.mid:
         return lookup(klass, mid)
     return _cached_lookup(site, klass, mid)
