@@ -53,6 +53,9 @@ class _Coverage(object):
         self.by_inval = {}
         self.declines = {}
         self.host_why = {}
+        self.yield_key = (0, 0)
+        self.by_yield = {}
+        self.trampolines = 0
 
 
 coverage = _Coverage()
@@ -74,6 +77,33 @@ def count_foreign(mid):
 def count_foreign_site(mid, recv, arg, kind=''):
     if coverage.enabled:
         _count_foreign_site(mid, recv, arg, kind)
+
+
+def enter_block_send(mid, recv):
+    prev = coverage.yield_key
+    if coverage.enabled:
+        coverage.yield_key = (mid, _report_class(value.class_of(recv)))
+    return prev
+
+
+def leave_block_send(prev):
+    coverage.yield_key = prev
+
+
+def count_yield():
+    if coverage.enabled:
+        _count_yield()
+
+
+@dont_look_inside
+def _count_yield():
+    key = coverage.yield_key
+    coverage.by_yield[key] = coverage.by_yield.get(key, 0) + 1
+
+
+def count_trampoline():
+    if coverage.enabled:
+        coverage.trampolines += 1
 
 
 def _report_class(klass):
@@ -247,6 +277,14 @@ def report():
         note('  delegated to cruby: %s' % coverage.delegated[i])
     for name, n in _top_foreign():
         note('  cruby send: %s %d' % (name, n))
+    yields = 0
+    for n in coverage.by_yield.values():
+        yields += n
+    note('host yields: %d, trampolines: %d' % (yields, coverage.trampolines))
+    for key, n in _top_yields():
+        note('  yield under: %s(%s) %d'
+             % (symbols.name_of(key[0]) if key[1] != 0 else '-',
+                _class_name(key[1]), n))
     for key, n in _top_sites():
         note('  cruby site: %s%s(%s, %s) %d'
              % (key[3], symbols.name_of(key[0]), _class_name(key[1]),
@@ -299,7 +337,25 @@ def _top_sites():
         keys.insert(at, key)
     out = []
     for i in range(len(counts)):
-        if i == 80:
+        if i == 600:
+            break
+        out.append((keys[i], counts[i]))
+    return out
+
+
+def _top_yields():
+    counts = []
+    keys = []
+    for key, n in coverage.by_yield.items():
+        at = len(counts)
+        while at > 0 and counts[at - 1] < n:
+            at -= 1
+        assert at >= 0
+        counts.insert(at, n)
+        keys.insert(at, key)
+    out = []
+    for i in range(len(counts)):
+        if i == 40:
             break
         out.append((keys[i], counts[i]))
     return out

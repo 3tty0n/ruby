@@ -28,6 +28,7 @@ def _sub_self(handle, cruby_self):
 
 
 def block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
+    debug.count_yield()
     host_effects.witness.reentered()
     acquired = threading.enter_callback()
     try:
@@ -133,6 +134,7 @@ TRAMP_JUMPTAG = 4
 
 def trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
                         statusp, errp):
+    debug.count_trampoline()
     eagerness_tick()
     host_effects.witness.reentered()
     acquired = threading.enter_callback()
@@ -289,6 +291,14 @@ def _attr_from_cruby(entry, recv, argv, argc, w_block):
 
 @dont_look_inside
 def _call_with_block(recv, mid, args, w_block, kw=False, target=None):
+    prev = debug.enter_block_send(mid, recv)
+    try:
+        return _lend_block(recv, mid, args, w_block, kw, target)
+    finally:
+        debug.leave_block_send(prev)
+
+
+def _lend_block(recv, mid, args, w_block, kw, target):
     if w_block.kind == block_mod.KIND_PROC:
         try:
             return rubycall.call_with_proc(recv, mid, args,
