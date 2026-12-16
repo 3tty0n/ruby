@@ -735,6 +735,8 @@ def _resolve_callee(klass, mid):
     cme = boot.send_entry(klass, rubycall.rid(mid))
     if cme == 0:
         debug.note_host_why(klass, mid)
+    elif debug.coverage.enabled:
+        debug.note_host_iseq(klass, mid, boot.entry_iseq_kind(cme))
     gcroots.register_class(klass)
     return cme
 

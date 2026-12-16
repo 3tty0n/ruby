@@ -59,6 +59,7 @@ class _Coverage(object):
         self.round_trips = {}
         self.by_tramp = {}
         self.resident = 0
+        self.host_iseqs = {}
 
 
 coverage = _Coverage()
@@ -114,6 +115,12 @@ def count_trampoline(recv, rid):
 def _count_tramp(recv, rid):
     key = (rid, _report_class(value.class_of(recv)))
     coverage.by_tramp[key] = coverage.by_tramp.get(key, 0) + 1
+
+
+@dont_look_inside
+def note_host_iseq(klass, mid, kind):
+    if kind != 0:
+        coverage.host_iseqs[(_report_class(klass), mid)] = kind
 
 
 def count_resident(mid):
@@ -341,6 +348,21 @@ def _report_round_trips():
     for label, n in _ranked_items(labels, 60):
         note('  round trip: %s %d' % (label, n))
     note('resident sends: %d' % coverage.resident)
+    iseqs = {}
+    total = 0
+    for key, n in coverage.by_site.items():
+        if key[3] != 'direct ' and key[3] != 'blk direct ':
+            continue
+        kind = coverage.host_iseqs.get((key[1], key[0]), 0)
+        if kind == 0:
+            continue
+        total += n
+        label = '%s %s(%s)' % ('builtin' if kind == 1 else 'iseq',
+                               symbols.name_of(key[0]), _class_name(key[1]))
+        iseqs[label] = iseqs.get(label, 0) + n
+    note('host iseq sends: %d' % total)
+    for label, n in _ranked_items(iseqs, 40):
+        note('  host iseq: %s %d' % (label, n))
     tramps = {}
     for key, n in coverage.by_tramp.items():
         label = '%s(%s)' % (boot.id_name(key[0]), _class_name(key[1]))

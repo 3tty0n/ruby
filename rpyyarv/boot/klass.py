@@ -46,6 +46,14 @@ entry_guest_def = shim('entry_guest_def', 'VALUE cme', 'VALUE', '''
     if (!e || e->def->type != VM_METHOD_TYPE_CFUNC) return 0;
     if ((void *)e->def->body.cfunc.func != (void *)rpyyarv_trampoline) return 0;
     return (VALUE)e->def;''', reenters=False, gc=False)
+entry_iseq_kind = shim('entry_iseq_kind', 'VALUE cme', 'int', '''
+    const rb_callable_method_entry_t *e = (const rb_callable_method_entry_t *)cme;
+    VALUE path;
+    if (e->def->type != VM_METHOD_TYPE_ISEQ) return 0;
+    path = pathobj_path(ISEQ_BODY(e->def->body.iseq.iseqptr)->location.pathobj);
+    if (RB_TYPE_P(path, T_STRING) && RSTRING_LEN(path) > 10 &&
+        memcmp(RSTRING_PTR(path), "<internal:", 10) == 0) return 1;
+    return 2;''', reenters=False, gc=False)
 entry_owner = shim('entry_owner', 'VALUE cme', 'VALUE',
                    '((const rb_callable_method_entry_t *)cme)->owner',
                    reenters=False, gc=False)
