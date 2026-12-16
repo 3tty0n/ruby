@@ -12,7 +12,7 @@ from rpyyarv import value
 from rpyyarv.boot import native as natives
 from rpyyarv.error import RubyException, UnsupportedOperation
 from rpyyarv.frame import Frame
-from rpyyarv.site_cases import TAKE, Case, Group, make_case_table
+from rpyyarv.site_cases import ANY, CONTEXT, TAKE, Case, Group, make_case_table
 from rpyyarv.virtual import make_stack_call, copy_slots
 from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, specialize, unroll_safe, we_are_jitted
 
@@ -297,47 +297,10 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             and dispatch.owner_of(klass, REFINE) == \
             value.core_class(value.C_MODULE):
         return _refine(frame, recv, recv_at, w_block)
-    if mid == ITSELF and argc == 0 and dispatch.owner_of(klass, ITSELF) == \
-            send_owners.kernel:
-        return _answered(frame, recv_at, recv)
-    if argc == 0 and entry is None and w_block is None:
-        v = zero_arg_native(recv, klass, mid)
-        if v != value.Q_UNDEF:
-            return _answered(frame, recv_at, v)
-    if not helpers.bops.disabled and mid == SLICE and argc == 2 and \
-            entry is None and value.is_plain_array(recv) and \
-            dispatch.owner_of(klass, SLICE) == value.core_class(value.C_ARRAY):
-        beg = frame.slots[recv_at + 1]
-        length = frame.slots[recv_at + 2]
-        if value.is_fixnum(beg) and value.is_fixnum(length):
-            ibeg = value.fix2int(beg)
-            if ibeg < 0:
-                ibeg += value.ary_len(recv)
-            v = value.Q_NIL if ibeg < 0 else \
-                boot.ary_subseq(recv, ibeg, value.fix2int(length))
-            return _answered(frame, recv_at, v)
-    if not helpers.bops.disabled and entry is None and argc == 1 \
-            and w_block is None and mid == UNPACK1 \
-            and send_owners.string_unpack1 != 0 \
-            and dispatch.owner_of(klass, UNPACK1) == \
-            send_owners.string_unpack1:
-        v = boot.unpack1_double(recv, frame.slots[recv_at + 1],
-                                value.int2fix(0))
-        if v != value.Q_UNDEF:
-            return _answered(frame, recv_at, v)
-    if entry is None and argc <= 1 and not dispatch.site_declines_class(w_ci):
-        if argc == 1:
-            v = _native_binop(recv, frame.slots[recv_at + 1], mid)
-        else:
-            v = helpers.zero_arg(recv, mid)
-        if v != value.Q_UNDEF:
-            return _answered(frame, recv_at, v)
-    if not helpers.bops.disabled and entry is None and argc == 1 \
-            and (mid == helpers.LT or mid == helpers.GT
-                 or mid == helpers.LE or mid == helpers.GE) \
-            and send_owners.comparable != 0 \
-            and dispatch.owner_of(klass, mid) == send_owners.comparable:
-        return _comparable_op(frame, mid, recv_at)
+    v = _send_cases(mid, argc, w_ci, frame, recv_at,
+                    (w_ci, w_block, recv, klass, fcall, entry))
+    if v != value.Q_UNDEF:
+        return v
     if entry is None and argc == 1 and mid == ENC_FIND \
             and encodings.value != 0 and recv == encodings.value:
         v = _encoding_find(frame, recv, recv_at)
@@ -1692,3 +1655,109 @@ _host_send = make_stack_call(_drop, rubycall.call, rubycall.calln)
 _host_send_kw = make_stack_call(_drop, rubycall.call_kw, rubycall.call_kw_words)
 _callee_send = make_stack_call(_drop, dispatch.callees.call_vector,
                                dispatch.callees.call_words)
+
+
+S_NO_ENTRY, S_NO_BLOCK, S_BASIC, S_KEEPS_CLASS, S_PLAIN_ARRAY = range(1, 6)
+SO_KERNEL, SO_ARRAY, SO_UNPACK1, SO_COMPARABLE = range(1, 5)
+
+
+@always_inline
+@specialize.arg(0)
+def _send_holds(code, ctx):
+    w_ci, w_block, recv, klass, fcall, entry = ctx
+    if code == S_NO_ENTRY:
+        return entry is None
+    if code == S_NO_BLOCK:
+        return w_block is None
+    if code == S_BASIC:
+        return not helpers.bops.disabled
+    if code == S_KEEPS_CLASS:
+        return not dispatch.site_declines_class(w_ci)
+    assert code == S_PLAIN_ARRAY
+    return value.is_plain_array(recv)
+
+
+@always_inline
+@specialize.arg(0, 1)
+def _send_owned(name, owner, ctx):
+    w_ci, w_block, recv, klass, fcall, entry = ctx
+    if owner == SO_KERNEL:
+        return dispatch.owner_of(klass, name) == send_owners.kernel
+    if owner == SO_ARRAY:
+        return dispatch.owner_of(klass, name) == \
+            value.core_class(value.C_ARRAY)
+    if owner == SO_UNPACK1:
+        return send_owners.string_unpack1 != 0 and \
+            dispatch.owner_of(klass, name) == send_owners.string_unpack1
+    assert owner == SO_COMPARABLE
+    return send_owners.comparable != 0 and \
+        dispatch.owner_of(klass, name) == send_owners.comparable
+
+
+@always_inline
+@specialize.arg(2)
+def _send_operand(frame, recv_at, i, ctx):
+    if i == 0:
+        return ctx[2]
+    return frame.slots[recv_at + i]
+
+
+@always_inline
+def _send_answered(frame, recv_at, v, ctx):
+    return _answered(frame, recv_at, v)
+
+
+@always_inline
+def _zero_natives(frame, recv_at, ctx, name):
+    return zero_arg_native(ctx[2], ctx[3], name)
+
+
+@always_inline
+def _fixnum_pair(frame, recv_at, ctx):
+    return value.is_fixnum(frame.slots[recv_at + 1]) and \
+        value.is_fixnum(frame.slots[recv_at + 2])
+
+
+@always_inline
+def _ary_slice(recv, beg, length):
+    ibeg = value.fix2int(beg)
+    if ibeg < 0:
+        ibeg += value.ary_len(recv)
+    return value.Q_NIL if ibeg < 0 else \
+        boot.ary_subseq(recv, ibeg, value.fix2int(length))
+
+
+@always_inline
+def _unpack1(recv, fmt):
+    return boot.unpack1_double(recv, fmt, value.int2fix(0))
+
+
+@always_inline
+def _comparable(frame, recv_at, ctx, name):
+    return _comparable_op(frame, name, recv_at)
+
+
+def _compare(name):
+    return Case(name, _comparable, argc=1, needs=[S_BASIC, S_NO_ENTRY],
+                owner=SO_COMPARABLE, reads=CONTEXT, kind=TAKE, sure=True)
+
+
+SEND_CASES = [
+    Case(ITSELF, _itself, argc=0, owner=SO_KERNEL, sure=True),
+    Case(ANY, _zero_natives, argc=0, needs=[S_NO_ENTRY, S_NO_BLOCK],
+         reads=CONTEXT),
+    Case(SLICE, _ary_slice, argc=2, needs=[S_BASIC, S_NO_ENTRY, S_PLAIN_ARRAY],
+         owner=SO_ARRAY, then=_fixnum_pair, sure=True),
+    Case(UNPACK1, _unpack1, argc=1, needs=[S_BASIC, S_NO_ENTRY, S_NO_BLOCK],
+         owner=SO_UNPACK1),
+    Group([S_NO_ENTRY, S_KEEPS_CLASS],
+          [Case(ANY, _native_binop, argc=1, named=True),
+           Case(ANY, helpers.zero_arg, argc=0, named=True)], atmost=1),
+    _compare(helpers.LT),
+    _compare(helpers.GT),
+    _compare(helpers.LE),
+    _compare(helpers.GE),
+]
+
+_send_cases = make_case_table(SEND_CASES, value.Q_UNDEF, _send_holds,
+                              _send_owned, _send_operand, _send_answered)
