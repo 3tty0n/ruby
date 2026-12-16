@@ -1987,6 +1987,41 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
     return r;
 }
 
+/* A handle Proc lent to one host call: from the pool when pooled, else
+   fresh. The block self is the rebind sentinel. */
+static VALUE
+lend_handle_proc(long handle, int pooled, VALUE *owner_out)
+{
+    VALUE proc, owner;
+    if (pooled && n_proc_pool) {
+        proc = proc_pool[--n_proc_pool];
+        proc_pool[n_proc_pool] = Qfalse;
+        owner = rb_rpyyarv_ifunc_data(proc, (rb_block_call_func_t)block_yielder);
+        RTYPEDDATA_DATA(owner) = (void *)(uintptr_t)(handle + 1);
+        rb_rpyyarv_proc_rebind(proc);
+    }
+    else {
+        owner = TypedData_Wrap_Struct(0, &handle_owner_type,
+                                      (void *)(uintptr_t)(handle + 1));
+        proc = rb_rpyyarv_proc_new(block_yielder, owner, sentinel_self());
+    }
+    *owner_out = owner;
+    return proc;
+}
+
+/* After the lending call returns or unwinds. Unescaped, the Proc is dead
+   to Ruby: free the slot now, not at sweep, and pool the Proc. */
+static void
+settle_lent_proc(VALUE owner, VALUE proc)
+{
+    if (owner && !FL_TEST_RAW(owner, OWNER_ESCAPED)) {
+        handle_owner_dfree(RTYPEDDATA_DATA(owner));
+        RTYPEDDATA_DATA(owner) = NULL;
+        if (proc && n_proc_pool < PROC_POOL_MAX)
+            proc_pool[n_proc_pool++] = proc;
+    }
+}
+
 struct blockcall_args {
     VALUE recv;
     ID    mid;
@@ -2014,21 +2049,7 @@ call_with_block_body(VALUE argp)
         return rb_rpyyarv_call_with_proc_kw(a->recv, a->mid, a->argc,
                                             a->argv, proc, a->kw_splat);
     }
-    if (n_proc_pool && !a->ractor_new) {
-        a->proc = proc_pool[--n_proc_pool];
-        proc_pool[n_proc_pool] = Qfalse;
-        a->owner = rb_rpyyarv_ifunc_data(a->proc,
-                                         (rb_block_call_func_t)block_yielder);
-        RTYPEDDATA_DATA(a->owner) = (void *)(uintptr_t)(a->handle + 1);
-        rb_rpyyarv_proc_rebind(a->proc);
-    }
-    else {
-        a->owner = TypedData_Wrap_Struct(0, &handle_owner_type,
-                                         (void *)(uintptr_t)(a->handle + 1));
-        /* The block self is the rebind sentinel. */
-        a->proc = rb_rpyyarv_proc_new(block_yielder, a->owner,
-                                      sentinel_self());
-    }
+    a->proc = lend_handle_proc(a->handle, !a->ractor_new, &a->owner);
     /* FCALL like rb_block_call. A resolved send entry skips the lookup;
        stale, it does this same generic send with the Proc passed. */
     if (a->cme && !a->ractor_new) {
@@ -2134,13 +2155,76 @@ rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
     VALUE r = rb_rpyyarv_protect(call_with_block_body, (VALUE)&a, state);
     if (ractor_new && native_iseq && !*state) remember_native_ractor(r);
     if (ractor_new && !native_iseq && *state) cancel_ractor_block(handle);
-    /* Unescaped, the Proc is dead to Ruby: free the slot now, not at sweep. */
-    if (a.owner && !ractor_new && !FL_TEST_RAW(a.owner, OWNER_ESCAPED)) {
-        handle_owner_dfree(RTYPEDDATA_DATA(a.owner));
-        RTYPEDDATA_DATA(a.owner) = NULL;
-        if (a.proc && n_proc_pool < PROC_POOL_MAX)
-            proc_pool[n_proc_pool++] = a.proc;
+    if (!ractor_new) settle_lent_proc(a.owner, a.proc);
+    absorb_unwind(state);
+    if (*state) return (uintptr_t)Qnil;
+    return (uintptr_t)r;
+}
+
+struct super_lent_args {
+    struct super_entry_args e;
+    VALUE m;              /* super_method's klass slot, or nil */
+    long  handle;
+    VALUE owner;
+};
+
+static VALUE
+call_super_lent_body(VALUE argp)
+{
+    struct super_lent_args *p = (struct super_lent_args *)argp;
+    struct super_call_args s;
+    VALUE r;
+    p->e.proc = lend_handle_proc(p->handle, 1, &p->owner);
+    if (p->e.cme) {
+        r = call_super_entry_body((VALUE)&p->e);
+        if (!UNDEF_P(r)) return r;
     }
+    if (NIL_P(p->m)) return Qundef;
+    s.klass = p->m;
+    s.recv = p->e.recv;
+    s.argc = p->e.argc;
+    s.argv = p->e.argv;
+    s.kw_splat = p->e.kw_splat;
+    s.proc = p->e.proc;
+    return call_super_method_body((VALUE)&s);
+}
+
+/* super with a block that has no Proc yet, onto a host method: the resolved
+   entry when cme is set and still fresh, else bind_call through m. The
+   block goes as a lent handle Proc, as rpyyarv_call_with_block passes one,
+   with the same status protocol. Qundef with *state 0 when neither path
+   applies, having called nothing. */
+uintptr_t
+rpyyarv_call_super_lent(uintptr_t recv, uintptr_t mid, uintptr_t klass,
+                        uintptr_t cme, uintptr_t m, int argc,
+                        const uintptr_t *argv, int kw, long handle,
+                        int *state)
+{
+    struct super_lent_args a;
+    VALUE local[RPYYARV_MAX_ARGC];
+    VALUE r;
+    int i;
+    if (argc < 0 || argc > RPYYARV_MAX_ARGC) {
+        *state = -1;
+        return (uintptr_t)Qnil;
+    }
+    *state = 0;
+    for (i = 0; i < argc; i++) local[i] = (VALUE)argv[i];
+    a.e.recv = (VALUE)recv;
+    a.e.mid = (ID)mid;
+    a.e.klass = (VALUE)klass;
+    a.e.cme = (const void *)cme;
+    a.e.argc = argc;
+    a.e.argv = local;
+    a.e.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
+    a.e.proc = 0;
+    a.m = (VALUE)m;
+    a.handle = handle;
+    a.owner = 0;
+    r = rb_rpyyarv_protect(call_super_lent_body, (VALUE)&a, state);
+    settle_lent_proc(a.owner, a.e.proc);
+    /* As rpyyarv_call_with_block: a parked break/next/raise is re-raised
+       on the RPython side. */
     absorb_unwind(state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;

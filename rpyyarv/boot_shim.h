@@ -163,6 +163,10 @@ uintptr_t rpyyarv_call_super_entry(uintptr_t recv, uintptr_t mid,
                                    uintptr_t klass, uintptr_t cme, int argc,
                                    const uintptr_t *argv, int kw,
                                    uintptr_t proc, int *state);
+uintptr_t rpyyarv_call_super_lent(uintptr_t recv, uintptr_t mid,
+                                  uintptr_t klass, uintptr_t cme, uintptr_t m,
+                                  int argc, const uintptr_t *argv, int kw,
+                                  long handle, int *state);
 
 void rpyyarv_gc_start(void);
 

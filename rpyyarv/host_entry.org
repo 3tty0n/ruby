@@ -53,8 +53,9 @@ block. YJIT: 27-32 ns and 36-38 ns.
 | =borrowed.py= | =make_borrowed_entry=: bind lent words or copy and take the general entry. Imports nothing |
 | =interp/blocks.py= | Which block shapes are plain (=_plain_arity=), the frame, =BlockNext= |
 | =interp/callbacks.py= | Which callbacks may borrow (no bmethod, no override) |
+| =interp/supers.py= | Which supers lend a block; where a written block's =break= lands |
 | =boot/_core.py= | =read_value_at=, =read_values= over the host's buffer |
-| =boot_shim.c= | =block_yielder=: argv kept on the machine stack, the escape test before the bmethod query |
+| =boot_shim.c= | =block_yielder=: argv kept on the machine stack, the escape test before the bmethod query. =lend_handle_proc=, =settle_lent_proc=: the pool, shared by sends and =super= |
 | libruby (=proc.c=, =vm.c=, =vm_insnhelper.c=) | The escape hook that sets =OWNER_ESCAPED= |
 
 * Contract
@@ -84,6 +85,63 @@ Peak RSS unchanged within noise.
 the spread is too wide to separate them (205-259 ns). YJIT: 27.3 ns
 per yield and 35.6 ns per call.
 
+* Lending a block to super
+
+A send that passes a literal block to a host method lends the host a
+pooled handle Proc for that call (=rpyyarv_call_with_block=). If the
+host keeps the Proc, the escape hook marks it. If it does not, the Proc
+and its handle come back when the call returns. =super= did not do
+this. It materialized a durable Proc (=_to_proc=, memoised on the
+block) for every =super { ... }= onto a host method. On railsbench that
+was 64 246 Procs per run, all from =initialize=. On hexapdf it was
+41 599, from =perform_validation=. Each one is three host objects (the
+Proc, its ifunc and the handle owner) plus a slot in the handle table
+until the next GC.
+
+=interp/supers.py= now lends the block when it has no Proc yet. It
+uses =rpyyarv_call_super_lent=, which takes the resolved entry if it is
+still fresh and =bind_call= otherwise, the same two paths as before. The
+pool take and return (=lend_handle_proc=, =settle_lent_proc=) are shared
+with =rpyyarv_call_with_block=, and so is the status protocol: a parked
+break, next or raise comes back through =absorb_unwind=. A block that
+already has a Proc (=super(&b)=, or one materialized earlier) is passed
+as itself, as before. A super named =new= keeps the old path, so that
+=Ractor.new= keeps its own handling.
+
+A =break= in a block written at a =super= site now ends that super
+(=invoke_super_block=), as a send's does. Before, it escaped as a fatal
+RPython error, whether the target was a host method or a prelude one
+(=test/super_lent.rb=, line 11 of the expected output).
+
+Contract (on top of the escape contract above): a lent Proc is
+reachable by Ruby only through the host call it was lent to. The host
+can keep it only through =proc_new=, =vm_block_handler_escape= or
+=rb_vm_bh_to_procval=. Each of these marks the owner escaped before
+the call returns. =settle_lent_proc= runs on every exit of the call,
+including a non-local one.
+
+Measured: =micro/procs.rb= (CPU 58), =super(n) { ... }= onto
+=Array#cycle(1)= over two elements: 814 -> 474 ns per call. YJIT: 91 ns.
+A super that forwards a block through a module's =initialize(...)= to
+=BasicObject#initialize=: 10 000 calls allocate 10 000 Procs, ifuncs
+and owners before, none after.
+
+On the benchmarks it changes nothing. Host object counts per measured
+iteration are identical before and after (railsbench: 52 600 Procs,
+57 200 ifuncs, 54 600 owners; hexapdf: 18 747 Procs), and so is the
+total allocated. ab4 with the break fix (t2 against t3b, ms medians) is
+within noise: railsbench 1.006, lobsters 1.025, rubocop 1.017, hexapdf
+0.996. The hot =super { ... }= sites keep their block.
+ActiveSupport's =InheritableOptions#initialize= passes =super() { |h, k|
+... }= to =Hash#initialize=, which stores it as the default proc. These
+are likely railsbench's 4 000 per iteration, but that was not traced. A super that reaches an RPyYARV method through CRuby enters
+=rpyyarv_trampoline=, which takes =rb_block_proc()= and so marks the
+lent Proc escaped. Lending through that path would need RPyYARV to
+track escape of a handle Proc on its own side, because a guest that
+stores =&blk= would otherwise keep a Proc that goes back to the pool.
+Why hexapdf's =perform_validation= supers still materialize was not
+traced.
+
 * Not done, with the data
 
 - A prepared portal entry (each =W_ISeq= keeps its JIT cell, so a host
@@ -97,6 +155,28 @@ per yield and 35.6 ns per call.
   its arrays). A finished jitframe can still hold the frame's
   =vable_token=. An =Enumerator#next= fiber also suspends a block frame
   out of LIFO order, so reuse needs an in-use mark on every frame.
+- Building a handle Proc in place (=cfunc_proc_new= with an ifunc, as
+  =rb_func_lambda_new= does) instead of =rb_proc_new='s
+  =FrozenCore#proc= call. =micro/procs.rb=: 287 -> 183 ns per
+  materialized Proc. It was not sound as written. railsbench crashed
+  in GC marking (under =gsub!= and =instance_exec=) with only this
+  change, and ran clean without it. The cause was not found, so the
+  change was dropped. It would save about 20 ms per railsbench
+  iteration, which makes it about 33 000 Procs at about 0.9 us each.
+- Proc values the guest keeps. The other materializations on railsbench
+  are real escapes under the current value representation:
+  =-> { user_callback.call target, value }= in ActiveSupport's
+  =Callbacks::Filters::Before#call= (about 20 000 per iteration, passed
+  as an argument), =&block= stored in an ivar by Rack's =BodyProxy=
+  (6 000) and =Kernel#proc=/=lambda= (2 000). Keeping these virtual
+  needs a slot word that is not a host VALUE, and every consumer of a
+  slot would have to materialize it on escape. That is out of scope here.
+- A scratch buffer for =str_concat= (string interpolation) in place of
+  =scoped_alloc= (about 5 ms per railsbench iteration in malloc and
+  free). =rpyyarv_str_concat= can raise (=rb_str_append= on
+  incompatible encodings). The depth-indexed argv scratch
+  (=_enter_argv=) is not restored on that non-local exit, so the raw
+  buffer stays.
 - Skipping layers between =block_yielder= and =execute=. The RPython
   layers are thin (=_block_callback= 3.0 ms, =call_block= 4.4 ms). The
   cost sits in the portal entry above.
@@ -110,9 +190,13 @@ A second host or guest has to supply:
 - a shape test with no side effects, and a general entry that binds a
   plain shape the same way;
 - for the escape test, a hook on every path where a host value can
-  become a method body.
+  become a method body;
+- for lending, host closures that can be re-pointed at another guest
+  block, a hook on every path where the host keeps one, and a return
+  path that runs on every exit of the lending call.
 
-Ruby and CRuby specific: which block shapes are plain, =OWNER_ESCAPED=
+Ruby and CRuby specific: which block shapes are plain, which sites lend
+(sends and =super= with a block that has no Proc yet), =OWNER_ESCAPED=
 and the three escape points.
 
 * Reproduce
@@ -120,4 +204,5 @@ and the three escape points.
 #+begin_src sh
 make test-borrowed                       # libruby-free contract test
 ./rpyyarv-jit test/host_block_entry.rb   # must match ../build/ruby --disable-gems
+./rpyyarv-jit test/super_lent.rb
 #+end_src

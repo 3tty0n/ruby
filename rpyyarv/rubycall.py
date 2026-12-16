@@ -311,6 +311,20 @@ def call_super_entry(target, recv, mid, args, kw=False, proc=0):
 
 
 @dont_look_inside
+def call_super_lent(target, m, recv, mid, args, kw, handle):
+    """super onto a host method with the block lent as a handle Proc
+    (host_entry.org): target's entry when fresh, else through m."""
+    debug.count_foreign_site(mid, recv, value.Q_UNDEF, 'super lent ')
+    klass = 0
+    cme = 0
+    if target is not None:
+        klass = target.key
+        cme = target.handle
+    return boot.call_super_lent(recv, rid(mid), klass, cme, m, args, mid, kw,
+                                handle)
+
+
+@dont_look_inside
 def call_with_proc(recv, mid, args, proc, kw=False):
     debug.count_foreign_site(mid, recv, value.Q_UNDEF, 'proc ')
     return boot.call_with_proc(recv, rid(mid), args, proc, mid, kw)

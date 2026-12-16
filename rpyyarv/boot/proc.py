@@ -387,6 +387,26 @@ def call_super_entry(recv, rid, klass, cme, args, mid, kw=False, proc=0):
     return _finish_call(nesting, argv, state, v, mid)
 
 
+rb_call_super_lent = _ext('rpyyarv_call_super_lent',
+                          [VALUE, VALUE, VALUE, VALUE, VALUE, rffi.INT, VALUEP,
+                           rffi.INT, rffi.LONG, INTP], VALUE, reenters=True)
+
+
+def call_super_lent(recv, rid, klass, cme, m, args, mid, kw, handle):
+    """super with the block lent as a handle Proc: the entry (klass, cme)
+    when fresh, else bind_call through m. Qundef when neither applies,
+    having called nothing."""
+    argc = len(args)
+    nesting = _current_nesting()
+    argv = _begin_call(nesting, args, mid)
+    state = _enter_status_at(nesting)
+    v = rb_call_super_lent(_v(recv), _v(rid), _v(klass), _v(cme), _v(m),
+                           rffi.cast(rffi.INT, argc), argv,
+                           rffi.cast(rffi.INT, 1 if kw else 0),
+                           rffi.cast(rffi.LONG, handle), state)
+    return _finish_call(nesting, argv, state, v, mid)
+
+
 def block_sentinel():
     """The self handle procs capture; equality means CRuby did not rebind."""
     return rffi.cast(lltype.Signed, rb_block_sentinel())

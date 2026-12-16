@@ -9,10 +9,10 @@ from rpyyarv import helpers
 from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import value
-from rpyyarv.error import UnsupportedOperation
+from rpyyarv.error import RubyException, UnsupportedOperation
 from rpyyarv.rlib import promote, unroll_safe
 
-from rpyyarv.interp.consts_ids import METHOD_MISSING
+from rpyyarv.interp.consts_ids import METHOD_MISSING, NEW
 from rpyyarv.interp.args import NO_KEYWORDS, _kw_to_positional
 
 @unroll_safe
@@ -54,12 +54,25 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
     _drop(frame, recv_at)
     kw = kw_splat or len(kw_names) > 0
     # blk: the frame's own for a bare super, the written one otherwise.
-    proc = _to_proc(w_block)
-    ret = value.Q_UNDEF
-    if target is not None:
-        ret = rubycall.call_super_entry(target, recv, mid, args, kw, proc)
-    if ret == value.Q_UNDEF:
-        ret = rubycall.call_super(m, recv, mid, args, kw, proc)
+    if w_block is not None and w_block.proc_value == 0 and mid != NEW:
+        # No Proc yet: lend a handle Proc for this call only, as a send
+        # does; the host's escape hook keeps it if the callee holds on.
+        # Ractor.new (a class-method super named new) keeps the Proc path.
+        try:
+            ret = rubycall.call_super_lent(target, m, recv, mid, args, kw,
+                                           _alloc_handle(w_block))
+        except RubyException:
+            # Whatever the block parked is the reason, and takes precedence.
+            _check_block_error()
+            raise
+    else:
+        proc = _to_proc(w_block)
+        ret = value.Q_UNDEF
+        if target is not None:
+            ret = rubycall.call_super_entry(target, recv, mid, args, kw,
+                                            proc)
+        if ret == value.Q_UNDEF:
+            ret = rubycall.call_super(m, recv, mid, args, kw, proc)
     if ret == value.Q_UNDEF:
         raise UnsupportedOperation(
             "super from '%s' reaches a method its owner does not define"
@@ -210,6 +223,6 @@ def invoke_super(frame, w_ci, w_block=None, has_block=False):
 # own bottom import asks this module for a name, everything
 # above is already bound.
 from rpyyarv.interp.sends import _attr_send, _attr_send_args, _enter, _enter_args, _kw_splat_hash, _name_mid, _splat_args, _splat_kw
-from rpyyarv.interp.blocks import _blockarg, _to_proc
+from rpyyarv.interp.blocks import _alloc_handle, _blockarg, _to_proc
 from rpyyarv.interp.callbacks import _check_block_error
 from rpyyarv.interp.stackops import _drop
