@@ -455,3 +455,9 @@ test: test-residency
 GCSCRIPTS += test/residency.rb
 GCSCRIPTS += test/leaf_builtins.rb
 GCSCRIPTS += test/host_protocol.rb
+
+test-site-cases:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_site_cases.py
+	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_site_cases.py --jit
+
+test: test-site-cases

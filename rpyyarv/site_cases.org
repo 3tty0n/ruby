@@ -1,0 +1,59 @@
+#+TITLE: Site cases: one row format for what a site answers
+
+* What it is
+
+A send site that RPyYARV can answer without a call (a core method whose
+owner is still the core class, a prelude primitive, a type test) was a
+hand-written branch: a name test, an argument count, a block test, a
+receiver test, an owner test, a primitive, and the operand protocol on a
+hit. =_native_send= had about 70 such branches, BINARY_NATIVES and
+=helpers.zero_arg= were two more chains. =site_cases.py= turns one row
+of data into that branch at translation time, so the variation is a row
+and the code meta-tracing specializes is generated, not copied.
+
+* Vocabulary
+
+As in [[file:evaluation/shared_target.org]]:
+
+- observe: what a row reads at the site, in the row's order: the green
+  name and argument count, then =needs= (guest condition codes such as
+  "no resolved entry", "no block", "basic operations intact", "receiver
+  is a plain Array"), then =test=, then =owner= (the guest's
+  =owned(name, owner, ctx)=, an owner lookup of the receiver class), then
+  =then=.
+- validate: whatever the guest's conditions read. In RPyYARV these are
+  class-epoch-keyed elidable lookups (=owner_of=) and quasi-immutable
+  globals (=bops.disabled=, =send_owners=); the row adds none of its own.
+- specialize: =answer= over the operands (arity 0-3 unrolled, optionally
+  the name) or over the whole context (=CONTEXT=). =ANSWER= rows hand
+  the value to the guest's =answered= (pop operands, count); =TAKE= rows
+  return it as is (the row consumed the operands itself, or the table is
+  a value table).
+- recover: a row answering =miss= has done no guest-visible work and the
+  next row is tried; =sure= rows never answer =miss= and are not
+  compared. A =Group= shares a gate (codes evaluated once, before any
+  name test, as the hand-written gates did) and ends at the last row of
+  the name it matched, as a hand-written =if name == X: return f()= did.
+  =upto= names the highest rung of the site's ladder at which the row
+  still applies (see Degrade).
+
+* Contract
+
+- =site_cases.py= imports only =rpyyarv.rlib=. =holds=, =owned=,
+  =operand=, =answered= and =declines= are the guest's, bound at
+  translation time.
+- The table is unrolled; a green name folds every row of another name,
+  so a trace holds the operations of the matching rows only, in row
+  order.
+- A miss has performed no guest-visible work: a row that answers =miss=
+  has popped nothing, written nothing, raised nothing.
+- Rows are always_inline closures over constants. Per-row helpers keep
+  their own functions (they were separate jitcodes before); the tables
+  sit at the same call boundaries as the chains they replace.
+
+* Conditions for reuse
+
+A guest supplies condition codes and their meaning (=holds=), its owner
+check (=owned=), how to read operand i (=operand=) and how to deliver a
+hit (=answered=). Nothing in =site_cases.py= knows Ruby, CRuby or VALUE
+tagging; =miss= is the guest's.

@@ -4,7 +4,8 @@ from rpyyarv import boot
 from rpyyarv.host import arrays
 from rpyyarv import dispatch
 from rpyyarv import value
-from rpyyarv.rlib import promote
+from rpyyarv.rlib import always_inline, promote, specialize
+from rpyyarv.site_cases import ANY, TAKE, Case, Group, make_case_table
 from rpyyarv.helpers.core import *
 from rpyyarv.helpers.core import (_ary_op, _core_op, _cruby_owns, _dbl,
                                   _fix2, _flt2, _int_op, _owned_by_core)
@@ -227,72 +228,34 @@ def range_include(recv, arg, mid):
     return value.newbool(v <= e)
 
 
+def _no_context(code, ctx):
+    return True
+
+
+def _no_owner(name, owner, ctx):
+    return True
+
+
+@always_inline
+def _as_is(frame, at, v, ctx):
+    return v
+
+
+def value_table(cases):
+    @always_inline
+    @specialize.arg(2)
+    def operand(frame, at, i, ctx):
+        return ctx[i]
+    return make_case_table(cases, value.Q_UNDEF, _no_context, _no_owner,
+                           operand, _as_is)
+
+
+def _zero(name, answer, named=False):
+    return Case(name, answer, argc=0, kind=TAKE, named=named)
+
+
 def zero_arg(recv, mid):
-    if mid == CLASS_MID:
-        return obj_class(recv)
-    if mid == FROZEN_P:
-        return frozen_p(recv)
-    if mid == ABS:
-        v = int_abs(recv)
-        if v != value.Q_UNDEF:
-            return v
-        return flt_abs(recv)
-    if mid == ZERO_P:
-        return num_zero_p(recv)
-    if mid == TO_I:
-        v = flt_to_i(recv)
-        if v != value.Q_UNDEF:
-            return v
-        return nil_to_i(recv)
-    if mid == TO_F:
-        return to_f(recv)
-    if mid == NAME:
-        return sym_name(recv)
-    if mid == TO_S:
-        v = str_to_s(recv)
-        if v != value.Q_UNDEF:
-            return v
-        v = sym_to_s(recv)
-        if v != value.Q_UNDEF:
-            return v
-        return int_to_s(recv)
-    if mid == UMINUS:
-        v = flt_uminus(recv)
-        if v != value.Q_UNDEF:
-            return v
-        v = int_uminus(recv)
-        if v != value.Q_UNDEF:
-            return v
-        return str_uminus(recv)
-    if mid == POP_MID:
-        return ary_pop(recv)
-    if mid == SHIFT_MID:
-        return ary_shift(recv)
-    if mid == FLATTEN_BANG_MID:
-        return ary_flatten_bang(recv)
-    if mid == FREEZE:
-        return ary_hash_freeze(recv)
-    if mid == KEYS_MID:
-        return hash_keys(recv)
-    if mid == EMPTY_P:
-        return empty_p(recv)
-    if mid == POS_MID or mid == EOS_P_MID or mid == MATCHED_SIZE:
-        return ss_zero(recv, mid)
-    if mid == DOWNCASE or mid == DOWNCASE_BANG \
-            or mid == UPCASE or mid == UPCASE_BANG:
-        return str_case(recv, mid)
-    if mid == DUP:
-        return str_dup(recv)
-    if mid == LENGTH or mid == SIZE:
-        v = ary_sub_length(recv, mid)
-        if v != value.Q_UNDEF:
-            return v
-        return _measure(recv, mid)
-    if mid == BYTESIZE:
-        return str_bytesize(recv)
-    if mid == ASCII_ONLY_P:
-        return str_ascii_only_p(recv)
-    return range_part(recv, mid)
+    return _zero_arg_cases(mid, 0, None, None, 0, (recv,))
 
 
 def aref(recv, idx):
@@ -376,3 +339,45 @@ def opt_not(recv):
     if bops.disabled:
         return value.Q_UNDEF
     return value.newbool(not value.is_true(recv))
+
+
+ZERO_ARG_CASES = [
+    _zero(CLASS_MID, obj_class),
+    _zero(FROZEN_P, frozen_p),
+    _zero(ABS, int_abs),
+    _zero(ABS, flt_abs),
+    _zero(ZERO_P, num_zero_p),
+    _zero(TO_I, flt_to_i),
+    _zero(TO_I, nil_to_i),
+    _zero(TO_F, to_f),
+    _zero(NAME, sym_name),
+    _zero(TO_S, str_to_s),
+    _zero(TO_S, sym_to_s),
+    _zero(TO_S, int_to_s),
+    _zero(UMINUS, flt_uminus),
+    _zero(UMINUS, int_uminus),
+    _zero(UMINUS, str_uminus),
+    _zero(POP_MID, ary_pop),
+    _zero(SHIFT_MID, ary_shift),
+    _zero(FLATTEN_BANG_MID, ary_flatten_bang),
+    _zero(FREEZE, ary_hash_freeze),
+    _zero(KEYS_MID, hash_keys),
+    _zero(EMPTY_P, empty_p),
+    _zero(POS_MID, ss_zero, True),
+    _zero(EOS_P_MID, ss_zero, True),
+    _zero(MATCHED_SIZE, ss_zero, True),
+    _zero(DOWNCASE, str_case, True),
+    _zero(DOWNCASE_BANG, str_case, True),
+    _zero(UPCASE, str_case, True),
+    _zero(UPCASE_BANG, str_case, True),
+    _zero(DUP, str_dup),
+    _zero(LENGTH, ary_sub_length, True),
+    _zero(LENGTH, _measure, True),
+    _zero(SIZE, ary_sub_length, True),
+    _zero(SIZE, _measure, True),
+    _zero(BYTESIZE, str_bytesize),
+    _zero(ASCII_ONLY_P, str_ascii_only_p),
+    _zero(ANY, range_part, True),
+]
+
+_zero_arg_cases = value_table([Group([], ZERO_ARG_CASES)])

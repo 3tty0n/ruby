@@ -12,14 +12,19 @@ class Rung(object):
         self.last = 0
         self.seen = None
         self.reports = 0
+        self.misses = 0
 
 
-def make_ladder(limits):
+def make_ladder(limits, budgets=None):
     limits = list(limits)
     assert len(limits) >= 1
     for n in limits:
         assert n >= 1
     top = len(limits)
+    if budgets is None:
+        budgets = [0] * top
+    budgets = list(budgets)
+    assert len(budgets) == top
 
     class _Ladder(object):
         def __init__(self):
@@ -48,6 +53,12 @@ def make_ladder(limits):
                 return limits[i]
         return 0
 
+    def _budget(at):
+        for i in range(top):
+            if i == at:
+                return budgets[i]
+        return 0
+
     @dont_look_inside
     def _observe(site, at, ident):
         r = site.rung
@@ -60,11 +71,15 @@ def make_ladder(limits):
         if seen is None:
             seen = []
             r.seen = seen
-        if ident in seen:
-            return
-        if len(seen) < _limit(at):
-            seen.append(ident)
-            return
+            r.misses = 0
+        r.misses += 1
+        budget = _budget(at)
+        if budget == 0 or r.misses <= budget:
+            if ident in seen:
+                return
+            if len(seen) < _limit(at):
+                seen.append(ident)
+                return
         r.seen = None
         r.last = 0
         ladder.climbs += 1
@@ -82,6 +97,7 @@ def make_ladder(limits):
     class Ladder(object):
         LEVELS = top + 1
         LIMITS = limits
+        BUDGETS = budgets
 
         @staticmethod
         def level(site):

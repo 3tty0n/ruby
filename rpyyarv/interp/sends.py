@@ -12,7 +12,7 @@ from rpyyarv import value
 from rpyyarv.boot import native as natives
 from rpyyarv.error import RubyException, UnsupportedOperation
 from rpyyarv.frame import Frame
-from rpyyarv.operators import make_name_table
+from rpyyarv.site_cases import TAKE, Case, Group, make_case_table
 from rpyyarv.virtual import make_stack_call, copy_slots
 from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, specialize, unroll_safe, we_are_jitted
 
@@ -24,59 +24,116 @@ from rpyyarv.interp.consts_ids import USING, REFINE, METHOD_M, PUBLIC_METHOD, IN
 from rpyyarv.interp.cref import _cref_of, _is_toplevel, _push_cref, _using_cref
 
 
+BASIC, FIXNUM, FLONUM, PLAIN_ARRAY, PLAIN_STRING, SYMBOL_CLASS = range(1, 7)
+OWN_SELF, OWN_ARRAY, OWN_INTEGER, OWN_FLOAT, OWN_STRING = range(1, 6)
+
+
 @always_inline
-def zero_arg_native(recv, klass, mid):
-    if helpers.bops.disabled:
-        return value.Q_UNDEF
-    if mid == TO_SYM and klass == value.core_class(value.C_SYMBOL) \
-            and dispatch.owner_of(klass, TO_SYM) == klass:
-        return recv
-    if mid == TO_A and value.is_plain_array(recv) \
-            and dispatch.owner_of(klass, TO_A) == \
-            value.core_class(value.C_ARRAY):
-        return recv
-    if mid == NEGATIVE_P and value.is_fixnum(recv) \
-            and dispatch.owner_of(klass, NEGATIVE_P) == \
-            value.core_class(value.C_INTEGER):
-        return value.newbool(value.fix2int(recv) < 0)
-    if mid == FIRST and value.is_plain_array(recv) \
-            and dispatch.owner_of(klass, FIRST) == \
-            value.core_class(value.C_ARRAY):
-        if value.ary_len(recv) == 0:
-            return value.Q_NIL
-        return value.ary_at(recv, 0)
-    if mid == LAST and value.is_plain_array(recv) \
-            and dispatch.owner_of(klass, LAST) == \
-            value.core_class(value.C_ARRAY):
-        n = value.ary_len(recv)
-        return value.Q_NIL if n == 0 else value.ary_at(recv, n - 1)
-    if (mid == TO_I or mid == TO_INT) and value.is_fixnum(recv) \
-            and dispatch.owner_of(klass, mid) == \
-            value.core_class(value.C_INTEGER):
-        return recv
-    if mid == ABS and value.is_flonum(recv) \
-            and dispatch.owner_of(klass, ABS) == \
-            value.core_class(value.C_FLOAT):
-        d = value.float_val(recv)
-        if d < 0.0:
-            d = -d
-        if d != 0.0:
-            v = value.dbl2flonum(d)
-            if v != value.Q_UNDEF:
-                return v
-    if mid == TO_SYM and value.is_plain_string(recv) \
-            and dispatch.owner_of(klass, TO_SYM) == \
-            value.core_class(value.C_STRING):
-        v = boot.str_intern(recv)
-        if v != value.Q_UNDEF:
-            return v
-    if mid == ORD and value.is_plain_string(recv) \
-            and dispatch.owner_of(klass, ORD) == \
-            value.core_class(value.C_STRING):
-        v = boot.str_ord(recv)
+@specialize.arg(0)
+def _recv_holds(code, ctx):
+    recv, klass = ctx
+    if code == BASIC:
+        return not helpers.bops.disabled
+    if code == FIXNUM:
+        return value.is_fixnum(recv)
+    if code == FLONUM:
+        return value.is_flonum(recv)
+    if code == PLAIN_ARRAY:
+        return value.is_plain_array(recv)
+    if code == PLAIN_STRING:
+        return value.is_plain_string(recv)
+    assert code == SYMBOL_CLASS
+    return klass == value.core_class(value.C_SYMBOL)
+
+
+@always_inline
+@specialize.arg(0)
+def _core_owner(owner, klass):
+    if owner == OWN_SELF:
+        return klass
+    if owner == OWN_ARRAY:
+        return value.core_class(value.C_ARRAY)
+    if owner == OWN_INTEGER:
+        return value.core_class(value.C_INTEGER)
+    if owner == OWN_FLOAT:
+        return value.core_class(value.C_FLOAT)
+    assert owner == OWN_STRING
+    return value.core_class(value.C_STRING)
+
+
+@always_inline
+@specialize.arg(0, 1)
+def _recv_owned(name, owner, ctx):
+    recv, klass = ctx
+    return dispatch.owner_of(klass, name) == _core_owner(owner, klass)
+
+
+@always_inline
+@specialize.arg(2)
+def _recv_operand(frame, at, i, ctx):
+    return ctx[0]
+
+
+@always_inline
+def _itself(recv):
+    return recv
+
+
+@always_inline
+def _negative_p(recv):
+    return value.newbool(value.fix2int(recv) < 0)
+
+
+@always_inline
+def _ary_first(recv):
+    if value.ary_len(recv) == 0:
+        return value.Q_NIL
+    return value.ary_at(recv, 0)
+
+
+@always_inline
+def _ary_last(recv):
+    n = value.ary_len(recv)
+    return value.Q_NIL if n == 0 else value.ary_at(recv, n - 1)
+
+
+@always_inline
+def _flo_abs(recv):
+    d = value.float_val(recv)
+    if d < 0.0:
+        d = -d
+    if d != 0.0:
+        v = value.dbl2flonum(d)
         if v != value.Q_UNDEF:
             return v
     return value.Q_UNDEF
+
+
+def _native0(name, answer, needs, owner):
+    return Case(name, answer, argc=0, needs=needs, owner=owner, kind=TAKE)
+
+
+ZERO_ARG_NATIVES = [
+    _native0(TO_SYM, _itself, [SYMBOL_CLASS], OWN_SELF),
+    _native0(TO_A, _itself, [PLAIN_ARRAY], OWN_ARRAY),
+    _native0(NEGATIVE_P, _negative_p, [FIXNUM], OWN_INTEGER),
+    _native0(FIRST, _ary_first, [PLAIN_ARRAY], OWN_ARRAY),
+    _native0(LAST, _ary_last, [PLAIN_ARRAY], OWN_ARRAY),
+    _native0(TO_I, _itself, [FIXNUM], OWN_INTEGER),
+    _native0(TO_INT, _itself, [FIXNUM], OWN_INTEGER),
+    _native0(ABS, _flo_abs, [FLONUM], OWN_FLOAT),
+    _native0(TO_SYM, boot.str_intern, [PLAIN_STRING], OWN_STRING),
+    _native0(ORD, boot.str_ord, [PLAIN_STRING], OWN_STRING),
+]
+
+_zero_arg_natives = make_case_table([Group([BASIC], ZERO_ARG_NATIVES)],
+                                    value.Q_UNDEF, _recv_holds, _recv_owned,
+                                    _recv_operand, helpers.object._as_is)
+
+
+@always_inline
+def zero_arg_native(recv, klass, mid):
+    return _zero_arg_natives(mid, 0, None, None, 0, (recv, klass))
 
 @unroll_safe
 def invoke(frame, w_ci, w_block=None):
@@ -826,49 +883,57 @@ def _identity_op(recv, arg, mid):
     return value.newbool(same)
 
 
+def _binary(name, answer, named=False):
+    return Case(name, answer, argc=1, kind=TAKE, named=named)
+
+
 BINARY_NATIVES = [
-    (helpers.EQQ, helpers.int_eqq, False),
-    (helpers.EQQ, helpers.sym_eqq, False),
-    (helpers.EQQ, helpers.str_eqq, False),
-    (helpers.EQQ, helpers.reg_eqq, False),
-    (helpers.EQQ, helpers.mod_eqq, False),
-    (MATCH, helpers.str_eq_tilde, False),
-    (helpers.KIND_OF_P, helpers.kind_of, True),
-    (helpers.IS_A_P, helpers.kind_of, True),
-    (helpers.INSTANCE_OF_P, helpers.instance_of, False),
-    (helpers.INCLUDE_P, helpers.range_include, True),
-    (helpers.COVER_P, helpers.range_include, True),
-    (helpers.MEMBER_P, helpers.range_include, True),
-    (helpers.INCLUDE_P, helpers.str_include, False),
-    (helpers.START_WITH_P, helpers.str_start_with, False),
-    (helpers.XOR, helpers.xor, False),
-    (helpers.RSHIFT, helpers.rshift, False),
-    (helpers.LTLT, helpers.lshift, False),
-    (helpers.CASECMP, helpers.str_casecmp, False),
-    (helpers.INDEX_MID, helpers.str_index, False),
-    (helpers.MATCH_P, _reg_or_str_match_p, False),
-    (helpers.END_WITH_P, helpers.str_end_with, False),
-    (helpers.PUSH_MID, helpers.ary_push_one, False),
-    (helpers.UNSHIFT_MID, helpers.ary_unshift1, False),
-    (helpers.ROTATE_BANG, helpers.ary_rotate_bang, False),
-    (helpers.SKIP_MID, helpers.ss_skip, False),
-    (helpers.POS_SET, helpers.ss_set_pos, False),
-    (helpers.SPACESHIP, helpers.spaceship, False),
-    (helpers.DIV_WORD, helpers.int_div_word, False),
-    (helpers.AREF, helpers.hash_aref, False),
-    (helpers.AREF, helpers.int_bitref, False),
-    (helpers.AREF, helpers.ary_sub_aref, False),
-    (helpers.SQRT, helpers.math_sqrt, False),
-    (helpers.COS, helpers.math_cos, False),
-    (helpers.POW, helpers.int_pow, False),
-    (helpers.POW, helpers.flt_pow, False),
-    (helpers.RESPOND_TO_P, helpers.responds_to, False),
-    (helpers.EQ, _identity_op, True),
-    (helpers.NEQ, _identity_op, True),
-    (helpers.EQUAL_P, _identity_op, True),
+    _binary(helpers.EQQ, helpers.int_eqq),
+    _binary(helpers.EQQ, helpers.sym_eqq),
+    _binary(helpers.EQQ, helpers.str_eqq),
+    _binary(helpers.EQQ, helpers.reg_eqq),
+    _binary(helpers.EQQ, helpers.mod_eqq),
+    _binary(MATCH, helpers.str_eq_tilde),
+    _binary(helpers.KIND_OF_P, helpers.kind_of, True),
+    _binary(helpers.IS_A_P, helpers.kind_of, True),
+    _binary(helpers.INSTANCE_OF_P, helpers.instance_of),
+    _binary(helpers.INCLUDE_P, helpers.range_include, True),
+    _binary(helpers.COVER_P, helpers.range_include, True),
+    _binary(helpers.MEMBER_P, helpers.range_include, True),
+    _binary(helpers.INCLUDE_P, helpers.str_include),
+    _binary(helpers.START_WITH_P, helpers.str_start_with),
+    _binary(helpers.XOR, helpers.xor),
+    _binary(helpers.RSHIFT, helpers.rshift),
+    _binary(helpers.LTLT, helpers.lshift),
+    _binary(helpers.CASECMP, helpers.str_casecmp),
+    _binary(helpers.INDEX_MID, helpers.str_index),
+    _binary(helpers.MATCH_P, _reg_or_str_match_p),
+    _binary(helpers.END_WITH_P, helpers.str_end_with),
+    _binary(helpers.PUSH_MID, helpers.ary_push_one),
+    _binary(helpers.UNSHIFT_MID, helpers.ary_unshift1),
+    _binary(helpers.ROTATE_BANG, helpers.ary_rotate_bang),
+    _binary(helpers.SKIP_MID, helpers.ss_skip),
+    _binary(helpers.POS_SET, helpers.ss_set_pos),
+    _binary(helpers.SPACESHIP, helpers.spaceship),
+    _binary(helpers.DIV_WORD, helpers.int_div_word),
+    _binary(helpers.AREF, helpers.hash_aref),
+    _binary(helpers.AREF, helpers.int_bitref),
+    _binary(helpers.AREF, helpers.ary_sub_aref),
+    _binary(helpers.SQRT, helpers.math_sqrt),
+    _binary(helpers.COS, helpers.math_cos),
+    _binary(helpers.POW, helpers.int_pow),
+    _binary(helpers.POW, helpers.flt_pow),
+    _binary(helpers.RESPOND_TO_P, helpers.responds_to),
+    _binary(helpers.EQ, _identity_op, True),
+    _binary(helpers.NEQ, _identity_op, True),
+    _binary(helpers.EQUAL_P, _identity_op, True),
 ]
 
-_native_binop = make_name_table(BINARY_NATIVES, value.Q_UNDEF)
+_binary_natives = helpers.object.value_table([Group([], BINARY_NATIVES)])
+
+
+def _native_binop(recv, arg, mid):
+    return _binary_natives(mid, 1, None, None, 0, (recv, arg))
 
 
 def _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, fcall):
