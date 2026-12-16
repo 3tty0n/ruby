@@ -69,6 +69,12 @@ keyed with the forwarded block as the second identity.
 - Keys are constants in every trace. =key_of= returns either a constant
   or the result of an elidable call on constants. A pair's token
   changes at most once, from GENERIC to its own, and only in =admit=.
+- Only =key_of= and =at_backedge= assign the green (=iter_key= in
+  =_execute=). An instruction that writes it makes it a runtime value:
+  the trace promotes it with a =guard_value= at the next merge point,
+  and the interpreter counts a jitcell per value. Until d26136ba64
+  =opt_case_dispatch= and =getspecial= wrote their operand into it
+  (Timing). =test/target_continuation.py= checks the assignments.
 - Identities are RPython ISeq objects held as GC references, so the
   identity test survives the RPython GC moving them, and GC.compact
   (which moves CRuby VALUEs) does not touch them. The table keeps them
@@ -334,6 +340,10 @@ blocks, a full table or a stale key is not measured), and
 
 ** Timing
 
+The four comparisons and the direct run below were measured at
+bf27e6992c, with the overwritten green of the Contract; the cause and
+the runs after the fix follow the trace tables.
+
 Base is ae51b7e990. A+B is this change; A is the same binary with
 =RPYYARV_JOINS=0=; "all" adds bridge facts (0011). ruby-bench through
 the shim harness, the four apps in parallel on CPUs 30-33, base and
@@ -355,7 +365,7 @@ Cells are base / new = ratio. A fifth run compared A and A+B
 directly, the same binary with =RPYYARV_JOINS= 0 and 1 (medians A /
 A+B): railsbench 2252 / 2252 = 1.000, lobsters 1192 / 1175 = 0.986,
 rubocop 287 / 301 = 1.049, hexapdf 1678 / 1667 = 0.993. Joins are
-neutral in time everywhere. Per-run ratios also move with the base
+neutral in time except possibly in rubocop (below). Per-run ratios also move with the base
 median of that run, so variants are compared by their own medians
 against the twelve pooled base medians.
 
@@ -412,14 +422,66 @@ generalization of the Contract (virtuals forced at the jump, classes
 and constants guarded again), and bridge entries rise again by 21%
 and 4%. The direct run shows that this costs no measurable time.
 
-Why A is 2% slower in railsbench is not established. It does not
-come from compilation (trace+backend 5.26 s against 5.88 s), memory
-(RSS the same) or bridge exits (60% fewer). One lead, from one
-whole-process perf run each (cpu-clock, base and A on railsbench):
-=maybe_compile_and_run=, the interpreter's jitcell lookup at every
-portal entry, rises from 0.80% to 1.24% of the samples; with the key
-it hashes three greens and finds more cells per position. =at_backedge=
-and =admit= stay below 0.02%. Not verified beyond that.
+*** The railsbench loss: an overwritten green
+
+A's railsbench loss came from a broken contract, not from per-block
+loops. In =_execute= the green was the local =key=, and
+=opt_case_dispatch= popped its case value into the same name
+(=getspecial= read its operand into it). After an optimized =case=,
+every frame, owned or not, carried the case value as its key.
+The trace promoted it at the next merge point, and the interpreter
+counted a jitcell per value at back edges, so such a frame never
+reached compiled code until it returned. d26136ba64 renames the
+green to =iter_key=.
+
+What isolates it (railsbench, one jit-bh run per build, a
+blackhole-resume counter added for this measurement only):
+
+- A: 134988 blackhole resumes, 31557 of them at one guard,
+  =guard_value= on the =case= value after =call@6 opt_case_dispatch=
+  in an entry bridge, with no bridge. Base's trace of the same code
+  has no such guard (154166 resumes, none there).
+- After the fix: 103104 resumes and no guard at =call@6=. Trace shape
+  unchanged (A 1328 loops / 1060 bridges, fixed 1334 / 1058).
+- LBR, three runs each on CPUs 44-47, ms per iteration (base, A, fixed
+  A): blackhole/resume 3.5-4.8, 12.2-15.6, 3.8-6.9; interpreter
+  (untraced) 0-0.2, 8.6-10.8, 0.2-0.5; tracing+compile 0.5-0.9,
+  2.3-2.7, 0.9-1.2. These buckets account for about 20 ms (1%);
+  the rest of the loss is spread over entry glue and dispatch.
+- Micro: =case= on a String and on =i % 3=, and =$~=, in a block
+  run by =each= under =times=: base 0.58 s, A at bf27e6992c 4.77 s,
+  fixed 0.58 s.
+
+Time after the fix, "all" (A+B with bridge facts) at d26136ba64
+against base, two ab4 runs as above:
+
+| App | run 1 | run 2 |
+|-----+-------+-------|
+| railsbench | 2224 / 2215 = 0.996 | 2206 / 2197 = 0.996 |
+| lobsters | 1219 / 1214 = 0.996 | 1189 / 1191 = 1.002 |
+| rubocop | 289 / 303 = 1.048 | 286 / 291 = 1.017 |
+| hexapdf | 1691 / 1667 = 0.986 | 1694 / 1617 = 0.955 |
+
+railsbench alone, three rounds of two base and two A processes on
+CPUs 44-47 with roles swapped per round: before the fix medians 2217
+(base) and 2249.5 (A); after it 2226.5 and 2231.
+
+The other two leads are not the cause:
+
+- Loop count. Fixed A still has 1334 loops against base's 1223, and
+  no loss.
+- =maybe_compile_and_run=. Still 29-35 against 21-23 ms per iteration
+  after the fix, about 0.4%, inside ab4's spread. Lookup counters
+  (fixed build, whole process, base 16 iterations, A 15): calls 8.1 M
+  and 7.8 M, chain steps 6.8-7.2 M and 6.4 M, not found 1.38-1.40 M
+  and 1.50-1.53 M. Per iteration A makes about as many lookups,
+  walks fewer chain links and misses 16% more. The extra time is per
+  lookup (three greens hashed and compared, colder cells), not more
+  lookups. Not addressed.
+- =virtualizables forced= (175k to 552k between runs) varies with one
+  site present in some runs of every build: =d0 call@73 leave=
+  forcing through =rpyyarv_struct_set=, 313k forcings in one base
+  run. The other forcing sites have the same counts in base and A.
 
 ** Tests
 
@@ -434,13 +496,22 @@ and =admit= stay below 0.02%. Not verified beyond that.
   section splits at =tailwork@11=, =@13= and =@863= with a tail that
   rescues in place, raises to the caller, returns from a block, throws
   and recurses. It is in =GCSCRIPTS=; =make gccheck= passes.
+- =test/target_continuation.py= under Python 2 parses =_execute= and
+  checks that the variable passed as =key== is assigned only from
+  =key_of= and =at_backedge= (5 sites). On bf27e6992c it fails at the
+  =getspecial= assignment.
 
 ** Not measured
 
 - Bridges at depth > 0 are a third of railsbench's bridges and are not
   joined.
 - Which keys the remaining =each@22= bridges come from.
-- The cause of A's railsbench loss (Timing).
+- A and A+B alone after d26136ba64 on lobsters, rubocop and hexapdf;
+  only "all" was re-timed.
+- rubocop with joins on: 1.057 (A+B), 1.049 (A against A+B), 1.048
+  and 1.017 (all, fixed), but 0.990 (all, at bf27e6992c), with a
+  base spread of 6.5%. Not investigated.
+- The per-lookup cost of =maybe_compile_and_run= with three greens.
 
 * Composition with bridge facts
 
@@ -465,7 +536,9 @@ from a failing guard into its bridge. The key never meets it; joins do.
   663488, hexapdf 1212296, one run each). In time each app follows the
   change that moves it: hexapdf with both 1629-1660 ms against
   1611-1657 with 0011 alone, railsbench with both 2241-2254 against
-  2236-2267 with A+B alone. No interaction is measurable.
+  2236-2267 with A+B alone (both at bf27e6992c). After d26136ba64,
+  "all" gives hexapdf 1617-1667 and railsbench 2197-2215 against base
+  2206-2224 (Timing). No interaction is measurable.
 
 * Reproduce
 

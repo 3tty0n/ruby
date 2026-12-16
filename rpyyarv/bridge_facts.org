@@ -296,7 +296,10 @@ greens; they do not meet this patch. Join points (0012) do.
   663488, hexapdf 1212296).
 - Timing with both, new-side medians against each other: hexapdf
   1629-1660 with both, 1611-1657 with 0011 alone; railsbench 2241-2254
-  with both, 2236-2267 with the continuation change alone. Each app
+  with both, 2236-2267 with the continuation change alone, at
+  bf27e6992c. The railsbench loss there was an overwritten key green,
+  fixed in d26136ba64; after it, with both, hexapdf 1617-1667 and
+  railsbench 2197-2215 against base 2206-2224 (two runs). Each app
   follows the change that moves it. No interaction is measurable.
 
 * Reproduce
