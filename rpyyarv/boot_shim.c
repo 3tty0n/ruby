@@ -3019,16 +3019,54 @@ rpyyarv_str_append(uintptr_t str, uintptr_t other)
     return (uintptr_t)rb_str_buf_append(s, o);
 }
 
+struct str_concat_args {
+    int n;
+    const VALUE *parts;
+};
+
+/* rb_str_concat_literals (string.c), which concatstrings runs: one result
+   sized for every part, so it is embedded when it fits a slot, and the
+   US-ASCII rule for its encoding. Each part is a String. */
+static VALUE
+str_concat_body(VALUE argp)
+{
+    const struct str_concat_args *a = (const struct str_concat_args *)argp;
+    long len = 1;
+    VALUE str;
+    int i;
+
+    if (a->n == 0) return rb_str_new(0, 0);
+    if (a->n == 1) return rb_str_resurrect(a->parts[0]);
+    for (i = 0; i < a->n; i++) len += RSTRING_LEN(a->parts[i]);
+    str = rb_str_buf_new(len);
+    rb_enc_copy(str, a->parts[0]);
+    for (i = 0; i < a->n; i++) {
+        VALUE v = a->parts[i];
+        int encidx = ENCODING_GET(v);
+        rb_str_buf_append(str, v);
+        if (encidx != rb_usascii_encindex() &&
+            ENCODING_GET_INLINED(str) == rb_usascii_encindex())
+            rb_enc_set_index(str, encidx);
+    }
+    return str;
+}
+
+/* The parts are copied to this stack frame before anything allocates. An
+   incompatible encoding raises; that comes back through state. */
 uintptr_t
-rpyyarv_str_concat(int n, const uintptr_t *parts)
+rpyyarv_str_concat(int n, const uintptr_t *parts, int *state)
 {
     VALUE buf[RPYYARV_MAX_ARGC];
+    struct str_concat_args a;
     VALUE out;
     int i;
+    *state = 0;
     if (n < 0 || n > RPYYARV_MAX_ARGC) return (uintptr_t)Qundef;
     for (i = 0; i < n; i++) buf[i] = (VALUE)parts[i];
-    out = rb_str_new(0, 0);
-    for (i = 0; i < n; i++) rb_str_append(out, buf[i]);
+    a.n = n;
+    a.parts = buf;
+    out = rb_rpyyarv_protect(str_concat_body, (VALUE)&a, state);
+    if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)out;
 }
 

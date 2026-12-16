@@ -464,12 +464,17 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.CONCATSTRINGS:
             n = code[pc]
             pc += 1
+            at = frame.sp - n
+            assert at >= 0
             parts = [0] * n
-            i = n - 1
-            while i >= 0:
-                parts[i] = frame.pop()
-                i -= 1
-            frame.push(_concat(parts))
+            i = 0
+            while i < n:
+                parts[i] = frame.slots[at + i]
+                i += 1
+            # The parts stay in the frame, rooted, until the result exists.
+            v_str = _concat(parts)
+            _drop(frame, at)
+            frame.push(v_str)
         elif opcode == insns.TOREGEXP:
             opt = code[pc]
             n = code[pc + 1]

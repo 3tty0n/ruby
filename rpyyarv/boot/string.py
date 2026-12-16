@@ -133,7 +133,8 @@ str_ord = shim('str_ord', 'VALUE s', 'VALUE', '''
 
 
 
-rb_str_concat = _ext('rpyyarv_str_concat', [rffi.INT, VALUEP], VALUE, reenters=True)
+rb_str_concat = _ext('rpyyarv_str_concat', [rffi.INT, VALUEP, INTP], VALUE,
+                     reenters=True)
 
 
 
@@ -220,16 +221,22 @@ def str_of(v):
 
 
 def str_concat(parts):
+    """concatstrings: the parts go through the pooled argv, not a malloc."""
     n = len(parts)
     if n > MAX_ARGC:
         raise RubyError('String#concat')
-    with lltype.scoped_alloc(rffi.CArray(VALUE), n + 1) as buf:
-        i = 0
-        while i < n:
-            buf[i] = rffi.cast(VALUE, parts[i])
-            i += 1
-        return rffi.cast(lltype.Signed,
-                         rb_str_concat(rffi.cast(rffi.INT, n), buf))
+    buf = _enter_argv(n)
+    i = 0
+    while i < n:
+        buf[i] = rffi.cast(VALUE, parts[i])
+        i += 1
+    state = _enter_status()
+    v = rb_str_concat(rffi.cast(rffi.INT, n), buf, state)
+    failed = _leave_status(state)
+    _leave_argv(buf)
+    if failed:
+        _failed('String#+')
+    return rffi.cast(lltype.Signed, v)
 
 
 def str_new(s):

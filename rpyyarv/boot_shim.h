@@ -171,7 +171,7 @@ void rpyyarv_gc_start(void);
 
 /* Both copy their input onto the machine stack first, as funcallv does. */
 uintptr_t rpyyarv_ary_new(int n, const uintptr_t *elems);
-uintptr_t rpyyarv_str_concat(int n, const uintptr_t *parts);
+uintptr_t rpyyarv_str_concat(int n, const uintptr_t *parts, int *state);
 
 /* Fetched once at boot; slot order is value.py's C_* constants. */
 #define RPYYARV_NCLASS 14
