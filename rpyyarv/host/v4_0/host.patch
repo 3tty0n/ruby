@@ -114,6 +114,60 @@ index 092ead0147..70cec5bc13 100644
  vm.$(OBJEXT): {$(VPATH)}ruby_assert.h
  vm.$(OBJEXT): {$(VPATH)}ruby_atomic.h
  vm.$(OBJEXT): {$(VPATH)}rubyparser.h
+diff --git a/eval.c b/eval.c
+index 769de6d562..6c9da549cd 100644
+--- a/eval.c
++++ b/eval.c
+@@ -37,6 +37,7 @@
+ #include "ruby/vm.h"
+ #include "vm_core.h"
+ #include "ractor_core.h"
++#include "rpyyarv.h"
+ 
+ NORETURN(static void rb_raise_jump(VALUE, VALUE));
+ void rb_ec_clear_current_thread_trace_func(const rb_execution_context_t *ec);
+@@ -1501,6 +1502,41 @@ rb_vm_using_module(VALUE module)
+     rb_using_module(rb_vm_cref_replace_with_duplicated_cref(), module);
+ }
+ 
++rb_cref_t *rb_vm_cref_new_toplevel(void); /* vm.c */
++
++static int
++rpyyarv_drop_symkey(VALUE key, VALUE value, VALUE unused)
++{
++    return SYMBOL_P(key) ? ST_DELETE : ST_CONTINUE;
++}
++
++/* rpyyarv keeps its own lexical scopes: the refinements a scope that saw
++   `refinements` sees after `using module`. A fresh hash, so whatever captured
++   the scope before the using (a def, a block) keeps the old one. */
++VALUE
++rb_rpyyarv_using(VALUE refinements, VALUE module)
++{
++    rb_cref_t *cref = rb_vm_cref_new_toplevel();
++    if (!NIL_P(refinements)) {
++        VALUE ref = rb_hash_dup(refinements);
++        /* &:sym procs CRuby cached under Symbol keys (vm_cref_dup). */
++        rb_hash_foreach(ref, rpyyarv_drop_symkey, Qnil);
++        CREF_REFINEMENTS_SET(cref, ref);
++    }
++    rb_using_module(cref, module);
++    return CREF_REFINEMENTS(cref);
++}
++
++/* Module#refine without its yield, which rpyyarv runs itself. */
++VALUE
++rb_rpyyarv_refine(VALUE module, VALUE klass)
++{
++    struct rb_refinements_data data;
++    ensure_class_or_module(klass);
++    rb_refinement_setup(&data, module, klass);
++    return data.refinement;
++}
++
+ /*
+  *  call-seq:
+  *     target    -> class_or_module
 diff --git a/gc.c b/gc.c
 index 9075f218c6..495f605565 100644
 --- a/gc.c
@@ -301,10 +355,10 @@ index 6679ad1588..831ff97878 100644
  
 diff --git a/rpyyarv.h b/rpyyarv.h
 new file mode 100644
-index 0000000000..0db13a72b8
+index 0000000000..3624799bbc
 --- /dev/null
 +++ b/rpyyarv.h
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,78 @@
 +#ifndef RPYYARV_H
 +#define RPYYARV_H 1
 +// Definitions rpyyarv exposes to the CRuby codebase.
@@ -367,6 +421,18 @@ index 0000000000..0db13a72b8
 +VALUE rb_rpyyarv_call_method_iseq(VALUE self, const void *me, int argc,
 +                                  const VALUE *argv, VALUE block, int kw);
 +void *rb_rpyyarv_cref_new(const void *outer, VALUE klass, int by_eval);
++// Refinements: rpyyarv scopes hold the hash a CRuby cref would.
++VALUE rb_rpyyarv_using(VALUE refinements, VALUE module);
++VALUE rb_rpyyarv_refine(VALUE module, VALUE klass);
++void *rb_rpyyarv_cref_refined(const void *cref, VALUE refinements);
++int rb_rpyyarv_refined_p(VALUE klass, ID mid);
++const void *rb_rpyyarv_refined_method(VALUE klass, ID mid, VALUE refinements);
++VALUE rb_rpyyarv_refined_call(VALUE self, VALUE recv, ID mid,
++                              VALUE refinements, int argc, const VALUE *argv,
++                              VALUE block, int kw, int fcall);
++VALUE rb_rpyyarv_call_under_cref(const void *cref, VALUE self, VALUE recv,
++                                 ID mid, int argc, const VALUE *argv,
++                                 VALUE block, int kw, int fcall);
 +int rb_rpyyarv_gc_hooks_run_p(void);
 +RBIMPL_SYMBOL_EXPORT_END()
 +
@@ -398,7 +464,7 @@ index 4397ae339b..9e1fa6e827 100644
  rb_gvar_getter_function_of(ID id)
  {
 diff --git a/vm.c b/vm.c
-index b4ad304429..fd7aeac01a 100644
+index b4ad304429..768e4655a9 100644
 --- a/vm.c
 +++ b/vm.c
 @@ -45,6 +45,7 @@
@@ -409,7 +475,19 @@ index b4ad304429..fd7aeac01a 100644
  #include "vm_sync.h"
  #include "shape.h"
  
-@@ -1349,8 +1350,12 @@ rb_proc_dup(VALUE self)
+@@ -1065,8 +1066,10 @@ vm_block_handler_escape(const rb_execution_context_t *ec, VALUE block_handler)
+       case block_handler_type_iseq:
+         return rb_vm_make_proc(ec, VM_BH_TO_CAPT_BLOCK(block_handler), rb_cProc);
+ 
+-      case block_handler_type_symbol:
+       case block_handler_type_proc:
++        rb_rpyyarv_block_escaped(VM_BH_TO_PROC(block_handler));
++        return block_handler;
++      case block_handler_type_symbol:
+         return block_handler;
+     }
+     VM_UNREACHABLE(vm_block_handler_escape);
+@@ -1349,8 +1352,12 @@ rb_proc_dup(VALUE self)
  
      switch (vm_block_type(&src->block)) {
        case block_type_ifunc:
@@ -424,7 +502,7 @@ index b4ad304429..fd7aeac01a 100644
        default:
          procval = proc_create(rb_obj_class(self), &src->block, src->is_from_method, src->is_lambda);
          break;
-@@ -1566,6 +1571,100 @@ rb_proc_isolate(VALUE self)
+@@ -1566,6 +1573,215 @@ rb_proc_isolate(VALUE self)
      return dst;
  }
  
@@ -522,10 +600,125 @@ index b4ad304429..fd7aeac01a 100644
 +    return result;
 +}
 +
++/* A copy of cref seeing `refinements`, for a scope rpyyarv ran `using` in.
++   Marked shared, so CRuby's own `using` under it dups the hash first. */
++void *
++rb_rpyyarv_cref_refined(const void *cref_ptr, VALUE refinements)
++{
++    const rb_cref_t *cref = cref_ptr;
++    const rb_scope_visibility_t *visi;
++    rb_cref_t *copy;
++
++    if (!cref) cref = rb_vm_cref_new_toplevel();
++    visi = CREF_SCOPE_VISI(cref);
++    copy = vm_cref_new(cref->klass_or_self, visi->method_visi,
++                       visi->module_func, CREF_NEXT(cref),
++                       CREF_PUSHED_BY_EVAL(cref), CREF_SINGLETON(cref));
++    CREF_REFINEMENTS_SET(copy, refinements);
++    if (!NIL_P(refinements)) CREF_OMOD_SHARED_SET(copy);
++    rb_gc_register_mark_object((VALUE)copy);
++    return copy;
++}
++
++/* The method a send of mid to a klass instance reaches under `refinements`
++   (one scope's, as rb_rpyyarv_using built it), when that is another method
++   than an unrefined send reaches; else NULL. vm_call_method_each_type only
++   consults refinements at a REFINED entry, so neither does this. */
++/* Whether some refinement refines klass#mid.  CRuby turns the opt_*
++ * fast path off for such an operator (make_method_entry_refined), while
++ * rb_method_basic_definition_p still answers for the unrefined method. */
++int
++rb_rpyyarv_refined_p(VALUE klass, ID mid)
++{
++    const rb_method_entry_t *me = search_method_protect(klass, mid, NULL);
++    return me && me->def->type == VM_METHOD_TYPE_REFINED;
++}
++
++const void *
++rb_rpyyarv_refined_method(VALUE klass, ID mid, VALUE refinements)
++{
++    const rb_method_entry_t *me, *with, *without;
++
++    if (NIL_P(refinements)) return NULL;
++    /* Uncomplemented entries: nothing here allocates, so no GC can run. */
++    me = search_method_protect(klass, mid, NULL);
++    if (!me || me->def->type != VM_METHOD_TYPE_REFINED) return NULL;
++    with = resolve_refined_method(refinements, me, NULL);
++    if (UNDEFINED_METHOD_ENTRY_P(with)) return NULL;
++    without = resolve_refined_method(Qnil, me, NULL);
++    if (!UNDEFINED_METHOD_ENTRY_P(without) && with->def == without->def) {
++        return NULL;
++    }
++    return with;
++}
++
++/* A send honoring `refinements`, for when the refined method is not one
++   rpyyarv runs itself: visibility and method_missing as rb_call0's. */
++VALUE
++rb_rpyyarv_refined_call(VALUE self, VALUE recv, ID mid, VALUE refinements,
++                        int argc, const VALUE *argv, VALUE block, int kw,
++                        int fcall)
++{
++    rb_execution_context_t *ec = GET_EC();
++    const rb_callable_method_entry_t *cme =
++        callable_method_entry(CLASS_OF(recv), mid, NULL);
++    VALUE handler = NIL_P(block) ? VM_BLOCK_HANDLER_NONE :
++                    vm_proc_to_block_handler(block);
++    enum method_missing_reason status;
++
++    if (cme && cme->def->type == VM_METHOD_TYPE_REFINED) {
++        cme = rb_resolve_refined_method_callable(refinements, cme);
++    }
++    status = rb_method_call_status(ec, cme, fcall ? CALL_FCALL : CALL_PUBLIC,
++                                   self);
++    vm_passed_block_handler_set(ec, handler);
++    if (status != MISSING_NONE) {
++        return method_missing(ec, recv, mid, argc, argv, status, kw);
++    }
++    return rb_vm_call_kw(ec, recv, mid, argc, argv, cme, kw);
++}
++
++rb_iseq_t *rb_iseq_alloc_with_dummy_path(VALUE fname);
++
++/* rb_funcall from under a Ruby-level frame whose cref is `cref`, so what
++   rb_vm_cref() tells the callee (Kernel#method, respond_to?, used_modules)
++   is the rpyyarv scope the call was written in. */
++VALUE
++rb_rpyyarv_call_under_cref(const void *cref, VALUE self, VALUE recv, ID mid,
++                           int argc, const VALUE *argv, VALUE block, int kw,
++                           int fcall)
++{
++    static const rb_iseq_t *scope_iseq;
++    rb_execution_context_t *ec = GET_EC();
++    VALUE result;
++
++    if (!scope_iseq) {
++        scope_iseq = rb_iseq_alloc_with_dummy_path(
++            rb_fstring_lit("<rpyyarv scope>"));
++        rb_gc_register_mark_object((VALUE)scope_iseq);
++    }
++    /* No pc: backtraces skip it. A raise unwinds it with the protect tag. */
++    vm_push_frame(ec, scope_iseq,
++                  VM_FRAME_MAGIC_DUMMY | VM_ENV_FLAG_LOCAL |
++                  VM_FRAME_FLAG_FINISH,
++                  self, VM_BLOCK_HANDLER_NONE, (VALUE)cref, NULL,
++                  ec->cfp->sp, 0, 0);
++    if (fcall) {
++        vm_passed_block_handler_set(ec, NIL_P(block) ? VM_BLOCK_HANDLER_NONE :
++                                    vm_proc_to_block_handler(block));
++        result = rb_funcallv_kw(recv, mid, argc, argv, kw);
++    }
++    else {
++        result = rb_funcall_with_block_kw(recv, mid, argc, argv, block, kw);
++    }
++    rb_vm_pop_frame(ec);
++    return result;
++}
++
  VALUE
  rb_proc_ractor_make_shareable(VALUE self, VALUE replace_self)
  {
-@@ -1596,7 +1695,8 @@ rb_proc_ractor_make_shareable(VALUE self, VALUE replace_self)
+@@ -1596,7 +1812,8 @@ rb_proc_ractor_make_shareable(VALUE self, VALUE replace_self)
          proc_isolate_env(self, proc, read_only_variables);
          proc->is_isolated = TRUE;
      }
