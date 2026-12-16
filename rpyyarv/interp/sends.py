@@ -209,10 +209,12 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
             ret = _callee_send(frame, recv, recv_at, callee, argc,
                                rubycall.callee_mode(not fcall, False))
         else:
+            note_generic('', mid, recv, entry, None, False)
             ret = _host_send(frame, recv, recv_at, mid, argc, public_only)
         # A Proc of ours cannot raise through libruby's frames; it parked.
         _check_block_error()
         return ret
+    note_generic('', mid, recv, entry, w_block, w_ci.blockarg)
     args = copy_slots(frame, recv_at + 1, argc)
     _drop(frame, recv_at)
     if w_block is not None:
@@ -1221,11 +1223,15 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
             ret = _callee_send(frame, recv, recv_at, callee, argc,
                                rubycall.callee_mode(not fcall, pass_kw))
         elif pass_kw:
+            note_generic('kw', mid, recv, entry, None, False)
             ret = _host_send_kw(frame, recv, recv_at, mid, argc, public_only)
         else:
+            note_generic('', mid, recv, entry, None, False)
             ret = _host_send(frame, recv, recv_at, mid, argc, public_only)
         _check_block_error()
         return ret
+    note_generic('kw' if pass_kw else '', mid, recv, entry, w_block,
+                 w_ci.blockarg)
     args = copy_slots(frame, base, argc)
     _drop(frame, recv_at)
     # Struct.new(..., keyword_init: true) still module_execs its block.
@@ -1393,6 +1399,9 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
                                     w_block, frame, recv_at)
     # Built while the arguments are still on the marked stack.
     pass_kw = kw_splat or nkw > 0
+    if debug.coverage.enabled:
+        debug.count_decline('splat block' if w_block is not None else 'splat',
+                            mid, recv)
     if nkw > 0:
         rubycall.ensure_rid(mid)
         args = _kw_to_positional(args, kw_names)
@@ -1603,6 +1612,7 @@ def _refined_kw_foreign(frame, w_ci, recv, recv_at, argc, mid, fcall,
 
 def _refined_foreign(frame, recv, mid, args, w_block, blockarg, fcall, kw):
     """CRuby resolves and runs it, under the frame's refinements."""
+    debug.count_decline('refined, CRuby method', mid, recv)
     refs = _site_refinements(frame)
     flags = (boot.SCOPED_FCALL if fcall else 0) | (boot.SCOPED_KW if kw else 0)
     return _scoped_call(frame, recv, mid, args, w_block, blockarg, refs.hash,
@@ -1612,6 +1622,7 @@ def _refined_foreign(frame, recv, mid, args, w_block, blockarg, fcall, kw):
 @unroll_safe
 def _scoped_invoke(frame, recv, recv_at, argc, mid, fcall, w_block, blockarg):
     """A C method that reads the caller's cref: called from under ours."""
+    debug.count_decline('reads the caller cref', mid, recv)
     args = [0] * argc
     i = 0
     while i < argc:
@@ -1765,7 +1776,33 @@ def _opt_send(frame, mid, argc):
         # The same scope as the _host_send below it.
         return _callee_send(frame, recv, recv_at, callee, argc,
                             rubycall.callee_mode(False, False))
+    note_generic('', mid, recv, entry, None, False)
     return _host_send(frame, recv, recv_at, mid, argc, False)
+
+
+def note_generic(shape, mid, recv, entry, w_block, blockarg):
+    """RPYYARV_COVERAGE: why this send takes the host's generic send and
+    not a resolved callee. shape names the site's argument form."""
+    if not debug.coverage.enabled:
+        return
+    if w_block is not None:
+        if w_block.kind == block_mod.KIND_SYM:
+            reason = 'block &:sym'
+        elif blockarg:
+            reason = 'block &arg'
+        else:
+            reason = 'block'
+    elif debug.state.enabled:
+        reason = 'debug'
+    elif entry is not None:
+        reason = 'rpyyarv entry not callable here'
+    elif rubycall.has_send_policy(mid):
+        reason = 'send policy'
+    else:
+        reason = 'host'
+    if shape != '':
+        reason = reason + ' (' + shape + ')' if reason != 'host' else reason
+    debug.count_decline(reason, mid, recv)
 
 
 def _host_callee(klass, mid, entry):

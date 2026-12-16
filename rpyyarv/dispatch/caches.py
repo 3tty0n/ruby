@@ -688,6 +688,8 @@ def _resolve_callee(klass, mid):
     """CRuby's method entry for a send of mid to klass, 0 for none (host ABI:
     rb_rpyyarv_send_entry decides which entries it may hand out)."""
     cme = boot.send_entry(klass, rubycall.rid(mid))
+    if cme == 0:
+        debug.note_host_why(klass, mid)
     # Every key the table holds, a hit or not: a recycled class VALUE must
     # not read as one; a dead singleton is dropped by classes_gone.
     gcroots.register_class(klass)

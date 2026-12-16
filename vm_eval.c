@@ -1655,6 +1655,46 @@ rb_rpyyarv_send_entry(VALUE klass, ID mid)
     return cme;
 }
 
+// Diagnostic only (RPYYARV_COVERAGE): which test of rb_rpyyarv_send_entry
+// refuses klass#mid. 0 when it would hand an entry out; 1 boxes, 2 klass not
+// a T_CLASS, 3 no method, 4 invalidated, 5 an aliased entry (called_id),
+// 6 the owner or defined class is a plain object's singleton, 16 + def type
+// for a type it never hands out, 32 + optimized type for VM_METHOD_TYPE_OPTIMIZED.
+int
+rb_rpyyarv_send_entry_why(VALUE klass, ID mid)
+{
+    const rb_callable_method_entry_t *cme;
+
+    if (rb_box_available()) return 1;
+    if (!RB_TYPE_P(klass, T_CLASS)) return 2;
+    cme = rb_callable_method_entry(klass, mid);
+    if (UNDEFINED_METHOD_ENTRY_P(cme)) return 3;
+    if (METHOD_ENTRY_INVALIDATED(cme)) return 4;
+    if (cme->called_id != mid) return 5;
+    if (cme->def->type == VM_METHOD_TYPE_OPTIMIZED)
+        return 32 + (int)cme->def->body.optimized.type;
+    if (cme->def->type != VM_METHOD_TYPE_CFUNC &&
+        cme->def->type != VM_METHOD_TYPE_ISEQ) {
+        return 16 + (int)cme->def->type;
+    }
+    if (rpyyarv_weak_class_p(cme->owner) ||
+        rpyyarv_weak_class_p(cme->defined_class)) {
+        return 6;
+    }
+    return 0;
+}
+
+// Sends a resolved entry handed to the generic path at run time: the
+// receiver's class is not the key, the entry was invalidated, or it is
+// private and the receiver explicit. Counted on the unlikely branch only.
+static long rpyyarv_entry_declines[3];
+
+long
+rb_rpyyarv_call_entry_declines(int which)
+{
+    return which >= 0 && which < 3 ? rpyyarv_entry_declines[which] : 0;
+}
+
 // rb_funcallv_scope past its lookup: vm_call0_cfunc_with_frame for a C
 // method, vm_call0_cc (so vm_exec) for an ISeq one. The
 // caller drops cme on every method-state change (rb_clear_method_cache's
@@ -1679,6 +1719,8 @@ rpyyarv_call_entry_body(rb_execution_context_t *ec, VALUE recv, ID mid,
     if (UNLIKELY(CLASS_OF(recv) != klass || METHOD_ENTRY_INVALIDATED(cme) ||
                  (with_recv && METHOD_ENTRY_VISI(cme) == METHOD_VISI_PRIVATE))) {
         call_type scope = CALL_FCALL;
+        rpyyarv_entry_declines[CLASS_OF(recv) != klass ? 0 :
+                               METHOD_ENTRY_INVALIDATED(cme) ? 1 : 2]++;
         if (RPYYARV_CALLEE_STRICT_VISIBILITY && with_recv &&
             !METHOD_ENTRY_INVALIDATED(cme) && CLASS_OF(recv) == klass) {
             scope = CALL_PUBLIC;

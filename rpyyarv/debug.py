@@ -57,6 +57,9 @@ class _Coverage(object):
         self.report_classes = {}  # pinned while coverage retains raw class keys
         self.by_site = {}       # (mid, receiver class, arg class) -> the same
         self.by_inval = {}      # (klass, rid) -> method-cache flushes it caused
+        # Why a send went to the host's generic send, not a resolved callee.
+        self.declines = {}      # (reason, mid, receiver class) -> sends
+        self.host_why = {}      # (class, mid) -> rb_rpyyarv_send_entry_why
 
 
 coverage = _Coverage()
@@ -99,6 +102,91 @@ def _count_foreign_site(mid, recv, arg, kind):
     key = (mid, _report_class(value.class_of(recv)),
            0 if arg == value.Q_UNDEF else _report_class(value.class_of(arg)), kind)
     coverage.by_site[key] = coverage.by_site.get(key, 0) + 1
+
+
+def count_decline(reason, mid, recv):
+    """A send that takes the generic host path instead of a resolved
+    callee; reason is a constant naming the branch that chose it."""
+    if coverage.enabled:
+        _count_decline(reason, mid, recv)
+
+
+@dont_look_inside
+def _count_decline(reason, mid, recv):
+    key = (reason, mid, _report_class(value.class_of(recv)))
+    coverage.declines[key] = coverage.declines.get(key, 0) + 1
+
+
+@dont_look_inside
+def note_host_why(klass, mid):
+    """At a callee-table fill the host refused: remember which test."""
+    if coverage.enabled:
+        from rpyyarv import rubycall
+        coverage.host_why[(klass, mid)] = boot.send_entry_why(
+            klass, rubycall.rid(mid))
+
+
+_HOST_WHY = ['ok', 'box', 'not-a-class', 'undefined', 'invalidated',
+             'aliased', 'weak-singleton']
+_DEF_TYPES = ['iseq', 'cfunc', 'attrset', 'ivar', 'bmethod', 'zsuper',
+              'alias', 'undef', 'notimplemented', 'optimized', 'missing',
+              'refined']
+_OPT_TYPES = ['send', 'call', 'block_call', 'struct_aref', 'struct_aset']
+
+
+def _host_why_name(code):
+    if 0 <= code < len(_HOST_WHY):
+        return _HOST_WHY[code]
+    if 32 <= code < 32 + len(_OPT_TYPES):
+        return 'optimized:' + _OPT_TYPES[code - 32]
+    if 16 <= code < 16 + len(_DEF_TYPES):
+        return 'type:' + _DEF_TYPES[code - 16]
+    return 'code %d' % code
+
+
+def _decline_reason(key):
+    reason = key[0]
+    if reason == 'host':
+        code = coverage.host_why.get((key[2], key[1]), -1)
+        return 'host:' + (_host_why_name(code) if code >= 0 else '?')
+    return reason
+
+
+def _report_declines():
+    totals = {}
+    for key, n in coverage.declines.items():
+        r = _decline_reason(key)
+        totals[r] = totals.get(r, 0) + n
+    for r, n in _ranked_items(totals, 40):
+        note('decline: %s %d' % (r, n))
+    sites = {}
+    for key, n in coverage.declines.items():
+        label = '%s %s(%s)' % (_decline_reason(key), symbols.name_of(key[1]),
+                               _class_name(key[2]))
+        sites[label] = sites.get(label, 0) + n
+    for label, n in _ranked_items(sites, 60):
+        note('  decline site: %s %d' % (label, n))
+    note('decline at entry: class %d, invalidated %d, private %d'
+         % (boot.call_entry_declines(0), boot.call_entry_declines(1),
+            boot.call_entry_declines(2)))
+
+
+def _ranked_items(table, limit):
+    counts = []
+    keys = []
+    for key, n in table.items():
+        at = len(counts)
+        while at > 0 and counts[at - 1] < n:
+            at -= 1
+        assert at >= 0
+        counts.insert(at, n)
+        keys.insert(at, key)
+    out = []
+    for i in range(len(keys)):
+        if i == limit:
+            break
+        out.append((keys[i], counts[i]))
+    return out
 
 
 @dont_look_inside
@@ -166,6 +254,7 @@ def report():
         note('  cruby site: %s%s(%s, %s) %d'
              % (key[3], symbols.name_of(key[0]), _class_name(key[1]),
                 _class_name(key[2]), n))
+    _report_declines()
     for key, n in _top_invalidations():
         note('  invalidated by: %s#%s %d'
              % (_class_name(key[0]), _rid_name(key[1]), n))

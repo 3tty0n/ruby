@@ -39,6 +39,16 @@ method_owner = shim('method_owner', 'VALUE klass, ID rid', 'VALUE',
 send_entry = shim('send_entry', 'VALUE klass, ID rid', 'VALUE',
                   '(VALUE)rb_rpyyarv_send_entry(klass, rid)')
 
+# Diagnostics (RPYYARV_COVERAGE): which test of send_entry refuses klass#rid
+# (vm_eval.c rb_rpyyarv_send_entry_why), and how many resolved sends the host
+# entry handed to the generic send at run time (0 class, 1 invalidated,
+# 2 private with an explicit receiver).
+send_entry_why = shim('send_entry_why', 'VALUE klass, ID rid', 'int',
+                      'rb_rpyyarv_send_entry_why(klass, rid)')
+call_entry_declines = shim('call_entry_declines', 'int which', 'long',
+                           'rb_rpyyarv_call_entry_declines(which)',
+                           reenters=False, gc=False)
+
 # attr_reader's ivar ID (attr_writer's when writer), through aliases;
 # negated when private, 0 for any other method. 3/1 are vm_method.c's
 # BOUND_RESPONDS|BOUND_PRIVATE and BOUND_PRIVATE.

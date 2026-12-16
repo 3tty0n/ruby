@@ -355,10 +355,10 @@ index 6679ad1588..831ff97878 100644
  
 diff --git a/rpyyarv.h b/rpyyarv.h
 new file mode 100644
-index 0000000000..3624799bbc
+index 0000000000..b5b73227ad
 --- /dev/null
 +++ b/rpyyarv.h
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,80 @@
 +#ifndef RPYYARV_H
 +#define RPYYARV_H 1
 +// Definitions rpyyarv exposes to the CRuby codebase.
@@ -393,6 +393,8 @@ index 0000000000..3624799bbc
 +VALUE rb_rpyyarv_frame_owner(void);
 +VALUE rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate);
 +const void *rb_rpyyarv_send_entry(VALUE klass, ID mid);
++int rb_rpyyarv_send_entry_why(VALUE klass, ID mid);
++long rb_rpyyarv_call_entry_declines(int which);
 +VALUE rb_rpyyarv_call_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
 +                            int argc, const VALUE *argv, int with_recv,
 +                            int kw_splat, int *pstate);
@@ -729,7 +731,7 @@ index b4ad304429..768e4655a9 100644
          if (block->type != block_type_symbol) rb_raise(rb_eRuntimeError, "not supported yet");
  
 diff --git a/vm_eval.c b/vm_eval.c
-index 34560d704a..25026844d9 100644
+index 34560d704a..600a610983 100644
 --- a/vm_eval.c
 +++ b/vm_eval.c
 @@ -29,7 +29,7 @@ static VALUE rb_eUncaughtThrow;
@@ -784,7 +786,7 @@ index 34560d704a..25026844d9 100644
  }
  
  /*
-@@ -1566,6 +1573,173 @@ rb_block_call(VALUE obj, ID mid, int argc, const VALUE * argv,
+@@ -1566,6 +1573,215 @@ rb_block_call(VALUE obj, ID mid, int argc, const VALUE * argv,
      return rb_block_call_kw(obj, mid, argc, argv, bl_proc, data2, RB_NO_KEYWORDS);
  }
  
@@ -870,6 +872,46 @@ index 34560d704a..25026844d9 100644
 +    return cme;
 +}
 +
++// Diagnostic only (RPYYARV_COVERAGE): which test of rb_rpyyarv_send_entry
++// refuses klass#mid. 0 when it would hand an entry out; 1 boxes, 2 klass not
++// a T_CLASS, 3 no method, 4 invalidated, 5 an aliased entry (called_id),
++// 6 the owner or defined class is a plain object's singleton, 16 + def type
++// for a type it never hands out, 32 + optimized type for VM_METHOD_TYPE_OPTIMIZED.
++int
++rb_rpyyarv_send_entry_why(VALUE klass, ID mid)
++{
++    const rb_callable_method_entry_t *cme;
++
++    if (rb_box_available()) return 1;
++    if (!RB_TYPE_P(klass, T_CLASS)) return 2;
++    cme = rb_callable_method_entry(klass, mid);
++    if (UNDEFINED_METHOD_ENTRY_P(cme)) return 3;
++    if (METHOD_ENTRY_INVALIDATED(cme)) return 4;
++    if (cme->called_id != mid) return 5;
++    if (cme->def->type == VM_METHOD_TYPE_OPTIMIZED)
++        return 32 + (int)cme->def->body.optimized.type;
++    if (cme->def->type != VM_METHOD_TYPE_CFUNC &&
++        cme->def->type != VM_METHOD_TYPE_ISEQ) {
++        return 16 + (int)cme->def->type;
++    }
++    if (rpyyarv_weak_class_p(cme->owner) ||
++        rpyyarv_weak_class_p(cme->defined_class)) {
++        return 6;
++    }
++    return 0;
++}
++
++// Sends a resolved entry handed to the generic path at run time: the
++// receiver's class is not the key, the entry was invalidated, or it is
++// private and the receiver explicit. Counted on the unlikely branch only.
++static long rpyyarv_entry_declines[3];
++
++long
++rb_rpyyarv_call_entry_declines(int which)
++{
++    return which >= 0 && which < 3 ? rpyyarv_entry_declines[which] : 0;
++}
++
 +// rb_funcallv_scope past its lookup: vm_call0_cfunc_with_frame for a C
 +// method, vm_call0_cc (so vm_exec) for an ISeq one. The
 +// caller drops cme on every method-state change (rb_clear_method_cache's
@@ -894,6 +936,8 @@ index 34560d704a..25026844d9 100644
 +    if (UNLIKELY(CLASS_OF(recv) != klass || METHOD_ENTRY_INVALIDATED(cme) ||
 +                 (with_recv && METHOD_ENTRY_VISI(cme) == METHOD_VISI_PRIVATE))) {
 +        call_type scope = CALL_FCALL;
++        rpyyarv_entry_declines[CLASS_OF(recv) != klass ? 0 :
++                               METHOD_ENTRY_INVALIDATED(cme) ? 1 : 2]++;
 +        if (RPYYARV_CALLEE_STRICT_VISIBILITY && with_recv &&
 +            !METHOD_ENTRY_INVALIDATED(cme) && CLASS_OF(recv) == klass) {
 +            scope = CALL_PUBLIC;

@@ -1,6 +1,7 @@
 """The super path."""
 from __future__ import absolute_import
 
+from rpyyarv import debug
 from rpyyarv import dispatch
 from rpyyarv.boot import native as natives
 from rpyyarv import helpers
@@ -40,6 +41,9 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
             if v != value.Q_UNDEF:
                 _drop(frame, recv_at)
                 return v
+    if debug.coverage.enabled:
+        debug.count_decline('super block' if w_block is not None else 'super',
+                            mid, recv)
     # First: resolving allocates, and args are still covered by the frame.
     m = dispatch.super_method(klass, owner, mid)
     if len(kw_names) > 0:
@@ -86,6 +90,7 @@ def _super_missing_args(frame, mid, recv_at, args, kw_splat, kw_names,
                         w_block):
     """A super with no superclass method reaches method_missing (vm_eval.c)."""
     recv = frame.slots[recv_at]
+    debug.count_decline('super to method_missing', mid, recv)
     if len(kw_names) > 0:
         args = _kw_to_positional(args, kw_names)
     full = [rubycall.sym_value(mid)]
