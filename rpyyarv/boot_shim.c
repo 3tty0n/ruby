@@ -1946,8 +1946,14 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
         ID bmid = 0;
         VALUE bproc = Qnil;
         /* Run as a bmethod, the proc IS the method: super needs its identity.
-           The proc must be this very handle-proc, not an enclosing bmethod. */
-        if (rb_rpyyarv_frame_bmethod(&bowner, &bmid, &bproc) &&
+           The proc must be this very handle-proc, not an enclosing bmethod.
+           Only an escaped handle can be a method body: define_method takes
+           the Proc through the escape hook (proc_new), and a materialized
+           Proc is escaped from birth (proc_new_body). An unescaped one,
+           the common yield, skips the frame walk. */
+        if ((FIXNUM_P(callback_arg) ||
+             FL_TEST_RAW(callback_arg, OWNER_ESCAPED)) &&
+            rb_rpyyarv_frame_bmethod(&bowner, &bmid, &bproc) &&
             rb_rpyyarv_ifunc_data(bproc, block_yielder) != callback_arg) {
             bowner = Qnil;
             bmid = 0;
@@ -2313,6 +2319,9 @@ proc_new_body(VALUE handle)
     /* The ifunc marks its data (imemo.c), so the owner lives with the Proc. */
     VALUE owner = TypedData_Wrap_Struct(0, &handle_owner_type,
                                         (void *)(uintptr_t)(FIX2LONG(handle) + 1));
+    /* A Ruby value from birth: it can become a method body without passing
+       the escape hook (define_method(name, proc)). */
+    FL_SET_RAW(owner, OWNER_ESCAPED);
     return rb_rpyyarv_proc_new(block_yielder, owner, sentinel_self());
 }
 
