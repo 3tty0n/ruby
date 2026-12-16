@@ -218,6 +218,87 @@ and resume bytes grow 70%. Peak RSS was 710.7 and 710.7 MB for base and
 could instead hold only the optimizer sections, with the frames still
 taken from the leader. That is not implemented.
 
+** Timing
+
+Base is ae51b7e990 (patches 0001-0010); 0011 is the same tree with
+0011. ruby-bench through the shim harness, the four apps in parallel on
+CPUs 30-33, base and 0011 alternating, three rounds. Each cell is the
+median of three per-process medians of the last iterations, in ms
+(rubocop: last 40 of 150 warmup and 40 timed). Across the twelve base
+medians of this and three later runs, the spread (max/min - 1) was
+railsbench 2.0%, lobsters 4.7%, rubocop 6.5%, hexapdf 3.8%. A ratio
+inside that spread is neutral.
+
+| App | Base | 0011 | Ratio | Peak RSS base / 0011 (MB) |
+|-----+------+------+-------+---------------------------|
+| railsbench | 2213 | 2198 | 0.993 | 692-693 / 693-694 |
+| lobsters | 1200 | 1247 | 1.039 | 1052-1058 / 1046-1054 |
+| rubocop | 295 | 286 | 0.969 | 756-760 / 755-760 |
+| hexapdf | 1700 | 1630 | 0.959 | 726-778 / 754-773 |
+
+hexapdf is 4% faster: every 0011 median (1611-1657) is below all twelve
+base medians (1679-1742). The other three are neutral. Peak RSS does
+not change; the extra resume data is about 3 MB of 700.
+
+Trace shape at ae51b7e990, one jit-log-opt + jit-summary run each
+(base and the continuation builds with a resume-bytes counter added
+for this measurement only):
+
+| Run | Loops (ops) | Bridges (ops) | Bridge header loads | Bridge class guards | Resume bytes | Own resume data | trace+backend (s) |
+|-----+-------------+---------------+---------------------+---------------------+--------------+-----------------+-------------------|
+| railsbench base | 1227 (352460) | 1396 (450130) | 35576 | 13556 | 4389949 | 42037 | 5.88 |
+| railsbench 0011 | 1236 (346658) | 1384 (411499) | 28104 | 9497 | 7438279 | 66905 | 6.09 |
+| hexapdf base | 1074 (304054) | 3936 (1264773) | 108584 | 44007 | 4041757 | 49595 | 8.79 |
+| hexapdf 0011 | 1191 (323468) | 3709 (1013522) | 66165 | 21146 | 8409241 | 92605 | 8.58 |
+
+Class guards here count only guards directly on an index 1 load.
+"Own resume data" is =opt guards= minus =opt guards shared=.
+Why hexapdf gains and railsbench does not is not established.
+jit-backend-counts, one run each, base / 0011: hexapdf 187 M / 200 M
+bridge entries against 81 M / 85 M loop label passes, railsbench 39 M /
+42 M against 12 M / 12 M. Both run mostly in bridges. 0011 removes 39%
+of hexapdf's bridge header loads and 52% of its bridge class guards,
+21% and 30% of railsbench's.
+
+The cost is resume data, not time or memory: +69% in railsbench,
++108% in hexapdf. Estimate, not built: if a guard that would have
+shared kept the leader's frames and held only its own optimizer
+sections, each of the extra guards (24868 in railsbench, 43010 in
+hexapdf) would cost the section bytes (310614 and 461449 in all) plus
+roughly ten bytes of other optimizer sections, against 104 bytes for a
+full numbering today. Resume data would then be about 4.9 MB in both
+apps, +13% and +22% over base, instead of 7.4 and 8.4 MB. It needs a
+resume format where the frames and the optimizer sections are stored
+apart.
+
+* Composition with iteration keys and join points
+
+See [[file:shared_continuation.org]]. Iteration keys are interpreter
+greens; they do not meet this patch. Join points (0012) do.
+
+- Soundness. A join procedure is compiled by =compile_simple_loop=
+  from a =SimpleCompileData= without resume storage, so its heap pass
+  starts with no facts. The bridge before the join ends in a jump to
+  the procedure's only target token, whose virtual state is =None=:
+  =jump_to_preamble=, no short preamble, nothing of the bridge's heap
+  state crosses. Facts of the prefix end at the jump. Guards inside
+  the procedure serialize the facts of the procedure's own loads. This
+  rests on the code path; the log of =test/shared_continuation.rb=
+  agrees (=map@33= loads 8 header words before its first call).
+- Shape. The sharing rule gives guards their own resume position, so
+  their bridges start where the guard is, often in an inlined callee.
+  Bridges starting at depth > 0: railsbench 385 to 672, hexapdf 954 to
+  1923 (base to 0011); 330 to 468 and 911 to 1742 with joins on.
+  Joins act only at depth 0. 0011 therefore shrinks the set of
+  bridges a join can shorten: depth-0 bridges with joins fall from 793
+  to 658 (railsbench) and 3144 to 1996 (hexapdf). Ops still add up:
+  all three give the fewest operations of every build (railsbench
+  663488, hexapdf 1212296).
+- Timing with both, new-side medians against each other: hexapdf
+  1629-1660 with both, 1611-1657 with 0011 alone; railsbench 2241-2254
+  with both, 2236-2267 with the continuation change alone. Each app
+  follows the change that moves it. No interaction is measurable.
+
 * Reproduce
 
 #+begin_src sh

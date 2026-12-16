@@ -234,8 +234,8 @@ optimizer's =jump_to_existing_trace=.
 
 All runs on CPUs 12-15. base is 5a0f40e43d; A is this change with
 =RPYYARV_JOINS=0=; A+B is the same binary with joins on. Times are
-single runs and only indicate direction; ruby-bench timing is out of
-scope here. The micro scripts and log tools (=summ.py=, =depth.py=,
+single runs and only indicate direction; ruby-bench timing at
+ae51b7e990 is under Timing. The micro scripts and log tools (=summ.py=, =depth.py=,
 =loopdiff.py=, =bridges.py=) are not in the tree.
 
 ** Micro 1: one iterator, N block sites
@@ -332,6 +332,95 @@ The resume positions with the most bridges after A+B are
 blocks, a full table or a stale key is not measured), and
 =fetch@12= (railsbench, 26).
 
+** Timing
+
+Base is ae51b7e990. A+B is this change; A is the same binary with
+=RPYYARV_JOINS=0=; "all" adds bridge facts (0011). ruby-bench through
+the shim harness, the four apps in parallel on CPUs 30-33, base and
+new alternating, three rounds, one comparison per row group. Each cell
+is the median of three per-process medians of the last iterations, in
+ms (rubocop: last 40 of 150 warmup and 40 timed). Across the twelve
+base medians of the four comparisons the spread (max/min - 1) was
+railsbench 2.0%, lobsters 4.7%, rubocop 6.5%, hexapdf 3.8%; a ratio
+inside it is neutral.
+
+| App | A | A+B | all |
+|-----+---+-----+-----|
+| railsbench | 2230 / 2249 = 1.009 | 2204 / 2265 = 1.028 | 2201 / 2254 = 1.024 |
+| lobsters | 1185 / 1150 = 0.970 | 1171 / 1181 = 1.009 | 1194 / 1155 = 0.967 |
+| rubocop | 284 / 291 = 1.025 | 279 / 295 = 1.057 | 287 / 284 = 0.990 |
+| hexapdf | 1699 / 1668 = 0.982 | 1694 / 1659 = 0.979 | 1723 / 1634 = 0.948 |
+
+Cells are base / new = ratio. A fifth run compared A and A+B
+directly, the same binary with =RPYYARV_JOINS= 0 and 1 (medians A /
+A+B): railsbench 2252 / 2252 = 1.000, lobsters 1192 / 1175 = 0.986,
+rubocop 287 / 301 = 1.049, hexapdf 1678 / 1667 = 0.993. Joins are
+neutral in time everywhere. Per-run ratios also move with the base
+median of that run, so variants are compared by their own medians
+against the twelve pooled base medians.
+
+- railsbench: the continuation change, joins on or off, is about 2%
+  slower. Ten of its twelve medians (A, A+B, both sides of the direct
+  run; 2235-2267) lie above every base median (2197-2242). With bridge
+  facts, which alone are neutral (2194-2206), the same (2241-2254).
+- hexapdf: A 1648-1681, A+B 1637-1660 against base 1679-1742: about 2%
+  faster, at the edge of the spread. Bridge facts alone or with both
+  (1611-1660) are about 4% faster.
+- lobsters and rubocop: inside their spread for every variant.
+
+Peak RSS (median of three): railsbench within 0.5%; lobsters -1.3%,
+-1.7%, -2.7% (A, A+B, all); rubocop within 0.5% except all, -2%;
+hexapdf's base alone spreads from 726 to 817 MB, and no change shows.
+
+Trace shape at ae51b7e990, one jit-log-opt + jit-summary run each.
+Resume bytes come from a counter added for this measurement only.
+
+| Run | Loops (ops) | Bridges (ops) | Ending in finish | dup | Resume bytes | trace+backend (s) |
+|-----+-------------+---------------+------------------+-----+--------------+-------------------|
+| railsbench base | 1227 (352460) | 1396 (450130) | 1077 (77%) | 271008 | 4389949 | 5.88 |
+| railsbench A | 1313 (395196) | 1042 (322810) | 870 (83%) | 168572 | 3863716 | 5.26 |
+| railsbench A+B | 1438 (420241) | 1127 (283512) | 673 (59%) | 127402 | 3764903 | 5.24 |
+| railsbench all | 1417 (405217) | 1130 (258271) | 676 (59%) | 114286 | 6435147 | 5.46 |
+| hexapdf base | 1074 (304054) | 3936 (1264773) | 2630 (66%) | 1109402 | 4041757 | 8.79 |
+| hexapdf A | 1169 (339720) | 3857 (1307825) | 2575 (66%) | 1146101 | 4232258 | 9.16 |
+| hexapdf A+B | 1612 (519119) | 4062 (882154) | 1198 (29%) | 731037 | 3698950 | 7.95 |
+| hexapdf all | 1607 (460734) | 3742 (751562) | 1221 (32%) | 579868 | 7678172 | 7.81 |
+
+Bridges resuming at =each@22=: railsbench 185, 44, 44 (base, A, A+B);
+hexapdf 386, 206, 158. The prelude grew since 5a0f40e43d
+(ff3e7327d2). Its new iterators are owned too: in a micro with two to
+four block sites each, the loop headers of =Array#each=, =Range#each=,
+=Hash#each=, =map= and =select= have 4 to 8 compiled traces each, against
+2 or 3 in base.
+
+Where execution goes. jit-backend-counts, one railsbench and one
+hexapdf run per build:
+
+| App | Build | Loop label passes | in join procedures | Bridge entries |
+|-----+-------+-------------------+--------------------+----------------|
+| railsbench | base | 11.9 M | | 38.8 M |
+| railsbench | A | 9.8 M | | 15.5 M |
+| railsbench | A+B | 15.1 M | 6.4 M (43%) | 18.8 M |
+| hexapdf | base | 80.8 M | | 187.2 M |
+| hexapdf | A | 83.6 M | | 105.1 M |
+| hexapdf | A+B | 100.0 M | 38.9 M (39%) | 109.7 M |
+
+A cuts bridge entries by 60% (railsbench) and 44% (hexapdf): the block
+guard no longer leaves the loop. With joins, two fifths of the label
+passes are in join procedures, each paying the merge-point
+generalization of the Contract (virtuals forced at the jump, classes
+and constants guarded again), and bridge entries rise again by 21%
+and 4%. The direct run shows that this costs no measurable time.
+
+Why A is 2% slower in railsbench is not established. It does not
+come from compilation (trace+backend 5.26 s against 5.88 s), memory
+(RSS the same) or bridge exits (60% fewer). One lead, from one
+whole-process perf run each (cpu-clock, base and A on railsbench):
+=maybe_compile_and_run=, the interpreter's jitcell lookup at every
+portal entry, rises from 0.80% to 1.24% of the samples; with the key
+it hashes three greens and finds more cells per position. =at_backedge=
+and =admit= stay below 0.02%. Not verified beyond that.
+
 ** Tests
 
 - =make test= (includes =make test-continuation=): the table contract;
@@ -348,10 +437,35 @@ blocks, a full table or a stale key is not measured), and
 
 ** Not measured
 
-- Run time of applications.
 - Bridges at depth > 0 are a third of railsbench's bridges and are not
   joined.
 - Which keys the remaining =each@22= bridges come from.
+- The cause of A's railsbench loss (Timing).
+
+* Composition with bridge facts
+
+[[file:bridge_facts.org]] (patch 0011) carries verified header words
+from a failing guard into its bridge. The key never meets it; joins do.
+
+- A join procedure starts without facts. =compile_join= compiles the
+  suffix with =compile_simple_loop=, a =SimpleCompileData= without
+  resume storage, so the heap pass starts empty. The prefix bridge is
+  compiled from its guard and gets that guard's facts; it ends in a
+  jump to a target token with no virtual state (=jump_to_preamble=),
+  so no fact crosses the jump. A bridge therefore never ends at a join
+  with facts the procedure did not verify itself. This rests on the
+  code path; the log of =test/shared_continuation.rb= agrees (=map@33=
+  loads 8 header words before its first call).
+- 0011's sharing rule moves bridge starts to the failing guard's own
+  position, often in an inlined callee. Joins act only at depth 0, so
+  with both fewer bridges can join: depth-0 bridges 793 to 658
+  (railsbench) and 3144 to 1996 (hexapdf), depth > 0 330 to 468 and
+  911 to 1742. Ending in finish stays near A+B (59%, 32%).
+- Together they give the fewest operations of every build (railsbench
+  663488, hexapdf 1212296, one run each). In time each app follows the
+  change that moves it: hexapdf with both 1629-1660 ms against
+  1611-1657 with 0011 alone, railsbench with both 2241-2254 against
+  2236-2267 with A+B alone. No interaction is measurable.
 
 * Reproduce
 
