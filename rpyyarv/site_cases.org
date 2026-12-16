@@ -98,7 +98,19 @@ does, instead of through the host, which called back into RPyYARV
 through a trampoline. A public method still answers true without
 =respond_to_missing?=, as in CRuby.
 
-RESULTS_PLACEHOLDER
+Rubocop, iterations of the last 40 of 190 (prof/run.sh), against the
+same tree without the row (m2):
+
+| build | rubocop ms/iter | what failed |
+|-------+-----------------+-------------|
+| row, no bound (r1, r2, r4) | +8 to +10% (146.9/135.6, 137.8/124.5, 142.6/130.0) | 5,685 blackholed guard failures per iteration against 162: =guard_value= chains on the receiver class at =trigger_responding_cops=' sends, at sites the send ladder had moved to =BY_TARGET= |
+| row disabled in the same binary (r4, =NO_ROWS=) | 129.6 against 130.0 | the cache change alone is neutral |
+| row bounded by =upto= BY_CLASS (r5) | 136.8 against 134.0 (two runs each) | |
+
+5-round ab4 of r5 against integ4: railsbench 0.998, lobsters 1.005,
+rubocop 0.971, hexapdf 0.991. Railsbench keeps the saving: 1.115 M
+trampolines in 15 iterations (74 k per iteration) against 1.380 M in 16
+(86 k) at the base, and 427 k host respond_to? sends against 680 k.
 
 * Conditions for reuse
 
@@ -137,3 +149,31 @@ prelude primitives, keyword natives), the inline cases =!==, splat
 =method_missing=, the =respond_to?= answer cache itself, the
 site_resolution kinds, and =operators.py='s OPERATORS rows, which keep
 their own row format (=make_operator_dispatch=).
+
+* The rpyyarv-rt pieces that cost railsbench
+
+e2db8dda62 also answered =!== over a guest =\=\== and a splat send under
+a guest =method_missing= directly; a151c18727 and 092f27ed82 moved
+Hash#transform_keys!, Hash#reject, each_with_object, flat_map and
+group_by into the prelude. Together they cost railsbench 2.3%.
+
+The two e2db8dda62 pieces were rebuilt as rows bounded by the send
+site's ladder (=upto= BY_CLASS) on top of the =respond_to?= row and
+measured alone. Railsbench trampolines fell from 74 k to 48 k per
+iteration (the 24 k =method_missing= calls on
+ActiveSupport::InheritableOptions), yet a 5-round ab4 gave railsbench
+1.024 (5 of 5 slower), rubocop 1.036, lobsters 0.986, hexapdf 1.007. With
+a151c18727 and 092f27ed82 stacked on top (railsbench host yields 250 k
+-> 180 k per iteration) the ab4 gave railsbench 1.021, lobsters 0.999,
+rubocop 1.000, hexapdf 0.993. So the railsbench cost is in the two
+e2db8dda62 pieces, not in the prelude iteration, and the
+ladder bound does not remove it: the direct guest call is slower per
+call than the trampoline it replaces. Which of the two pieces, and why,
+was not split. A whole-run perf profile (one process each, warmup
+included) shows the new build spending about 1.2% more in RPython dict
+lookups and 0.24% more in the portal, against about 0.5% less in
+CRuby's method lookup, allocation and the trampoline: the rows look up
+owners and entries for a name that is not a trace constant on a splat,
+where the host did it in C. That reading was not traced through. They
+are not re-landed; the prelude pieces are not rows and stay out with
+them.
