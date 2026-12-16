@@ -220,8 +220,7 @@ def check_jit():
         by_hand = loop_ops(interp_by_hand, a, b)
         print('operands %d %d: loop ops factored %s, by hand %s'
               % (a, b, [len(l) for l in factored], [len(l) for l in by_hand]))
-        assert factored == by_hand, (factored, by_hand)
-
+        assert factored and factored == by_hand, (factored, by_hand)
 
 
 def first_positive(a, b):
