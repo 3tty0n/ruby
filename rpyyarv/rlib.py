@@ -21,7 +21,8 @@ try:
         JitDriver, elidable, promote, unroll_safe, dont_look_inside, hint,
         isconstant, not_in_trace, set_user_param, we_are_jitted)
     from rpython.rlib.objectmodel import (always_inline, compute_identity_hash,
-                                          newlist_hint)
+                                          newlist_hint, specialize)
+    from rpython.rlib.unroll import unrolling_iterable
     from rpython.rlib.longlong2float import float2longlong, longlong2float
     from rpython.rlib.rarithmetic import LONG_BIT, intmask, ovfcheck, r_uint
     from rpython.rlib.rfloat import INFINITY, NAN
@@ -191,6 +192,22 @@ except ImportError:
 
     def always_inline(func):
         return func
+
+    class specialize(object):
+        @staticmethod
+        def arg(*positions):
+            return lambda func: func
+
+        @staticmethod
+        def argtype(*positions):
+            return lambda func: func
+
+        @staticmethod
+        def call_location():
+            return lambda func: func
+
+    def unrolling_iterable(items):
+        return tuple(items)
 
     def raw_word(addr, index):
         raise NotImplementedError('raw_word needs the RPython backend')

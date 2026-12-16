@@ -422,3 +422,9 @@ test-specialization:
 test: test-specialization
 
 GCSCRIPTS += test/megamorphic_send.rb
+
+test-operators:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_operators.py
+	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_operators.py --jit
+
+test: test-operators
