@@ -9,6 +9,7 @@ from rpyyarv import host_effects
 from rpyyarv import gcroots
 from rpyyarv.host_callee import make_host_entry
 from rpyyarv.memo import make_memo
+from rpyyarv.residency import make_residency
 from rpyyarv.site_resolution import make_site_resolver
 from rpyyarv.specialization import make_ladder
 from rpyyarv import symbols
@@ -768,7 +769,25 @@ def _retain_method_site(kind, handle):
     _retain_callee(handle)
 
 
-sites = make_site_resolver(_resolve_method_site, _retain_method_site)
+@dont_look_inside
+def _guest_of(kind, key, name, qual, handle, token):
+    rid = boot.entry_original_id(handle)
+    if rid != rubycall.rid(name):
+        debug.note_round_trip(key, name, kind, 'renamed')
+        return None
+    found, entry = trampoline_entry(rid, boot.entry_owner(handle), token, key)
+    if found != name or entry is None:
+        debug.note_round_trip(key, name, kind, 'no guest entry')
+        return None
+    debug.note_round_trip(key, name, kind, 'resident' if
+                          boot.entry_public(handle) else 'resident private')
+    return entry
+
+
+_reside, residency = make_residency(boot.entry_guest_def, _guest_of,
+                                    boot.entry_public)
+sites = make_site_resolver(_resolve_method_site, _retain_method_site,
+                           _reside)
 callees = make_host_entry(rubycall.call_entry_words,
                           rubycall.call_entry_vector)
 
@@ -781,6 +800,37 @@ def host_callee(klass, mid):
 def super_callee(klass, owner, mid):
     return sites.find(SUPER_ENTRY, klass, mid, owner, registry.version,
                       name_version(mid), class_version(klass))
+
+
+@always_inline
+def resident_entry(site, klass, mid, explicit, has_block):
+    if not guest_named(mid):
+        return None
+    return resident_for(site_class(site, klass), mid, explicit, has_block)
+
+
+@always_inline
+def resident_for(klass, mid, explicit, has_block):
+    if not guest_named(mid) or rubycall.has_send_policy(mid):
+        return None
+    entry = residency.resident(host_callee(klass, mid), explicit)
+    if entry is not None and skips_send(entry, klass, has_block):
+        return None
+    if entry is not None:
+        debug.count_resident(mid)
+    return entry
+
+
+@always_inline
+def resident_super(klass, owner, mid, has_block):
+    if not guest_named(mid):
+        return None
+    entry = residency.resident(super_callee(klass, owner, mid), False)
+    if entry is not None and skips_send(entry, klass, has_block):
+        return None
+    if entry is not None:
+        debug.count_resident(mid)
+    return entry
 
 
 class _CvarState(object):
@@ -1005,5 +1055,7 @@ def _forget_classes(n):
 
 
 from rpyyarv.dispatch.trampoline import (flush_trampoline_cache, _TC_SIZE,
-                                         _tc_klasses)
+                                         _tc_klasses, trampoline_entry,
+                                         guest_named)
+from rpyyarv.dispatch.core import skips_send
 from rpyyarv.dispatch.consts import forget_const_base

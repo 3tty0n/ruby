@@ -41,6 +41,22 @@ cvar_holder = shim('cvar_holder', 'VALUE klass, ID rid', 'VALUE',
 
 send_entry_why = shim('send_entry_why', 'VALUE klass, ID rid', 'int',
                       'rb_rpyyarv_send_entry_why(klass, rid)')
+entry_guest_def = shim('entry_guest_def', 'VALUE cme', 'VALUE', '''
+    const rb_callable_method_entry_t *e = (const rb_callable_method_entry_t *)cme;
+    if (!e || e->def->type != VM_METHOD_TYPE_CFUNC) return 0;
+    if ((void *)e->def->body.cfunc.func != (void *)rpyyarv_trampoline) return 0;
+    return (VALUE)e->def;''', reenters=False, gc=False)
+entry_owner = shim('entry_owner', 'VALUE cme', 'VALUE',
+                   '((const rb_callable_method_entry_t *)cme)->owner',
+                   reenters=False, gc=False)
+entry_original_id = shim(
+    'entry_original_id', 'VALUE cme', 'VALUE',
+    '(VALUE)((const rb_callable_method_entry_t *)cme)->def->original_id',
+    reenters=False, gc=False)
+entry_public = shim(
+    'entry_public', 'VALUE cme', 'bool',
+    'METHOD_ENTRY_VISI((const rb_callable_method_entry_t *)cme) == '
+    'METHOD_VISI_PUBLIC', reenters=False, gc=False)
 call_entry_declines = shim('call_entry_declines', 'int which', 'long',
                            'rb_rpyyarv_call_entry_declines(which)',
                            reenters=False, gc=False)

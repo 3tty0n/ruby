@@ -445,3 +445,11 @@ test-host-crossing:
 test: test-host-crossing
 
 GCSCRIPTS += test/host_crossing.rb test/host_crossing_refine.rb test/host_crossing_block.rb test/alloc_resolution.rb
+
+test-residency:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_residency.py
+	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_residency.py --jit
+
+test: test-residency
+
+GCSCRIPTS += test/residency.rb

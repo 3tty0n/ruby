@@ -161,6 +161,9 @@ def invoke_super(frame, w_ci, w_block=None, has_block=False):
         if target is not None and dispatch.skips_send(target, klass,
                                                       blk is not None):
             target = None
+    if target is None and owner != value.Q_NIL:
+        target = dispatch.resident_super(klass, entry.owner, entry.mid,
+                                         blk is not None)
     if target is None and owner == value.Q_NIL:
         kw_splat = w_ci.kw_splat
         if w_ci.splat:

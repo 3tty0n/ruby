@@ -4,9 +4,10 @@ from rpyyarv import boot
 from rpyyarv import gcroots
 from rpyyarv import value
 from rpyyarv import rubycall
-from rpyyarv.rlib import dont_look_inside, intmask
+from rpyyarv.rlib import dont_look_inside, elidable, intmask
 from rpyyarv.dispatch.core import (registry, record_class, own_lookup,
-                                   MAX_ANCESTORS, MethodEntry, KIND_BMETHOD)
+                                   MAX_ANCESTORS, MethodEntry, KIND_BMETHOD,
+                                   bump_name, name_version)
 
 
 class _Trampoline(object):
@@ -38,6 +39,26 @@ def _install_trampoline(klass, mid, visibility, entry):
         own_hook.rid = prev
     if key != 0:
         registry.defs.install(key, entry)
+        if mid not in guest_names.tab:
+            guest_names.tab[mid] = None
+            bump_name(mid)
+
+
+class _GuestNames(object):
+    def __init__(self):
+        self.tab = {}
+
+
+guest_names = _GuestNames()
+
+
+@elidable
+def _guest_named(mid, nversion):
+    return mid in guest_names.tab
+
+
+def guest_named(mid):
+    return _guest_named(mid, name_version(mid))
 
 
 @dont_look_inside
@@ -104,6 +125,27 @@ def bmethod_identity(owner, mid, w_block):
 @dont_look_inside
 def lookup_from_def(key):
     return registry.defs.lookup(key)
+
+
+@dont_look_inside
+def trampoline_entry(rid, owner, def_key, recv_klass):
+    from_def = registry.defs.lookup(def_key)
+    if from_def is not None:
+        if rubycall.rid(from_def.mid) != rid:
+            from_def = None
+            if rubycall.mid_of_rid(rid) == rubycall.NO_MID:
+                rubycall.intern_rid(rid)
+        elif owner == value.Q_NIL or owner == 0 or owner == from_def.owner:
+            return from_def.mid, from_def
+    if owner == value.Q_NIL or owner == 0:
+        owner = recv_klass
+    mid, entry = lookup_from_trampoline(rid, owner)
+    if entry is None and from_def is not None:
+        mid = from_def.mid
+        entry = from_def
+    if entry is None and owner != recv_klass:
+        mid, entry = lookup_from_trampoline(rid, recv_klass)
+    return mid, entry
 
 
 @dont_look_inside

@@ -1,0 +1,87 @@
+#+TITLE: Residency: a crossing is taken only for work the host must do
+
+* The principle
+
+A send that leaves the trace for the host and makes the host call
+straight back into RPyYARV is a round trip: two boundary crossings, a
+host frame, the trampoline's portal lookup and an interpreted entry,
+for a callee that RPyYARV owns. The site should have stayed on the
+RPyYARV side. Residency is the decision, made once per resolved site,
+of who runs the callee: the guest directly (the host method is RPyYARV's
+own trampoline) or the host (anything else).
+
+* What the census left open, and the causes
+
+=RPYYARV_COVERAGE=1= now lists every resolved host callee whose method is
+RPyYARV's trampoline, with the reason the guest's own lookup missed it
+(=round trip:= lines), and every trampoline entry by method and
+receiver class (=trampoline:= lines). On d5492fb741 per iteration:
+
+| | railsbench | lobsters | hexapdf | rubocop |
+|-+------------+----------+---------+---------|
+| round trips (crossings into RPyYARV's own trampoline) | 41 003 | 61 414 | 3 261 | 1 476 |
+| trampolines, all | 126 698 | 130 374 | 49 699 | 13 072 |
+
+Two causes, both reproduced in =test/residency.rb=:
+
+- A cache-clear notification that is not a redefinition. CRuby clears
+  the method cache of the superclass for every method of a module
+  included into a subclass (=clear_module_cache_i= in =class.c=). The
+  method-state hook treats each notification as a redefinition of
+  that class's own method and drops the guest entry, although the
+  host still holds RPyYARV's trampoline for it; every later send of the
+  name crosses and comes back. The apps' =owner=g lookup-none= rows
+  (=ActiveModel::Type::Value#cast=, =changed_in_place?=,
+  =HexaPDF::Dictionary#perform_validation=) have this signature; which
+  include drops each of them was not traced. The drop cannot
+  be undone in the hook: =rb_method_entry_make= calls
+  =rb_clear_method_cache= before it inserts the new entry, so the hook
+  cannot tell a redefinition from a clear.
+- A host-side copy of a guest method. =ActiveSupport::CodeGenerator=
+  defines attribute methods in a namespace module and copies them with
+  =define_method(name, namespace.instance_method(name))=. The copy
+  shares RPyYARV's method definition but is owned by another module,
+  which the guest tables never saw (=User#username=, =Story#short_id=).
+
+* Mechanism, policy, ABI
+
+| Layer | Owns |
+|-------+------|
+| =residency.py= (mechanism, imports only =rpyyarv.rlib=) | =make_residency(own_impl, guest_of, open_to)=: a =reside= hook for the site resolver and =resident(target, explicit)= |
+| =site_resolution.py= | =make_site_resolver(resolve, retain, reside)=: a Target carries the immutable =resident= computed once at fill |
+| =dispatch/caches.py= (Ruby policy) | =_guest_of=: same name, entry chosen by =trampoline_entry=; =resident_entry= (send sites, after =site_class=), =resident_for= (=opt_send=), =resident_super= |
+| =dispatch/trampoline.py= | =trampoline_entry=: the one selection shared by the trampoline and residency, so the native call runs what the round trip would have run; =guest_named= gate |
+| =interp/sends.py=, =interp/supers.py= | after a guest lookup miss, a resident entry goes to =_call_entry= (kw, splat, block and break handling reused) |
+| =boot/klass.py= (CRuby ABI) | =entry_guest_def= (CFUNC whose function is =rpyyarv_trampoline=), =entry_owner=, =entry_original_id=, =entry_public= |
+
+Visibility comes from the host entry, not from the guest entry's flags,
+which may be stale: an explicit-receiver send takes a resident only when
+the host entry is public; protected and private ones keep the crossing.
+A name the guest never defined (=guest_named=, elidable per name
+version) asks nothing, so sends answered by natives pay no resolution.
+
+* Contract
+
+- A miss has performed no guest-visible work: =reside= reads host and
+  guest tables only (no Ruby code, no operand touched). On any doubt it
+  answers no resident and the site keeps its crossing, unchanged.
+- A resident is valid exactly as long as its Target: same keys, same
+  epochs, dropped by the same =forget=, =clear= and =forget_keys=.
+- The resident is the entry the trampoline would run for the same
+  receiver class, method entry and name (=trampoline_entry=); a different
+  called and original name (a host alias) is declined.
+
+* Conditions for reuse
+
+A second guest needs a way to recognise its own implementation behind
+a host handle (here the trampoline function pointer and the definition
+pointer it registered) and an entry point that can take the site's
+arguments directly. A second host needs to expose, per resolved method,
+the implementation pointer, the owner, the original name and the
+visibility.
+
+* Counters
+
+=round trips:= (crossings into a site whose host method is RPyYARV's;
+after this change only declined ones), =resident sends:=,
+=trampoline:= by method and receiver class.

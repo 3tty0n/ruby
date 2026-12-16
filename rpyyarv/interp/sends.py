@@ -144,6 +144,13 @@ def invoke(frame, w_ci, w_block=None):
         if entry is not None and dispatch.skips_send(entry, klass,
                                                      w_block is not None):
             entry = None
+        if entry is None:
+            r = dispatch.resident_entry(w_ci, klass, mid, not fcall,
+                                        w_block is not None)
+            if r is not None:
+                return _call_entry(frame, r, recv, recv_at, argc, mid,
+                                   w_block, w_ci.blockarg, w_ci.kw_names,
+                                   kw_splat)
     if _protected_ok(frame, entry, fcall):
         fcall = True
     if entry is not None and (fcall or not (entry.private or entry.prot)):
@@ -1253,6 +1260,12 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
         if entry is not None and dispatch.skips_send(entry, klass,
                                                      w_block is not None):
             entry = None
+        if entry is None:
+            r = dispatch.resident_entry(w_ci, klass, mid, not fcall,
+                                        w_block is not None)
+            if r is not None:
+                return _call_entry(frame, r, recv, recv_at, args, mid,
+                                   w_block, w_ci.blockarg, kw_names, kw_splat)
     if _protected_ok(frame, entry, fcall):
         fcall = True
     if entry is not None and (fcall or not (entry.private or entry.prot)):
@@ -1533,6 +1546,11 @@ def _opt_send(frame, mid, argc):
     entry = dispatch.lookup(klass, mid)
     if entry is not None and dispatch.skips_send(entry, klass, False):
         entry = None
+    if entry is None:
+        r = dispatch.resident_for(klass, mid, True, False)
+        if r is not None:
+            return _call_entry(frame, r, recv, recv_at, argc, mid, None,
+                               False)
     if entry is not None and not entry.private:
         return _call_entry(frame, entry, recv, recv_at, argc, mid, None, False)
     if entry is None and argc <= 1:

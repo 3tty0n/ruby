@@ -56,6 +56,9 @@ class _Coverage(object):
         self.yield_key = (0, 0)
         self.by_yield = {}
         self.trampolines = 0
+        self.round_trips = {}
+        self.by_tramp = {}
+        self.resident = 0
 
 
 coverage = _Coverage()
@@ -101,9 +104,27 @@ def _count_yield():
     coverage.by_yield[key] = coverage.by_yield.get(key, 0) + 1
 
 
-def count_trampoline():
+def count_trampoline(recv, rid):
     if coverage.enabled:
         coverage.trampolines += 1
+        _count_tramp(recv, rid)
+
+
+@dont_look_inside
+def _count_tramp(recv, rid):
+    key = (rid, _report_class(value.class_of(recv)))
+    coverage.by_tramp[key] = coverage.by_tramp.get(key, 0) + 1
+
+
+def count_resident(mid):
+    if coverage.enabled:
+        coverage.resident += 1
+
+
+@dont_look_inside
+def note_round_trip(klass, mid, kind, reason):
+    if coverage.enabled:
+        coverage.round_trips[(_report_class(klass), mid, kind)] = reason
 
 
 def _report_class(klass):
@@ -290,9 +311,42 @@ def report():
              % (key[3], symbols.name_of(key[0]), _class_name(key[1]),
                 _class_name(key[2]), n))
     _report_declines()
+    _report_round_trips()
     for key, n in _top_invalidations():
         note('  invalidated by: %s#%s %d'
              % (_class_name(key[0]), _rid_name(key[1]), n))
+
+
+def _report_round_trips():
+    sites = {}
+    for key, n in coverage.by_site.items():
+        k = key[3]
+        if k == 'direct ' or k == 'blk direct ':
+            rk = (key[1], key[0], 0)
+        elif k == 'super direct ' or k == 'super lent ':
+            rk = (key[1], key[0], 1)
+        else:
+            continue
+        if rk in coverage.round_trips:
+            sites[rk] = sites.get(rk, 0) + n
+    total = 0
+    labels = {}
+    for rk, n in sites.items():
+        total += n
+        label = '%s%s(%s) %s' % ('super ' if rk[2] == 1 else '',
+                                  symbols.name_of(rk[1]), _class_name(rk[0]),
+                                  coverage.round_trips[rk])
+        labels[label] = labels.get(label, 0) + n
+    note('round trips: %d' % total)
+    for label, n in _ranked_items(labels, 60):
+        note('  round trip: %s %d' % (label, n))
+    note('resident sends: %d' % coverage.resident)
+    tramps = {}
+    for key, n in coverage.by_tramp.items():
+        label = '%s(%s)' % (boot.id_name(key[0]), _class_name(key[1]))
+        tramps[label] = tramps.get(label, 0) + n
+    for label, n in _ranked_items(tramps, 60):
+        note('  trampoline: %s %d' % (label, n))
 
 
 def _rid_name(rid):

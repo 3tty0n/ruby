@@ -134,7 +134,7 @@ TRAMP_JUMPTAG = 4
 
 def trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
                         statusp, errp):
-    debug.count_trampoline()
+    debug.count_trampoline(boot.as_signed(self_v), boot.as_signed(rid))
     eagerness_tick()
     host_effects.witness.reentered()
     acquired = threading.enter_callback()
@@ -150,29 +150,10 @@ def _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
     boot.store_int(statusp, TRAMP_OK)
     boot.store_value(errp, value.Q_NIL)
     recv = boot.as_signed(self_v)
-    from_def = dispatch.lookup_from_def(boot.as_signed(def_v))
-    entry = None
-    mid = rubycall.NO_MID
-    owner = boot.as_signed(owner_v)
-    if from_def is not None:
-        if rubycall.rid(from_def.mid) != boot.as_signed(rid):
-            from_def = None
-            if rubycall.mid_of_rid(boot.as_signed(rid)) == rubycall.NO_MID:
-                rubycall.intern_rid(boot.as_signed(rid))
-        elif owner == value.Q_NIL or owner == 0 or owner == from_def.owner:
-            mid = from_def.mid
-            entry = from_def
-    if entry is None:
-        if owner == value.Q_NIL or owner == 0:
-            owner = value.class_of(recv)
-        mid, entry = dispatch.lookup_from_trampoline(boot.as_signed(rid),
-                                                     owner)
-        if entry is None and from_def is not None:
-            mid = from_def.mid
-            entry = from_def
-        if entry is None and owner != value.class_of(recv):
-            mid, entry = dispatch.lookup_from_trampoline(boot.as_signed(rid),
-                                                         value.class_of(recv))
+    mid, entry = dispatch.trampoline_entry(boot.as_signed(rid),
+                                           boot.as_signed(owner_v),
+                                           boot.as_signed(def_v),
+                                           value.class_of(recv))
     w_block = None
     proc_v = boot.as_signed(blockv)
     if proc_v != value.Q_NIL:
