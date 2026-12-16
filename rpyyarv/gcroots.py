@@ -9,6 +9,7 @@ from rpyyarv.error import errinfos
 from rpyyarv import threading
 from rpyyarv import value
 from rpyyarv.rlib import clock_ns, dont_look_inside, gc_mark_state
+from rpyyarv.settle import make_settle_returning
 
 
 class Registry(object):
@@ -164,6 +165,18 @@ def pop(frame, ref):
         # words, rooted while the Proc lives. A plain access forces the
         # fields back from the resume data and clears the token.
         frame.pc = frame.pc
+
+
+def _captured(frame):
+    return frame.captured
+
+
+# The last access to a frame that returns: a captured one is written back
+# in the trace (settle.py), so pop() finds no token left to force. Without
+# it, compiled code that returns from its own portal frame leaves
+# vable_token on the finished jitframe (pyjitpl store_token_in_vable), and
+# pop() forces the frame out of the resume data on every return.
+settle_returning = make_settle_returning(_captured)
 
 
 def frames():

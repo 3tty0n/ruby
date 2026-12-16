@@ -733,7 +733,9 @@ def _execute(iseq, frame, pc):
             pc += 1
             _throw(frame, throw_state, frame.pop())
         elif opcode == insns.LEAVE:
-            return frame.pop()
+            v = frame.pop()
+            gcroots.settle_returning(frame)
+            return v
         elif opcode == insns.SETN:
             n = code[pc]
             pc += 1
