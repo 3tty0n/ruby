@@ -413,6 +413,8 @@ GCSCRIPTS += test/super_entry.rb test/cvar_holder.rb test/block_entry.rb test/cv
 # Blocks entered from host iterators (host_entry.org).
 GCSCRIPTS += test/host_block_entry.rb
 
+GCSCRIPTS += test/array_sum_infinity.rb
+
 # Blocks lent to a host method by super (host_entry.org).
 GCSCRIPTS += test/super_lent.rb
 
