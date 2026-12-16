@@ -12,6 +12,7 @@ from rpyyarv.helpers.array import (_ary_eq_false, ary_flatten_bang,
                                    ary_hash_freeze, ary_pop, ary_shift,
                                    ary_sub_length)
 from rpyyarv.helpers.hash import hash_aref, hash_aset, hash_keys, hash_measure
+from rpyyarv.helpers.numeric import (flt_abs, num_zero_p, nil_to_i)
 from rpyyarv.helpers.numeric import (flt_to_i, flt_uminus, int_abs,
                                      int_bitref, int_to_s, int_uminus, to_f)
 from rpyyarv.helpers.string import (_str_eq, ss_zero, str_ascii_only_p,
@@ -232,9 +233,17 @@ def zero_arg(recv, mid):
     if mid == FROZEN_P:
         return frozen_p(recv)
     if mid == ABS:
-        return int_abs(recv)
+        v = int_abs(recv)
+        if v != value.Q_UNDEF:
+            return v
+        return flt_abs(recv)
+    if mid == ZERO_P:
+        return num_zero_p(recv)
     if mid == TO_I:
-        return flt_to_i(recv)
+        v = flt_to_i(recv)
+        if v != value.Q_UNDEF:
+            return v
+        return nil_to_i(recv)
     if mid == TO_F:
         return to_f(recv)
     if mid == NAME:

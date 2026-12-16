@@ -85,3 +85,34 @@ visibility.
 =round trips:= (crossings into a site whose host method is RPyYARV's;
 after this change only declined ones), =resident sends:=,
 =trampoline:= by method and receiver class.
+
+* Builtins the host VM runs after a crossing
+
+A send whose host method is an ISEQ (a =<internal:...>= builtin written in
+Ruby with =Primitive=, or a plain Ruby method the host defined) crosses
+and then runs in CRuby's VM. RPyYARV has no =invokebuiltin=, so it
+cannot run the ISEQ itself. =RPYYARV_COVERAGE= now counts these
+crossings (=host iseq sends:=, =host iseq: builtin|iseq method(class)=,
+from =entry_iseq_kind=). Per iteration on 7e631e0a56:
+
+| | railsbench | lobsters | hexapdf | rubocop |
+|-+------------+----------+---------+---------|
+| host ISEQ crossings | 80 332 | 62 522 | 173 376 | 20 473 |
+| top row | =Array#pack= 11 922 | =Integer#zero?= 8 711 | =Float#abs= 161 093 | =Integer#zero?= 1 104 |
+
+Leaf builtins whose =Primitive.cexpr!= is a pure function of an
+immediate receiver are answered natively, under the same ownership test
+as the existing operator natives (the method's owner is the core class
+and RPyYARV holds no definition of it): =Float#abs=, =Integer#zero?=,
+=Float#zero?= and =NilClass#to_i=. A redefinition, a prepend or
+=remove_method= sends to the user's method or back to the host
+(=test/leaf_builtins.rb=).
+
+Declined: the rest. =Array#pack=, =String#unpack1=, =Thread::Mutex=
+methods, =Time#initialize=, =Kernel#Integer= and the plain ISEQ rows
+(=ActionDispatch::Request#get_header=, =MonitorMixin=) need either the
+builtin's C function (not exported: the =Primitive= bodies become static
+functions in the generated =.rbinc= files) or the host's own interpretation of an ISEQ
+RPyYARV did not load. Running a host-defined ISEQ in RPyYARV would need
+the host to hand its ISEQ to RPyYARV's loader, which the trampoline
+design does not provide.

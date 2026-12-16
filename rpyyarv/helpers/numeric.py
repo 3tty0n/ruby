@@ -311,6 +311,34 @@ def flt_to_i(recv):
     return value.int2fix(int(d))
 
 
+def flt_abs(recv):
+    if not value.is_float(recv) or not _flt_owns(ABS):
+        return value.Q_UNDEF
+    return _from_dbl(abs(value.float_val(recv)))
+
+
+def num_zero_p(recv):
+    if value.is_fixnum(recv):
+        if not _int_owns(ZERO_P):
+            return value.Q_UNDEF
+        return value.newbool(value.fix2int(recv) == 0)
+    if value.is_float(recv):
+        if not _flt_owns(ZERO_P):
+            return value.Q_UNDEF
+        return value.newbool(value.float_val(recv) == 0.0)
+    return value.Q_UNDEF
+
+
+def nil_to_i(recv):
+    if recv != value.Q_NIL:
+        return value.Q_UNDEF
+    klass = value.core_class(value.C_NILCLASS)
+    if bops.disabled or dispatch.owner_of(klass, TO_I) != klass \
+            or dispatch.lookup_core(klass, TO_I) is not None:
+        return value.Q_UNDEF
+    return value.int2fix(0)
+
+
 def flt_uminus(recv):
     if not value.is_float(recv) or not _flt_owns(UMINUS):
         return value.Q_UNDEF
