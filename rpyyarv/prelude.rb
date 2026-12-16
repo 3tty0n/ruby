@@ -466,8 +466,6 @@ class Array
       elsif e.is_a?(Float)
         f = v.to_f
         c = 0.0
-        inf = Float::INFINITY
-        ninf = -inf
         while true
           if e.is_a?(Float)
             x = e
@@ -480,9 +478,9 @@ class Array
           if f != f
           elsif x != x
             f = x
-          elsif x == inf || x == ninf
-            f = (f == inf || f == ninf) && (x < 0.0) != (f < 0.0) ? Float::NAN : x
-          elsif f == inf || f == ninf
+          elsif x - x != 0.0
+            f = f - f != 0.0 && (x < 0.0) != (f < 0.0) ? Float::NAN : x
+          elsif f - f != 0.0
           else
             t = f + x
             if (f < 0.0 ? 0.0 - f : f) >= (x < 0.0 ? 0.0 - x : x)
