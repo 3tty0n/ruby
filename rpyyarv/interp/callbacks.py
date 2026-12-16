@@ -48,9 +48,9 @@ def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
         blocks.park().error = UnsupportedOperation(
             'a block was called after its handle was released')
         return boot.as_value(value.Q_NIL)
-    args = boot.read_values(argv, argc)
+    n = boot.as_int(argc)
     # A -1 cfunc frame gets keywords as a trailing Hash; only this flags it.
-    kw_splat = boot.as_int(kw) != 0 and len(args) > 0
+    kw_splat = boot.as_int(kw) != 0 and n > 0
     # Run as a bmethod the proc IS the method; super needs that identity.
     override = _bmethod_identity(boot.as_signed(bowner),
                                  boot.as_signed(bmid), w_block)
@@ -61,11 +61,14 @@ def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
         if override is not None and override.w_block is not None \
                 and override.w_block.is_lambda:
             return boot.as_value(_run_bmethod(
-                override, _sub_self(handle, cruby_self), args,
-                NO_KEYWORDS, kw_splat))
+                override, _sub_self(handle, cruby_self),
+                boot.read_values(argv, n), NO_KEYWORDS, kw_splat))
         # CRuby owns the frame, so the block keeps its written cref.
-        return boot.as_value(call_block(w_block, args, NO_KEYWORDS,
-                                        kw_splat,
+        if override is None:
+            return boot.as_value(call_block_words(
+                w_block, argv, n, kw_splat, _sub_self(handle, cruby_self)))
+        return boot.as_value(call_block(w_block, boot.read_values(argv, n),
+                                        NO_KEYWORDS, kw_splat,
                                         _sub_self(handle, cruby_self),
                                         None, override))
     except RubyException, e:
@@ -395,5 +398,6 @@ def _raise_block_error(pending):
 # own bottom import asks this module for a name, everything
 # above is already bound.
 from rpyyarv.interp.defs import _bmethod_identity
-from rpyyarv.interp.blocks import _alloc_handle, _run_bmethod, blocks, call_block
+from rpyyarv.interp.blocks import (_alloc_handle, _run_bmethod, blocks,
+                                   call_block, call_block_words)
 from rpyyarv.interp.execute import eagerness_tick, execute

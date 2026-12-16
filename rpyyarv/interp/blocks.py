@@ -3,6 +3,7 @@ from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
 from rpyyarv import boot
+from rpyyarv.borrowed import make_borrowed_entry
 from rpyyarv.host import objects
 from rpyyarv import debug
 from rpyyarv import dispatch
@@ -265,21 +266,8 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
         if w_block.kind == block_mod.KIND_SYM:
             return _sym_yield(w_block, args)
         return _call_foreign_block(w_block, args)
-    # Promoted here: the frame's arrays then take constant sizes.
     b_iseq = promote(w_block.w_iseq)
-    outer = w_block.frame
-    if self_val == value.Q_UNDEF:
-        self_val = outer.self_val
-    if cref is None:
-        cref = outer.cref
-        # A bmethod entry is not the block's lexical home: take the writer's.
-        if cref is None and entry_override is not None:
-            cref = _cref_of(outer)
-    entry = entry_override if entry_override is not None else outer.entry
-    callee = Frame(b_iseq, self_val, cref, entry)
-    callee.defining_frame = outer
-    callee.block = w_block.outer
-    callee.own_block = w_block
+    callee = _block_frame(w_block, b_iseq, self_val, cref, entry_override)
     bound = value.Q_NIL
     if passed is not None and b_iseq.block_start >= 0:
         # Proc#call's block binds `&b` only; yield still takes the lep's.
@@ -312,6 +300,66 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
         return execute(b_iseq, callee, pc)
     except block_mod.BlockNext, e:
         return e.value
+
+
+def _block_frame(w_block, b_iseq, self_val, cref, entry_override):
+    """The frame an ISeq block runs in, chained to its defining frame.
+    b_iseq: w_block.w_iseq, promoted by the caller so that the frame's
+    arrays take constant sizes."""
+    outer = w_block.frame
+    if self_val == value.Q_UNDEF:
+        self_val = outer.self_val
+    if cref is None:
+        cref = outer.cref
+        # A bmethod entry is not the block's lexical home: take the writer's.
+        if cref is None and entry_override is not None:
+            cref = _cref_of(outer)
+    entry = entry_override if entry_override is not None else outer.entry
+    callee = Frame(b_iseq, self_val, cref, entry)
+    callee.defining_frame = outer
+    callee.block = w_block.outer
+    callee.own_block = w_block
+    return callee
+
+
+def _plain_arity(w_block, argc, kw_splat):
+    """A plain block (an ISeq, not a lambda, simple parameters, no keyword
+    hash, and no lone argument it would autosplat) takes yielded words one
+    to one, as call_block binds them from a list."""
+    if w_block.kind == block_mod.KIND_ISEQ and not w_block.is_lambda \
+            and not kw_splat:
+        b_iseq = promote(w_block.w_iseq)
+        if b_iseq.simple_params and not (b_iseq.autosplat and argc == 1):
+            return b_iseq.nparams
+    return -1
+
+
+def _open_plain(w_block, self_val):
+    return _block_frame(w_block, promote(w_block.w_iseq), self_val, None, None)
+
+
+def _bind_plain(callee, i, word):
+    callee.local_set(i, word)
+
+
+def _run_plain(w_block, callee):
+    try:
+        return execute(promote(w_block.w_iseq), callee, 0)
+    except block_mod.BlockNext, e:
+        return e.value
+
+
+def _call_block_list(w_block, words, kw_splat, self_val):
+    return call_block(w_block, words, NO_KEYWORDS, kw_splat, self_val)
+
+
+# call_block for argc words in a host buffer, from a host iterator. The
+# host keeps argv alive and marked for the whole call (CRuby:
+# block_yielder's copy on the machine stack), so binding needs no other
+# root (host_entry.org).
+call_block_words = make_borrowed_entry(
+    boot.read_value_at, boot.read_values, _plain_arity, _open_plain,
+    _bind_plain, _run_plain, _call_block_list)
 
 
 @unroll_safe

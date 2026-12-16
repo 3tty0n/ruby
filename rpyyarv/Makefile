@@ -90,7 +90,7 @@ GCENV ?=
 # Where gccheck finds rpyyarv and rpyyarv-jit.
 BIN       ?= .
 
-.PHONY: all test test-virtual test-host-callee test-host-effects test-scoped-dispatch test-continuation microbench awfy bench bench-viz eval eval-test setup setup-gems
+.PHONY: all test test-virtual test-host-callee test-host-effects test-scoped-dispatch test-borrowed test-continuation microbench awfy bench bench-viz eval eval-test setup setup-gems
 .PHONY: bench-bootstrap bench-setup
 .PHONY: gccheck gcscripts compactcheck stresscompactcheck timercompactcheck
 .PHONY: ractorcheck purgecheck coveragecompactcheck
@@ -150,12 +150,15 @@ test-host-effects:
 test-scoped-dispatch:
 	PYTHONPATH=$(TOP) $(PYTHON) test/target_scoped_dispatch.py
 
+test-borrowed:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_borrowed.py
+
 # The meta-interpreter half needs python2 and the patched RPython checkout.
 test-continuation:
 	PYTHONPATH=$(TOP) $(PYTHON) test/target_continuation.py
 	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_continuation.py --jit
 
-test: $(SHIM) test-virtual test-host-callee test-host-effects test-scoped-dispatch test-continuation
+test: $(SHIM) test-virtual test-host-callee test-host-effects test-scoped-dispatch test-borrowed test-continuation
 	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_boot_ctypes.py $(SCRIPT)
 	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_gc_ctypes.py
 
@@ -398,3 +401,6 @@ test-site-resolution:
 test: test-site-resolution
 
 GCSCRIPTS += test/super_entry.rb test/cvar_holder.rb test/block_entry.rb test/cvar_ractor.rb
+
+# Blocks entered from host iterators (host_entry.org).
+GCSCRIPTS += test/host_block_entry.rb

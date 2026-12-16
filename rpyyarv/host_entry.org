@@ -1,0 +1,123 @@
+#+TITLE: Entering a block from a host iterator
+
+* Where the time goes
+
+A host method that yields (=Hash#transform_keys!=, =Kernel#catch=,
+=Monitor#synchronize=) calls back into the interpreter once per element.
+The trace cannot see that entry. railsbench yields about 250 000 times
+and passes about 115 000 blocks to host methods per iteration. The
+largest yielders are =Hash#transform_keys!=, =Hash#[]= with a default
+proc, =Hash#reject= and =Kernel#catch=.
+
+Measured with LBR call chains on railsbench (comb-base, CPU 56, ms per
+iteration of about 2100):
+
+| Under =block_yielder= | ms |
+|-----------------------+-----|
+| inclusive, with the block's own JIT code | 217 |
+| glue outside JIT code | about 70 |
+| =maybe_compile_and_run= (green key hash, cell chain, token) | 16.8 |
+| =execute_token= (jitframe) | 9.6 |
+| =execute=, =Frame.__init__=, =call_block=, =_block_callback= | 19.3 |
+| =rb_rpyyarv_frame_bmethod= | 6.0 |
+| =block_yielder= itself | 5.3 |
+
+On =micro/yieldn.rb=, which separates the per-yield and per-call costs:
+comb-base 111-113 ns per yield and 198-207 ns per call that passes a
+block. YJIT: 27-32 ns and 36-38 ns.
+
+* What was cut
+
+1. The bmethod question (=boot_shim.c= =block_yielder=). On every
+   yield the host was asked whether the current frame is a method whose
+   body is this very Proc (=define_method(name, &blk)=):
+   =rb_rpyyarv_frame_bmethod= finds the frame's method entry through
+   the thread-local execution context and its environment chain. A handle Proc
+   that never passed the escape hook cannot be a method body:
+   =define_method= takes its body through =proc_new=,
+   =vm_block_handler_escape= or =rb_vm_bh_to_procval=, and each of
+   those sets =OWNER_ESCAPED=. A Proc made by =proc_new_body= is a Ruby
+   value from birth, so it is created escaped. Fixnum callback words (no
+   handle Proc) still ask.
+2. The argument list (=borrowed.py=, =interp/blocks.py=
+   =call_block_words=). The words were read into an RPython list and
+   bound from it. A plain block now binds them straight from the
+   host's buffer. Other shapes (lambda, autosplat of one word, keyword
+   splat, optional/rest/post/keyword parameters, bmethod and
+   =instance_exec= overrides) copy once and take =call_block=.
+
+* Division of responsibilities
+
+| Layer | Owns |
+|-------+------|
+| =borrowed.py= | =make_borrowed_entry=: bind lent words or copy and take the general entry. Imports nothing |
+| =interp/blocks.py= | Which block shapes are plain (=_plain_arity=), the frame, =BlockNext= |
+| =interp/callbacks.py= | Which callbacks may borrow (no bmethod, no override) |
+| =boot/_core.py= | =read_value_at=, =read_values= over the host's buffer |
+| =boot_shim.c= | =block_yielder=: argv kept on the machine stack, the escape test before the bmethod query |
+| libruby (=proc.c=, =vm.c=, =vm_insnhelper.c=) | The escape hook that sets =OWNER_ESCAPED= |
+
+* Contract
+
+- Lender: argv and the words in it stay alive and rooted from the
+  callback until it returns. CRuby's =block_yielder= copies them to its
+  own stack frame, which the conservative scan marks. Nothing keeps
+  argv after binding.
+- =plain_arity= does no guest-visible work. On a plain shape, binding
+  min(argc, arity) words leaves the frame as =call_block= would. Extra
+  words are dropped and missing ones stay nil.
+- Escape: a handle Proc whose owner lacks =OWNER_ESCAPED= is not a
+  method body. Every path that can make one a method body runs the
+  escape hook first.
+
+* Measured
+
+ab4, comb-base against comb-base plus both cuts (binary t1a, built
+before the cuts were factored through =borrowed.py=), 3 rounds, ms
+medians: railsbench 2080 -> 2061 (0.991), lobsters 1151 -> 1142
+(0.992), rubocop 291 -> 294 (1.010), hexapdf 1675 -> 1630 (0.973).
+Peak RSS unchanged within noise.
+
+=yieldn.rb=, three interleaved rounds on CPU 58, ns per yield: comb-base
+111.8-114.1, t1a 100.4-101.3, and t3b 101.3-102.6. t3b is the
+=borrowed.py= version plus the later commits. Per call without yields
+the spread is too wide to separate them (205-259 ns). YJIT: 27.3 ns
+per yield and 35.6 ns per call.
+
+* Not done, with the data
+
+- A prepared portal entry (each =W_ISeq= keeps its JIT cell, so a host
+  entry skips the green-key hash and cell chain). The ceiling is about
+  15 ms per railsbench iteration (0.7%), and most of it is cold cache
+  lines on the cell and token. It needs a new pypy hook typed through
+  =_make_hook_graph= that has to honour threshold 0, the
+  tracing/temporary flags and weak tokens. That is JIT policy, which
+  another line of work owns.
+- A frame pool. Ceiling 8-10 ms per iteration (=Frame.__init__= and
+  its arrays). A finished jitframe can still hold the frame's
+  =vable_token=. An =Enumerator#next= fiber also suspends a block frame
+  out of LIFO order, so reuse needs an in-use mark on every frame.
+- Skipping layers between =block_yielder= and =execute=. The RPython
+  layers are thin (=_block_callback= 3.0 ms, =call_block= 4.4 ms). The
+  cost sits in the portal entry above.
+
+* Conditions for reuse
+
+A second host or guest has to supply:
+
+- a lender that keeps the vector and its words rooted for the whole
+  callback;
+- a shape test with no side effects, and a general entry that binds a
+  plain shape the same way;
+- for the escape test, a hook on every path where a host value can
+  become a method body.
+
+Ruby and CRuby specific: which block shapes are plain, =OWNER_ESCAPED=
+and the three escape points.
+
+* Reproduce
+
+#+begin_src sh
+make test-borrowed                       # libruby-free contract test
+./rpyyarv-jit test/host_block_entry.rb   # must match ../build/ruby --disable-gems
+#+end_src
