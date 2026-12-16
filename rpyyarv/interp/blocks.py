@@ -190,38 +190,76 @@ def _block_send(frame, mid, recv_at, argc, w_block,
     while i < argc:
         args[i] = frame.slots[recv_at + 1 + i]
         i += 1
-    _drop(frame, recv_at)
-    return _block_send_args(mid, w_block, args, kw_names, kw_splat, passed)
+    return _block_send_args(mid, w_block, args, kw_names, kw_splat, passed,
+                            frame, recv_at)
 
 
 @unroll_safe
 def _block_send_args(mid, w_block, args, kw_names=NO_KEYWORDS,
-                     kw_splat=False, passed=None):
+                     kw_splat=False, passed=None, caller=None, caller_sp=0):
+    """caller, caller_sp: whose operands still root args; see call_block."""
     if _is_proxy_call(mid):
         if w_block is None:
+            _drop_caller(caller, caller_sp)
             raise UnsupportedOperation('the block parameter is nil')
-        return call_block(w_block, args, kw_names, kw_splat, passed=passed)
+        return call_block(w_block, args, kw_names, kw_splat, passed=passed,
+                          caller=caller, caller_sp=caller_sp)
     if w_block is not None and w_block.kind == block_mod.KIND_ISEQ \
             and len(args) == 0 and len(kw_names) == 0 and not kw_splat:
         # The Proc wraps a C yielder, so these come from the ISeq it stands for.
         if mid == ARITY:
+            _drop_caller(caller, caller_sp)
             return value.int2fix(_iseq_arity(w_block.w_iseq))
         if mid == LAMBDA_P:
+            _drop_caller(caller, caller_sp)
             return value.newbool(w_block.is_lambda)
     if len(kw_names) > 0:
         args = _kw_to_positional(args, kw_names)
+    proc = _to_proc(w_block)
+    _drop_caller(caller, caller_sp)
     if len(kw_names) > 0 or kw_splat:
-        return rubycall.call_kw(_to_proc(w_block), mid, args)
-    return rubycall.call(_to_proc(w_block), mid, args)
+        return rubycall.call_kw(proc, mid, args)
+    return rubycall.call(proc, mid, args)
+
+
+def _drop_caller(caller, sp):
+    """Pop the caller's operands, once nothing but the callee needs them."""
+    if caller is not None:
+        _drop(caller, sp)
+
+
+@unroll_safe
+def _bind_params(b_iseq, callee, args, is_block, kw_names, kw_splat, bound):
+    """setup_params, holding `bound` (the fresh &b Proc in the callee, which
+    is not on the mark chain yet) across any rest or keyword allocation."""
+    if value.is_immediate(bound):
+        return setup_params(b_iseq, callee, args, is_block, kw_names,
+                            kw_splat)
+    gcroots.hold(bound)
+    try:
+        return setup_params(b_iseq, callee, args, is_block, kw_names,
+                            kw_splat)
+    finally:
+        gcroots.release(bound)
 
 
 @unroll_safe
 def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
                self_val=value.Q_UNDEF, cref=None, entry_override=None,
-               passed=None):
-    """Run a block's ISeq in a frame chaining to the defining one's locals."""
+               passed=None, caller=None, caller_sp=0):
+    """Run a block's ISeq in a frame chaining to the defining one's locals.
+
+    Rooting contract, as _enter's for a method: args is an RPython list,
+    which the mark hook never reads, and the callee frame is not on the mark
+    chain until execute pushes it. A caller whose operand stack holds args
+    passes (caller, caller_sp) instead of popping them, and they are popped
+    only once the callee has bound every argument, the &b Proc and setup's
+    rest and keyword containers, with no host allocation after that before
+    execute. A caller without a frame must root args itself (CRuby's argv)."""
     keyed = len(kw_names) > 0 or kw_splat
     if w_block.kind != block_mod.KIND_ISEQ:
+        # Dropped before host dispatch, which owns its argv from here.
+        _drop_caller(caller, caller_sp)
         if keyed:
             return _call_foreign_block_kw(w_block, args, kw_names, kw_splat)
         if w_block.kind == block_mod.KIND_SYM:
@@ -242,14 +280,19 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
     callee.defining_frame = outer
     callee.block = w_block.outer
     callee.own_block = w_block
+    bound = value.Q_NIL
     if passed is not None and b_iseq.block_start >= 0:
         # Proc#call's block binds `&b` only; yield still takes the lep's.
-        callee.local_set(b_iseq.block_start, _to_proc(passed))
+        bound = _to_proc(passed)
+        callee.local_set(b_iseq.block_start, bound)
         callee.block_param_set = True
     # entry_override names a bmethod invocation: define_method's block IS the
     # method body, so it owns its `return` and takes method-style arity.
     if w_block.is_lambda or entry_override is not None:
-        return _run_lambda(w_block, b_iseq, callee, args, kw_names, kw_splat)
+        pc = _bind_params(b_iseq, callee, args, False, kw_names, kw_splat,
+                          bound)
+        _drop_caller(caller, caller_sp)
+        return _run_lambda(w_block, b_iseq, callee, pc)
     if b_iseq.autosplat and len(args) == 1 and not keyed:
         args = _autosplat(args)
     pc = 0
@@ -262,7 +305,9 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
             callee.local_set(i, args[i])
             i += 1
     else:
-        pc = setup_params(b_iseq, callee, args, True, kw_names, kw_splat)
+        pc = _bind_params(b_iseq, callee, args, True, kw_names, kw_splat,
+                          bound)
+    _drop_caller(caller, caller_sp)
     try:
         return execute(b_iseq, callee, pc)
     except block_mod.BlockNext, e:
@@ -270,9 +315,9 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
 
 
 @unroll_safe
-def _run_lambda(w_block, b_iseq, callee, args, kw_names, kw_splat):
-    """arg_setup_method: exact arity, no autosplat (vm_insnhelper.c:1832)."""
-    pc = setup_params(b_iseq, callee, args, False, kw_names, kw_splat)
+def _run_lambda(w_block, b_iseq, callee, pc):
+    """Bound by arg_setup_method: exact arity, no autosplat
+    (vm_insnhelper.c:1832)."""
     try:
         return execute(b_iseq, callee, pc)
     except block_mod.BlockNext, e:
@@ -292,8 +337,9 @@ def _run_lambda(w_block, b_iseq, callee, args, kw_names, kw_splat):
 
 @unroll_safe
 def _run_bmethod(entry, recv, args, kw_names=NO_KEYWORDS, kw_splat=False,
-                 passed=None):
-    """entry.w_block: method-style arity; return/break leave the method."""
+                 passed=None, caller=None, caller_sp=0):
+    """entry.w_block: method-style arity; return/break leave the method.
+    caller, caller_sp: as call_block's."""
     w_block = entry.w_block
     b_iseq = promote(w_block.w_iseq)
     outer = w_block.frame
@@ -307,10 +353,14 @@ def _run_bmethod(entry, recv, args, kw_names=NO_KEYWORDS, kw_splat=False,
     callee.own_block = w_block
     # yield in a bmethod body takes the defining frame's block, not the call's.
     callee.block = w_block.outer
+    bound = value.Q_NIL
     if passed is not None and b_iseq.block_start >= 0:
-        callee.local_set(b_iseq.block_start, _to_proc(passed))
+        bound = _to_proc(passed)
+        callee.local_set(b_iseq.block_start, bound)
         callee.block_param_set = True
-    return _run_lambda(w_block, b_iseq, callee, args, kw_names, kw_splat)
+    pc = _bind_params(b_iseq, callee, args, False, kw_names, kw_splat, bound)
+    _drop_caller(caller, caller_sp)
+    return _run_lambda(w_block, b_iseq, callee, pc)
 
 
 @dont_look_inside
@@ -498,8 +548,8 @@ def invoke_block(frame, w_ci):
         while i < argc:
             args[i] = frame.slots[at + i]
             i += 1
-    _drop(frame, at)
-    return call_block(w_block, args, w_ci.kw_names, w_ci.kw_splat)
+    return call_block(w_block, args, w_ci.kw_names, w_ci.kw_splat,
+                      caller=frame, caller_sp=at)
 
 
 # Bottom import: breaks the cycle. By the time a sibling's

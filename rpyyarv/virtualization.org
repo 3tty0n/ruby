@@ -172,6 +172,15 @@ There are three separate decisions on a plain send.
    the original vector or the Ruby hash. The public, keyword and
    blocking flags do not depend on how the arguments arrived.
 
+Item 1's early drop does not apply to a send that runs an RPyYARV ISeq:
+=_enter= for a method, =call_block= or =_run_bmethod= for a block, Proc,
+yield or bmethod. Its operands stay on the caller's stack until the
+callee frame has bound them. Neither the argument list nor a callee not
+yet on the frame chain is a GC root, and binding can allocate the =&b=
+Proc, a rest Array or a keyword Hash. A block caller passes =caller= and
+=caller_sp= instead of dropping first. =call_block= holds the =&b= Proc
+it made while =setup_params= allocates.
+
 The CRuby adapter borrows scratch buffers by nesting depth. Capture
 the nesting state at entry and release the status cell and any argv
 before translating the result into a return, an exception or a foreign

@@ -1037,9 +1037,9 @@ def _attr_send(frame, entry, recv, recv_at, argc, w_block=None,
         while i < argc:
             args[i] = frame.slots[recv_at + 1 + i]
             i += 1
-        _drop(frame, recv_at)
         debug.count_native()
-        return _run_bmethod(entry, recv, args, kw_names, kw_splat, w_block)
+        return _run_bmethod(entry, recv, args, kw_names, kw_splat, w_block,
+                            frame, recv_at)
     if entry.kind == dispatch.KIND_ATTR_READER:
         if argc != 0:
             _arity_error(argc, 0, 0)
@@ -1384,15 +1384,13 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
                                 w_ci.blockarg, fcall, kw_splat or nkw > 0)
     klass = promote(klass)
     if proxy.value != 0 and recv == proxy.value:
-        _drop(frame, recv_at)
         return _block_send_args(mid, frame.block, args, kw_names,
-                                kw_splat, w_block)
+                                kw_splat, w_block, frame, recv_at)
     if _is_proxy_call(mid):
         w_proc = _proc_block_of(recv)
         if w_proc is not None:
-            _drop(frame, recv_at)
             return _block_send_args(mid, w_proc, args, kw_names, kw_splat,
-                                    w_block)
+                                    w_block, frame, recv_at)
     # Built while the arguments are still on the marked stack.
     pass_kw = kw_splat or nkw > 0
     if nkw > 0:
@@ -1422,9 +1420,9 @@ def _attr_send_args(frame, entry, recv, recv_at, args, w_block=None,
     """_attr_send for a *splat call, whose arguments are already a list."""
     argc = len(args)
     if entry.kind == dispatch.KIND_BMETHOD:
-        _drop(frame, recv_at)
         debug.count_native()
-        return _run_bmethod(entry, recv, args, kw_names, kw_splat, w_block)
+        return _run_bmethod(entry, recv, args, kw_names, kw_splat, w_block,
+                            frame, recv_at)
     if entry.kind == dispatch.KIND_ATTR_READER:
         if argc != 0:
             _arity_error(argc, 0, 0)

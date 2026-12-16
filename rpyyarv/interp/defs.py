@@ -173,8 +173,8 @@ def _instance_eval(frame, mid, recv, recv_at, argc, w_block):
     if not value.is_immediate(recv):
         # Over the block's own chain (yield_under), never the caller's.
         cref = _push_self_cref(_cref_of(w_block.frame), recv)
-    _drop(frame, recv_at)
-    return call_block(w_block, args, NO_KEYWORDS, False, recv, cref)
+    return call_block(w_block, args, NO_KEYWORDS, False, recv, cref,
+                      caller=frame, caller_sp=recv_at)
 
 
 @unroll_safe
@@ -183,8 +183,8 @@ def _module_eval_block(frame, recv, recv_at, w_block):
     args = [recv]
     # Over the block's own chain (yield_under), never the caller's.
     cref = _push_cref(_cref_of(w_block.frame), recv, True)
-    _drop(frame, recv_at)
-    return call_block(w_block, args, NO_KEYWORDS, False, recv, cref)
+    return call_block(w_block, args, NO_KEYWORDS, False, recv, cref,
+                      caller=frame, caller_sp=recv_at)
 
 
 @unroll_safe
