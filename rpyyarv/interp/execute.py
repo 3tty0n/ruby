@@ -24,6 +24,7 @@ from rpyyarv.rlib import (JitDriver, always_inline, clock_ns,
 from rpyyarv.interp.consts_ids import BANG, TO_S, BINDING, DUP, EACH_SLICE, EACH_WITH_INDEX, EVAL, MATCH, NEW, SEND, SEND2, STEP, SUCC, UNPACK1
 from rpyyarv.interp.cref import _cref_of
 from rpyyarv.interp import iteration
+from rpyyarv.interp import joins
 from rpyyarv.boot import native as natives
 
 PROXY_NAME = '__rpyyarv_block_param_proxy__'
@@ -105,6 +106,7 @@ def disable_jit_for_ractor():
 
 def install():
     configure_reselection()
+    joins.configure()
     configure_jitparams()
     boot.rb_patch_method_equality()
     natives.init()
@@ -181,9 +183,16 @@ def get_printable_location(pc, key, iseq):
 
 # is_recursive: a portal call at an inlining limit escapes the virtualizable.
 # key: interp/iteration.py, one loop per hot block of a prelude iterator.
-jitdriver = JitDriver(greens=['pc', 'key', 'iseq'], reds=['frame'],
-                      virtualizables=['frame'], is_recursive=True,
-                      get_printable_location=get_printable_location)
+# is_join_point: interp/joins.py, needs pypy-patches/0012.
+try:
+    jitdriver = JitDriver(greens=['pc', 'key', 'iseq'], reds=['frame'],
+                          virtualizables=['frame'], is_recursive=True,
+                          get_printable_location=get_printable_location,
+                          is_join_point=joins.is_join_point)
+except TypeError:
+    jitdriver = JitDriver(greens=['pc', 'key', 'iseq'], reds=['frame'],
+                          virtualizables=['frame'], is_recursive=True,
+                          get_printable_location=get_printable_location)
 
 
 class _Reselection(object):

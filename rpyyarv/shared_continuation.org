@@ -34,8 +34,10 @@ sharing what follows it.
 |-------+------|
 | =continuation.py= | Bounded map from identity pairs to small green tokens; no guest |
 | =interp/iteration.py= | Which ISeqs own a key, how a frame's block names the pair, admission |
-| =interp/execute.py= | The third green, computed before the merge point; back-edge rekey |
+| =interp/joins.py= | Which positions are join points |
+| =interp/execute.py= | The third green, computed before the merge point; back-edge rekey; the JitDriver hook |
 | =prelude.py= | Marks the prelude as owned when it loads |
+| =pypy-patches/0012= | =JitDriver(is_join_point=...)=, splitting a finishing bridge at its join |
 
 * A: one loop per hot block
 
@@ -105,6 +107,128 @@ keyed with the forwarded block as the second identity.
 - Admission on the second interpreted call. Railsbench boot runs
   thousands of blocks through =Array#each= more than once. The table
   filled before the benchmark started, and =each@22= kept 181 bridges.
+
+* B: declared join points
+
+The interpreter declares positions through a pure function of the
+greens, =JitDriver(is_join_point=...)=. Patch 0012 consults it only
+while tracing a bridge, only in the bridge's outermost frame, and only
+where no compiled procedure exists yet. The first bridge that reaches
+such a position only marks its jitcell (=JC_JOIN_SEEN=). The second
+treats the position as a merge point: =reached_loop_header= resets the
+heap cache and turns the live constants into boxes, exactly as for a
+loop header. If that bridge then finishes the frame, or reaches the
+trace limit and ends a segment (patch 0007: =guard_always_fails= and
+an unreachable =finish=), =compile_join= splits it. The operations
+after the join become a procedure for the join's green key, compiled
+like a segmented trace
+(=compile_simple_loop= with a label at its start). The operations
+before it become the bridge, ending in a jump to that procedure. A
+later bridge that reaches the position finds compiled targets, and
+the existing automatic loop header closes it with a jump.
+
+=interp/joins.py= declares the position after a call returns:
+=send=, =opt_send_without_block=, =sendforward=, =invokesuper= and
+=invokesuperforward= anywhere, =invokeblock= inside an owned loop,
+when at least eight instructions remain, the next one is not
+=leave=, and the position is not the target of a backward branch. =RPYYARV_JOINS=0= declares none.
+
+** Contract
+
+- What a join generalizes: everything the merge point drops. The
+  procedure starts from the reds and the virtualizable fields. Known
+  classes, constants and heap facts of the bridge are not carried
+  over; the procedure guards them again. The bridge's jump goes to the
+  procedure's only label, whose virtual state is generic, so virtual
+  objects reachable from the frame are allocated at the jump. The
+  frame itself stays virtualizable: its fields travel as jump
+  arguments.
+- Why resuming there is sound: the procedure was traced from the same
+  state the interpreter would resume with after a guard failure at
+  that position. A jump stays in the native frame of the outermost
+  portal, so an exception, =break=, =throw= or non-local =return=
+  leaving the procedure unwinds as it would from the bridge. The
+  procedure is attached to its jitcell like a loop, so the
+  interpreter may also enter it where it enters any procedure: a
+  portal call with the same greens (=_execute= resuming at a rescue
+  continuation), whose state is the merge-point state the procedure
+  starts from. A join is never a back-edge target (=joins.py=
+  excludes loop headers), so it never stands in for a loop. Inlined
+  frames ignore it: a merge point at depth > 0 without =can_enter_jit=
+  returns at once (=pyjitpl.py:1547-1552=). Guard failures inside it
+  resume in the interpreter at the guard's own position.
+- Bound: one procedure per (pc, key, ISeq), created by splitting a
+  bridge that would otherwise contain the same operations. A split
+  needs a second arrival, so a continuation reached by one bridge
+  stays private. Procedures are freed like loops.
+- Cost in loops and function entries: none. The hook is not
+  consulted for traces started from the interpreter, and the jit-log-opt
+  text of every parent loop is the same with joins on and off
+  (Measurements).
+- Cost in bridges: a bridge that crosses a join from its second
+  arrival on takes the merge-point generalization there (heap cache
+  reset, constants boxed, virtuals forced at the split) even when it
+  later ends in a jump, the split fails, or another join is already
+  recorded. Those bridges are longer than without joins; the shared
+  tails they no longer copy are what pays for it.
+
+** Rejected alternatives for B
+
+Line numbers are in the patched checkout (=pypy/=, patches 0001-0012).
+
+- Calling =can_enter_jit= at every join. A merge point with a loop
+  header inside an inlined frame becomes =finishframe= plus a
+  =call_assembler= of the procedure (=pyjitpl.py:1581-1606=). Inside
+  user loops that would cut every inlined method at each call return,
+  and the counter would trace the joins as function entries from the
+  interpreter.
+- Letting the bridge call the continuation (=call_assembler= at
+  depth 0) and finish. The bridge's native frame stays alive under the
+  continuation; when the continuation jumps back into the parent loop,
+  every guard exit through that join grows the native stack. A jump
+  (=compile.py:1028=, =compile_trace= with =ends_with_jump=) does not.
+- Waiting for the join's own counter. A join is neither a back edge
+  nor a portal entry, so the interpreter never counts it; the
+  blackhole resumes there through =ContinueRunningNormally=, which
+  calls the portal without a counter. Even a counter would lose the
+  race: =function_threshold= is 100 against =trace_eagerness= 25
+  (=interp/execute.py:35=), so each failing guard copies the tail
+  before the join is hot.
+- Compiling the join from the first bridge. Most join positions are
+  reached by one bridge only; a split procedure costs a label, a
+  preamble's worth of re-guarding and a jump. The second arrival
+  (=warmstate.py=, =JC_JOIN_SEEN=) is the evidence the tail is shared.
+- Entry traces (=ResumeFromInterpDescr=, =compile.py:1002=) never
+  join: they have no guard to share a tail with, and splitting them
+  would change loops (=pyjitpl.py:3082-3091=, =may_join_at=).
+- A second JitDriver or =get_unique_id= for continuations: a second
+  portal would not be inlined in Ruby traces, and =get_unique_id= only
+  names code for profilers.
+- Ending the bridge by =jump_to_preamble= into an existing entry trace
+  (=optimizeopt/unroll.py:238=): function-entry traces compiled from
+  the interpreter have no target tokens at the join, only at their
+  start; =compile_simple_loop= (=compile.py:216=) adds the label that
+  makes the split suffix a target.
+
+** What blocks more
+
+Only the outermost frame of a bridge can join. In railsbench a third
+of the bridges (372 of 1371) start in an inlined callee. Joining there
+means calling the callee's continuation with =call_assembler=, which
+RPython already does for loop headers in inlined frames
+(=opimpl_jit_merge_point=, the depth > 0 branch). That call forces the
+callee frame and runs the rest in a separate native frame. A depth-0
+join cannot use it: the bridge would keep a native frame alive while
+the continuation loops back into the parent loop, once per exit.
+A join procedure that ends a segment gets its next segment as a
+bridge of its own =guard_always_fails=; that bridge is not marked for
+forced segmenting, so if it is too long the first attempt aborts and
+patch 0007 retries it segmented.
+
+Bridges ending in a jump (to a loop header) are not split either:
+=compile_simple_loop= expects the suffix to end in =finish=; a
+suffix ending in a jump to another procedure needs the bridge
+optimizer's =jump_to_existing_trace=.
 
 * Measurements
 

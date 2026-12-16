@@ -50,6 +50,8 @@ class W_ISeq(object):
     key_table = None
     # Interpreted iterations of GENERIC owned loops with this block.
     iter_hits = 0
+    # interp/joins.py, filled when the tracer first asks.
+    join_marks = None
 
     # Module#ruby2_keywords marks the method after the def; quasi-immutable.
     r2k = False

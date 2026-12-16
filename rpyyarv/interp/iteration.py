@@ -26,6 +26,7 @@ from rpyyarv import block as block_mod
 from rpyyarv import insns
 from rpyyarv import optable
 from rpyyarv.continuation import GENERIC, KeyTable, make_key_selector
+from rpyyarv.interp import joins
 from rpyyarv.rlib import promote, we_are_jitted
 
 # Pairs per owned ISeq with their own loop; others share the GENERIC one.
@@ -65,6 +66,7 @@ def mark_owned(w_iseq):
         if loops:
             w_iseq.iterates = True
             w_iseq.key_table = KeyTable()
+    joins.prepare(w_iseq)
     for w in w_iseq.iseqs:
         if w is not None:
             mark_owned(w)
