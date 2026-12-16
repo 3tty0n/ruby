@@ -311,9 +311,10 @@ def _execute_unwinding(iseq, frame, throw):
 
 def _execute(iseq, frame, pc):
     # Before the merge point, so a caller's trace computes it as a constant.
-    key = iteration.key_of(iseq, frame)
+    # A green: only key_of and at_backedge may assign it (test/target_continuation.py).
+    iter_key = iteration.key_of(iseq, frame)
     while True:
-        jitdriver.jit_merge_point(iseq=iseq, pc=pc, key=key, frame=frame)
+        jitdriver.jit_merge_point(iseq=iseq, pc=pc, key=iter_key, frame=frame)
         # Only an unwinding exception reads this; the store is free in a trace.
         frame.pc = pc
         if we_are_jitted():
@@ -678,8 +679,8 @@ def _execute(iseq, frame, pc):
             pc = target
             if backward:
                 _tick_reselection()
-                key = iteration.at_backedge(iseq, frame, key)
-                jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=key, frame=frame)
+                iter_key = iteration.at_backedge(iseq, frame, iter_key)
+                jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=iter_key, frame=frame)
         elif opcode == insns.BRANCHIF:
             target = code[pc]
             pc += 1
@@ -688,8 +689,8 @@ def _execute(iseq, frame, pc):
                 pc = target
                 if backward:
                     _tick_reselection()
-                    key = iteration.at_backedge(iseq, frame, key)
-                    jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=key, frame=frame)
+                    iter_key = iteration.at_backedge(iseq, frame, iter_key)
+                    jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=iter_key, frame=frame)
         elif opcode == insns.BRANCHUNLESS:
             target = code[pc]
             pc += 1
@@ -698,8 +699,8 @@ def _execute(iseq, frame, pc):
                 pc = target
                 if backward:
                     _tick_reselection()
-                    key = iteration.at_backedge(iseq, frame, key)
-                    jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=key, frame=frame)
+                    iter_key = iteration.at_backedge(iseq, frame, iter_key)
+                    jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=iter_key, frame=frame)
         elif opcode == insns.BRANCHNIL:
             target = code[pc]
             pc += 1
@@ -708,8 +709,8 @@ def _execute(iseq, frame, pc):
                 pc = target
                 if backward:
                     _tick_reselection()
-                    key = iteration.at_backedge(iseq, frame, key)
-                    jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=key, frame=frame)
+                    iter_key = iteration.at_backedge(iseq, frame, iter_key)
+                    jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=iter_key, frame=frame)
         elif opcode == insns.CHECKMATCH:
             flag = code[pc]
             pc += 1

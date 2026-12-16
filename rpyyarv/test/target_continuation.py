@@ -240,6 +240,49 @@ def check_join():
     assert bridges[True][2][0] * 4 < bridges[False][2][0], bridges
 
 
+def check_green_assignments():
+    """The key green of interp/execute._execute must stay a trace constant.
+    A local of the same name written by an instruction (a case-dispatch
+    VALUE, a getspecial operand) would turn it into a promoted runtime
+    value with one jitcell per object. Only key_of and at_backedge may
+    assign the variable passed as key=."""
+    import ast
+    import os
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        '..', 'interp', 'execute.py')
+    tree = ast.parse(open(path).read())
+    fn = [n for n in ast.walk(tree)
+          if isinstance(n, ast.FunctionDef) and n.name == '_execute'][0]
+    names = set()
+    for n in ast.walk(fn):
+        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                and n.func.attr in ('jit_merge_point', 'can_enter_jit')):
+            for kw in n.keywords:
+                if kw.arg == 'key':
+                    assert isinstance(kw.value, ast.Name), 'key= must be a variable'
+                    names.add(kw.value.id)
+    assert len(names) == 1, names
+    green = names.pop()
+    writers = 0
+    for n in ast.walk(fn):
+        targets = []
+        if isinstance(n, ast.Assign):
+            targets = n.targets
+        elif isinstance(n, (ast.AugAssign, ast.For)):
+            targets = [n.target]
+        for t in targets:
+            for m in ast.walk(t):
+                if isinstance(m, ast.Name) and m.id == green:
+                    v = getattr(n, 'value', None)
+                    ok = (isinstance(n, ast.Assign) and isinstance(v, ast.Call)
+                          and isinstance(v.func, ast.Attribute)
+                          and v.func.attr in ('key_of', 'at_backedge'))
+                    assert ok, 'line %d assigns the key green' % n.lineno
+                    writers += 1
+    assert writers >= 2, writers
+    print('key green assigned only by key_of/at_backedge (%d sites)' % writers)
+
+
 def entry_point(argv):
     check_table()
     expect = run(3, 2, False)
@@ -255,6 +298,9 @@ def target(driver, args):
 
 if __name__ == '__main__':
     import sys
+    if sys.version_info[0] == 2:
+        # execute.py is RPython: Python 2 syntax.
+        check_green_assignments()
     rc = entry_point(sys.argv)
     if rc == 0 and '--jit' in sys.argv:
         check_jit()
