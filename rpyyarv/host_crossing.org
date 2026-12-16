@@ -147,6 +147,35 @@ Per call, three-element Array, CPU 44 (=probes/cc.rb=), ns: =a.max=
 =test/target_host_crossing.py --jit=: the factored crossing and a
 hand-written one compile to the same 27 operations.
 
+These numbers are from the binary with the crossing alone. On the
+binary with every later commit of this series (allocator and =0016=),
+=a.max= is 29.5 to 30.0 ns and =a.values_at= 83.5. =perf stat= on =a.max=
+shows the same instruction count (11.24 G) with 6 % more cycles and
+12 % more DSB misses. The difference is code layout in libruby, which
+the allocator entry points shifted. It was not chased.
+
+Whole benchmarks, LBR self time in ms per iteration (CPU 44/45,
+=eb0564ddc0= against all four commits):
+
+| symbol | railsbench | hexapdf |
+|--------+------------+---------|
+| =rpyyarv_call_entry_body= | 36.0 -> 4.4 | 16.8 -> 0.9 |
+| =rb_rpyyarv_call_entry= | 12.3 -> 0 | 23.6 -> 0 |
+| =vm_call0_cfunc_with_frame= | 19.1 -> 6.2 | 18.5 -> 2.9 |
+| =_call_entry_words=, =rpyyarv_call_entry3= | 14.3 -> 0 | 22.1 -> 0 |
+| =rpyyarv_cross=, =rb_rpyyarv_cross_entry= | 0 -> 56.0 | 0 -> 48.5 |
+| net | about -20 | about -32 |
+
+=rpyyarv_cross= has no hotspot: the tag push, the frame push and the
+spills are spread evenly. libruby time entered from the shim moved to
+being entered straight from compiled code (railsbench: shim 795.7 ->
+432.2 ms, JIT 118.9 -> 475.7 ms).
+
+The portal change (=0016=) shows on the micro benchmark only. On
+railsbench the portal symbols are flat within sampling noise:
+=maybe_compile_and_run= / =find_entry= 28.7 -> 32.2, =execute= +4.8,
+=handle_jitexception= -3.0. The "entry glue" bucket went 138 -> 145.
+
 Block sends (=h.each_value { |v| v }=, =probes/yv.rb=, ns per call by
 number of elements; this binary also has the =block_yielder= copy fix,
 which accounts for part of the per-yield drop):

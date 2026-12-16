@@ -432,17 +432,18 @@ cancel_ractor_block(long handle)
 /* rpyyarv_call_with_proc: the tag rides in pending_tag, not errinfo. */
 #define RPYYARV_PARKED_TAG (-2)
 
+static VALUE unwind_klass = Qundef;
+
 /* Unwind crosses libruby's C frames; under Exception so `rescue` misses it. */
 static VALUE
 unwind_class(void)
 {
-    static VALUE klass = Qundef;
-    if (klass == Qundef) {
+    if (unwind_klass == Qundef) {
         VALUE mod = rb_define_module("RPyYARV");
-        klass = rb_define_class_under(mod, "Unwind", rb_eException);
-        rb_gc_register_mark_object(klass);
+        unwind_klass = rb_define_class_under(mod, "Unwind", rb_eException);
+        rb_gc_register_mark_object(unwind_klass);
     }
-    return klass;
+    return unwind_klass;
 }
 
 void
@@ -495,7 +496,8 @@ absorb_unwind(int *state)
         return;
     }
     err = rb_errinfo();
-    if (!NIL_P(err) && rb_obj_is_kind_of(err, unwind_class())) {
+    if (!NIL_P(err) && unwind_klass != Qundef &&
+        rb_obj_is_kind_of(err, unwind_klass)) {
         rb_set_errinfo(Qnil);
         *state = 0;
     }

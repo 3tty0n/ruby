@@ -116,3 +116,13 @@ p [:keyerror, k]
 r = []
 2000.times { |i| r << i.to_s(2).size }
 p [:kw, r.sum, "abc".unpack1("a*"), [1, 2].sum(10)]
+class MyA < Array; end
+ma = MyA.new([4, 9, 2])
+inc = 0
+2000.times { inc += ma.min }
+module Lowest
+  def min = -1
+end
+MyA.include(Lowest)
+2000.times { inc += ma.min }
+p [:include, inc]

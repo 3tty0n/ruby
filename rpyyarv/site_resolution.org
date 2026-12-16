@@ -195,7 +195,11 @@ The signal: CRuby writes an allocator in two places,
 =rb_define_alloc_func= (and so =rb_undef_alloc_func=) and the class copy
 in =rb_mod_init_copy=. Both call =rb_rpyyarv_alloc_changed=, which
 replaces =alloc_state.version= and clears the table. Allocators are
-defined while classes load, so the signal is quiet in steady state. A
+defined while classes load. No allocator-signal count was taken, but
+the railsbench and hexapdf LBR profiles show the tracing+compile and
+blackhole buckets unchanged (1.1 and 2.9 ms on railsbench; 16.0 and 2.9
+ms on hexapdf), which a signal that killed traces in steady state would
+raise. A
 superclass's allocator change also reaches subclasses, because the
 whole table goes. A resolved class is registered with =gcroots= and so
 stays alive while the table or a trace names it. Allocators only answer
