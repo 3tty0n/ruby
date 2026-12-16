@@ -1,6 +1,7 @@
 """The super path."""
 from __future__ import absolute_import
 
+from rpyyarv import block as block_mod
 from rpyyarv import debug
 from rpyyarv import dispatch
 from rpyyarv.boot import native as natives
@@ -112,6 +113,17 @@ def _super_missing_args(frame, mid, recv_at, args, kw_splat, kw_names,
     if kw:
         return rubycall.call_kw(recv, METHOD_MISSING, full)
     return rubycall.call(recv, METHOD_MISSING, full)
+
+
+def invoke_super_block(frame, w_ci, w_block):
+    """super with a block written at the site: a break in that block ends
+    this call, as a send's does (sends.py), whatever the callee is."""
+    try:
+        return invoke_super(frame, w_ci, w_block, True)
+    except block_mod.BlockBreak, e:
+        if e.w_block is not w_block:
+            raise
+        return e.value
 
 
 @unroll_safe

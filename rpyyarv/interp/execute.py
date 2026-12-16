@@ -668,8 +668,8 @@ def _execute(iseq, frame, pc):
             if block != NO_BLOCK_ISEQ:
                 w_blk = block_mod.W_Block(iseq.iseqs[block], frame,
                                           frame.block)
-                frame.push(invoke_super(frame, iseq.callinfos[idx], w_blk,
-                                        True))
+                frame.push(invoke_super_block(frame, iseq.callinfos[idx],
+                                              w_blk))
             else:
                 frame.push(invoke_super(frame, iseq.callinfos[idx]))
         elif opcode == insns.JUMP:
@@ -972,7 +972,7 @@ def run_in_cruby():
 # above is already bound.
 from rpyyarv.interp.builtins import _vm_core, encodings, fiber_kill, proxy, regexp_class
 from rpyyarv.interp.sends import _opt_send, _splat_invoke, invoke, method_classes, send_owners
-from rpyyarv.interp.supers import invoke_super
+from rpyyarv.interp.supers import invoke_super, invoke_super_block
 from rpyyarv.interp.defs import define_method
 from rpyyarv.interp.blocks import _outer_frame, _to_proc, blocks, invoke_block
 from rpyyarv.interp.callbacks import block_callback, trampoline_callback
