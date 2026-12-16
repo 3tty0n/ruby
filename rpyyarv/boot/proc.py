@@ -60,7 +60,8 @@ rb_set_block_callback = _ext('rpyyarv_set_block_callback', [BLOCK_HOOK],
 
 rb_call_with_block = _ext('rpyyarv_call_with_block',
                           [VALUE, VALUE, rffi.INT, VALUEP, rffi.LONG,
-                           rffi.VOIDP, rffi.VOIDP, rffi.INT, INTP], VALUE,
+                           rffi.VOIDP, rffi.VOIDP, rffi.INT, VALUE, VALUE,
+                           INTP], VALUE,
                           reenters=True)
 
 
@@ -225,6 +226,7 @@ def callee_flags(explicit, kw):
     return _call_flags(explicit, False, kw)
 
 
+@always_inline
 def call_entryn(recv, rid, klass, cme, a0, a1, a2, argc, mid, flags):
     """funcalln into the method entry klass resolved rid to: the host skips
     its lookup, and redoes the generic send if klass or cme went stale."""
@@ -276,8 +278,9 @@ def scoped_call(self_v, recv, rid, refs, cref, args, proc, mid, flags):
 
 
 def call_with_block(recv, rid, args, handle, native, native_cref, mid,
-                    kw=False):
-    """kw: args[-1] is a Hash the callee should see as keywords."""
+                    kw=False, klass=0, cme=0):
+    """kw: args[-1] is a Hash the callee should see as keywords. klass and
+    cme: the send entry to enter in place of rb_call's lookup, or 0."""
     argc = len(args)
     nesting = _current_nesting()
     argv = _begin_call(nesting, args, mid)
@@ -287,7 +290,8 @@ def call_with_block(recv, rid, args, handle, native, native_cref, mid,
                            rffi.cast(rffi.LONG, handle),
                            rffi.cast(rffi.VOIDP, native),
                            rffi.cast(rffi.VOIDP, native_cref),
-                           rffi.cast(rffi.INT, 1 if kw else 0), state)
+                           rffi.cast(rffi.INT, 1 if kw else 0),
+                           _v(klass), _v(cme), state)
     return _finish_call(nesting, argv, state, v, mid)
 
 

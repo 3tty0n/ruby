@@ -164,10 +164,51 @@ without an RPyYARV entry or a block may ask, the names excluded by
 visibility rule. These are policy, not part of the mechanism. They
 stay in =interp/sends.py=, =rubycall.py= and =vm_eval.c=.
 
-Not covered: sends with a block, splat sends, =send=/=public_send= with a
-name the trace does not know, super, and protected methods called with
-an explicit receiver (still an fcall, as before). All of these keep
-using =rb_funcallv=.
+Not covered: splat sends, a block passed as a Proc (=&blk=), =send= /
+=public_send= with a name the trace does not know, and protected
+methods called with an explicit receiver (still an fcall, as before).
+These keep using =rb_funcallv= or =rb_call=. Super into a host method
+has its own request kind ([[file:site_resolution.org]]).
+
+* Sends with a block
+
+A send whose block RPyYARV wraps in a handle Proc (a literal block,
+=&:sym=) asks the same =SEND_ENTRY= Target (=sends._block_callee=: same
+policy as =_host_callee=, plus no debug tracing and no Proc passed as
+itself). =rpyyarv_call_with_block= then takes the Target's class and
+entry: its body builds the handle Proc exactly as before and, in place
+of =rb_call='s lookup, calls =rb_rpyyarv_enter_entry=. That is
+=rpyyarv_call_entry_body= with the Proc as the passed block handler and
+=with_recv= 0, because the block path was already an fcall (as
+=rb_block_call=). Stale, the body performs that same fcall with the
+Proc still passed, so a miss and a decline both observe the old path.
+=Ractor.new= and a native-ISeq block never take the entry.
+
+What it removes: the =rb_call0= lookup and =rb_method_call_status= per
+block send (task 0: about 13 ms per railsbench iteration). It does not
+remove the Proc setup (pool, rebind) nor the yield back into RPyYARV
+([[*Per-call cost]]).
+
+* Per-call cost
+
+=call_entry_words= is now an inlined adapter that folds the host ID of
+the name (=const_rid=; the Target pinned it) and calls one
+=dont_look_inside= function holding the status protocol and the shim
+call. The trace makes one residual call (=_call_entry_words=), then
+=rpyyarv_call_entry3=, =rb_rpyyarv_call_entry= (tag, =GET_EC=, errinfo
+save), =vm_call0_cfunc_with_frame=.
+
+The protect tag is kept for every callee. Skipping it is sound only for
+a C function that cannot unwind for any argument and any receiver state:
+the entry sequence itself can unwind through =stack_check=
+(SystemStackError), the arity check, =RUBY_VM_CHECK_INTS= (Thread#raise,
+Timeout, signals) and =c_call= / =c_return= hooks (TracePoint blocks
+raise). A declared LEAF table would have to drop the frame push and the
+interrupt check too, and would cover only functions such as =Float#abs=
+and =String#encoding= (=Array#clear= raises on a frozen receiver,
+=Float#<=>= coerces an arbitrary argument). On hexapdf those are about
+3 M of 25 M host sends per run, at about 25 ns each: under 0.5 % of an
+iteration, below the run-to-run noise of =ab4.sh=. Not built.
 
 * Host surface
 

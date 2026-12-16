@@ -391,4 +391,4 @@ test-site-resolution:
 
 test: test-site-resolution
 
-GCSCRIPTS += test/super_entry.rb test/cvar_holder.rb
+GCSCRIPTS += test/super_entry.rb test/cvar_holder.rb test/block_entry.rb

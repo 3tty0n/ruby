@@ -254,13 +254,20 @@ def callee_mode(explicit, kw):
 
 
 # The host entries dispatch.callees binds. mode is callee_mode's.
-@dont_look_inside
+@always_inline
 def call_entry_words(recv, klass, mid, cme, a0, a1, a2, argc, mode):
+    # The name's host ID folds in the trace (the Target pinned it), so the
+    # residual call is the status protocol and the shim, one RPython frame.
+    return _call_entry_words(recv, const_rid(mid), klass, cme, a0, a1, a2,
+                             argc, mid, mode)
+
+
+@dont_look_inside
+def _call_entry_words(recv, r, klass, cme, a0, a1, a2, argc, mid, mode):
     if debug.coverage.enabled:
         debug.count_foreign_site(mid, recv, a0 if argc == 1 else value.Q_UNDEF,
                                  'direct ')
-    return boot.call_entryn(recv, rid(mid), klass, cme, a0, a1, a2, argc, mid,
-                            mode)
+    return boot.call_entryn(recv, r, klass, cme, a0, a1, a2, argc, mid, mode)
 
 
 @dont_look_inside
@@ -310,12 +317,15 @@ def call_with_proc(recv, mid, args, proc, kw=False):
 
 
 @dont_look_inside
-def call_with_block(recv, mid, args, handle, native, native_cref, kw=False):
-    debug.count_foreign_site(mid, recv, value.Q_UNDEF, 'blk ')
+def call_with_block(recv, mid, args, handle, native, native_cref, kw=False,
+                    klass=0, cme=0):
+    """klass and cme: a send entry the shim may enter, or 0 for rb_call."""
+    debug.count_foreign_site(mid, recv, value.Q_UNDEF,
+                             'blk direct ' if cme != 0 else 'blk ')
     if mid == NEW and boot.ractor_class_p(recv):
         threading.activate()
     return boot.call_with_block(recv, rid(mid), args, handle, native,
-                                native_cref, mid, kw)
+                                native_cref, mid, kw, klass, cme)
 
 
 @dont_look_inside

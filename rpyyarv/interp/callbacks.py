@@ -324,7 +324,9 @@ def _attr_from_cruby(entry, recv, argv, argc, w_block):
 
 
 @dont_look_inside
-def _call_with_block(recv, mid, args, w_block, kw=False):
+def _call_with_block(recv, mid, args, w_block, kw=False, target=None):
+    """target: a send Target (dispatch.host_callee) the shim may enter in
+    place of CRuby's lookup; None for the generic send."""
     if w_block.kind == block_mod.KIND_PROC:
         # Already a Proc: handed over as itself, it keeps module_eval's cref.
         try:
@@ -348,8 +350,13 @@ def _call_with_block(recv, mid, args, w_block, kw=False):
                     written = w_block.frame.entry.lexical
             native = w_block.w_iseq.native
             native_cref = boot.native_cref(written)
+        klass = 0
+        cme = 0
+        if target is not None and native == 0:
+            klass = target.key
+            cme = target.handle
         ret = rubycall.call_with_block(
-            recv, mid, args, handle, native, native_cref, kw)
+            recv, mid, args, handle, native, native_cref, kw, klass, cme)
     except RubyException:
         # Whatever the block parked is the reason, and takes precedence.
         _check_block_error()

@@ -1994,6 +1994,8 @@ struct blockcall_args {
     int   ractor_new;
     VALUE owner;
     VALUE proc;
+    VALUE klass;          /* with cme: a resolved send entry, or 0 */
+    const void *cme;
 };
 
 static VALUE
@@ -2021,7 +2023,13 @@ call_with_block_body(VALUE argp)
         a->proc = rb_rpyyarv_proc_new(block_yielder, a->owner,
                                       sentinel_self());
     }
-    /* FCALL like rb_block_call. */
+    /* FCALL like rb_block_call. A resolved send entry skips the lookup;
+       stale, it does this same generic send with the Proc passed. */
+    if (a->cme && !a->ractor_new) {
+        return rb_rpyyarv_enter_entry(a->recv, a->mid, a->klass, a->cme,
+                                      a->argc, a->argv, 0, a->kw_splat,
+                                      a->proc);
+    }
     return rb_rpyyarv_call_with_proc_kw(a->recv, a->mid, a->argc, a->argv,
                                         a->proc, a->kw_splat);
 }
@@ -2085,7 +2093,8 @@ rpyyarv_call_with_proc(uintptr_t recv, uintptr_t mid, int argc,
 uintptr_t
 rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
                         const uintptr_t *argv, long handle, void *native_iseq,
-                        void *native_cref, int kw, int *state)
+                        void *native_cref, int kw, uintptr_t klass,
+                        uintptr_t cme, int *state)
 {
     VALUE buf[RPYYARV_MAX_ARGC];
     struct blockcall_args a;
@@ -2107,6 +2116,8 @@ rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
     a.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
     a.owner = 0;
     a.proc = 0;
+    a.klass = (VALUE)klass;
+    a.cme = (const void *)cme;
 
     int ractor_new = (VALUE)recv == rb_cRactor &&
                      (ID)mid == rb_intern("new");

@@ -233,8 +233,8 @@ void rpyyarv_set_block_callback(rpyyarv_block_fn fn);
 /* kw != 0 means the last argument is a Hash the callee takes as keywords. */
 uintptr_t rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
                                   const uintptr_t *argv, long handle,
-                                  void *native_iseq, void *native_cref,
-                                  int kw, int *state);
+                                  void *native_iseq, void *native_cref, int kw,
+                                  uintptr_t klass, uintptr_t cme, int *state);
 /* Same, for a block that is already a CRuby Proc: it goes through as itself. */
 uintptr_t rpyyarv_call_with_proc(uintptr_t recv, uintptr_t mid, int argc,
                                  const uintptr_t *argv, uintptr_t proc, int kw,

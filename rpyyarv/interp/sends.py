@@ -214,14 +214,16 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
         # A Proc of ours cannot raise through libruby's frames; it parked.
         _check_block_error()
         return ret
-    note_generic('', mid, recv, entry, w_block, w_ci.blockarg)
+    target = _block_callee(klass, mid, entry, w_block)
+    if target is None:
+        note_generic('', mid, recv, entry, w_block, w_ci.blockarg)
     args = copy_slots(frame, recv_at + 1, argc)
     _drop(frame, recv_at)
     if w_block is not None:
         if w_ci.blockarg:
-            return _call_with_block(recv, mid, args, w_block)
+            return _call_with_block(recv, mid, args, w_block, False, target)
         try:
-            return _call_with_block(recv, mid, args, w_block)
+            return _call_with_block(recv, mid, args, w_block, False, target)
         except block_mod.BlockBreak, e:
             # Only the send the block was written at catches it.
             if e.w_block is not w_block:
@@ -1230,8 +1232,10 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
             ret = _host_send(frame, recv, recv_at, mid, argc, public_only)
         _check_block_error()
         return ret
-    note_generic('kw' if pass_kw else '', mid, recv, entry, w_block,
-                 w_ci.blockarg)
+    target = _block_callee(klass, mid, entry, w_block)
+    if target is None:
+        note_generic('kw' if pass_kw else '', mid, recv, entry, w_block,
+                     w_ci.blockarg)
     args = copy_slots(frame, base, argc)
     _drop(frame, recv_at)
     # Struct.new(..., keyword_init: true) still module_execs its block.
@@ -1244,9 +1248,9 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
             made = rubycall.call(recv, mid, args)
         return _exec_on_made(frame, made, w_block)
     if w_ci.blockarg:
-        return _call_with_block(recv, mid, args, w_block, pass_kw)
+        return _call_with_block(recv, mid, args, w_block, pass_kw, target)
     try:
-        return _call_with_block(recv, mid, args, w_block, pass_kw)
+        return _call_with_block(recv, mid, args, w_block, pass_kw, target)
     except block_mod.BlockBreak, e:
         # Only the send the block was written at catches it.
         if e.w_block is not w_block:
@@ -1811,6 +1815,16 @@ def _host_callee(klass, mid, entry):
     if entry is not None or rubycall.has_send_policy(mid):
         return None
     return dispatch.host_callee(klass, mid)
+
+
+def _block_callee(klass, mid, entry, w_block):
+    """_host_callee for a send with a block RPyYARV wraps in a handle Proc:
+    the block shim enters the Target as an fcall, as rb_block_call would.
+    A Proc passed as itself, and debug tracing, keep the generic send."""
+    if w_block is None or w_block.kind == block_mod.KIND_PROC \
+            or debug.state.enabled:
+        return None
+    return _host_callee(klass, mid, entry)
 
 
 # Bottom import: breaks the cycle. By the time a sibling's
