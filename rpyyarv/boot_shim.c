@@ -1939,7 +1939,13 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
         (long)(uintptr_t)RTYPEDDATA_DATA(callback_arg) - 1);
     if (n < 0) n = 0;
     if (n > RPYYARV_MAX_ARGC) n = RPYYARV_MAX_ARGC;
-    for (i = 0; i < n; i++) buf[i] = argv[i];
+    if (n <= 2) {
+        if (n > 0) buf[0] = argv[0];
+        if (n > 1) buf[1] = argv[1];
+    }
+    else {
+        for (i = 0; i < n; i++) buf[i] = argv[i];
+    }
     /* A Fixnum handle is permanent (proc_new); a TypedData one is GC-owned. */
     here = rb_current_receiver();
     {
