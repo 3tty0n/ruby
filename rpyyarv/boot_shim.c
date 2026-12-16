@@ -759,13 +759,20 @@ call_entry_buf(VALUE recv, ID mid, VALUE klass, const void *cme, int argc,
 }
 
 uintptr_t
-rpyyarv_call_entry3(uintptr_t recv, uintptr_t mid, uintptr_t klass,
-                    uintptr_t cme, int argc, uintptr_t a0, uintptr_t a1,
-                    uintptr_t a2, int flags, int *state)
+rpyyarv_cross_entry3(uintptr_t recv, uintptr_t klass, uintptr_t cme, int mode,
+                     uintptr_t a0, uintptr_t a1, uintptr_t a2)
 {
-    VALUE buf[3] = { (VALUE)a0, (VALUE)a1, (VALUE)a2 };
-    return call_entry_buf((VALUE)recv, (ID)mid, (VALUE)klass,
-                          (const void *)cme, argc, buf, flags, state);
+    return (uintptr_t)rb_rpyyarv_cross_entry((VALUE)recv, (VALUE)klass,
+                                             (const void *)cme, mode,
+                                             (VALUE)a0, (VALUE)a1, (VALUE)a2);
+}
+
+int
+rpyyarv_cross_fault(void)
+{
+    int state = rb_rpyyarv_cross_take_state();
+    absorb_unwind(&state);
+    return state;
 }
 
 uintptr_t
@@ -2146,6 +2153,33 @@ rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
     if (!ractor_new) settle_lent_proc(a.owner, a.proc);
     absorb_unwind(state);
     if (*state) return (uintptr_t)Qnil;
+    return (uintptr_t)r;
+}
+
+struct cross_lend {
+    long handle;
+    VALUE owner;
+    VALUE proc;
+};
+
+static VALUE
+cross_lend_proc(void *p)
+{
+    struct cross_lend *l = p;
+    l->proc = lend_handle_proc(l->handle, 1, &l->owner);
+    return l->proc;
+}
+
+uintptr_t
+rpyyarv_cross_block3(uintptr_t recv, uintptr_t klass, uintptr_t cme, int mode,
+                     uintptr_t a0, uintptr_t a1, uintptr_t a2, long handle)
+{
+    const VALUE argv[3] = { (VALUE)a0, (VALUE)a1, (VALUE)a2 };
+    struct cross_lend l = { handle, 0, 0 };
+    VALUE r = rb_rpyyarv_cross_block((VALUE)recv, (VALUE)klass,
+                                     (const void *)cme, mode, argv,
+                                     cross_lend_proc, &l);
+    settle_lent_proc(l.owner, l.proc);
     return (uintptr_t)r;
 }
 

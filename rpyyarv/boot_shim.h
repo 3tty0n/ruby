@@ -49,10 +49,13 @@ uintptr_t rpyyarv_funcallv_id(uintptr_t recv, uintptr_t mid, int argc,
 uintptr_t rpyyarv_funcall3_id(uintptr_t recv, uintptr_t mid, int argc,
                               uintptr_t a0, uintptr_t a1, uintptr_t a2,
                               int flags, int *state);
-uintptr_t rpyyarv_call_entry3(uintptr_t recv, uintptr_t mid, uintptr_t klass,
-                              uintptr_t cme, int argc, uintptr_t a0,
-                              uintptr_t a1, uintptr_t a2, int flags,
-                              int *state);
+uintptr_t rpyyarv_cross_entry3(uintptr_t recv, uintptr_t klass, uintptr_t cme,
+                               int mode, uintptr_t a0, uintptr_t a1,
+                               uintptr_t a2);
+int rpyyarv_cross_fault(void);
+uintptr_t rpyyarv_cross_block3(uintptr_t recv, uintptr_t klass, uintptr_t cme,
+                               int mode, uintptr_t a0, uintptr_t a1,
+                               uintptr_t a2, long handle);
 uintptr_t rpyyarv_call_entryv(uintptr_t recv, uintptr_t mid, uintptr_t klass,
                               uintptr_t cme, int argc, const uintptr_t *argv,
                               int flags, int *state);

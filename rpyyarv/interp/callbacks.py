@@ -351,13 +351,17 @@ def _call_with_block(recv, mid, args, w_block, kw=False, target=None):
                     written = w_block.frame.entry.lexical
             native = w_block.w_iseq.native
             native_cref = boot.native_cref(written)
-        klass = 0
-        cme = 0
-        if target is not None and native == 0:
-            klass = target.key
-            cme = target.handle
-        ret = rubycall.call_with_block(
-            recv, mid, args, handle, native, native_cref, kw, klass, cme)
+        if target is not None and mid != NEW and len(args) <= 3:
+            ret = rubycall.call_block_entry(recv, mid, target.key,
+                                            target.handle, args, kw, handle)
+        else:
+            klass = 0
+            cme = 0
+            if target is not None and native == 0:
+                klass = target.key
+                cme = target.handle
+            ret = rubycall.call_with_block(
+                recv, mid, args, handle, native, native_cref, kw, klass, cme)
     except RubyException:
         # Whatever the block parked is the reason, and takes precedence.
         _check_block_error()

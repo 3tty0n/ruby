@@ -14,7 +14,7 @@ from rpyyarv import host
 from rpyyarv import host_effects
 from rpyyarv import symbols
 from rpyyarv.error import RubyException
-from rpyyarv.rlib import gc_mark_state
+from rpyyarv.rlib import always_inline, gc_mark_state
 from rpyyarv.value import Q_NIL
 
 
@@ -295,6 +295,19 @@ def leave_foreign_depth():
 def _enter_status():
     """Status cell for one shim call; past SHIM_DEPTH, a fresh raw cell."""
     return _enter_status_at(_current_nesting())
+
+
+@always_inline
+def open_crossing():
+    nesting = _current_nesting()
+    d = nesting.status
+    nesting.status = d + 1
+    return d
+
+
+@always_inline
+def close_crossing(d):
+    _current_nesting().status = d
 
 
 def _enter_status_at(nesting):

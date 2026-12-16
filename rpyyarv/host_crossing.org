@@ -1,0 +1,182 @@
+#+TITLE: Crossing into a host method from a trace
+
+* What the trace can remove
+
+A send whose callee the host resolved ([[file:host_callee.org]]) still
+paid for the way RPyYARV entered the host, not for what the C method
+needs. =micro= =a.max= on a three-element Array, eb0564ddc0, CPU 44,
+ns per call (whole loop iteration):
+
+| Layer | ns | Needed by the cfunc? |
+|-------+----+----------------------|
+| JIT code around =call_may_force= (spills, =vable_token=) | 3.8 | partly |
+| RPython helper =_call_entry_words= (status cell, nesting) | 4.1 | no |
+| shim =rpyyarv_call_entry3= (+ PLT) | 2.2 | no |
+| =rb_rpyyarv_call_entry= (tag, =GET_EC=, errinfo, 10 spilled arguments) | 9.2 | a catch point only |
+| =rpyyarv_call_entry_body= (stale checks, on-stack ci/cc, =stack_check=) | 4.9 | partly |
+| =vm_call0_cfunc_with_frame= + invoker | 5.0 | yes (the CFUNC frame) |
+| the method itself (=rb_ary_max=, =rb_block_given_p=, TLS) | 7.7 | yes |
+| total | 38.1 | YJIT: 11.8 |
+
+YJIT pushes the CFUNC frame inline and calls the function pointer. It
+needs no catch point: a longjmp past YJIT code loses nothing, because
+all its state is in CRuby frames. A longjmp past RPython frames loses
+the shadow stack top, the jitframe and every pending =finally=.
+
+A crossing is one C entry. The trace calls it directly with the
+receiver, the class, the entry, a mode word and up to three argument
+words in registers. The entry pushes the tag, checks, pushes the CFUNC
+frame inline, calls the invoker, pops and checks interrupts. A caught
+non-local exit comes back in band: the entry returns a word that no
+completed call returns (=Qundef=). The cause waits in a per-thread cell
+that only the fault path reads. The trace keeps one guard on the
+result. The RPython helper, the status cell, the shim's buffer and
+three C frames are gone.
+
+Fewer frames matter beyond their own cycles. A block send that yields
+nests the yield path (=rb_yield= ... =block_yielder= ... the portal ...
+JIT code, about 16 frames) under the send path (about 11 frames). Past
+the return stack buffer, every return on the way out mispredicts:
+=micro= =each_value= with one element, 11 mispredicted returns per call
+(=br_misp_retired.ret=: 88.7 M for 8 M calls; 20 k with no element;
+YJIT: 4 k). The block send uses the same crossing.
+
+* Why the catch point stays per call
+
+Measured on =a0=: a libruby that skips the tag entirely (unsound, for
+the bound only) saves 2.7 ns of 38. Hoisting the catch point to a
+portal entry or a stretch of compiled code would make a longjmp skip
+live RPython frames. The catcher would then have to restore:
+
+- host side: =ec->tag=, =ec->cfp=, =ec->errinfo=, the VM lock count;
+- RPython side: the shadow stack top, =nesting.status= and =.argv=,
+  the foreign-stack depth, the GIL state, the lent-Proc settle,
+  =blocks.pending=, every =vable_token= the trace set, and the RPython
+  =finally= blocks of every skipped frame.
+
+RPython code has no unwind tables, so that is RPython exception
+propagation done by hand. A tag that is pushed without =setjmp= cannot
+resume in a frame created after it. The one per call is already an
+inline =__builtin_setjmp= (four stores), so a lighter mechanism has at
+most those 2.7 ns to win.
+
+* Division of responsibilities
+
+| Layer | Owns |
+|-------+------|
+| =host_crossing.py= | =make_crossing=: count the crossing in flight, call, test the sentinel, read the cause off trace. Imports only =rpyyarv.rlib= |
+| =rubycall.py= | Bindings: =call_entry_words= (send entries), =call_block_entry= (a lent block); coverage counts; the mode word |
+| =interp/callbacks.py= | Which block sends cross: a send Target, not =new=, at most three words |
+| =boot/proc.py=, =boot/_core.py= | ABI: =cross_entry3=, =cross_block3=, =cross_fault=; =open_crossing=/=close_crossing= on =nesting.status= |
+| =boot_shim.c= | =rpyyarv_cross_entry3= (a tail call), =rpyyarv_cross_block3= (lend from the pool inside the tag, settle after), =rpyyarv_cross_fault= (=absorb_unwind=) |
+| =vm_eval.c= | =rb_rpyyarv_cross_entry=, =rb_rpyyarv_cross_block=, =rb_rpyyarv_cross_take_state= |
+
+* Contract
+
+- The host entry catches every non-local exit raised below it before
+  it returns: a raise, a throw, a break or next aimed past it, an
+  interrupt delivered at =RUBY_VM_CHECK_INTS=, a stack overflow. No
+  interpreter frame is ever skipped.
+- It returns the sentinel if and only if it caught one. A completed
+  call never returns =Qundef=: a C method that does is already a host
+  bug.
+- The cause is written to a per-thread cell just before the entry
+  returns and read only by the fault path, before any other crossing.
+  Nothing runs between the two: the trace's guard fails straight into
+  the fault path (blackhole or bridge), which reads the cell first.
+- The depth in flight (=nesting.status=) is one higher during the call
+  and restored to its value before the call. A callback names the host
+  frame it runs under by that depth (=from_proc(at_depth)=,
+  =_yield_in_frame=), and =fibers.py= saves and restores it per fiber.
+- The tag belongs to the execution context that armed it. The entry
+  reads =GET_EC()= once and pops from that context. A Fiber switch
+  inside the C method runs on another context with its own tag chain.
+  When control comes back here, it is this fiber again.
+- A miss has performed no guest-visible work. A stale class or entry,
+  a private entry with an explicit receiver and a non-CFUNC entry all
+  take =rpyyarv_call_entry_body=, the generic path, inside the same
+  tag. The trace guards its class and folds the entry under the
+  method-state epochs, so on trace the stale checks only back up those
+  signals.
+- Effects: REENTRANT. The C method can run guest code. It is a
+  =call_may_force=, so the frame stays virtual unless a callback reads
+  it.
+- GC: the argument words sit in the entry's C frame and the CFUNC
+  frame, both conservatively scanned. The lent Proc and its owner sit
+  in the shim's frame until the settle. =GC.compact= pins what is
+  scanned conservatively.
+- Ractors: the tag and the cause cell are per thread. A crossing never
+  touches another Ractor's state. =Ractor.new= with a block keeps the
+  old path (=mid != NEW=).
+
+* Conditions for reuse
+
+A second guest or host has to supply:
+
+- an entry that catches every non-local exit of the host before it
+  returns, and a word no completed call can return;
+- a per-thread cell for the cause, written only on that word;
+- a depth or similar frame identity, if callbacks need to know which
+  host frame they run under.
+
+Ruby- and CRuby-specific, not portable: =Qundef= as the sentinel, the
+CFUNC frame push, =absorb_unwind='s translation of RPyYARV's own
+unwind exception, the lent handle Proc, and which sends qualify.
+
+* Host surface
+
+| Symbol | Where | Role |
+|--------+-------+------|
+| =rb_rpyyarv_cross_entry(recv, klass, cme, mode, a0, a1, a2)= | =vm_eval.c=, =rpyyarv.h= | tag, checks, inline CFUNC frame; =Qundef= on a caught exit |
+| =rb_rpyyarv_cross_block(recv, klass, cme, mode, argv, lend, data)= | same | the same with a block from =lend()=, run inside the tag |
+| =rb_rpyyarv_cross_take_state()= | same | read and clear the cause |
+| =rpyyarv_cross_entry3=, =rpyyarv_cross_block3=, =rpyyarv_cross_fault= | =boot_shim.c=, =boot_shim.h= | scalar ABI, lend and settle, =absorb_unwind= |
+
+=mode= is =RPYYARV_CALL_PUBLIC= (explicit receiver) and =RPYYARV_CALL_KW=
+in the low byte and =argc= above it. The name's host ID is
+=cme->called_id= (=rb_rpyyarv_send_entry= hands out only entries whose
+called id is the name), so it is no longer passed.
+
+* Measured
+
+Per call, three-element Array, CPU 44 (=probes/cc.rb=), ns: =a.max=
+38.1 -> 27.0 (YJIT 11.8), =s.byteindex(c, 1)= 65.3 -> 56.2 (42.0),
+=a.values_at(0, 1, 2)= 93.5 -> 78.4 (66.9). The optimized loop of
+=a.max=: 34 -> 39 operations. The helper call is gone; two stores of
+=nesting.status= and one guard on the sentinel come in.
+=test/target_host_crossing.py --jit=: the factored crossing and a
+hand-written one compile to the same 27 operations.
+
+Block sends (=h.each_value { |v| v }=, =probes/yv.rb=, ns per call by
+number of elements; this binary also has the =block_yielder= copy fix,
+which accounts for part of the per-yield drop):
+
+| elements | 0 | 1 | 2 | 4 | 8 | 16 |
+|----------+---+---+---+---+---+----|
+| before | 84.4 | 342.6 | 501.7 | 714.0 | 1158.3 | 1945.5 |
+| after | 67.2 | 269.4 | 407.8 | 595.9 | 1017.9 | 1722.3 |
+| YJIT | 9.0 | 51.6 | 78.5 | 138.7 | 269.3 | 488.7 |
+
+Mispredicted returns per call with one element: 11.1 -> 7.5.
+
+ab4, eb0564ddc0 against the send crossing alone (no block crossing),
+3 rounds, ms medians:
+
+#+begin_example
+railsbench {'base': [2045, 2045, 2058], 'new': [2027, 2032, 2016]} ratio 0.991
+lobsters {'base': [1135, 1251, 1077], 'new': [1108, 1183, 1100]} ratio 0.976
+rubocop {'base': [153, 157, 137], 'new': [148, 144, 139]} ratio 0.941
+hexapdf {'base': [1674, 1662, 1632], 'new': [1630, 1663, 1623]} ratio 0.981
+#+end_example
+
+Every ratio is inside the run-to-run noise of its benchmark (railsbench
+about 2 %, the others 4 to 8 %). All three railsbench rounds of the new
+binary are faster than all three base rounds.
+
+* Reproduce
+
+#+begin_src sh
+make test-host-crossing                    # libruby-free; --jit compares op lists
+./rpyyarv-jit test/host_crossing.rb        # must match ../build/ruby --disable-gems
+./rpyyarv-jit test/host_crossing_refine.rb
+#+end_src

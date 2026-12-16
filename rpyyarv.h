@@ -45,6 +45,12 @@ VALUE rb_rpyyarv_cvar_holder(VALUE klass, ID id);
 void rb_rpyyarv_set_cvar_hook(void (*fn)(void));
 void rb_rpyyarv_cvar_state_changed(void);
 long rb_rpyyarv_call_entry_declines(int which);
+VALUE rb_rpyyarv_cross_entry(VALUE recv, VALUE klass, const void *cme, int mode,
+                             VALUE a0, VALUE a1, VALUE a2);
+VALUE rb_rpyyarv_cross_block(VALUE recv, VALUE klass, const void *cme,
+                             int mode, const VALUE *argv,
+                             VALUE (*lend)(void *), void *data);
+int rb_rpyyarv_cross_take_state(void);
 VALUE rb_rpyyarv_call_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
                             int argc, const VALUE *argv, int with_recv,
                             int kw_splat, int *pstate);

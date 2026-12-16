@@ -428,3 +428,11 @@ test-operators:
 	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_operators.py --jit
 
 test: test-operators
+
+test-host-crossing:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_host_crossing.py
+	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_host_crossing.py --jit
+
+test: test-host-crossing
+
+GCSCRIPTS += test/host_crossing.rb test/host_crossing_refine.rb test/host_crossing_block.rb

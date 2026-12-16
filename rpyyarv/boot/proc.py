@@ -5,6 +5,7 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 
 from rpyyarv import symbols
 from rpyyarv.rlib import always_inline
+from rpyyarv.value import Q_NIL
 from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
                                 BLOCK_HOOK, TRAMP_HOOK, _enter_status,
                                 _leave_status,
@@ -46,13 +47,20 @@ rb_funcall3_id = _ext('rpyyarv_funcall3_id',
                       [VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE, rffi.INT,
                        INTP], VALUE, reenters=True)
 
-rb_call_entry3 = _ext('rpyyarv_call_entry3',
-                      [VALUE, VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE,
-                       VALUE, rffi.INT, INTP], VALUE, reenters=True)
-
 rb_call_entryv = _ext('rpyyarv_call_entryv',
                       [VALUE, VALUE, VALUE, VALUE, rffi.INT, VALUEP, rffi.INT,
                        INTP], VALUE, reenters=True)
+
+rb_cross_entry3 = _ext('rpyyarv_cross_entry3',
+                       [VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE],
+                       VALUE, reenters=True)
+
+rb_cross_block3 = _ext('rpyyarv_cross_block3',
+                       [VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE,
+                        rffi.LONG], VALUE, reenters=True)
+
+rb_cross_fault = _ext('rpyyarv_cross_fault', [], rffi.INT, reenters=False,
+                      gc=False)
 
 rb_set_block_callback = _ext('rpyyarv_set_block_callback', [BLOCK_HOOK],
                              lltype.Void, reenters=False)
@@ -225,14 +233,26 @@ def callee_flags(explicit, kw):
 
 
 @always_inline
-def call_entryn(recv, rid, klass, cme, a0, a1, a2, argc, mid, flags):
-    assert 0 <= argc <= 3
-    nesting = _current_nesting()
-    state = _enter_status_at(nesting)
-    v = rb_call_entry3(_v(recv), _v(rid), _v(klass), _v(cme),
-                       rffi.cast(rffi.INT, argc), _v(a0), _v(a1), _v(a2),
-                       rffi.cast(rffi.INT, flags), state)
-    return _finish_call(nesting, lltype.nullptr(VALUEP.TO), state, v, mid)
+def cross_entry3(recv, klass, cme, mode, a0, a1, a2):
+    return rffi.cast(lltype.Signed, rb_cross_entry3(
+        _v(recv), _v(klass), _v(cme), rffi.cast(rffi.INT, mode), _v(a0),
+        _v(a1), _v(a2)))
+
+
+@always_inline
+def cross_block3(recv, klass, cme, mode, a0, a1, a2, handle):
+    return rffi.cast(lltype.Signed, rb_cross_block3(
+        _v(recv), _v(klass), _v(cme), rffi.cast(rffi.INT, mode), _v(a0),
+        _v(a1), _v(a2), rffi.cast(rffi.LONG, handle)))
+
+
+def cross_fault(mid):
+    code = rffi.cast(lltype.Signed, rb_cross_fault())
+    if code == FOREIGN_TAG:
+        raise ForeignJump()
+    if code != 0:
+        _failed_mid(mid)
+    return Q_NIL
 
 
 def call_entryv(recv, rid, klass, cme, args, mid, flags):

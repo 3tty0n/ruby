@@ -2,6 +2,7 @@
 
 from rpyyarv import boot
 from rpyyarv import debug
+from rpyyarv import host_crossing
 from rpyyarv.error import errinfos
 from rpyyarv import symbols
 from rpyyarv import threading
@@ -250,18 +251,37 @@ def callee_mode(explicit, kw):
     return boot.callee_flags(explicit, kw)
 
 
+_cross_entry = host_crossing.make_crossing(
+    boot.cross_entry3, boot.cross_fault, value.Q_UNDEF, boot.open_crossing,
+    boot.close_crossing)
+
+
+_cross_block = host_crossing.make_crossing(
+    boot.cross_block3, boot.cross_fault, value.Q_UNDEF, boot.open_crossing,
+    boot.close_crossing)
+
+
+def call_block_entry(recv, mid, klass, cme, args, kw, handle):
+    debug.count_foreign_site(mid, recv, value.Q_UNDEF, 'blk direct ')
+    argc = len(args)
+    a0 = args[0] if argc > 0 else 0
+    a1 = args[1] if argc > 1 else 0
+    a2 = args[2] if argc > 2 else 0
+    mode = callee_mode(False, kw) | (argc << 8)
+    return _cross_block(mid, recv, klass, cme, mode, a0, a1, a2, handle)
+
+
 @always_inline
 def call_entry_words(recv, klass, mid, cme, a0, a1, a2, argc, mode):
-    return _call_entry_words(recv, const_rid(mid), klass, cme, a0, a1, a2,
-                             argc, mid, mode)
+    if debug.coverage.enabled:
+        _count_entry_words(recv, mid, a0, argc)
+    return _cross_entry(mid, recv, klass, cme, mode | (argc << 8), a0, a1, a2)
 
 
 @dont_look_inside
-def _call_entry_words(recv, r, klass, cme, a0, a1, a2, argc, mid, mode):
-    if debug.coverage.enabled:
-        debug.count_foreign_site(mid, recv, a0 if argc == 1 else value.Q_UNDEF,
-                                 'direct ')
-    return boot.call_entryn(recv, r, klass, cme, a0, a1, a2, argc, mid, mode)
+def _count_entry_words(recv, mid, a0, argc):
+    debug.count_foreign_site(mid, recv, a0 if argc == 1 else value.Q_UNDEF,
+                             'direct ')
 
 
 @dont_look_inside
