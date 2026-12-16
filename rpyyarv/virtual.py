@@ -97,6 +97,25 @@ def make_virtual_sequence(storage, new_short=None):
                 return storage.resurrect(self.template)
             return VirtualSequence.allocate(frame, self.start, self.count)
 
+        @unroll_safe
+        def fold(self, frame, step, op, miss):
+            """step(acc, item, op) over the items, left to right.
+
+            step does no guest-visible work. A miss at any item returns
+            miss with the source untouched; the caller then materializes
+            once. An empty sequence answers miss as well.
+            """
+            if self.count == 0:
+                return miss
+            acc = self.at(frame, 0)
+            i = 1
+            while i < self.count:
+                acc = step(acc, self.at(frame, i), op)
+                if acc == miss:
+                    return miss
+                i += 1
+            return acc
+
     return VirtualSequence
 
 

@@ -264,6 +264,21 @@ def new_array_send(frame, n, meth):
             _drop(frame, at)
             debug.count_native()
             return result
+    if (mid == helpers.MAX or mid == helpers.MIN) and count != 2 \
+            and count <= MAX_VIRTUAL_ITEMS:
+        # vm_opt_newarray_max/min: no Array while the method is the core
+        # one. The fold is pure; a miss (an operand pair_minmax cannot
+        # order without a send) leaves the stack for the Array path below.
+        bit = helpers.B_ARY_MAX if mid == helpers.MAX else helpers.B_ARY_MIN
+        if helpers._core_op(value.C_ARRAY, bit, mid):
+            if count == 0:
+                return value.Q_NIL
+            result = ArrayProxy.from_stack(at, count).fold(
+                frame, helpers.pair_minmax, mid, value.Q_UNDEF)
+            if result != value.Q_UNDEF:
+                _drop(frame, at)
+                debug.count_native()
+                return result
 
     recv = ArrayProxy.allocate(frame, at, count)
     if argc == 2:

@@ -198,6 +198,24 @@ The vector VM in [[file:test/target_virtual.py]] exercises both host
 signatures without Ruby. [[file:test/host_calls.rb]] covers Ruby argument
 packing, exceptions, nested re-entry past the pool depth and break.
 
+** Reducing a borrowed range
+
+=fold(frame, step, op, miss)= reduces a borrowed range left to right.
+=step(acc, item, op)= must do no guest-visible work: it orders words it
+can order and answers =miss= for anything else. On a miss the slots are
+untouched, so the consumer materializes once and runs the general path.
+The result is a word already in the range, and no host object is made.
+
+=[a, b, c].max= (=opt_newarray_send= with =max= or =min=) folds with
+=helpers.pair_minmax= while =Array#max= and =#min= are the core ones,
+for up to eight operands. That is what =vm_opt_newarray_max= does in
+CRuby, which allocates nothing either. A tie keeps the accumulator,
+as =optimized_unblock_max= does. An operand that would need =<=> is a
+miss. The fallback then calls the real method on a fresh array.
+[[file:test/target_fold.py]] tests the contract without libruby;
+[[file:test/newarray_minmax.rb]] covers ties, identity, redefinition and a
+=<=>= that collects.
+
 ** Reusing a result from a materialized receiver
 
 A host-owned method may return a value without observing anything
@@ -284,6 +302,9 @@ they cost under 1 ms per iteration, so they were left.
   uses. Constructors with user code, allocation hooks, weak references and
   mandatory allocation accounting need additional checks or eager allocation.
   GC allocation counts and collection timing can change.
+- A reduction over a range (=fold=) needs a step without effects, which
+  answers a miss rather than call back into the guest. The answer must be
+  one of the items or a word the step builds without allocating.
 - A frame that outlives its call and must be settled after it: write
   it back in the trace as its last access (=settle_returning=), not
   from the caller. That needs a frame that knows it is captured, and no
