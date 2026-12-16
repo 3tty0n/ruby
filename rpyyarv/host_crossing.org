@@ -173,6 +173,47 @@ Every ratio is inside the run-to-run noise of its benchmark (railsbench
 about 2 %, the others 4 to 8 %). All three railsbench rounds of the new
 binary are faster than all three base rounds.
 
+* The callback direction: what a yield pays
+
+=h.each_value { |v| v }= over ten elements, eb0564ddc0, CPU 44: about 129
+ns per yield (YJIT about 31).
+
+| Component | ns per yield | Per block handle? |
+|-----------+--------------+-------------------|
+| =block_yielder= copying the yielded words (=rep movsq= for one word) | 23.5 | removed (=58c37aeaff=) |
+| CRuby's yield path: =rb_yield=, =vm_yield_with_cfunc=, =invoke_block_from_c_bh=, =rb_current_receiver=, TLS | 24 | no: CRuby's own work for an ifunc block |
+| portal entry: =ll_portal_runner=, the jitcell lookup in =maybe_compile_and_run=, =EnterJitAssembler= raised and caught, =execute_token=, =execute_assembler= | 40 | the cell could be; see below |
+| the block's =Frame= and its slot array | 10 | no: the frame is the block's activation |
+| callback glue (=block_callback=, =enter_callback=, the wrapper) | 5 | no |
+| the compiled block | 11 | - |
+
+- GIL and thread state: =enter_callback= is one load of a
+  quasi-immutable flag until a Ractor exists. The GVL already
+  serializes RPyYARV.
+- Argument binding is inside the compiled block. It is a few
+  instructions once the frame is built.
+- The jitcell lookup hashes the green key (the block's iseq) and walks
+  one chain. It could be resolved once per block handle and kept while
+  the cell's procedure token is unchanged. The lookup is about 9 ns of
+  the 40. Holding the cell in the handle would also have to follow
+  invalidation and the counter decay of =0008=. Not done.
+- The return is the deadframe read in =execute_assembler= plus, before
+  =0016=, an =EnterJitAssembler= raised by =maybe_compile_and_run= and
+  dispatched in =handle_jitexception=.
+
+=pypy-patches/0016= lets =ll_portal_runner= call the assembler itself:
+=find_entry= is =maybe_compile_and_run='s lookup returning the token,
+and =execute_entry= unspecializes the red arguments and runs it. That
+removes the exception object, the raise, the dispatch loop and two
+frames. The jit-driver's =can_enter_jit= path still raises
+=EnterJitAssembler=, because it must unwind the interpreter loop.
+=each_value= over 16 elements: 1740 -> 1570 ns per call, 10.6 ns per
+yield.
+
+Fewer frames also count for the return stack buffer. With one element,
+mispredicted returns per call: 11.1 at =eb0564ddc0=, 7.5 with the
+crossing.
+
 * Reproduce
 
 #+begin_src sh
