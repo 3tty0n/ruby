@@ -222,6 +222,13 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
     return ret
 
 
+@always_inline
+def _answered(frame, recv_at, v):
+    _drop(frame, recv_at)
+    debug.count_native()
+    return v
+
+
 @unroll_safe
 def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
                  entry):
@@ -240,15 +247,11 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         return _refine(frame, recv, recv_at, w_block)
     if mid == ITSELF and argc == 0 and dispatch.owner_of(klass, ITSELF) == \
             send_owners.kernel:
-        _drop(frame, recv_at)
-        debug.count_native()
-        return recv
+        return _answered(frame, recv_at, recv)
     if argc == 0 and entry is None and w_block is None:
         v = zero_arg_native(recv, klass, mid)
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     if not helpers.bops.disabled and mid == SLICE and argc == 2 and \
             entry is None and value.is_plain_array(recv) and \
             dispatch.owner_of(klass, SLICE) == value.core_class(value.C_ARRAY):
@@ -260,9 +263,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
                 ibeg += value.ary_len(recv)
             v = value.Q_NIL if ibeg < 0 else \
                 boot.ary_subseq(recv, ibeg, value.fix2int(length))
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     if not helpers.bops.disabled and entry is None and argc == 1 \
             and w_block is None and mid == UNPACK1 \
             and send_owners.string_unpack1 != 0 \
@@ -271,9 +272,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         v = boot.unpack1_double(recv, frame.slots[recv_at + 1],
                                 value.int2fix(0))
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     if entry is None and argc <= 1 and not dispatch.site_declines_class(w_ci):
         # A send an opt_* instruction would have caught if YARV had one for it.
         if argc == 1:
@@ -281,9 +280,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         else:
             v = helpers.zero_arg(recv, mid)
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     if not helpers.bops.disabled and entry is None and argc == 1 \
             and (mid == helpers.LT or mid == helpers.GT
                  or mid == helpers.LE or mid == helpers.GE) \
@@ -298,48 +295,36 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
     if entry is None and argc == 0 and mid == helpers.LAST_MATCH \
             and regexp_class.value != 0 and recv == regexp_class.value:
         v = helpers.last_match0()
-        _drop(frame, recv_at)
-        debug.count_native()
-        return v
+        return _answered(frame, recv_at, v)
     if entry is None and argc == 1 and mid == helpers.LAST_MATCH \
             and regexp_class.value != 0 and recv == regexp_class.value:
         v = helpers.last_match1(frame.slots[recv_at + 1])
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     if entry is None and argc == 1 and mid == helpers.ESCAPE_HTML_MID \
             and recv == dispatch.const_at(value.core_class(value.C_OBJECT),
                                           CGI_CONST):
         # const_at is Qundef until cgi/escape defines CGI: an elidable miss.
         v = helpers.cgi_escape_html(frame.slots[recv_at + 1])
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     if entry is None and argc == 2 and mid == helpers.BYTESLICE:
         v = helpers.str_byteslice(recv, frame.slots[recv_at + 1],
                                   frame.slots[recv_at + 2])
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     if entry is None and argc == 2 and mid == helpers.TR:
         v = helpers.str_tr(recv, frame.slots[recv_at + 1],
                            frame.slots[recv_at + 2])
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     if entry is None and argc == 2 and w_block is None \
             and (mid == helpers.GSUB or mid == helpers.GSUB_BANG
                  or mid == helpers.SUB or mid == helpers.SUB_BANG):
         v = helpers.str_gsub2(recv, frame.slots[recv_at + 1],
                               frame.slots[recv_at + 2], mid)
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     if entry is None and fcall and w_block is None and argc >= 2 \
             and argc - 1 <= boot.MAX_ARGC \
             and (mid == helpers.FORMAT_MID or mid == helpers.SPRINTF_MID):
@@ -351,47 +336,35 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             i += 1
         v = helpers.kernel_format(recv, fmt, args, mid)
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     if entry is None and argc == 1 and w_block is None \
             and mid == helpers.MATCH_MID:
         v = helpers.str_match(recv, frame.slots[recv_at + 1])
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     if entry is None and argc == 2 and mid == helpers.ASET:
         v = helpers.hash_aset(recv, frame.slots[recv_at + 1],
                               frame.slots[recv_at + 2])
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     if entry is None and argc == 3 and mid == helpers.ASET:
         v = helpers.ary_splice_set(recv, frame.slots[recv_at + 1],
                                    frame.slots[recv_at + 2],
                                    frame.slots[recv_at + 3])
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     if entry is None and mid == BINDING and fcall and argc == 0 \
             and w_block is None \
             and dispatch.owner_of(klass, BINDING) == send_owners.binding:
         v = _binding_rpy(frame)
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     if entry is None and mid == EVAL and fcall \
             and (argc == 1 or (argc == 3 \
                               and frame.slots[recv_at + 2] == value.Q_NIL)):
         v = _eval_rpy(frame, klass, recv, frame.slots[recv_at + 1])
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     if entry is None and (mid == CLASS_EVAL or mid == MODULE_EVAL) and \
             w_block is None and argc >= 1 and argc <= 3 and \
             _eval_receiver(recv):
@@ -400,9 +373,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
                              else value.Q_NIL,
                              frame.slots[recv_at + 3] if argc >= 3 else 0)
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     # rb_mod_initialize module_execs the block, so a def lands on the class.
     if mid == NEW and w_block is not None and entry is None and argc <= 1 \
             and w_block.kind == block_mod.KIND_ISEQ \
@@ -492,9 +463,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
     if mid == HASH_PAIRS_PRIM and fcall and argc == 1 \
             and boot.is_hash(frame.slots[recv_at + 1]):
         v = boot.hash_pairs(frame.slots[recv_at + 1])
-        _drop(frame, recv_at)
-        debug.count_native()
-        return v
+        return _answered(frame, recv_at, v)
     if (mid == BLOCK_ONLY_PRIM or mid == BLOCK_EACH_ONLY_PRIM) \
             and fcall and argc == 0:
         frame.block_only_pragma = dispatch.BLOCK_ONLY \
@@ -562,9 +531,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
     if mid == PARAMETERS and argc == 0 and entry is None and w_block is None:
         v = _parameters_of(recv)
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     # Struct#initialize is a C method, so a send would leave for CRuby.
     # Only reached for a simple call: keywords route through _kw_fallback, and
     # a positional Struct takes those as members (struct.c:315).
@@ -700,9 +667,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             rubycall.hash_aset(h, frame.slots[recv_at + 2 + i],
                                frame.slots[recv_at + 3 + i])
             i += 2
-        _drop(frame, recv_at)
-        debug.count_native()
-        return h
+        return _answered(frame, recv_at, h)
     if vm_core.value != 0 and recv == vm_core.value \
             and mid != HASH_MERGE_PTR and mid != HASH_MERGE_KWD \
             and mid != HASH_MERGE_BANG_PTR and mid != HASH_MERGE_BANG_KWD \
@@ -1050,9 +1015,7 @@ def _attr_send(frame, entry, recv, recv_at, args, w_block=None,
     # Stored before the drop: ivar_set may allocate, and the frame marks it.
     v = _arg(frame, args, recv_at, 0)
     objects.ivar_set(recv, entry.ivar, v)
-    _drop(frame, recv_at)
-    debug.count_native()
-    return v
+    return _answered(frame, recv_at, v)
 
 
 @dont_look_inside
@@ -1162,9 +1125,7 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
         v = boot.unpack1_double(recv, frame.slots[recv_at + 1],
                                 frame.slots[recv_at + 2])
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     # protoboeuf's encoder packs with this shape; no Hash built.
     if entry is None and w_block is None and argc == 2 \
             and mid == helpers.PACK \
@@ -1175,9 +1136,7 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
         v = boot.pack_double_into(recv, frame.slots[recv_at + 1],
                                   frame.slots[recv_at + 2])
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     # A block RPyYARV holds runs here, keywords never crossing libruby.
     if proxy.value != 0 and recv == proxy.value:
         return _block_send(frame, mid, recv_at, argc, frame.block,
@@ -1658,9 +1617,7 @@ def _opt_send(frame, mid, argc):
         else:
             v = helpers.zero_arg(recv, mid)
         if v != value.Q_UNDEF:
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
+            return _answered(frame, recv_at, v)
     if not helpers.bops.disabled and entry is None and argc == 1 \
             and (mid == helpers.LT or mid == helpers.GT
                  or mid == helpers.LE or mid == helpers.GE) \
