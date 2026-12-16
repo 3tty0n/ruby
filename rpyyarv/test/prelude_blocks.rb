@@ -498,6 +498,28 @@ def each_conses
   out = []
   a.each_cons(3) { |x, y, z| out << x + y + z }
   r << out
+  out = []
+  a.each_cons(2) { |x, y, z| out << [x, y, z] }
+  r << out
+  out = []
+  a.each_cons(2) { out << _1 * 10 + _2 }
+  r << out
+  out = []
+  a.each_cons(2) { |(x, y), z| out << [x, y, z] }
+  r << out
+  out = []
+  [[1, 2], [3, 4], [5, 6]].each_cons(2) { |x, y| out << [x, y] }
+  r << out
+  out = []
+  a.each_cons(2, &->(x, y) { out << x + y }) rescue out << :lambda_error
+  r << out
+  t = 0
+  u = 0
+  300.times do |m|
+    a.each_cons(2) { |x, y| t += x * y + m }
+    a.each_cons(2) { |x| u += x.length } if m % 3 == 0
+  end
+  r << [t, u]
   r << try { a.each_cons(0) { } }
   r << try { a.each_cons(-1) { } }
   r << try { a.each_cons(0) }

@@ -1,0 +1,182 @@
+#+TITLE: Hints and backend facts for the large apps
+
+Each entry states the invariant that makes it sound, where that
+invariant is invalidated, the test that breaks it on purpose, and the
+measured effect. Measurements are ms per iteration against the base
+7100f9d0f5 (prof/bin/rpyyarv-jit.integ3c), CPU-pinned, ruby-bench
+harness, unless a line says otherwise.
+
+* Force index by gc-table slot address (measured, not adopted)
+
+Status: this patch is not in the tree. It removed the cache misses it
+targeted and moved no app, so the backend change was left out. It is
+kept as commit bf344cd1af for reference; the sections below describe
+that commit.
+
+** What it removes
+
+Before every =call_may_force=, =call_assembler= and =call_release_gil=
+the x86 backend stored the guard descr into =jf_force_descr= so that
+=force()= can find the resume data. It loaded that descr from the
+trace's gc table with =mov -N(%rip),%r11=. The gc table sits at the
+start of the loop or bridge, away from the code that runs, so the load
+missed L2 often. Precise =mem_load_retired.l2_miss= samples put that one
+instruction at 34% (railsbench), 26% (hexapdf) and 24% (rubocop) of
+the L2 data misses in JIT code.
+
+The patch stores the slot's address instead: =lea r11,[rip+slot]= and
+a store to a new raw word =jf_force_slot=. Computing an address touches
+no data. Readers of the force descr go through =frame.force_descr()=,
+which loads the slot when =jf_force_slot= is set and otherwise falls
+back to =jf_force_descr=. There are two readers: =llmodel.force()=
+and =virtualref._peek_referent= (patch 0005).
+
+** Invariant
+
+=jf_force_slot= is either 0 or the address of a gc-table entry of the
+loop or bridge that last called out from this jitframe. That entry holds
+the guard descr of the call.
+
+- Every allocation zeroes it:
+  - =jitframe_allocate=, which =realloc_frame= also uses;
+  - the call_assembler frame built in =rewrite.gen_malloc_frame=, next to
+    the GC fields that are already zeroed there because nursery frames are
+    not zero-filled.
+- =jitframe_trace= traces the entry the slot points to. A reachable
+  jitframe therefore keeps the descr alive, the descr keeps
+  =rd_loop_token= alive, and so the CompiledLoopToken lives. Its machine
+  code and gc table are freed only from that token's =__del__=
+  (=free_loop_and_bridges=). The slot cannot dangle while the frame can
+  be forced. This holds by construction, not by testing.
+- The store before the call is not write-barriered. This is the same as
+  the stock =jf_force_descr= store. =_reload_frame_if_necessary=
+  re-barriers the frame after each collecting call, and the gc-table
+  entry is itself a root through the loop's gcreftracer.
+
+Where it is invalidated: =free_loop_and_bridges= releases the gc table.
+That can only follow the death of every jitframe that points into it.
+=realloc_frame= starts the new frame at 0, which is safe because it
+runs at loop or bridge entry with no call outstanding.
+
+** Test
+
+=test/forceslot.rb= under =make forceslotcheck= is a regression guard,
+not a proof. It sets =PYPY_GC_NURSERY=64k=, =PYPY_GC_MAJOR_COLLECT=1.05=
+and =loop_longevity=1=. Under those settings the script:
+
+- compiles 635 loops, of which 410 loops and 1105 bridges are freed on
+  the committed binary;
+- keeps JIT frames suspended inside a Hash default proc and under a
+  recursive =Array#sum= block;
+- forces those frames with =binding.local_variable_get=.
+
+Its output matches =build/ruby --disable-gems= under both binaries.
+Without the special settings it frees nothing. It is also in GCSCRIPTS.
+
+** Build
+
+Patch 0017 rewrites a line that 0005 added in =virtualref.py=, so 0005
+no longer reverse-checks once 0017 is applied. The =pypy-patch= rule
+now finds the newest patch that reverse-checks and applies only the
+patches after it. A patch inserted between two applied ones is
+therefore not applied to an existing tree; re-clone in that case.
+
+** Effect
+
+These numbers were measured on a build of 0017 made before the
+=jitframe_trace= hook was added. The hook runs only inside the GC and
+changes no emitted code.
+
+Precise events (perf, =:upp=), per iteration, JIT code only:
+
+| app        | L2 data misses base | L2 data misses 0017 | cycles base | cycles 0017 |
+|------------+---------------------+---------------------+-------------+-------------|
+| railsbench | 1081k               | 790k                | 547M        | 502M        |
+| hexapdf    | 310k                | 260k                | 584M        | 559M        |
+
+- railsbench:
+  - The =call: may_force= category fell from 91.6M to 39.9M cycles.
+  - LBR attribution puts JIT code at 400.5 ms, then 385.9 ms.
+- hexapdf: =call: may_force= left the top four miss categories.
+- App time did not move. 5-round ab4 against base, as =new/base= ratios:
+  - railsbench 1.002
+  - lobsters 0.994
+  - rubocop 1.008
+  - hexapdf 1.007
+
+  The removed misses are about 15 ms on railsbench and 8 ms on hexapdf.
+  Both are inside the run-to-run spread of those apps.
+- The committed tree, with the trace hook, against base gave:
+  - railsbench 0.996
+  - lobsters 1.037
+  - rubocop 1.023
+  - hexapdf 1.007
+- An A/B of the build without the hook against the build with it gave:
+  - railsbench 1.002
+  - lobsters 0.992
+  - rubocop 1.015
+  - hexapdf 1.003
+
+  So the hook costs nothing measurable. Lobsters' base medians alone
+  range from 966 to 1253 ms across runs. A lobsters cost of about 2% from
+  the patch itself is neither shown nor excluded.
+
+* each_cons(2) with a pair-taking block
+
+** What it removes
+
+=Enumerable#each_cons= in prelude.rb yielded =buf[k, n]=, which is a
+fresh Array per window. CRuby (=enum.c= =each_cons_i=) recycles one
+array when the block's arity is neither 1 nor negative
+(=dont_recycle_block_arg=). rubocop runs =each_cons(2) { |a, b| … }=
+over its token stream, which cost 22.3k two-element arrays per
+iteration.
+
+For =n == 2= the method now asks =__rpyyarv_pair_yield__= once, in its
+own frame, and when the answer is true it yields =buf[k], buf[k + 1]=.
+
+** Invariant
+
+=__rpyyarv_pair_yield__= is true exactly when the method's block is an
+ISEQ block, not a lambda, with =nparams + post_num > 1=
+(=rb_block_pair_yield_optimizable=). For such a block, yielding two
+values binds the parameters as auto-splatting the two-element array
+would. That covers trailing optional parameters, =|(a, b), c|=
+destructuring and numbered parameters. A frame's block does not change
+during the frame, so asking once before =each= is sound.
+
+Lambdas, method objects, symbol procs and blocks with one lead
+parameter still get the array.
+
+** Test
+
+=test/prelude_blocks.rb= =each_conses= covers:
+
+- the destructuring forms (=|x, y, z|=, =_1=/=_2=, =|(x, y), z|=);
+- array elements, and a lambda passed with =&=, which must raise as in
+  CRuby;
+- a 300-round hot loop, so that both arms run in compiled code.
+
+Output matches CRuby under both binaries.
+
+** Effect
+
+Allocation census, rubocop, one iteration with GC disabled:
+
+- =T_ARRAY= 137448, then 114578. YJIT allocates 82251.
+- =[Token, Token]= arrays: 22294, then 0.
+- The =[Token]= rest arrays of =each do |*e|= remain, at 22284.
+
+The time saved predicted from the profile is about 3 ms, which is under
+rubocop's 125-135 ms spread.
+
+Two 5-round ab4 runs compared both commits against base. Ratios
+(=new/base=):
+
+| run | railsbench | lobsters | rubocop | hexapdf |
+|-----+------------+----------+---------+---------|
+| 1   | 0.998      | 1.023    | 0.963   | 0.999   |
+| 2   | 0.998      | 1.020    | 0.984   | 0.996   |
+
+With 0017 alone, rubocop was 1.023, so the rubocop gain belongs to this
+change. It is near the noise floor.

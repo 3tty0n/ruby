@@ -621,13 +621,18 @@ module Enumerable
     return self if s.is_a?(Integer) && n > s
     buf = []
     k = 0
+    pair = n == 2 && __rpyyarv_pair_yield__
     each do |*e|
       buf << (e.length == 1 ? e[0] : (e.length == 0 ? nil : e))
       if buf.length - k > n
         k = k + 1
       end
       if buf.length - k == n
-        yield buf[k, n]
+        if pair
+          yield buf[k], buf[k + 1]
+        else
+          yield buf[k, n]
+        end
         if k >= 64
           buf = buf[k, n]
           k = 0
