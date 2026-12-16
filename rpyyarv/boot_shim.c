@@ -1251,6 +1251,12 @@ rpyyarv_set_cvar_hook(void (*fn)(void))
 }
 
 void
+rpyyarv_set_alloc_hook(void (*fn)(void))
+{
+    rb_rpyyarv_set_alloc_hook(fn);
+}
+
+void
 rpyyarv_gc_start(void)
 {
     rb_gc_start();

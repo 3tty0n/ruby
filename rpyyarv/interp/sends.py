@@ -1073,6 +1073,8 @@ def _struct_new(frame, recv, recv_at, argc):
 def _new_with_block(frame, entry, klass, recv_at, argc, w_block):
     """Klass.new { }: CRuby's Class#new gives initialize a dying handle."""
     obj = objects.alloc(klass)
+    if obj == 0:
+        return value.Q_UNDEF
     # Into the caller's marked slot; _enter drops it after placing args.
     frame.slots[recv_at] = obj
     _enter(frame, entry, obj, recv_at, argc, INITIALIZE, w_block)

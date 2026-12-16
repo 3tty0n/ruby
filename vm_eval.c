@@ -1908,6 +1908,55 @@ rb_rpyyarv_cross_take_state(void)
     return state;
 }
 
+static void (*rpyyarv_alloc_hook)(void);
+
+void
+rb_rpyyarv_set_alloc_hook(void (*fn)(void))
+{
+    rpyyarv_alloc_hook = fn;
+}
+
+void
+rb_rpyyarv_alloc_changed(void)
+{
+    if (rpyyarv_alloc_hook) rpyyarv_alloc_hook();
+}
+
+static inline int
+rpyyarv_allocatable_p(VALUE klass)
+{
+    return RB_TYPE_P(klass, T_CLASS) && RCLASS_INITIALIZED_P(klass) &&
+        !RCLASS_SINGLETON_P(klass) && rb_get_alloc_func(klass);
+}
+
+const void *
+rb_rpyyarv_alloc_entry(VALUE klass)
+{
+    if (rb_box_available() || !rpyyarv_allocatable_p(klass)) return NULL;
+    return (const void *)rb_get_alloc_func(klass);
+}
+
+VALUE
+rb_rpyyarv_obj_alloc(VALUE klass)
+{
+    if (!rpyyarv_allocatable_p(klass)) return Qundef;
+    return rb_obj_alloc(klass);
+}
+
+VALUE
+rb_rpyyarv_alloc_with(VALUE klass, const void *func)
+{
+    VALUE obj;
+
+    RUBY_DTRACE_CREATE_HOOK(OBJECT, rb_class2name(klass));
+    obj = ((rb_alloc_func_t)func)(klass);
+    if (UNLIKELY(RBASIC_CLASS(obj) != klass) &&
+        rb_obj_class(obj) != rb_class_real(klass)) {
+        rb_raise(rb_eTypeError, "wrong instance allocation");
+    }
+    return obj;
+}
+
 VALUE
 rb_block_call_kw(VALUE obj, ID mid, int argc, const VALUE * argv,
               rb_block_call_func_t bl_proc, VALUE data2, int kw_splat)

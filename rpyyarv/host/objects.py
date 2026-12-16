@@ -7,17 +7,71 @@ never object addresses. Method lookup and visibility belong to dispatch.
 from __future__ import absolute_import
 
 from rpyyarv import boot
+from rpyyarv import gcroots
+from rpyyarv import host_effects
 from rpyyarv import value
 from rpyyarv import rubycall
 from rpyyarv import threading
-from rpyyarv.rlib import (elidable, dont_look_inside, intmask, promote,
-                          r_uint, raw_word, set_raw_word)
+from rpyyarv.rlib import (elidable, dont_look_inside, intmask, isconstant,
+                          promote, r_uint, raw_word, set_raw_word,
+                          we_are_jitted)
+from rpyyarv.site_resolution import make_site_resolver
 
 
 @dont_look_inside
+def _alloc_checked(klass):
+    obj = boot.obj_alloc_checked(klass)
+    if obj == value.Q_UNDEF:
+        return 0
+    return obj
+
+
+@dont_look_inside
+def _alloc_with(klass, func):
+    return boot.alloc_with(klass, func)
+
+
+class _AllocVersion(object):
+    pass
+
+
+class _AllocState(object):
+    _immutable_fields_ = ['version?']
+
+    def __init__(self):
+        self.version = _AllocVersion()
+
+
+alloc_state = _AllocState()
+ALLOCATOR = 0
+
+
+@dont_look_inside
+def _resolve_allocator(kind, key, name, qual):
+    func = boot.alloc_entry(key)
+    if func != 0:
+        gcroots.register_class(key)
+    return func
+
+
+allocators = make_site_resolver(_resolve_allocator)
+
+
+def allocators_changed():
+    host_effects.witness.invalidated()
+    alloc_state.version = _AllocVersion()
+    allocators.clear()
+
+
 def alloc(klass):
-    """Unprotected. The caller must have validated the allocator."""
-    return boot.obj_alloc_fast(klass)
+    """A fresh instance, or 0 where Class#new would raise before
+    initialize; the caller then sends new. Unprotected otherwise."""
+    if not we_are_jitted() or isconstant(klass):
+        v = alloc_state.version
+        target = allocators.find(ALLOCATOR, klass, 0, 0, v, v, v)
+        if target is not None:
+            return _alloc_with(klass, target.handle)
+    return _alloc_checked(klass)
 
 
 def can_store_any():
@@ -293,6 +347,7 @@ def check_object_layout():
 def install():
     value.install_classes(boot.core_classes())
     barrier.direct = boot.wb_direct()
+    boot.set_alloc_hook(allocators_changed)
 
 
 def check_struct_layout():

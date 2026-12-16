@@ -435,4 +435,4 @@ test-host-crossing:
 
 test: test-host-crossing
 
-GCSCRIPTS += test/host_crossing.rb test/host_crossing_refine.rb test/host_crossing_block.rb
+GCSCRIPTS += test/host_crossing.rb test/host_crossing_refine.rb test/host_crossing_block.rb test/alloc_resolution.rb

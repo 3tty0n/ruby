@@ -1050,6 +1050,7 @@ rb_mod_init_copy(VALUE clone, VALUE orig)
     }
     if (BUILTIN_TYPE(clone) == T_CLASS) {
         RCLASS_SET_ALLOCATOR(clone, RCLASS_ALLOCATOR(orig));
+        rb_rpyyarv_alloc_changed();
     }
     copy_tables(clone, orig);
     if (RCLASS_M_TBL(orig)) {

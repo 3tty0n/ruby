@@ -119,6 +119,10 @@ rb_set_cvar_hook = _ext('rpyyarv_set_cvar_hook', [THREAD_HOOK],
                         lltype.Void, reenters=False)
 
 
+rb_set_alloc_hook = _ext('rpyyarv_set_alloc_hook', [THREAD_HOOK],
+                         lltype.Void, reenters=False)
+
+
 rb_set_block_unwind = _ext('rpyyarv_set_block_unwind', [], lltype.Void,
                            reenters=False)
 
@@ -250,6 +254,10 @@ def set_method_hook(fn):
 
 def set_cvar_hook(fn):
     rb_set_cvar_hook(fn)
+
+
+def set_alloc_hook(fn):
+    rb_set_alloc_hook(fn)
 
 
 class _Node(object):

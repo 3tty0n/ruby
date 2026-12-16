@@ -45,8 +45,17 @@ num2long = shim('num2long', 'VALUE v', 'long', '''
     return NUM2LONG(v);''')
 
 # Unprotected: only a class dispatch.py defined, with Object's allocator.
-obj_alloc_fast = shim('obj_alloc_fast', 'VALUE klass', 'VALUE',
-                      'rb_obj_alloc(klass)', marks=True, reenters=False)
+alloc_entry = shim('alloc_entry', 'VALUE klass', 'VALUE',
+                   '(VALUE)rb_rpyyarv_alloc_entry(klass)',
+                   reenters=False, gc=False)
+
+obj_alloc_checked = shim('obj_alloc_checked', 'VALUE klass', 'VALUE',
+                         'rb_rpyyarv_obj_alloc(klass)',
+                         marks=True, reenters=False)
+
+alloc_with = shim('alloc_with', 'VALUE klass, VALUE func', 'VALUE',
+                  'rb_rpyyarv_alloc_with(klass, (const void *)func)',
+                  marks=True, reenters=False)
 
 struct_get = shim('struct_get', 'VALUE obj, int index', 'VALUE', '''
     if (SPECIAL_CONST_P(obj) || !RB_TYPE_P(obj, T_STRUCT) ||

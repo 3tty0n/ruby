@@ -56,6 +56,7 @@ As in [[file:evaluation/shared_target.org]]:
 | =dispatch.sites= | =SEND_ENTRY= | receiver class / 0 | cme (=rb_rpyyarv_send_entry=) | global, name, class version | =invalidate_for= -> =forget=; =_purge_tables= -> =clear=; =classes_gone= -> =forget_keys= |
 | =dispatch.sites= | =SUPER_ENTRY= | receiver class / the running method's owner | cme (=rb_rpyyarv_super_entry=) | same as =super_owner= | same edges |
 | =dispatch.cvar_sites= | =CVAR_HOLDER= | lexical cvar base / 0 | class or module (=rb_rpyyarv_cvar_holder=) | =cvar_state.version= twice, class version of the base | =cvar_state_changed= -> =clear=; =classes_gone= -> =forget_keys= |
+| =objects.allocators= | =ALLOCATOR= | class to instantiate / 0 | allocation function (=rb_rpyyarv_alloc_entry=) | =alloc_state.version= three times | =allocators_changed= -> =clear= |
 
 The method-state family shares one table, because a def of =name=
 stales every answer naming it whatever the kind. The cvar family has its
@@ -166,6 +167,49 @@ fresh self cref per call.
 skips the Ractor-isolation check until the first Ractor (CRuby makes the
 same check only off the main Ractor).
 
+* Allocators
+
+=objects.alloc(klass)= is what =opt_new= and =Klass.new { }= call after
+they have decided that =Class#new= stands. Both pass only a class
+RPyYARV defined or =String=. The interpreter, and a trace with a constant
+class, ask =objects.allocators= for the class's allocation function and
+call =rb_rpyyarv_alloc_with(klass, func)=. That is =class_call_alloc_func=
+without the lookup: the dtrace hook, the call, and the "wrong instance
+allocation" check. The interpreter fills the table, so the trace finds
+the answer and folds it. A trace with a variable class calls
+=rb_rpyyarv_obj_alloc=.
+
+=objects.alloc= returns 0 where =Class#new= would raise before
+=initialize= (a singleton class, an uninitialized class, no allocator),
+and the caller then sends =new=. Before this change those classes reached
+an unprotected =rb_obj_alloc= and crashed the process
+(=Foo.singleton_class.new= after =class << Foo=).
+
+=rb_rpyyarv_alloc_entry= answers 0 wherever =rb_obj_alloc= would raise
+or the answer could differ by context: not a =T_CLASS=, uninitialized,
+a singleton, no allocator, or boxes enabled (=RCLASS_ALLOCATOR= is per
+box there). A 0 is cached as "take the ordinary path", which raises
+as before.
+
+The signal: CRuby writes an allocator in two places,
+=rb_define_alloc_func= (and so =rb_undef_alloc_func=) and the class copy
+in =rb_mod_init_copy=. Both call =rb_rpyyarv_alloc_changed=, which
+replaces =alloc_state.version= and clears the table. Allocators are
+defined while classes load, so the signal is quiet in steady state. A
+superclass's allocator change also reaches subclasses, because the
+whole table goes. A resolved class is registered with =gcroots= and so
+stays alive while the table or a trace names it. Allocators only answer
+for non-singleton classes, which gcroots holds strongly, so the family
+needs no =forget_keys= edge.
+
+=Pt.new(i)= with an iseq =initialize=, per call (=probes/al.rb=, CPU 44):
+35.2 -> 26.9 ns (YJIT 28.3); =E0.new= with no =initialize=: 37.7 -> 28.5 ns
+(YJIT 27.1).
+
+Not reached: =Class#new= as a cfunc (=rb_class_new_instance_pass_kw=,
+17 % of railsbench's =rb_get_alloc_func= samples), which RPyYARV does not
+see into.
+
 * Conditions for reuse
 
 A second guest or host has to supply:
@@ -186,9 +230,8 @@ cvar overtaking rule), all in =dispatch/caches.py=, =interp/*=,
 
 Not covered: a super whose target is reached through =method_missing=
 or =Module#dup= (=super_method_after='s fallback), refined supers,
-splat super (kept on =bind_call= only when it declines), allocator
-resolution (=rb_get_alloc_func=, about 9 ms on railsbench) for want of a
-host signal on =rb_define_alloc_func= / =rb_undef_alloc_func=.
+splat super (kept on =bind_call= only when it declines), and allocator
+resolution behind =Class#new= reached as a cfunc.
 
 * Reproduce
 

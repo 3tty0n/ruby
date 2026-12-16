@@ -51,6 +51,11 @@ VALUE rb_rpyyarv_cross_block(VALUE recv, VALUE klass, const void *cme,
                              int mode, const VALUE *argv,
                              VALUE (*lend)(void *), void *data);
 int rb_rpyyarv_cross_take_state(void);
+void rb_rpyyarv_set_alloc_hook(void (*fn)(void));
+void rb_rpyyarv_alloc_changed(void);
+const void *rb_rpyyarv_alloc_entry(VALUE klass);
+VALUE rb_rpyyarv_alloc_with(VALUE klass, const void *func);
+VALUE rb_rpyyarv_obj_alloc(VALUE klass);
 VALUE rb_rpyyarv_call_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
                             int argc, const VALUE *argv, int with_recv,
                             int kw_splat, int *pstate);
