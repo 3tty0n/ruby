@@ -11,7 +11,7 @@ from rpyyarv import rubycall, translation, value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.host import arrays
 from rpyyarv.virtual import make_virtual_sequence, make_template_consumer, make_read_executor
-from rpyyarv.rlib import ovfcheck, we_are_jitted
+from rpyyarv.rlib import ovfcheck, unroll_safe, we_are_jitted
 from rpyyarv.interp.consts_ids import BUFFER, FIRST, LAST
 from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp.sends import _opt_send, send_owners
@@ -237,6 +237,32 @@ def _compare_pair(frame, a, b, mid):
         gcroots.release(a)
 
 
+@unroll_safe
+def _minmax_sending(frame, at, count, mid):
+    """vm_opt_newarray_max/min where some pair needs <=>: item <=> best,
+    through rb_funcallv as OPTIMIZED_CMP calls it, and a tie keeps best.
+    Every operand stays in its slot, rooted, until the answer is known;
+    best is kept as a slot index so a moving collection cannot stale it."""
+    best = at
+    i = 1
+    while i < count:
+        j = at + i
+        assert j >= 0
+        r = helpers.pair_minmax(frame.slots[best], frame.slots[j], mid)
+        if r == value.Q_UNDEF:
+            cmp = rubycall.call1(frame.slots[j], helpers.SPACESHIP,
+                                 frame.slots[best])
+            if not value.is_fixnum(cmp):
+                cmp = boot.cmp_sign(cmp, frame.slots[j], frame.slots[best])
+            sign = value.fix2int(cmp)
+            if sign > 0 if mid == helpers.MAX else sign < 0:
+                best = j
+        elif r != frame.slots[best]:
+            best = j
+        i += 1
+    return frame.slots[best]
+
+
 def dup_array_send(frame, template, mid):
     # The argument must remain rooted while the receiver is allocated.
     recv = arrays.resurrect(template)
@@ -267,18 +293,22 @@ def new_array_send(frame, n, meth):
     if (mid == helpers.MAX or mid == helpers.MIN) and count != 2 \
             and count <= MAX_VIRTUAL_ITEMS:
         # vm_opt_newarray_max/min: no Array while the method is the core
-        # one. The fold is pure; a miss (an operand pair_minmax cannot
-        # order without a send) leaves the stack for the Array path below.
+        # one. The fold is pure; on a miss (a pair pair_minmax cannot order
+        # without a send) nothing has run, and the sending walk starts over
+        # with CRuby's operand order. Neither makes an Array.
         bit = helpers.B_ARY_MAX if mid == helpers.MAX else helpers.B_ARY_MIN
         if helpers._core_op(value.C_ARRAY, bit, mid):
             if count == 0:
+                _drop(frame, at)
                 return value.Q_NIL
             result = ArrayProxy.from_stack(at, count).fold(
                 frame, helpers.pair_minmax, mid, value.Q_UNDEF)
-            if result != value.Q_UNDEF:
-                _drop(frame, at)
+            if result == value.Q_UNDEF:
+                result = _minmax_sending(frame, at, count, mid)
+            else:
                 debug.count_native()
-                return result
+            _drop(frame, at)
+            return result
 
     recv = ArrayProxy.allocate(frame, at, count)
     if argc == 2:

@@ -210,8 +210,13 @@ The result is a word already in the range, and no host object is made.
 =helpers.pair_minmax= while =Array#max= and =#min= are the core ones,
 for up to eight operands. That is what =vm_opt_newarray_max= does in
 CRuby, which allocates nothing either. A tie keeps the accumulator,
-as =optimized_unblock_max= does. An operand that would need =<=> is a
-miss. The fallback then calls the real method on a fresh array.
+as =vm_opt_newarray_max= does. A pair that needs =<=>= is a miss, and
+the consumer walks the slots again, sending =item <=> best= through
+=rb_funcallv= as =OPTIMIZED_CMP= does. The operands stay in their slots
+for the whole walk, and the best one is kept as a slot index, so neither
+path makes an Array. (The fallback used to be =Array#max= on a fresh
+array, which sends =best <=> item=: the operand order and error text
+differed from CRuby's.)
 [[file:test/target_fold.py]] tests the contract without libruby;
 [[file:test/newarray_minmax.rb]] covers ties, identity, redefinition and a
 =<=>= that collects.
