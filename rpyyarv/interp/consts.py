@@ -9,6 +9,7 @@ from rpyyarv import helpers
 from rpyyarv import optable
 from rpyyarv import rubycall
 from rpyyarv import symbols
+from rpyyarv import threading
 from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
@@ -94,13 +95,16 @@ def _cvar_base(cref):
 
 def _cvar_get(cref, mid):
     """Read through the holder the base resolves to (dispatch.cvar_holder);
-    a miss, or a holder that lost the variable, asks CRuby."""
-    base = promote(_cvar_base(promote(cref)))
-    target = dispatch.cvar_holder(base, mid)
-    if target is not None:
-        v = objects.class_field_peek(target.handle, mid)
-        if v != value.Q_UNDEF:
-            return v
+    a miss, or a holder that lost the variable, asks CRuby. Once a Ractor
+    exists every read asks CRuby, which refuses non-main Ractors."""
+    # The base, not the cref: instance_exec makes a fresh cref per call.
+    base = promote(_cvar_base(cref))
+    if not threading.promotion.active:
+        target = dispatch.cvar_holder(base, mid)
+        if target is not None:
+            v = objects.class_field_peek(target.handle, mid)
+            if v != value.Q_UNDEF:
+                return v
     return _cvar_get_slow(base, mid)
 
 

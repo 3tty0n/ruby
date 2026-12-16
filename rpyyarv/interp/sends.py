@@ -1404,8 +1404,11 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
     # Built while the arguments are still on the marked stack.
     pass_kw = kw_splat or nkw > 0
     if debug.coverage.enabled:
-        debug.count_decline('splat block' if w_block is not None else 'splat',
-                            mid, recv)
+        # Diagnostic: whether the send entry would resolve here at all.
+        reason = 'splat block' if w_block is not None else 'splat'
+        if _host_callee(klass, mid, entry) is None:
+            reason += ' (unresolvable)'
+        debug.count_decline(reason, mid, recv)
     if nkw > 0:
         rubycall.ensure_rid(mid)
         args = _kw_to_positional(args, kw_names)

@@ -73,6 +73,10 @@ What each previous cache became:
   =SUPER_ENTRY= resolves only when the host entry's owner equals it.
 - =owners.smtab= (=super_method=, an UnboundMethod) stays as the
   recovery path for a super Target that declines.
+- Not producers yet: =owners.tab= (owner_of), =atab=, =rtab= (respond_to),
+  =ktab= (kind_of), =struct_slots= and the instance-variable shape
+  caches keep their own tables. They answer RPyYARV policy questions, not
+  host handles, and moving them would change no trace.
 
 * Guard discipline
 
@@ -99,7 +103,9 @@ any guest-visible work:
 * Resolution order
 
 The order a send consults its producers is a property of the resolver's
-callers, not of the table. It is fixed and the same at every entry
+callers (=interp/sends.py=, =interp/supers.py=), not of the table: the
+resolver answers one request kind at a time and never chooses between
+kinds. It is fixed and the same at every entry
 point that has the step:
 
 1. scoped or refined target (=dispatch.refined.active= and
@@ -143,7 +149,18 @@ is missing, overtaken (front != target) or off the main Ractor. Its
 validity is CRuby's own inline-cache rule: every
 =ruby_vm_global_cvar_state++= (=variable.c= overtaking check,
 =class.c= include) now also calls =rb_rpyyarv_cvar_state_changed=, which
-replaces =cvar_state.version= and clears the table.
+replaces =cvar_state.version= and clears the table. An include, prepend
+or extend into a singleton class does not: =_cvar_base= never answers a
+singleton, so no holder lookup walks a singleton's chain, and an
+=obj.extend(M)= at steady state would otherwise kill every trace that
+folded a holder.
+
+Once a Ractor exists (=promotion.active=, quasi-immutable) every read
+goes to =rb_cvar_get=, which refuses non-main Ractors as CRuby does; the
+table and the traces are shared by all Ractors.
+
+=_cvar_get= promotes the base, not the cref: =instance_exec= builds a
+fresh self cref per call.
 
 =threading.promotion.active= is quasi-immutable, so a class-ivar read
 skips the Ractor-isolation check until the first Ractor (CRuby makes the
