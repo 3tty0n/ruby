@@ -13,6 +13,7 @@ from rpyyarv import value
 from rpyyarv.boot import native as natives
 from rpyyarv.error import RubyException, UnsupportedOperation
 from rpyyarv.frame import Frame
+from rpyyarv.operators import make_name_table
 from rpyyarv.virtual import make_stack_call, copy_slots
 from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, specialize, unroll_safe, we_are_jitted
 
@@ -880,94 +881,67 @@ def _shift_off(frame, recv_at):
     frame.pop()
 
 
-def _native_binop(recv, arg, mid):
-    """A one-argument send RPyYARV answers itself, or Qundef."""
-    if mid == helpers.EQQ:
-        v = helpers.int_eqq(recv, arg)
-        if v != value.Q_UNDEF:
-            return v
-        v = helpers.sym_eqq(recv, arg)
-        if v != value.Q_UNDEF:
-            return v
-        v = helpers.str_eqq(recv, arg)
-        if v != value.Q_UNDEF:
-            return v
-        v = helpers.reg_eqq(recv, arg)
-        if v != value.Q_UNDEF:
-            return v
-        return helpers.mod_eqq(recv, arg)
-    if mid == MATCH:
-        return helpers.str_eq_tilde(recv, arg)
-    if mid == helpers.KIND_OF_P or mid == helpers.IS_A_P:
-        return helpers.kind_of(recv, arg, mid)
-    if mid == helpers.INSTANCE_OF_P:
-        return helpers.instance_of(recv, arg)
-    if mid == helpers.INCLUDE_P or mid == helpers.COVER_P \
-            or mid == helpers.MEMBER_P or mid == helpers.EQQ:
-        v = helpers.range_include(recv, arg, mid)
-        if v != value.Q_UNDEF:
-            return v
-    if mid == helpers.INCLUDE_P:
-        return helpers.str_include(recv, arg)
-    if mid == helpers.START_WITH_P:
-        return helpers.str_start_with(recv, arg)
-    if mid == helpers.XOR:
-        return helpers.xor(recv, arg)
-    if mid == helpers.RSHIFT:
-        return helpers.rshift(recv, arg)
-    if mid == helpers.LTLT:
-        return helpers.lshift(recv, arg)
-    if mid == helpers.CASECMP:
-        return helpers.str_casecmp(recv, arg)
-    if mid == helpers.INDEX_MID:
-        return helpers.str_index(recv, arg)
-    if mid == helpers.MATCH_P:
-        if regexp_class.value != 0 and not value.is_immediate(recv) \
-                and value.class_of(recv) == regexp_class.value:
-            return helpers.reg_match_p(recv, arg, regexp_class.value)
-        return helpers.str_match_p(recv, arg)
-    if mid == helpers.END_WITH_P:
-        return helpers.str_end_with(recv, arg)
-    if mid == helpers.PUSH_MID:
-        return helpers.ary_push_one(recv, arg)
-    if mid == helpers.UNSHIFT_MID:
-        return helpers.ary_unshift1(recv, arg)
-    if mid == helpers.ROTATE_BANG:
-        return helpers.ary_rotate_bang(recv, arg)
-    if mid == helpers.SKIP_MID:
-        return helpers.ss_skip(recv, arg)
-    if mid == helpers.POS_SET:
-        return helpers.ss_set_pos(recv, arg)
-    if mid == helpers.SPACESHIP:
-        return helpers.spaceship(recv, arg)
-    if mid == helpers.DIV_WORD:
-        return helpers.int_div_word(recv, arg)
-    if mid == helpers.AREF:
-        v = helpers.hash_aref(recv, arg)
-        if v != value.Q_UNDEF:
-            return v
-        v = helpers.int_bitref(recv, arg)
-        if v != value.Q_UNDEF:
-            return v
-        return helpers.ary_sub_aref(recv, arg)
-    if mid == helpers.SQRT:
-        return helpers.math_sqrt(recv, arg)
-    if mid == helpers.COS:
-        return helpers.math_cos(recv, arg)
-    if mid == helpers.POW:
-        v = helpers.int_pow(recv, arg)
-        if v != value.Q_UNDEF:
-            return v
-        return helpers.flt_pow(recv, arg)
-    if mid == helpers.RESPOND_TO_P:
-        return helpers.responds_to(recv, arg)
-    if (mid == helpers.EQ or mid == helpers.NEQ or mid == helpers.EQUAL_P) \
-            and helpers.identity_send(recv, mid):
-        same = recv == arg
-        if mid == helpers.NEQ:
-            same = not same
-        return value.newbool(same)
-    return value.Q_UNDEF
+@always_inline
+def _reg_or_str_match_p(recv, arg):
+    if regexp_class.value != 0 and not value.is_immediate(recv) \
+            and value.class_of(recv) == regexp_class.value:
+        return helpers.reg_match_p(recv, arg, regexp_class.value)
+    return helpers.str_match_p(recv, arg)
+
+
+@always_inline
+def _identity_op(recv, arg, mid):
+    if not helpers.identity_send(recv, mid):
+        return value.Q_UNDEF
+    same = recv == arg
+    if mid == helpers.NEQ:
+        same = not same
+    return value.newbool(same)
+
+
+BINARY_NATIVES = [
+    (helpers.EQQ, helpers.int_eqq, False),
+    (helpers.EQQ, helpers.sym_eqq, False),
+    (helpers.EQQ, helpers.str_eqq, False),
+    (helpers.EQQ, helpers.reg_eqq, False),
+    (helpers.EQQ, helpers.mod_eqq, False),
+    (MATCH, helpers.str_eq_tilde, False),
+    (helpers.KIND_OF_P, helpers.kind_of, True),
+    (helpers.IS_A_P, helpers.kind_of, True),
+    (helpers.INSTANCE_OF_P, helpers.instance_of, False),
+    (helpers.INCLUDE_P, helpers.range_include, True),
+    (helpers.COVER_P, helpers.range_include, True),
+    (helpers.MEMBER_P, helpers.range_include, True),
+    (helpers.INCLUDE_P, helpers.str_include, False),
+    (helpers.START_WITH_P, helpers.str_start_with, False),
+    (helpers.XOR, helpers.xor, False),
+    (helpers.RSHIFT, helpers.rshift, False),
+    (helpers.LTLT, helpers.lshift, False),
+    (helpers.CASECMP, helpers.str_casecmp, False),
+    (helpers.INDEX_MID, helpers.str_index, False),
+    (helpers.MATCH_P, _reg_or_str_match_p, False),
+    (helpers.END_WITH_P, helpers.str_end_with, False),
+    (helpers.PUSH_MID, helpers.ary_push_one, False),
+    (helpers.UNSHIFT_MID, helpers.ary_unshift1, False),
+    (helpers.ROTATE_BANG, helpers.ary_rotate_bang, False),
+    (helpers.SKIP_MID, helpers.ss_skip, False),
+    (helpers.POS_SET, helpers.ss_set_pos, False),
+    (helpers.SPACESHIP, helpers.spaceship, False),
+    (helpers.DIV_WORD, helpers.int_div_word, False),
+    (helpers.AREF, helpers.hash_aref, False),
+    (helpers.AREF, helpers.int_bitref, False),
+    (helpers.AREF, helpers.ary_sub_aref, False),
+    (helpers.SQRT, helpers.math_sqrt, False),
+    (helpers.COS, helpers.math_cos, False),
+    (helpers.POW, helpers.int_pow, False),
+    (helpers.POW, helpers.flt_pow, False),
+    (helpers.RESPOND_TO_P, helpers.responds_to, False),
+    (helpers.EQ, _identity_op, True),
+    (helpers.NEQ, _identity_op, True),
+    (helpers.EQUAL_P, _identity_op, True),
+]
+
+_native_binop = make_name_table(BINARY_NATIVES, value.Q_UNDEF)
 
 
 def _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, fcall):
