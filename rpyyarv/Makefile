@@ -90,7 +90,7 @@ GCENV ?=
 # Where gccheck finds rpyyarv and rpyyarv-jit.
 BIN       ?= .
 
-.PHONY: all test test-virtual test-host-callee test-host-effects test-scoped-dispatch microbench awfy bench bench-viz eval eval-test setup setup-gems
+.PHONY: all test test-virtual test-host-callee test-host-effects test-scoped-dispatch test-continuation microbench awfy bench bench-viz eval eval-test setup setup-gems
 .PHONY: bench-bootstrap bench-setup
 .PHONY: gccheck gcscripts compactcheck stresscompactcheck timercompactcheck
 .PHONY: ractorcheck purgecheck coveragecompactcheck
@@ -150,7 +150,12 @@ test-host-effects:
 test-scoped-dispatch:
 	PYTHONPATH=$(TOP) $(PYTHON) test/target_scoped_dispatch.py
 
-test: $(SHIM) test-virtual test-host-callee test-host-effects test-scoped-dispatch
+# The meta-interpreter half needs python2 and the patched RPython checkout.
+test-continuation:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_continuation.py
+	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_continuation.py --jit
+
+test: $(SHIM) test-virtual test-host-callee test-host-effects test-scoped-dispatch test-continuation
 	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_boot_ctypes.py $(SCRIPT)
 	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_gc_ctypes.py
 
@@ -265,6 +270,7 @@ GCSCRIPTS = benchmark/*.rb test/exceptions.rb test/coverage.rb \
             test/rangeinc.rb test/intpow.rb test/structnew.rb \
             test/parameters.rb test/protected.rb test/rangeeach.rb \
             test/foreignbreak.rb test/callback_guards.rb test/receiver_guards.rb test/bridge_facts.rb test/shared_target.rb test/symblock.rb test/pubsend.rb \
+            test/shared_continuation.rb \
             test/aliasinherit.rb test/bmethodreturn.rb test/bmethodcref.rb \
             test/bindinglocals.rb test/makeshareable.rb test/coreops.rb \
             test/threadmark.rb test/superdup.rb test/redefinealias.rb \

@@ -23,6 +23,7 @@ from rpyyarv.rlib import (JitDriver, always_inline, clock_ns,
 
 from rpyyarv.interp.consts_ids import BANG, TO_S, BINDING, DUP, EACH_SLICE, EACH_WITH_INDEX, EVAL, MATCH, NEW, SEND, SEND2, STEP, SUCC, UNPACK1
 from rpyyarv.interp.cref import _cref_of
+from rpyyarv.interp import iteration
 from rpyyarv.boot import native as natives
 
 PROXY_NAME = '__rpyyarv_block_param_proxy__'
@@ -173,12 +174,14 @@ def _unop(frame, recv, mid):
     return _opt_send(frame, mid, 0)
 
 
-def get_printable_location(pc, iseq):
+def get_printable_location(pc, key, iseq):
+    # The key stays out of the text: log tools group by this string.
     return '%s@%d %s' % (iseq.name, pc, insns.NAMES[iseq.code[pc]])
 
 
 # is_recursive: a portal call at an inlining limit escapes the virtualizable.
-jitdriver = JitDriver(greens=['pc', 'iseq'], reds=['frame'],
+# key: interp/iteration.py, one loop per hot block of a prelude iterator.
+jitdriver = JitDriver(greens=['pc', 'key', 'iseq'], reds=['frame'],
                       virtualizables=['frame'], is_recursive=True,
                       get_printable_location=get_printable_location)
 
@@ -298,8 +301,10 @@ def _execute_unwinding(iseq, frame, throw):
 
 
 def _execute(iseq, frame, pc):
+    # Before the merge point, so a caller's trace computes it as a constant.
+    key = iteration.key_of(iseq, frame)
     while True:
-        jitdriver.jit_merge_point(iseq=iseq, pc=pc, frame=frame)
+        jitdriver.jit_merge_point(iseq=iseq, pc=pc, key=key, frame=frame)
         # Only an unwinding exception reads this; the store is free in a trace.
         frame.pc = pc
         if we_are_jitted():
@@ -664,7 +669,8 @@ def _execute(iseq, frame, pc):
             pc = target
             if backward:
                 _tick_reselection()
-                jitdriver.can_enter_jit(iseq=iseq, pc=pc, frame=frame)
+                key = iteration.at_backedge(iseq, frame, key)
+                jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=key, frame=frame)
         elif opcode == insns.BRANCHIF:
             target = code[pc]
             pc += 1
@@ -673,7 +679,8 @@ def _execute(iseq, frame, pc):
                 pc = target
                 if backward:
                     _tick_reselection()
-                    jitdriver.can_enter_jit(iseq=iseq, pc=pc, frame=frame)
+                    key = iteration.at_backedge(iseq, frame, key)
+                    jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=key, frame=frame)
         elif opcode == insns.BRANCHUNLESS:
             target = code[pc]
             pc += 1
@@ -682,7 +689,8 @@ def _execute(iseq, frame, pc):
                 pc = target
                 if backward:
                     _tick_reselection()
-                    jitdriver.can_enter_jit(iseq=iseq, pc=pc, frame=frame)
+                    key = iteration.at_backedge(iseq, frame, key)
+                    jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=key, frame=frame)
         elif opcode == insns.BRANCHNIL:
             target = code[pc]
             pc += 1
@@ -691,7 +699,8 @@ def _execute(iseq, frame, pc):
                 pc = target
                 if backward:
                     _tick_reselection()
-                    jitdriver.can_enter_jit(iseq=iseq, pc=pc, frame=frame)
+                    key = iteration.at_backedge(iseq, frame, key)
+                    jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=key, frame=frame)
         elif opcode == insns.CHECKMATCH:
             flag = code[pc]
             pc += 1

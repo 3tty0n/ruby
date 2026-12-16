@@ -1,0 +1,244 @@
+#+TITLE: Sharing continuations between guard exits
+
+* Why bridges copy code
+
+A bridge starts at a failing guard and ends at the first compiled
+code it meets. RPython already closes a bridge at any merge point of
+the outermost frame whose green key has a compiled procedure
+(pyjitpl.py, =opimpl_jit_merge_point=: the automatic loop header).
+Only loop headers and function entries get such procedures. A
+bridge that leaves a function-entry trace therefore runs to the end
+of the function and finishes. A second guard that resumes into the
+same tail compiles the tail again.
+
+At 5a0f40e43d, 78% of the bridges of railsbench and 77% of hexapdf's
+end in =finish=. Up to 57% (railsbench) and 87% (hexapdf) of the
+bridge operations repeat a continuation that another bridge from the
+same resume position already contains (Measurements, below). The largest single source is
+the prelude iterator. =Array#each= is one ISeq for every caller. Its
+loop is compiled for the first block it runs. Every other block fails
+the block guard in that loop and becomes a bridge (=each@22=: 179
+bridges in railsbench, 334 in hexapdf).
+
+Two mechanisms remove the copies. A third green key gives each hot
+(iterator, block) pair a loop of its own, so the block guard does not
+fail. Declared join points let a bridge stop where another bridge
+already compiled the rest. Both use the vocabulary of
+[[file:virtualization.org]] and [[file:evaluation/shared_target.org]].
+The first is an instance of avoiding the guard exit, the second of
+sharing what follows it.
+
+* Layers
+
+| Layer | Owns |
+|-------+------|
+| =continuation.py= | Bounded map from identity pairs to small green tokens; no guest |
+| =interp/iteration.py= | Which ISeqs own a key, how a frame's block names the pair, admission |
+| =interp/execute.py= | The third green, computed before the merge point; back-edge rekey |
+| =prelude.py= | Marks the prelude as owned when it loads |
+
+* A: one loop per hot block
+
+| Stage | Input | Output | Lifetime |
+|-------+-------+--------+----------|
+| Observe | A trace entering an owned loop with a constant block, or 128 interpreted iterations under GENERIC | The (block ISeq, forwarded ISeq) pair | Owned ISeq |
+| Validate | Fewer than 64 pairs admitted | The next token | Table, append only |
+| Specialize | Token as the green =key= | A loop and a =call_assembler= target per token | Compiled code |
+| Recover | Proc, Symbol, Method blocks, full table | GENERIC (0): the shared loop and its bridges, as at 5a0f40e43d | Process |
+
+=JitDriver(greens=['pc', 'key', 'iseq'])=. =_execute= computes the key
+before =jit_merge_point=. A caller's trace that inlines the iterator
+evaluates it on a constant block. The elidable =admit= folds into a
+constant, and the portal call at the loop header becomes a
+=call_assembler= into that key's loop. Every frame of a non-owned
+ISeq has the constant key 0, and the flag that decides it is an
+immutable ISeq field.
+
+The prelude loader marks an ISeq as owned when it yields and has a
+back edge. A prelude block that yields (=Enumerable#map= runs
+=each= with its own block) is a forwarding block. A frame running it is
+keyed with the forwarded block as the second identity.
+
+** Contract
+
+- A key is a label, not a proof. The specialized loop still promotes
+  the block's ISeq, so the guard on it stays in the loop preamble. A
+  stale or shared key can only fail that guard, as GENERIC does today.
+- Keys are constants in every trace. =key_of= returns either a constant
+  or the result of an elidable call on constants. A pair's token
+  changes at most once, from GENERIC to its own, and only in =admit=.
+- Identities are RPython ISeq objects held as GC references, so the
+  identity test survives the RPython GC moving them, and GC.compact
+  (which moves CRuby VALUEs) does not touch them. The table keeps them
+  alive, as the loader does.
+- At most 64 pairs per owned ISeq: at most 65 loops per loop header.
+  Beyond that every block is GENERIC and behaves as before.
+- Only Ruby blocks are keyed. A Proc, a =Symbol#to_proc= or a
+  =Method#to_proc= block is GENERIC. The same block passed through
+  =&blk= from two sites keeps its ISeq, so it shares one key.
+- Admission requires evidence of heat: a trace or 128 interpreted
+  iterations. A block that a boot pass runs a few times takes no slot.
+- A monomorphic site warms up as before. With only trace admission,
+  the interpreter entered =map= under GENERIC, compiled that loop, and
+  then compiled the keyed loop again for the same block (micro
+  =sites_map_1=: 1.22 s became 1.66 s). The back-edge rule switches the
+  frame's key after 128 interpreted iterations, well below the
+  back-edge threshold, so only the keyed loop is compiled.
+
+** Rejected alternatives
+
+- The block ISeq itself as a reference green. It cannot name a pair
+  for forwarding blocks, and an unbounded green has no fallback key.
+- A second JitDriver for prelude loops. =is_recursive= inlining and
+  =call_assembler= work per driver; prelude loops called from user
+  traces would stop being inlined.
+- Promoting the block before the loop without a green. The loop is
+  still one jitcell; the second block reaches the same compiled loop
+  and fails the same guard.
+- Computing the key after =jit_merge_point= or from a red value. Greens
+  must be constants at every merge point and at the portal call that
+  inlines the iterator; =verify_green_args= (=pyjitpl.py:1530-1534=)
+  checks that only with an assert, and a red key would make
+  =do_recursive_call= (=pyjitpl.py:1425=) look up a jitcell by a value
+  unknown at trace time. The key is therefore computed before the merge
+  point from the promoted block ISeq (=interp/execute.py:301-303=).
+- Admission on the second interpreted call. Railsbench boot runs
+  thousands of blocks through =Array#each= more than once. The table
+  filled before the benchmark started, and =each@22= kept 181 bridges.
+
+* Measurements
+
+All runs on CPUs 12-15. base is 5a0f40e43d; A is this change with
+=RPYYARV_JOINS=0=; A+B is the same binary with joins on. Times are
+single runs and only indicate direction; ruby-bench timing is out of
+scope here. The micro scripts and log tools (=summ.py=, =depth.py=,
+=loopdiff.py=, =bridges.py=) are not in the tree.
+
+** Micro 1: one iterator, N block sites
+
+=sites_{each,map}_N.rb=: N call sites, each with its own block, call
+=Array#each= or =#map= on a 50-element array, 2M site calls in all.
+=short_*=: the same with 3-element arrays. =RPYYARV_RESELECT_AT=0=.
+
+| case | base loops/bridges/ops | A | A+B | time base / A / A+B (s) |
+|------+------------------------+---+-----+--------------------------|
+| sites each 1  | 4/1/659         | 4/1/659         | 4/1/659         | 0.49 / 0.48 / 0.48 |
+| sites each 8  | 19/16/4548      | 25/8/4922       | 25/8/4922       | 1.82 / 0.57 / 0.56 |
+| sites each 64 | 67/131/23124    | 195/195/38024   | 195/195/38024   | 10.52 / 0.84 / 0.84 |
+| sites map 1   | 4/4/1084        | 4/4/1084        | 4/4/1084        | 1.22 / 1.23 / 1.23 |
+| sites map 64  | 131/387/43820   | 195/434/76983   | 195/434/76983   | 12.16 / 1.97 / 1.96 |
+| short each 64 | 128/132/25473   | 244/82/36368    | 245/79/36285    | 0.94 / 0.38 / 0.38 |
+| short map 64  | 128/249/36767   | 245/82/41699    | 246/80/41512    | 1.43 / 0.66 / 0.67 |
+
+With N = 1 nothing changes. Specialized loops cost more operations than
+the shared loop and its bridges (each 64: 38024 against 23124); time
+falls because the block guard no longer leaves the loop.
+
+** Micro 2: one early guard, several failures, one long tail
+
+=tail.rb=: =work(x, i)= starts with =y = x + 1= on Integer, Float,
+Rational and Complex values, then runs a 40-step tail of
+=s = (s * 31 + i) & MASK; s += i if s.odd?=. =tail12.rb= has 12 steps.
+
+| case | loops (ops) | bridges (ops) | bridges ending in finish | trace+backend (s) |
+|------+-------------+---------------+--------------------------+-------------------|
+| tail base     | 3 (1168) | 11 (9890) | 9 | 0.066 |
+| tail A        | 3 (1168) | 11 (9890) | 9 | 0.066 |
+| tail A+B      | 5 (3525) | 10 (2677) | 2 | 0.044 |
+| tail12 base   | 3 (1009) | 17 (5941) | 5 | 0.061 |
+| tail12 A+B    | 5 (1608) | 18 (5113) | 2 | 0.060 |
+
+Total operations fall from 11058 to 6202 for =tail.rb= and tracing
+plus backend time from 0.066 s to 0.044 s. Run time does not change
+(5.4-5.5 s base over three runs, 5.3-5.7 s A+B over four): the tail is cheap next to
+the Rational and Complex arithmetic. The two extra "loops" are the
+join procedures (=work@11=, the first call return after the type
+guard, and one later join).
+
+** Cost when a join is not used
+
+In every micro, each loop of A appears in A+B with the same
+jit-log-opt text once addresses are stripped (=loopdiff.py=: short
+each 8: 27 of 27; short map 64: 245 of 245; sites map 64: 195 of 195;
+tail: 3 of 3). The only loops added are join procedures: =each@27=,
+=map@33= in micro 1, =work@11= and =work@966= in micro 2. No loop or
+bridge contains =guard_future_condition=.
+
+The applications are not deterministic enough for this check. Two
+railsbench runs of A share 1154 of 1278 loops textually; A and A+B
+share 1196 of 1278 (hexapdf: 757 of 911). The differences are within
+that noise but are not attributed loop by loop.
+
+** Applications
+
+One jit-log-opt + jit-summary run each, default reselection, measured
+with =bridges.py=. "dup" is the upper bound of duplicated
+continuation operations (all but the longest bridge per resume
+position).
+
+| run | loops (ops) | bridges (ops) | ending in finish | dup | each@22 bridges | trace+backend (s) |
+|-----+-------------+---------------+------------------+-----+-----------------+-------------------|
+| railsbench base | 1181 (336473) | 1371 (445786) | 1068 (78%) | 256170 | 179 | 5.65 |
+| railsbench A    | 1278 (378059) | 1049 (349619) | 883 (84%)  | 171233 | 41  | 5.28 |
+| railsbench A (2nd run) | 1275 (380645) | 1039 (355434) | 874 (84%) | 175867 | 41 | 5.20 |
+| railsbench A+B  | 1399 (415583) | 1091 (291437) | 686 (63%)  | 125283 | 41  | 5.07 |
+| hexapdf base    | 842 (239673)  | 2648 (853076) | 2036 (77%) | 739834 | 334 | 5.80 |
+| hexapdf A       | 911 (252028)  | 2447 (815536) | 1943 (79%) | 705212 | 164 | 5.64 |
+| hexapdf A+B     | 1256 (380369) | 2863 (593204) | 1016 (35%) | 482077 | 159 | 5.30 |
+
+Total operations (loops + bridges): railsbench 782259, 727678 and
+736079, 707020; hexapdf 1092749, 1067564, 973573. An earlier A+B
+build, without the loop-header exclusion in =joins.py=, measured
+706856 and 961519.
+
+Bridges by start depth (=depth.py=):
+
+| run | depth 0: bridges, ops, finish/jump | depth > 0: bridges, ops |
+|-----+------------------------------------+-------------------------|
+| railsbench base | 994, 270151, 743/251  | 372, 175570 |
+| railsbench A    | 706, 191231, 569/137  | 339, 158334 |
+| railsbench A+B  | 765, 165806, 458/307  | 322, 125577 |
+| hexapdf base    | 2013, 565889, 1652/361 | 632, 287154 |
+| hexapdf A       | 1812, 536620, 1576/236 | 632, 278883 |
+| hexapdf A+B     | 2206, 349719, 868/1338 | 653, 243441 |
+
+The resume positions with the most bridges after A+B are
+=block in initialize@0= (hexapdf), =each@22= (41 and
+159; the log does not show the key, so how many come from GENERIC
+blocks, a full table or a stale key is not measured), and
+=fetch@12= (railsbench, 26).
+
+** Tests
+
+- =make test= (includes =make test-continuation=): the table contract;
+  toy loops through =meta_interp= (without a key: 2 loops and 3
+  bridges; with one: 5 loops and no bridge); a toy join, unsegmented
+  (bridges 124/125/125 ops all ending in =finish= become 124 + 4 + 4,
+  the last two ending in =jump=) and segmented at a 400-op trace limit
+  (7 bridges become 6, two of them 4-op jumps).
+- =test/shared_continuation.rb= gives CRuby's output under =rpyyarv=,
+  and under =rpyyarv-jit= with =RPYYARV_JOINS= 0 and 1. Its =tailwork=
+  section splits at =tailwork@11=, =@13= and =@863= with a tail that
+  rescues in place, raises to the caller, returns from a block, throws
+  and recurses. It is in =GCSCRIPTS=; =make gccheck= passes.
+
+** Not measured
+
+- Run time of applications.
+- Bridges at depth > 0 are a third of railsbench's bridges and are not
+  joined.
+- Which keys the remaining =each@22= bridges come from.
+
+* Reproduce
+
+From =rpyyarv/=:
+
+#+begin_src sh
+make test-continuation      # table contract; toy loops and joins via meta_interp
+make build-jit
+./rpyyarv-jit test/shared_continuation.rb
+RPYYARV_JOINS=0 PYPYLOG=jit-log-opt,jit-summary:/tmp/a.log ./rpyyarv-jit bench.rb
+PYPYLOG=jit-join,jit-log-opt,jit-summary:/tmp/b.log ./rpyyarv-jit bench.rb
+#+end_src
+
+=jit-join= logs every arrival at a declared join and every split.

@@ -5,6 +5,7 @@ import os
 from rpyyarv import boot
 from rpyyarv import bootiseq
 from rpyyarv import interp
+from rpyyarv.interp import iteration
 from rpyyarv import loader
 from rpyyarv import symbols
 from rpyyarv import value
@@ -31,13 +32,15 @@ def _compile(source):
     return iseqw
 
 
-def run(source):
+def run(source, owned=False):
     """Ruby source compiled by CRuby, run by RPyYARV with self = main."""
     w_iseq = loader.load_strict(bootiseq.load(_compile(source)))
+    if owned:
+        iteration.mark_owned(w_iseq)
     interp.execute(w_iseq, Frame(w_iseq, boot.top_self()))
 
 
 def install():
     if os.environ.get('RPYYARV_NO_PRELUDE') == '1':
         return
-    run(SOURCE)
+    run(SOURCE, owned=True)

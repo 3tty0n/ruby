@@ -40,8 +40,16 @@ class W_ISeq(object):
                           'kw_table[*]', 'kw_defaults[*]', 'kw_required',
                           'kw_start', 'kw_bits', 'kwrest', 'path',
                           'line_pcs[*]', 'line_nums[*]', 'shares_locals',
-                          'local_names[*]', 'read_plans[*]', 'block_start', 'native', 'r2k?']
+                          'local_names[*]', 'read_plans[*]', 'block_start', 'native', 'r2k?',
+                          'iterates', 'forwards', 'key_table']
     # once_cache is written once per body and is deliberately not immutable.
+
+    # interp/iteration.mark_owned sets these on the prelude before any trace.
+    iterates = False        # an owned loop that yields: keyed by its block
+    forwards = False        # a block that yields: keyed with the outer block
+    key_table = None
+    # Interpreted iterations of GENERIC owned loops with this block.
+    iter_hits = 0
 
     # Module#ruby2_keywords marks the method after the def; quasi-immutable.
     r2k = False
