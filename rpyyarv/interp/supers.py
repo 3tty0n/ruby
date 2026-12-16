@@ -198,9 +198,9 @@ def invoke_super(frame, w_ci, w_block=None, has_block=False):
                                         recv_at, args, kw_splat,
                                         w_ci.kw_names, blk)
         if target.kind != dispatch.KIND_ISEQ:
-            return _attr_send_args(frame, target, recv, recv_at, args, blk)
-        return _enter_args(frame, target, recv, recv_at, args, entry.mid,
-                           blk, w_ci.kw_names, kw_splat)
+            return _attr_send(frame, target, recv, recv_at, args, blk)
+        return _enter(frame, target, recv, recv_at, args, entry.mid,
+                      blk, w_ci.kw_names, kw_splat)
     if target is None:
         return _super_to_cruby(frame, klass, entry.owner, entry.mid, recv_at,
                                argc, w_ci.kw_splat, w_ci.kw_names, blk)
@@ -213,7 +213,7 @@ def invoke_super(frame, w_ci, w_block=None, has_block=False):
 # Bottom import: breaks the cycle. By the time a sibling's
 # own bottom import asks this module for a name, everything
 # above is already bound.
-from rpyyarv.interp.sends import _attr_send, _attr_send_args, _enter, _enter_args, _kw_splat_hash, _name_mid, _splat_args, _splat_kw
+from rpyyarv.interp.sends import _attr_send, _enter, _kw_splat_hash, _name_mid, _splat_args, _splat_kw
 from rpyyarv.interp.blocks import _alloc_handle, _blockarg, _to_proc
 from rpyyarv.interp.callbacks import _check_block_error
 from rpyyarv.interp.stackops import _drop

@@ -14,7 +14,7 @@ from rpyyarv.boot import native as natives
 from rpyyarv.error import RubyException, UnsupportedOperation
 from rpyyarv.frame import Frame
 from rpyyarv.virtual import make_stack_call, copy_slots
-from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, unroll_safe, we_are_jitted
+from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, specialize, unroll_safe, we_are_jitted
 
 from rpyyarv.interp.consts_ids import (ARRAY_ENTRY_PRIM, ARRAY_LENGTH_PRIM,
                                        BSEARCH_SIGN_PRIM)
@@ -155,19 +155,8 @@ def invoke(frame, w_ci, w_block=None):
     if _protected_ok(frame, entry, fcall):
         fcall = True
     if entry is not None and (fcall or not (entry.private or entry.prot)):
-        if entry.kind != dispatch.KIND_ISEQ:
-            return _attr_send(frame, entry, recv, recv_at, argc, w_block,
-                              w_ci.kw_names, kw_splat)
-        if w_block is None or w_ci.blockarg:
-            return _enter(frame, entry, recv, recv_at, argc, mid,
-                          w_block, w_ci.kw_names, kw_splat)
-        try:
-            return _enter(frame, entry, recv, recv_at, argc, mid,
-                          w_block, w_ci.kw_names, kw_splat)
-        except block_mod.BlockBreak, e:
-            if e.w_block is not w_block:
-                raise
-            return e.value
+        return _call_entry(frame, entry, recv, recv_at, argc, mid, w_block,
+                           w_ci.blockarg, w_ci.kw_names, kw_splat)
     if target_r is not None:
         if not w_ci.simple:
             return _refined_kw_foreign(frame, w_ci, recv, recv_at, argc, mid,
@@ -752,16 +741,8 @@ def _method_missing(frame, klass, recv, recv_at, argc, mid, w_block,
     while i < argc:
         args[i + 1] = frame.slots[recv_at + 1 + i]
         i += 1
-    if w_block is None or blockarg:
-        return _enter_args(frame, mm, recv, recv_at, args, METHOD_MISSING,
-                           w_block)
-    try:
-        return _enter_args(frame, mm, recv, recv_at, args, METHOD_MISSING,
-                           w_block)
-    except block_mod.BlockBreak, e:
-        if e.w_block is not w_block:
-            raise
-        return e.value
+    return _call_entry(frame, mm, recv, recv_at, args, METHOD_MISSING,
+                       w_block, blockarg)
 
 
 def _protected_ok(frame, entry, fcall):
@@ -1026,18 +1007,63 @@ def _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, fcall):
     return v
 
 
+@specialize.argtype(0)
+def _count(args):
+    if isinstance(args, int):
+        return args
+    return len(args)
+
+
+@specialize.argtype(1)
+def _arg(frame, args, recv_at, i):
+    if isinstance(args, int):
+        return frame.slots[recv_at + 1 + i]
+    return args[i]
+
+
+@always_inline
+@specialize.argtype(1)
 @unroll_safe
-def _attr_send(frame, entry, recv, recv_at, argc, w_block=None,
+def _arg_list(frame, args, recv_at):
+    if not isinstance(args, int):
+        return args
+    given = [0] * args
+    i = 0
+    while i < args:
+        given[i] = frame.slots[recv_at + 1 + i]
+        i += 1
+    return given
+
+
+@always_inline
+@specialize.argtype(4)
+def _call_entry(frame, entry, recv, recv_at, args, mid, w_block, blockarg,
+                kw_names=NO_KEYWORDS, kw_splat=False):
+    if entry.kind != dispatch.KIND_ISEQ:
+        return _attr_send(frame, entry, recv, recv_at, args, w_block,
+                          kw_names, kw_splat)
+    if w_block is None or blockarg:
+        return _enter(frame, entry, recv, recv_at, args, mid, w_block,
+                      kw_names, kw_splat)
+    try:
+        return _enter(frame, entry, recv, recv_at, args, mid, w_block,
+                      kw_names, kw_splat)
+    except block_mod.BlockBreak, e:
+        if e.w_block is not w_block:
+            raise
+        return e.value
+
+
+@specialize.argtype(4)
+@unroll_safe
+def _attr_send(frame, entry, recv, recv_at, args, w_block=None,
                kw_names=NO_KEYWORDS, kw_splat=False):
     """attr_* entry: getinstancevariable's ivar access, without a frame."""
+    argc = _count(args)
     if entry.kind == dispatch.KIND_BMETHOD:
-        args = [0] * argc
-        i = 0
-        while i < argc:
-            args[i] = frame.slots[recv_at + 1 + i]
-            i += 1
+        given = _arg_list(frame, args, recv_at)
         debug.count_native()
-        return _run_bmethod(entry, recv, args, kw_names, kw_splat, w_block,
+        return _run_bmethod(entry, recv, given, kw_names, kw_splat, w_block,
                             frame, recv_at)
     if entry.kind == dispatch.KIND_ATTR_READER:
         if argc != 0:
@@ -1048,7 +1074,7 @@ def _attr_send(frame, entry, recv, recv_at, argc, w_block=None,
     if argc != 1:
         _arity_error(argc, 1, 1)
     # Stored before the drop: ivar_set may allocate, and the frame marks it.
-    v = frame.slots[recv_at + 1]
+    v = _arg(frame, args, recv_at, 0)
     objects.ivar_set(recv, entry.ivar, v)
     _drop(frame, recv_at)
     debug.count_native()
@@ -1368,19 +1394,8 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
     if _protected_ok(frame, entry, fcall):
         fcall = True
     if entry is not None and (fcall or not (entry.private or entry.prot)):
-        if entry.kind != dispatch.KIND_ISEQ:
-            return _attr_send_args(frame, entry, recv, recv_at, args, w_block,
-                                   kw_names, kw_splat)
-        if w_block is None or w_ci.blockarg:
-            return _enter_args(frame, entry, recv, recv_at, args, mid,
-                               w_block, kw_names, kw_splat)
-        try:
-            return _enter_args(frame, entry, recv, recv_at, args, mid,
-                               w_block, kw_names, kw_splat)
-        except block_mod.BlockBreak, e:
-            if e.w_block is not w_block:
-                raise
-            return e.value
+        return _call_entry(frame, entry, recv, recv_at, args, mid, w_block,
+                           w_ci.blockarg, kw_names, kw_splat)
     if target_r is not None:
         if nkw > 0:
             args = _kw_to_positional(args, kw_names)
@@ -1425,97 +1440,48 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
     return ret
 
 
-def _attr_send_args(frame, entry, recv, recv_at, args, w_block=None,
-                    kw_names=NO_KEYWORDS, kw_splat=False):
-    """_attr_send for a *splat call, whose arguments are already a list."""
-    argc = len(args)
-    if entry.kind == dispatch.KIND_BMETHOD:
-        debug.count_native()
-        return _run_bmethod(entry, recv, args, kw_names, kw_splat, w_block,
-                            frame, recv_at)
-    if entry.kind == dispatch.KIND_ATTR_READER:
-        if argc != 0:
-            _arity_error(argc, 0, 0)
-        _drop(frame, recv_at)
-        debug.count_native()
-        return objects.ivar_get(recv, entry.ivar)
-    if argc != 1:
-        _arity_error(argc, 1, 1)
-    v = args[0]
-    objects.ivar_set(recv, entry.ivar, v)
-    _drop(frame, recv_at)
-    debug.count_native()
-    return v
-
-
+@specialize.argtype(4)
 @unroll_safe
-def _enter_args(frame, entry, recv, recv_at, args, mid, w_block=None,
-                kw_names=NO_KEYWORDS, kw_splat=False):
-    """_enter for a *splat call; the caller's stack holds the Array still."""
-    callee_iseq = promote(entry.w_iseq)
-    callee = Frame(callee_iseq, recv, None, entry)
-    callee.block = w_block
-    pc = 0
-    argc = len(args)
-    if callee_iseq.simple_params and len(kw_names) == 0 and not kw_splat:
-        if argc != callee_iseq.nparams:
-            _arity_error(argc, callee_iseq.nparams, callee_iseq.nparams)
-        i = 0
-        while i < argc:
-            callee.local_set(i, args[i])
-            i += 1
-    else:
-        _refuse_iseq(callee_iseq, mid)
-        pc = setup_params(callee_iseq, callee, args, False, kw_names,
-                          kw_splat)
-    _drop(frame, recv_at)
-    debug.count_native()
-    if not debug.state.enabled:
-        return execute(callee_iseq, callee, pc)
-    debug.trace_enter(mid, args)
-    ret = execute(callee_iseq, callee, pc)
-    debug.trace_leave(mid, ret)
-    return ret
-
-
-@unroll_safe
-def _enter(frame, entry, recv, recv_at, argc, mid, w_block=None,
+def _enter(frame, entry, recv, recv_at, args, mid, w_block=None,
            kw_names=NO_KEYWORDS, kw_splat=False):
     """Move argc arguments into a fresh frame and run it; also invokesuper."""
     callee_iseq = promote(entry.w_iseq)
     callee = Frame(callee_iseq, recv, None, entry)
     callee.block = w_block
     pc = 0
+    argc = _count(args)
     if callee_iseq.simple_params and len(kw_names) == 0 and not kw_splat:
         if argc != callee_iseq.nparams:
             _arity_error(argc, callee_iseq.nparams, callee_iseq.nparams)
         i = 0
         while i < argc:
-            callee.local_set(i, frame.slots[recv_at + 1 + i])
+            callee.local_set(i, _arg(frame, args, recv_at, i))
             i += 1
     else:
         _refuse_iseq(callee_iseq, mid)
         # Copied out: the codewriter refuses a virtualizable array passed on.
-        given = [0] * argc
-        i = 0
-        while i < argc:
-            given[i] = frame.slots[recv_at + 1 + i]
-            i += 1
-        pc = setup_params(callee_iseq, callee, given, False, kw_names,
-                          kw_splat)
+        pc = setup_params(callee_iseq, callee, _arg_list(frame, args, recv_at),
+                          False, kw_names, kw_splat)
     _drop(frame, recv_at)
     debug.count_native()
     if not debug.state.enabled:
         return execute(callee_iseq, callee, pc)
+    traced = _arg_list(frame, args, recv_at) if not isinstance(args, int) \
+        else _locals(callee, argc)
+    debug.trace_enter(mid, traced)
+    ret = execute(callee_iseq, callee, pc)
+    debug.trace_leave(mid, ret)
+    return ret
+
+
+@unroll_safe
+def _locals(callee, argc):
     args = []
     i = 0
     while i < argc:
         args.append(callee.local_get(i))
         i += 1
-    debug.trace_enter(mid, args)
-    ret = execute(callee_iseq, callee, pc)
-    debug.trace_leave(mid, ret)
-    return ret
+    return args
 
 
 def _site_refinements(frame):
@@ -1549,22 +1515,9 @@ def _refined_invoke(frame, target, recv, recv_at, argc, mid, fcall, w_block,
         if _protected_ok(frame, entry, fcall):
             fcall = True
         if fcall or not (entry.private or entry.prot):
-            if entry.kind != dispatch.KIND_ISEQ:
-                return _attr_send(frame, entry, recv, recv_at, argc, w_block)
-            if w_block is None or blockarg:
-                return _enter(frame, entry, recv, recv_at, argc, mid, w_block)
-            try:
-                return _enter(frame, entry, recv, recv_at, argc, mid,
-                              w_block)
-            except block_mod.BlockBreak, e:
-                if e.w_block is not w_block:
-                    raise
-                return e.value
-    args = [0] * argc
-    i = 0
-    while i < argc:
-        args[i] = frame.slots[recv_at + 1 + i]
-        i += 1
+            return _call_entry(frame, entry, recv, recv_at, argc, mid,
+                               w_block, blockarg)
+    args = _arg_list(frame, argc, recv_at)
     _drop(frame, recv_at)
     return _refined_foreign(frame, recv, mid, args, w_block, blockarg, fcall,
                             False)
@@ -1613,11 +1566,7 @@ def _refined_foreign(frame, recv, mid, args, w_block, blockarg, fcall, kw):
 @unroll_safe
 def _scoped_invoke(frame, recv, recv_at, argc, mid, fcall, w_block, blockarg):
     debug.count_decline('reads the caller cref', mid, recv)
-    args = [0] * argc
-    i = 0
-    while i < argc:
-        args[i] = frame.slots[recv_at + 1 + i]
-        i += 1
+    args = _arg_list(frame, argc, recv_at)
     _drop(frame, recv_at)
     flags = boot.SCOPED_UNDER_CREF | (boot.SCOPED_FCALL if fcall else 0)
     return _scoped_call(frame, recv, mid, args, w_block, blockarg, 0,
@@ -1727,9 +1676,7 @@ def _opt_send(frame, mid, argc):
     if entry is not None and dispatch.skips_send(entry, klass, False):
         entry = None
     if entry is not None and not entry.private:
-        if entry.kind != dispatch.KIND_ISEQ:
-            return _attr_send(frame, entry, recv, recv_at, argc)
-        return _enter(frame, entry, recv, recv_at, argc, mid, None)
+        return _call_entry(frame, entry, recv, recv_at, argc, mid, None, False)
     if entry is None and argc <= 1:
         # The same natives invoke gives a named send; opt_* falls through here.
         if argc == 1:
