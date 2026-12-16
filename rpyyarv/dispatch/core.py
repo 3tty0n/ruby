@@ -336,6 +336,7 @@ def own_lookup(klass, mid):
 def record_class(klass, superklass):
     registry.supers[klass] = superklass
     registry.version = Version()
+    forget_memos()
     flush_trampoline_cache()
     gcroots.register_class(klass)
 
@@ -347,6 +348,8 @@ def _is_known_class(klass, version, cversion):
 
 def is_known_class(klass):
     """Elidable on the method version, so a promoted klass folds it away."""
+    if we_are_jitted() and not isconstant(klass):
+        return memo_known(klass)
     return _is_known_class(klass, registry.version, class_version(klass))
 
 
@@ -421,7 +424,10 @@ def lookup(klass, mid):
     # answer changes for one version and a trace must not memoize it.
     jitted = we_are_jitted()
     if jitted and not (isconstant(klass) and isconstant(mid)):
-        return lookup_opaque(klass, mid)
+        entry = memo_lookup(klass, mid)
+        if entry is LOOKUP_PENDING:
+            entry = lookup_opaque(klass, mid)
+        return entry
     if not jitted:
         got = resolved(klass, mid, registry.version, name_version(mid))
         if got is not LOOKUP_PENDING:
@@ -518,6 +524,7 @@ def owns_identity(klass, mid):
 from rpyyarv.dispatch.caches import (LOOKUP_MISS, LOOKUP_PENDING, keep_resolved,
                                      resolved, core_resolved, keep_core,
                                      invalidate_for, heirless, invalidate_owners, owner_of, owners,
-                                     _fill_owner, _fill_untraced, OWNER_UNKNOWN)
+                                     _fill_owner, _fill_untraced, OWNER_UNKNOWN,
+                                     memo_lookup, memo_known, forget_memos)
 from rpyyarv.dispatch.trampoline import (flush_trampoline_cache,
                                          _install_trampoline, _record_ancestry)

@@ -9,6 +9,7 @@ from rpyyarv import debug
 from rpyyarv import host_effects
 from rpyyarv import gcroots
 from rpyyarv.host_callee import make_host_entry
+from rpyyarv.memo import make_memo
 from rpyyarv.site_resolution import make_site_resolver
 from rpyyarv.specialization import make_ladder
 from rpyyarv import symbols
@@ -158,6 +159,40 @@ def resolved(klass, mid, version, nversion):
     if table is None:
         return LOOKUP_PENDING
     return table.get(mid, LOOKUP_PENDING)
+
+
+TARGET_MEMO_BITS = 14
+PAIR_MEMO_BITS = 12
+_HAVE_ENTRY = 1
+_HAVE_OWNER = 2
+_HAVE_ANSWER = 1
+target_memo = make_memo(TARGET_MEMO_BITS)()
+known_memo = make_memo(PAIR_MEMO_BITS)()
+name_memo = make_memo(PAIR_MEMO_BITS)()
+
+
+def memo_stats():
+    return [('target', target_memo.stats()),
+            ('known', known_memo.stats()), ('name', name_memo.stats())]
+
+
+def forget_memos():
+    target_memo.forget_all()
+    known_memo.forget_all()
+    name_memo.forget_all()
+
+
+@dont_look_inside
+def memo_lookup(klass, mid):
+    s = target_memo.find(klass, mid, _HAVE_ENTRY)
+    if s is not None:
+        return s.r
+    got = resolved(klass, mid, registry.version, name_version(mid))
+    if got is LOOKUP_PENDING:
+        return got
+    entry = None if got is LOOKUP_MISS else got
+    target_memo.keep_ref(klass, mid, _HAVE_ENTRY, entry)
+    return entry
 
 
 @dont_look_inside
@@ -389,6 +424,8 @@ def invalidate_for(mid, only=0):
         invalidate_owners()
         return
     owners.skipped += 1
+    if mid in owners.res_by_mid or mid in owners.by_mid:
+        forget_memos()
     _drop_resolved(owners.res, owners.res_by_mid, mid, only)
     if owners.cres is not None:
         owners.cres[mid & (_CORE_NAMES - 1)] = None
@@ -442,6 +479,7 @@ def _purge_tables():
             and len(owners.rtab) == 0 and len(owners.ktab) == 0 \
             and sites.size() == 0:
         return False
+    forget_memos()
     sites.clear()
     owners.tab = {}
     owners.stab = {}
@@ -524,8 +562,24 @@ def _fill_untraced(klass, mid):
         _fill_owner(klass, mid)
 
 
+@dont_look_inside
+def _memo_owner(klass, mid):
+    s = target_memo.find(klass, mid, _HAVE_OWNER)
+    if s is not None:
+        return s.i
+    got = owners.tab.get((klass, mid), OWNER_UNKNOWN)
+    if got != OWNER_UNKNOWN:
+        target_memo.keep_int(klass, mid, _HAVE_OWNER, got)
+    return got
+
+
 def owner_of(klass, mid):
     """The module klass resolves mid through; CRuby answers, iclasses count."""
+    if we_are_jitted() and not isconstant(klass):
+        got = _memo_owner(klass, mid)
+        if got == OWNER_UNKNOWN:
+            got = _fill_owner(klass, mid)
+        return got
     got = _owner_of(klass, mid, registry.version, name_version(mid),
                     class_version(klass))
     if got == OWNER_UNKNOWN:
@@ -588,8 +642,24 @@ def _fill_sym_name(sym):
     return v
 
 
+@dont_look_inside
+def _memo_sym_name(sym):
+    s = name_memo.find(sym, 0, _HAVE_ANSWER)
+    if s is not None:
+        return s.i
+    got = sym_names.tab.get(sym, 0)
+    if got != 0:
+        name_memo.keep_int(sym, 0, _HAVE_ANSWER, got)
+    return got
+
+
 def sym_name(sym):
     """One frozen String per symbol for the process, so it is only filled."""
+    if we_are_jitted() and not isconstant(sym):
+        got = _memo_sym_name(sym)
+        if got == 0:
+            got = _fill_sym_name(sym)
+        return got
     got = _sym_name(sym, registry.version)
     if got == 0:
         got = _fill_sym_name(sym)
@@ -610,6 +680,16 @@ def _fill_kind_of(klass, target):
     gcroots.register_class(klass)
     gcroots.register_class(target)
     owners.ktab[(klass, target)] = got
+    return got
+
+
+@dont_look_inside
+def memo_known(klass):
+    s = known_memo.find(klass, 0, _HAVE_ANSWER)
+    if s is not None:
+        return s.i != 0
+    got = klass in registry.supers
+    known_memo.keep_int(klass, 0, _HAVE_ANSWER, 1 if got else 0)
     return got
 
 
@@ -930,6 +1010,7 @@ def _drop_listed(index, dead):
 
 
 def _forget_classes(n):
+    forget_memos()
     dead = {}
     dropped = {}
     i = 0

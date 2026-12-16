@@ -1,0 +1,183 @@
+#+TITLE: Answer memos for red-class lookups
+
+* What it removes
+
+A send site past =BY_CLASS= (specialization.org) keeps its receiver
+class red. Every question the trace then asks about that class is a
+residual call, and before this change each one ran a dict lookup under
+=lookup_opaque=, =_owner_of=, =_class_version_opaque=, =_responds= or
+=_kind_of=. =lookup_opaque= recurses into =lookup=, so its call is
+=call_may_force= (EF=7): a =force_token=, a =vable_token= store and a
+=guard_not_forced= around each probe. =owner_of= additionally paid one
+=_class_version_opaque= call to build the elidable key it then could
+not fold.
+
+Measured on eb0564ddc0, cycles:upp with LBR call graphs. These are ms per
+iteration under trace calls, attributed to the trace that called them.
+
+| bench      | dict probes under trace calls | lookup_opaque | _owner_of |
+|------------+-------------------------------+---------------+-----------|
+| rubocop    | 11.9                          | 5.8           | 3.8       |
+| railsbench | 15.3                          | n/a           | n/a       |
+| hexapdf    | 4.6                           | n/a           | n/a       |
+
+Rubocop's =cop.send(callback)= block (L7132) runs, per cop,
+=_class_version_opaque= + =_owner_of= + =lookup_opaque= for =send=, and
+then =lookup_opaque= for the callback.
+
+* Mechanism
+
+=memo.py= (=make_memo(bits)=) is a direct-mapped table of =2**bits=
+prebuilt slots, keyed by two machine words. A slot holds one int answer
+and one ref answer, a bit set of which of the two it holds, and the
+epoch it was written in.
+
+- =find(a, b, bit)= returns the slot when it holds =bit= for =(a, b)=
+  in the current epoch, else None. A probe is a hash, one slot read and
+  four compares. It allocates nothing and calls nothing.
+- =keep_int= / =keep_ref= claim the slot. A slot that held another key,
+  or an older epoch, is reset first. Collisions overwrite.
+- =forget_all()= advances the epoch. Every slot is then empty, in O(1).
+
+The memo knows no Ruby. It counts probes, fills and flushes for tests
+and diagnosis.
+
+* Policy
+
+=dispatch/caches.py= owns three memos.
+
+- =target_memo= (2**14 slots), keyed by =(klass, mid)=. It holds the
+  resolved method entry (bit 1, a ref; None is a miss) and the owner
+  (bit 2, an int). Rubocop misses 22% of its probes, and with 8k
+  flushes in the whole run the misses are collisions. 2**16 slots cut
+  the misses to 8%, but each probe then missed the cache more often:
+  =Memo.find= rose from 3.4 to 7.2 ms per iteration, and the memo's
+  callers cost more than the calls they replaced.
+- =known_memo= (2**12 slots), keyed by =(klass, 0)=. It holds
+  =is_known_class=, which rubocop's =cop_class.new= asks with a red
+  class.
+- Memos for =responds= and =kind_of= were tried and dropped: no trace
+  in railsbench, rubocop or hexapdf asked either with a red class.
+- =name_memo= (2**12 slots), keyed by =(sym, 0)=. It holds the frozen
+  String =sym_name= answers for a red Symbol. Its authority,
+  =sym_names=, is only ever filled, so its copies never go stale, but
+  it is flushed with the others.
+
+The memos are read only on a trace and only for a red class
+(=we_are_jitted() and not isconstant(klass)=). A green class still folds
+through the elidable, versioned tables, as before.
+
+- =lookup= asks =memo_lookup= first. It answers from the memo or from
+  =resolved()=, and returns =LOOKUP_PENDING= only when the interpreter
+  has never resolved the pair. Then =lookup_opaque= runs as before, and
+  its =keep_resolved= lets the next probe fill the memo.
+- =is_known_class= asks =memo_known=, which reads =registry.supers=.
+- =owner_of= and =sym_name= ask =_memo_owner= and =_memo_sym_name=.
+  These read =owners.tab= and =sym_names= directly. No version is read, so no
+  =_class_version_opaque= call is made. An unknown answer goes to the
+  same =_fill_*= as before.
+
+The memo helpers are =dont_look_inside= and reach nothing that can
+force a frame. The trace makes a plain residual call, with no
+=force_token= and no =guard_not_forced=.
+
+* Contract
+
+- The memo holds copies of answers whose authority is the owners tables
+  (=tab=, =res=), =registry.supers= and =sym_names=. A
+  copy is valid for one epoch.
+- Whatever removes or overwrites an authority answer calls
+  =forget_memos()= before the next guest send:
+  - =_purge_tables= and =_forget_classes= remove answers, and each
+    flushes;
+  - =invalidate_for= removes the answers that name one method. It
+    flushes only when that name has an answer to remove, i.e. it is in
+    =res_by_mid= or =by_mid=. Most named
+    invalidations name a method no red-class question has asked about;
+  - =record_class= adds to =registry.supers=, which can turn a negative
+    =memo_known= answer positive, and flushes.
+  Adding a method, module or class without removing an answer does not
+  flush. The memo mirrors the authority tables, not the method tables,
+  and the interpreter reads the same tables. A class that dies is
+  removed by =_forget_classes=, so its answers cannot reach a new class
+  at the same address.
+- Filling an authority table never flushes. A filled answer was already
+  the authority's answer.
+- A probe performs no guest-visible work and cannot force. A miss costs
+  one probe more than the call it replaces, then the fill.
+- Every key the memo holds positively belongs to a class the owners
+  tables registered with =gcroots=: a held class lives for the process,
+  and a weak one dies only through =_forget_classes=. =memo_known= also
+  keeps negative answers for any class. A negative answer turns
+  positive only through =record_class=, which flushes.
+- Traces never fold a memo answer. Whatever the trace promotes from it
+  (the method entry at =BY_TARGET=) is guarded as before.
+
+* Measured
+
+The memo is time-neutral on the benchmarks.
+
+These are paired profiles, run side by side on CPUs 48 to 51 with
+nothing else of this change running: d71cded307 against this commit.
+They use cycles:upp with LBR and give ms per iteration, over 100
+measured rubocop iterations and 20 railsbench iterations. "Trace ops"
+are the call ops themselves, plus their =force_token=, =vable_token=
+store, =guard_not_forced= and =guard_no_exception=.
+
+| rubocop                             | base  | memo  |
+|-------------------------------------+-------+-------|
+| lookup_opaque / memo_lookup, callee | 7.93  | 8.57  |
+| _owner_of / _memo_owner, callee     | 3.60  | 3.38  |
+| _class_version_opaque, callee       | 1.88  | 0.72  |
+| trace ops of these calls            | 0.93  | 0.59  |
+| sum                                 | 14.34 | 13.26 |
+| window per iteration                | 157.4 | 155.2 |
+
+In railsbench these calls are below 0.2 ms.
+
+=Memo.find= takes about half of =memo_lookup=. A probe misses the
+cache about as often as the dict probe it replaces, so the saving is
+the version read and the forcing call around it, about 1 ms of
+rubocop's 135 ms of JIT and callee time.
+
+Hit rates (=RPYYARV_COVERAGE=1=, rubocop, 80 iterations): target 78%,
+known 82%. Railsbench: target and name above 99%.
+
+ab4 against d71cded307, 3 rounds: railsbench 0.999, lobsters 1.012,
+rubocop 0.935, hexapdf 0.987. Rubocop's base rounds spread from 139 to
+155 ms. The same base binary read 145, 145 and 145 in the previous
+ab4, so 0.935 is base drift, not this change.
+
+* Conditions for reuse
+
+A second guest or host has to supply:
+
+- an authority whose answers depend only on the two key words, read
+  without running guest code;
+- a complete removal signal: every place that removes or overwrites an
+  authority answer, including the death of a key's object;
+- keys that are not reused for another object before that signal runs.
+
+The memo itself knows no Ruby. Which questions go to it, the key
+encoding (a second word of 0 for a one-key question) and the flush
+points are RPyYARV's policy.
+
+* Test
+
+=test/target_memo.py= (=make test-memo=) needs no libruby. It checks the
+mechanism's contract (hit, miss, collision, epoch flush, separate bits)
+and runs a JitDriver loop over 50 keys with one =forget_all= midway.
+=make test-memo= runs it untranslated, where the loop never takes the
+jitted branch and so makes no probes; the totals match a plain dict.
+Translated with =-Ojit= (=rpython -Ojit test/target_memo.py=), the loop
+is one trace with a plain =call_i= to the probe and no bridge. It
+prints =1383800000 198962 100 1 1139=: the same total, 198,962 probes,
+100 fills (50 keys in each of 2 epochs), 1 flush, and 1,139 authority
+reads.
+
+=test/memo_class_churn.rb= (in =GCSCRIPTS=) drives one send site, and
+=send=, =respond_to?= and =is_a?= sites, over 60 fresh classes per
+round. Each round defines, includes and removes methods after the sites
+have climbed, and lets the classes die under =GC.start= before the next
+round allocates new ones. Its output must match
+=../build/ruby --disable-gems=.

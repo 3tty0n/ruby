@@ -236,6 +236,10 @@ def report():
     reports, climbs, rungs = dispatch.send_ladder.stats()
     note('send ladder: %d off-trace report(s), %d climb(s), %d site(s)'
          % (reports, climbs, rungs))
+    for label, counts in dispatch.memo_stats():
+        probes, fills, flushes = counts
+        note('%s memo: %d probe(s), %d fill(s), %d flush(es)'
+             % (label, probes, fills, flushes))
     levels = dispatch.send_ladder.census()
     note('send ladder sites by level: %s'
          % ' '.join([str(n) for n in levels]))

@@ -423,6 +423,13 @@ test-specialization:
 
 test: test-specialization
 
+test-memo:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_memo.py
+
+test: test-memo
+
+GCSCRIPTS += test/memo_class_churn.rb
+
 GCSCRIPTS += test/megamorphic_send.rb
 
 test-operators:
