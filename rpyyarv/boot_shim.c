@@ -1445,18 +1445,21 @@ rpyyarv_responds(uintptr_t klass, uintptr_t sym)
 {
     struct owner_args a;
     int state = 0;
+    int missing;
     VALUE r;
     if (!RB_STATIC_SYM_P((VALUE)sym)) return -1;
     a.klass = (VALUE)klass;
     a.id = SYM2ID((VALUE)sym);
-    if (!rb_method_basic_definition_p(a.klass, rb_intern("respond_to?")) ||
-        !rb_method_basic_definition_p(a.klass, rb_intern("respond_to_missing?")))
+    if (!rb_method_basic_definition_p(a.klass, rb_intern("respond_to?")))
         return -1;
+    missing = !rb_method_basic_definition_p(a.klass,
+                                            rb_intern("respond_to_missing?"));
     r = protect_keeping_errinfo(responds_body, (VALUE)&a, &state);
     if (state) {
         return -1;
     }
-    return RTEST(r) ? 1 : 0;
+    if (RTEST(r)) return 1;
+    return missing ? 2 : 0;
 }
 
 struct obj_args {

@@ -70,7 +70,7 @@ def responds_to(recv, sym):
     if klass == 0:
         return value.Q_UNDEF
     got = dispatch.responds(promote(klass), sym)
-    if got < 0:
+    if got < 0 or got == dispatch.RESPONDS_MISSING:
         return value.Q_UNDEF
     return value.newbool(got == 1)
 

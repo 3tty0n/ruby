@@ -3,27 +3,32 @@
 * What it is
 
 A send site that RPyYARV can answer without a call (a core method whose
-owner is still the core class, a prelude primitive, a type test) was a
-hand-written branch: a name test, an argument count, a block test, a
-receiver test, an owner test, a primitive, and the operand protocol on a
-hit. =_native_send= had about 70 such branches, BINARY_NATIVES and
-=helpers.zero_arg= were two more chains. =site_cases.py= turns one row
-of data into that branch at translation time, so the variation is a row
-and the code meta-tracing specializes is generated, not copied.
+owner is still the core class, a prelude primitive, a type test, a guest
+method called directly instead of through the host) was a hand-written
+branch: a name test, an argument count, a block test, a receiver test,
+an owner test, a primitive, and the operand protocol on a hit.
+=_native_send= had 117 such branches, and BINARY_NATIVES,
+=helpers.zero_arg= and =zero_arg_native= were three more chains.
+=site_cases.py= turns one row of data into that branch at translation
+time, so the variation is a row and the code meta-tracing specializes
+is generated, not copied.
 
 * Vocabulary
 
 As in [[file:evaluation/shared_target.org]]:
 
 - observe: what a row reads at the site, in the row's order: the green
-  name and argument count, then =needs= (guest condition codes such as
-  "no resolved entry", "no block", "basic operations intact", "receiver
-  is a plain Array"), then =test=, then =owner= (the guest's
-  =owned(name, owner, ctx)=, an owner lookup of the receiver class), then
-  =then=.
+  name and argument count, then =upto= (the rung of the site's ladder
+  above which the row no longer applies), then =needs= (guest condition
+  codes such as "no resolved entry", "no block", "basic operations
+  intact", "the site still keys on the receiver class", "receiver is a
+  plain Array"), then =test=, then =owner= (the guest's
+  =owned(name, owner, ctx)=, an owner lookup of the receiver class),
+  then =then=.
 - validate: whatever the guest's conditions read. In RPyYARV these are
-  class-epoch-keyed elidable lookups (=owner_of=) and quasi-immutable
-  globals (=bops.disabled=, =send_owners=); the row adds none of its own.
+  class-epoch-keyed elidable lookups (=owner_of=, =responds=),
+  quasi-immutable globals (=bops.disabled=, =send_owners=) and the
+  site's rung; the row adds none of its own.
 - specialize: =answer= over the operands (arity 0-3 unrolled, optionally
   the name) or over the whole context (=CONTEXT=). =ANSWER= rows hand
   the value to the guest's =answered= (pop operands, count); =TAKE= rows
@@ -31,29 +36,104 @@ As in [[file:evaluation/shared_target.org]]:
   a value table).
 - recover: a row answering =miss= has done no guest-visible work and the
   next row is tried; =sure= rows never answer =miss= and are not
-  compared. A =Group= shares a gate (codes evaluated once, before any
-  name test, as the hand-written gates did) and ends at the last row of
-  the name it matched, as a hand-written =if name == X: return f()= did.
-  =upto= names the highest rung of the site's ladder at which the row
-  still applies (see Degrade).
+  compared. A =Group= shares a gate (evaluated once, before any name
+  test, as the hand-written gates were) and ends at the last row of the
+  name it matched, as a hand-written =if name == X: return f()= did.
 
 * Contract
 
 - =site_cases.py= imports only =rpyyarv.rlib=. =holds=, =owned=,
   =operand=, =answered= and =declines= are the guest's, bound at
   translation time.
-- The table is unrolled; a green name folds every row of another name,
-  so a trace holds the operations of the matching rows only, in row
-  order.
+- The table is unrolled: each row is a closure over constants, built at
+  import time, so a green name folds every row of another name and a
+  trace holds the operations of the matching rows only, in row order.
 - A miss has performed no guest-visible work: a row that answers =miss=
-  has popped nothing, written nothing, raised nothing.
-- Rows are always_inline closures over constants. Per-row helpers keep
-  their own functions (they were separate jitcodes before); the tables
-  sit at the same call boundaries as the chains they replace.
+  has popped nothing, written nothing, called no guest code and raised
+  nothing.
+- Answers keep their own functions where the hand-written code called a
+  function (separate jitcodes stay separate); the tables sit at the
+  same call boundaries as the chains they replace.
+
+* Row kinds and their invariants
+
+| Kind | Example rows | Invariant | Degrade |
+|------+--------------+-----------+---------|
+| value native (=TAKE=, operands) | BINARY_NATIVES, ZERO_ARG_CASES | the answer is a pure function of the operands, or =miss= | the site's rung: the group is gated by "keeps class" |
+| owner-checked native (=ANSWER=) | =itself=, =Array#slice=, =String#unpack1=, the zero-argument natives | the owner code names the method the guest would have called, read through the class epoch | none needed: the owner lookup is per class, and a redefinition bumps the epoch |
+| guest call (=CONTEXT=, =TAKE=) | =respond_to?= through a guest =respond_to_missing?= | the row promotes the receiver class and calls guest code, so it runs only while the site keys on the receiver class | =upto= BY_CLASS: past that rung the row is declined in traces and the host path runs |
+
+A row that promotes =class_of(recv)= itself, or calls guest code whose
+entry trace specializes on the receiver, must carry the site's rung
+(=upto= or the "keeps class" condition). Without it the row re-adds the
+per-class guard that the send ladder removed. That is what made the
+first =respond_to?= row slow rubocop.
+
+* Degrade
+
+Every row kind degrades through the ladder of the site it sits at
+([[file:specialization.org]]): =upto= names the highest rung at which the
+row applies and =declines(site, upto, ctx)= reads the rung (a
+quasi-immutable field) in traces only. The ladder already observes both
+the interpreter and the blackhole, and its climbs already invalidate the
+traces that folded the old rung, so a row needs no counter of its own.
+
+A separate per-row ladder was tried and dropped. It counted off-trace
+passes after the row's answer (blackhole only, as the guest call's
+failures happen inside the callee's own trace), then also interpreter
+passes with a class limit of 8. On rubocop it reported 0 and then 1 pass
+and never climbed, while the row still cost 10%: the failures were not
+at the row but at the class guard chain the row's =promote= built at a
+site the send ladder had already moved past =BY_CLASS=. An off-trace
+miss budget on =make_ladder= was dropped with it, as nothing used it.
+
+* The respond_to? row
+
+=Kernel#respond_to?= is answered from the cached answer of
+=rb_rpyyarv_responds=. When the receiver's class redefines
+=respond_to_missing?= and the method is not public, the cache now holds
+=RESPONDS_MISSING= (2) instead of -1. The row then calls the guest
+=respond_to_missing?(sym, false)= directly, as =basic_obj_respond_to=
+does, instead of through the host, which called back into RPyYARV
+through a trampoline. A public method still answers true without
+=respond_to_missing?=, as in CRuby.
+
+RESULTS_PLACEHOLDER
 
 * Conditions for reuse
 
 A guest supplies condition codes and their meaning (=holds=), its owner
-check (=owned=), how to read operand i (=operand=) and how to deliver a
-hit (=answered=). Nothing in =site_cases.py= knows Ruby, CRuby or VALUE
+check (=owned=), how to read operand i (=operand=), how to deliver a hit
+(=answered=) and, for rows with =upto=, how to read the site's rung
+(=declines=). Nothing in =site_cases.py= knows Ruby, CRuby or VALUE
 tagging; =miss= is the guest's.
+
+* Tests
+
+- =test/target_site_cases.py= (=make test-site-cases=): rows against a
+  hand-written chain on every name, argument count and condition;
+  translated with =-Ojit=, the loops have the same operations as the
+  hand-written chain; a row with =upto= on a laddered site stays at the
+  class level with 3 classes (4 traces) and is declined after the climb
+  with 48 classes (2 traces, against 88 without the ladder).
+- =test/site_cases.rb= (GCSCRIPTS): rows hot, then the answered method
+  redefined (Array, Integer, Float, String), prepended, included, given a
+  singleton method or refined; Comparable redefined after hot;
+  =respond_to_missing?= defined later on a 40-class site, overridden in
+  one subclass, a private method under it, =respond_to?= itself
+  redefined; GC.compact. Output equals =build/ruby --disable-gems=.
+- =test/host_protocol.rb= covers the =respond_to?= protocol cases.
+
+* Migration status
+
+Rows now: BINARY_NATIVES (39), ZERO_ARG_CASES (36), ZERO_ARG_NATIVES
+(10), the first run of =_native_send= (Kernel#itself, the
+zero-argument natives, Array#slice, String#unpack1, the value groups,
+Comparable), FALLBACK_CASES (=respond_to?=).
+
+Still hand-written: the rest of =_native_send= (106 branches: method
+definition and visibility, eval and binding, block-taking primitives,
+prelude primitives, keyword natives), the inline cases =!==, splat
+=method_missing=, the =respond_to?= answer cache itself, the
+site_resolution kinds, and =operators.py='s OPERATORS rows, which keep
+their own row format (=make_operator_dispatch=).

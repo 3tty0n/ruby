@@ -539,6 +539,7 @@ def owner_of(klass, mid):
 
 RESPONDS_UNKNOWN = -2
 RESPONDS_RECV = -1
+RESPONDS_MISSING = 2
 RESPOND_PROTOCOL = [symbols.intern('respond_to?'),
                     symbols.intern('respond_to_missing?')]
 

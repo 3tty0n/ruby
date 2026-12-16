@@ -20,7 +20,7 @@ from rpyyarv.interp.consts_ids import (ARRAY_ENTRY_PRIM, ARRAY_LENGTH_PRIM,
                                        BSEARCH_SIGN_PRIM)
 from rpyyarv.interp.consts_ids import ABS, ALIAS_METHOD, ARITY, ATTR_ACCESSOR, ATTR_READER, ATTR_WRITER, BACKTRACE_PRIM, BINDING, BLOCK_EACH_ONLY_PRIM, BLOCK_GIVEN, BLOCK_ONLY_PRIM, BUFFER, CALLEE_UNDERSCORE, CGI_CONST, CLASS_EVAL, CORE_ALIAS, CORE_GVAR_ALIAS, CORE_LAMBDA, CORE_UNDEF, DEFINE, DEFINE_METHOD, DEFINE_SINGLETON_METHOD, DIR_UNDERSCORE, EACH_SLICE, EACH_WITH_INDEX, ENC_FIND, EVAL, FIRST, HASH_COERCE, HASH_MERGE_BANG_KWD, HASH_MERGE_BANG_PTR, HASH_MERGE_KWD, HASH_MERGE_PTR, HASH_PAIRS_PRIM, INDEX, INITIALIZE, INSTANCE_EVAL, INSTANCE_EXEC, ITSELF, KERNEL_PROC, LAMBDA_P, LAST, MATCH, METHOD_MISSING, METHOD_UNDERSCORE, MODULE_EVAL, MODULE_FUNCTION, NEGATIVE_P, NEW, OFFSET, ORD, OWNER, PAIR_YIELD_PRIM, PARAMETERS, PRIVATE, PRIVATE_CLASS_METHOD, PROTECTED, PUBLIC, PUBLIC_SEND, R1_COLLECT_PRIM, R1_STATS_PRIM, REMOVE_METHOD, REQUIRE_PRIM, REVERSE_EACH, RUBY2_KEYWORDS, SEND, SEND2, SLICE, SOURCE_LOCATION, STEP, TO_A, TO_I, TO_INT, TO_SYM, UNDEF_METHOD, UNPACK1
 from rpyyarv.interp.args import NO_KEYWORDS, _arity_error, _kw_to_positional, _refuse_iseq, setup_params
-from rpyyarv.interp.consts_ids import USING, REFINE, METHOD_M, PUBLIC_METHOD, INSTANCE_METHOD, PUBLIC_INSTANCE_METHOD, RESPOND_TO, USED_MODULES, USED_REFINEMENTS
+from rpyyarv.interp.consts_ids import USING, REFINE, METHOD_M, PUBLIC_METHOD, INSTANCE_METHOD, PUBLIC_INSTANCE_METHOD, RESPOND_TO, RESPOND_TO_MISSING, USED_MODULES, USED_REFINEMENTS
 from rpyyarv.interp.cref import _cref_of, _is_toplevel, _push_cref, _using_cref
 
 
@@ -239,6 +239,10 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
             v = _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, fcall)
             if v != value.Q_UNDEF:
                 return v
+        v = _fallback_cases(mid, argc, w_ci, frame, recv_at,
+                            (w_block, recv, klass))
+        if v != value.Q_UNDEF:
+            return v
         v = _method_missing(frame, klass, recv, recv_at, argc, mid, w_block,
                             w_ci.blockarg)
         if v != value.Q_UNDEF:
@@ -1761,3 +1765,57 @@ SEND_CASES = [
 
 _send_cases = make_case_table(SEND_CASES, value.Q_UNDEF, _send_holds,
                               _send_owned, _send_operand, _send_answered)
+
+F_NO_BLOCK = 1
+
+
+@always_inline
+@specialize.arg(0)
+def _fallback_holds(code, ctx):
+    assert code == F_NO_BLOCK
+    return ctx[0] is None
+
+
+@always_inline
+def _no_owner(name, owner, ctx):
+    return True
+
+
+@always_inline
+@specialize.arg(2)
+def _fallback_operand(frame, recv_at, i, ctx):
+    return frame.slots[recv_at + i]
+
+
+@always_inline
+def _fallback_declines(site, upto, ctx):
+    return we_are_jitted() and dispatch.send_ladder.level(site) > upto
+
+
+def _respond_via_missing(frame, recv_at, ctx, name):
+    w_block, recv, klass = ctx
+    sym = frame.slots[recv_at + 1]
+    if not value.is_symbol(sym):
+        return value.Q_UNDEF
+    klass = promote(klass)
+    if dispatch.responds(klass, sym) != dispatch.RESPONDS_MISSING:
+        return value.Q_UNDEF
+    rtm = dispatch.lookup(klass, RESPOND_TO_MISSING)
+    if rtm is None:
+        rtm = dispatch.resident_for(klass, RESPOND_TO_MISSING, False, False)
+    if rtm is None:
+        return value.Q_UNDEF
+    v = _call_entry(frame, rtm, recv, recv_at, [sym, value.Q_FALSE],
+                    RESPOND_TO_MISSING, None, False)
+    return value.newbool(value.is_true(v))
+
+
+FALLBACK_CASES = [
+    Case(RESPOND_TO, _respond_via_missing, argc=1, needs=[F_NO_BLOCK],
+         reads=CONTEXT, kind=TAKE, upto=dispatch.BY_CLASS),
+]
+
+_fallback_cases = make_case_table(FALLBACK_CASES, value.Q_UNDEF,
+                                  _fallback_holds, _no_owner,
+                                  _fallback_operand, _send_answered,
+                                  _fallback_declines)

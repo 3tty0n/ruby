@@ -72,7 +72,8 @@ def make_case_table(cases, miss, holds, owned, operand, answered,
 
         @always_inline
         def valid(site, frame, recv_at, ctx):
-            if upto != ANY and declines is not None and declines(site, upto):
+            if upto != ANY and declines is not None and \
+                    declines(site, upto, ctx):
                 return False
             if not all_hold(ctx):
                 return False

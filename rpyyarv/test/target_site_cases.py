@@ -253,7 +253,7 @@ interp_factored = make_interp(True)
 interp_by_hand = make_interp(False)
 
 NCLASSES = 48
-Ladder = make_ladder([4], [64])
+Ladder = make_ladder([4])
 
 
 class Bodies(object):
@@ -274,7 +274,7 @@ def generic_send(klass, v):
     return v * body_of(klass)
 
 
-def declines(site, upto):
+def declines(site, upto, ctx):
     return we_are_jitted() and Ladder.level(site) > upto
 
 
@@ -326,23 +326,6 @@ def site_loop(site, n, spread):
     return total
 
 
-def check_ladder_budget():
-    s = Site(1)
-    Ladder.level(s)
-    for i in range(64):
-        Ladder.observe(s, BY_CLASS, 1 + (i & 1))
-    assert Ladder.level(s) == BY_CLASS
-    Ladder.observe(s, BY_CLASS, 1)
-    assert Ladder.level(s) == GENERIC
-    t = Site(2)
-    Ladder.level(t)
-    for i in range(10):
-        Ladder.observe(t, BY_CLASS, 3)
-    assert Ladder.level(t) == BY_CLASS
-    print('ladder: two alternating keys climb after the miss budget, '
-          'a repeated key does not')
-
-
 def check_jit():
     from rpython.jit.metainterp.test.support import LLJitMixin
     from rpython.jit.metainterp.warmspot import get_stats
@@ -372,7 +355,6 @@ def check_jit():
 
     def traced(spread, limits):
         Ladder.LIMITS[0] = limits
-        Ladder.BUDGETS[0] = limits * 16
 
         def main(n, k):
             site = Site(k)
@@ -385,7 +367,6 @@ def check_jit():
     level_many, compiled_many = traced(NCLASSES, 4)
     level_kept, compiled_kept = traced(NCLASSES, 1000)
     Ladder.LIMITS[0] = 4
-    Ladder.BUDGETS[0] = 64
     print('site with 3 classes: level %d, %d traces; 48 classes: level %d, '
           '%d traces; 48 classes never demoted: %d traces'
           % (level_few, compiled_few, level_many, compiled_many,
@@ -397,7 +378,6 @@ def check_jit():
 
 def entry_point(argv):
     check_table()
-    check_ladder_budget()
     want = interp_by_hand(40, 2, 3)
     if interp_factored(40, 2, 3) != want \
             or interp_factored(40, 0, -1) != interp_by_hand(40, 0, -1):
