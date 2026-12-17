@@ -13,6 +13,8 @@ from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
+from rpyyarv.host import arrays
+from rpyyarv.packed import make_packed_binding
 from rpyyarv.rlib import dont_look_inside, promote, unroll_safe
 
 from rpyyarv.interp.consts_ids import AREF, ARITY, CALL, EQQ_, LAMBDA_P, TO_PROC, YIELD
@@ -25,6 +27,19 @@ class _CallbackExit(object):
         self.error = None
         self.exc = []
         self.jump = None
+
+
+def _local_get(frame, i):
+    return frame.local_get(i)
+
+
+def _local_set(frame, i, v):
+    frame.local_set(i, v)
+
+
+_bind_packed, _repack = make_packed_binding(
+    arrays.new, value.int2fix, value.ary_len, value.ary_at, value.Q_NIL,
+    _local_get, _local_set)
 
 
 class _Blocks(object):
@@ -238,12 +253,16 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
     if w_block.is_lambda or entry_override is not None:
         pc = _bind_params(b_iseq, callee, args, False, kw_names, kw_splat,
                           bound)
+        if b_iseq.packs_values:
+            _repack(callee)
         _drop_caller(caller, caller_sp)
         return _run_lambda(w_block, b_iseq, callee, pc)
     if b_iseq.autosplat and len(args) == 1 and not keyed:
         args = _autosplat(args)
     pc = 0
-    if b_iseq.simple_params and not keyed:
+    if b_iseq.packs_values and not keyed:
+        _bind_packed(callee, args)
+    elif b_iseq.simple_params and not keyed:
         n = len(args)
         if n > b_iseq.nparams:
             n = b_iseq.nparams
@@ -254,6 +273,8 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
     else:
         pc = _bind_params(b_iseq, callee, args, True, kw_names, kw_splat,
                           bound)
+        if b_iseq.packs_values:
+            _repack(callee)
     _drop_caller(caller, caller_sp)
     try:
         return execute(b_iseq, callee, pc)
@@ -347,6 +368,8 @@ def _run_bmethod(entry, recv, args, kw_names=NO_KEYWORDS, kw_splat=False,
         callee.local_set(b_iseq.block_start, bound)
         callee.block_param_set = True
     pc = _bind_params(b_iseq, callee, args, False, kw_names, kw_splat, bound)
+    if b_iseq.packs_values:
+        _repack(callee)
     _drop_caller(caller, caller_sp)
     return _run_lambda(w_block, b_iseq, callee, pc)
 

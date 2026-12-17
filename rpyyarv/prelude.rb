@@ -587,8 +587,8 @@ module Enumerable
 
   def all?(pat = (no_pat = true; nil))
     return __rpyyarv_c_all?(pat) { |*e| yield(*e) } unless no_pat
-    each do |*e|
-      return false unless (e.length == 1 ? yield(e[0]) : yield(*e))
+    each do |*e; argc|
+      return false unless (argc == 1 ? yield(e) : yield(*e))
     end
     true
   end
@@ -600,8 +600,8 @@ module Enumerable
     buf = []
     k = 0
     pair = n == 2 && __rpyyarv_pair_yield__
-    each do |*e|
-      buf << (e.length == 1 ? e[0] : (e.length == 0 ? nil : e))
+    each do |*e; argc|
+      buf << e
       if buf.length - k > n
         k = k + 1
       end
@@ -625,13 +625,12 @@ module Enumerable
     first = true
     best = nil
     best_v = nil
-    each do |*e|
-      x = e.length == 1 ? e[0] : (e.length == 0 ? nil : e)
-      v = e.length == 1 ? yield(e[0]) : (e.length == 0 ? yield : yield(e))
+    each do |*e; argc|
+      v = argc == 0 ? yield : yield(e)
       if first
         first = false
         best_v = v
-        best = x
+        best = e
       else
         c = v <=> best_v
         if c.nil?
@@ -641,7 +640,7 @@ module Enumerable
         end
         if c > 0
           best_v = v
-          best = x
+          best = e
         end
       end
     end

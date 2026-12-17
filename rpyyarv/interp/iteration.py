@@ -30,7 +30,20 @@ def _scan(code):
     return yields, loops
 
 
+PACKED_COUNT = 'argc'
+
+
+def _packs_values(w_iseq):
+    return (w_iseq.rest_start == 0 and w_iseq.nparams == 0
+            and len(w_iseq.opt_table) == 0 and w_iseq.post_num == 0
+            and len(w_iseq.kw_table) == 0 and w_iseq.kwrest < 0
+            and w_iseq.block_start < 0 and len(w_iseq.local_names) >= 2
+            and w_iseq.local_names[1] == PACKED_COUNT)
+
+
 def mark_owned(w_iseq):
+    if _packs_values(w_iseq):
+        w_iseq.packs_values = True
     yields, loops = _scan(w_iseq.code)
     if yields:
         w_iseq.forwards = True

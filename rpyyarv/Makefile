@@ -462,3 +462,11 @@ test-site-cases:
 	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_site_cases.py --jit
 
 test: test-site-cases
+
+test-packed:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_packed.py
+	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_packed.py --jit
+
+test: test-packed
+
+GCSCRIPTS += test/owned_callback.rb test/owned_callback_roots.rb

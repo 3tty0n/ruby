@@ -25,6 +25,8 @@ set and its contract, below.
 | =dispatch/core.py= =skips_send= | Which sends an owned loop answers; the rest goes to the host method |
 | =interp/sends.py= primitives | =__rpyyarv_array_length__=, =__rpyyarv_array_entry__=, =__rpyyarv_bsearch_sign__= |
 | =host/arrays.py=, =boot/array.py= | Layout reads (embedded or heap), =<=>= and =rb_cmpint= |
+| =packed.py= (mechanism) | How a packed callback binds a call: the value, nil, or a new sequence, and the count |
+| =interp/iteration.py=, =interp/blocks.py= | Which prelude blocks are packed callbacks (parameters =*e; argc=); selecting the packed binding on every call path |
 | CRuby | The container, GC, the declined cases (the original C methods, kept under private aliases) |
 
 * Host primitives, and which method uses which
@@ -107,6 +109,73 @@ the same storage, and the primitives ignore overridden =length= and =[]= the
 way the C method does. A declined send has no RPyYARV entry, so a blockless
 one can still take the resolved host callee ([[file:host_callee.org]]).
 
+* Packed callbacks: what each yields to an owner
+
+An Enumerable owner (=all?=, =each_cons=, =max_by=) calls the receiver's
+=each= with a block of its own. In CRuby that block is a C function that
+receives =argc= and =argv= and packs them only when it must
+(=rb_enum_values_pack=: nil for none, the value itself for one, a new
+Array for several). The prelude block was =|*e|=, which built a rest
+Array for every element, one value or not: 115k Arrays per iteration on
+hexapdf and 23k on rubocop.
+
+The owner's block is now a packed callback. A block of the owned prelude
+whose parameters are exactly one rest parameter followed by a block-local
+named =argc= (=|*e; argc|=) is marked at load (=iteration.mark_owned=,
+=W_ISeq.packs_values=). However the block is called, =e= is the values
+pack of what =|*e|= would have received and =argc= is their number. The
+binding is =packed.py= (=make_packed_binding=, guest-independent): =bind=
+for a plain argument list, =repack= after the generic binder (keywords,
+lambda, =define_method=). =interp/blocks.py= selects it.
+
+** Contract
+
+What the owner may assume, per call of the block:
+- =argc= is the number of values this call passed;
+- =e= is nil when there were none, the value itself when there was one
+  (not a copy, as in C), and a fresh Array of the values otherwise;
+- the Array for several values belongs to the owner, which may keep it
+  (=max_by= and =each_cons= do, as CRuby does).
+
+Nothing is lent or reused across calls, so nothing needs recovery: a
+block that breaks, raises, throws or returns leaves no state behind.
+Every value the owner holds across a yield is in a local of its own
+frame and is rooted with it.
+
+Code outside the prelude is never marked: there =|*e; argc|= keeps its
+Ruby meaning (=e= an Array, =argc= nil).
+
+** Ownership of the receiver
+
+Unchanged: the owner still calls the receiver's own =each=, so a
+subclass override, a =def each(&b)= that hands the block to a host
+iterator, =b.call=, =instance_exec= and keyword yields all reach the
+callback as before. Which receivers are declined (host =each=, the
+prelude's =Hash#each=) is unchanged.
+
+** What the trace removes
+
+For one value per yield, the per-element =ary_new_short= call (a
+residual call that allocates on the host heap) and the two Array reads
+that followed it. For several values, the same single allocation as in
+CRuby.
+
+** Measured
+
+Host heap objects per measured iteration (=alloccount.so=, measured
+window only, one process each; YJIT from the census run on the same
+libruby):
+
+| app        | T_ARRAY base | packed  | YJIT    | all objects base | packed    | YJIT      |
+|------------+--------------+---------+---------+------------------+-----------+-----------|
+| railsbench | 652,932      | 652,932 | 416,399 | 2,056,636        | 2,056,576 | 1,800,879 |
+| lobsters   | 267,831      | 267,789 | 173,510 | 744,001          | 743,930   | 666,032   |
+| rubocop    | 113,918      | 90,846  | 81,585  | 198,500          | 175,427   | 167,534   |
+| hexapdf    | 699,063      | 584,325 | 569,367 | 1,913,999        | 1,799,261 | 1,931,774 |
+
+On a micro (=max_by=, =all?= through a Ruby =each=, =each_cons(2)= over
+1000 elements) the per-element Arrays go from 1000 to 0 per call.
+
 * Not owned: Hash loops
 
 An earlier version also owned =Hash#each_value=, =reject=, =delete_if= and
@@ -122,6 +191,16 @@ keep the host's live-update and new-key semantics. =Hash#each= itself
 alter it. =test/prelude_blocks.rb= checks that the Hash methods, and
 =all?=, =max_by= and =each_cons= on a Hash, raise and see updates as CRuby
 does.
+
+The pairs copy itself is still there: =Hash#each=, =select= and =merge!=
+allocate one Array per call (67k per iteration on railsbench, 15.9k on
+lobsters, 6.4k on hexapdf; YJIT allocates none). Walking the host table by
+index under the iteration lock needs new per-step primitives (entry at a
+cursor, lock and unlock) answered inline at the send, and that decision
+point (=interp/sends.py=) was outside this change. Reaching the same
+reads as host C methods instead would pay a crossing per element to save
+one Array per call (an estimate; the per-call table sizes were not
+measured).
 
 * Divergences (not hidden)
 
@@ -176,6 +255,12 @@ ends the exact phase (the Float start arm is left to the host for it),
 variable because =opt_newarray_send= words the error in the other order than
 =Array#max=).
 
+For packed callbacks a second guest needs a way to mark a block of its own
+library as a callback and a constructor for the several-values case; the
+binding (=make_packed_binding=, tested without libruby in
+=test/target_packed.py=, plain and under the JIT) takes the pack, count,
+sequence and local accessors as arguments and names no Ruby type.
+
 * Host surface
 
 No new exported symbol, shim or =host.patch= line. Existing primitives
@@ -194,6 +279,9 @@ Interpreter hunks outside =prelude.rb=:
 | =interp/blocks.py= | =_sym_send= | =&:sym= does its own lookup; =[[1]].each(&:find)= must reach the host =find= |
 | =interp/supers.py= | =invoke_super= | =super= into an owned entry without a block goes to the host |
 | =interp/defs.py= | =define_method=; =alias= and =alias_method= | pass the pragma; outside the prelude an alias of an owned entry is the host's alias |
+| =iseq.py= | =W_ISeq.packs_values= | set once at load, read as a constant in traces |
+| =interp/iteration.py= | =_packs_values= in =mark_owned= | marks prelude blocks with parameters =*e; argc= |
+| =interp/blocks.py= | =call_block=, =_run_bmethod= | packed binding for plain calls, =repack= after the generic binder |
 
 * Reproduce
 

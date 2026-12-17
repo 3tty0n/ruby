@@ -34,10 +34,12 @@ class W_ISeq(object):
                           'kw_start', 'kw_bits', 'kwrest', 'path',
                           'line_pcs[*]', 'line_nums[*]', 'shares_locals',
                           'local_names[*]', 'read_plans[*]', 'block_start', 'native', 'r2k?',
-                          'iterates', 'forwards', 'key_table']
+                          'iterates', 'forwards', 'key_table',
+                          'packs_values']
 
     iterates = False
     forwards = False
+    packs_values = False
     key_table = None
     iter_hits = 0
     join_marks = None
