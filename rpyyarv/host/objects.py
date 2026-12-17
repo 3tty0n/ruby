@@ -6,8 +6,8 @@ from rpyyarv import host_effects
 from rpyyarv import value
 from rpyyarv import rubycall
 from rpyyarv import threading
-from rpyyarv.rlib import (elidable, dont_look_inside, intmask, isconstant,
-                          promote, r_uint, raw_word, set_raw_word,
+from rpyyarv.rlib import (elidable, dont_look_inside, header_word, intmask,
+                          isconstant, promote, r_uint, raw_word, set_raw_word,
                           we_are_jitted)
 from rpyyarv.site_resolution import make_site_resolver
 
@@ -139,14 +139,15 @@ def _read(obj, mid, defined):
     if value.is_immediate(obj):
         return _read_slow(obj, mid, defined)
     rid = rubycall.const_rid(mid)
-    flags = raw_word(obj, value.FLAGS_WORD)
+    flags = header_word(obj, value.FLAGS_WORD)
     hdr = promote(flags & value.IV_HEADER_MASK)
     kind = hdr & value.T_MASK
     fields = _fields(obj, flags, hdr, False)
     if fields == 0:
         return _read_slow(obj, mid, defined)
     if kind != value.T_OBJECT:
-        hdr = promote(raw_word(fields, value.FLAGS_WORD) & value.IV_HEADER_MASK)
+        hdr = promote(header_word(fields, value.FLAGS_WORD)
+                      & value.IV_HEADER_MASK)
     slot = iv_slot(_shape_id(hdr), rid)
     if slot == -1:
         return value.Q_FALSE if defined else value.Q_NIL
@@ -161,7 +162,7 @@ def _read(obj, mid, defined):
         got = raw_word(fields, value.FIELDS_WORD + slot)
     if (kind == value.T_CLASS or kind == value.T_MODULE) \
             and threading.promotion.active and not (
-                value.is_immediate(got) or raw_word(got, value.FLAGS_WORD)
+                value.is_immediate(got) or header_word(got, value.FLAGS_WORD)
                 & value.FL_SHAREABLE):
         return _read_slow(obj, mid, defined)
     return got
@@ -171,14 +172,15 @@ def class_field_peek(klass, mid):
     if value.is_immediate(klass):
         return value.Q_UNDEF
     rid = rubycall.const_rid(mid)
-    hdr = promote(raw_word(klass, value.FLAGS_WORD) & value.IV_HEADER_MASK)
+    hdr = promote(header_word(klass, value.FLAGS_WORD) & value.IV_HEADER_MASK)
     kind = hdr & value.T_MASK
     if kind != value.T_CLASS and kind != value.T_MODULE:
         return value.Q_UNDEF
     fields = _class_fields(klass, hdr)
     if fields == 0:
         return value.Q_UNDEF
-    fhdr = promote(raw_word(fields, value.FLAGS_WORD) & value.IV_HEADER_MASK)
+    fhdr = promote(header_word(fields, value.FLAGS_WORD)
+                   & value.IV_HEADER_MASK)
     slot = iv_slot(_shape_id(fhdr), rid)
     if slot < 0:
         return value.Q_UNDEF
@@ -188,7 +190,7 @@ def class_field_peek(klass, mid):
     else:
         got = raw_word(fields, value.FIELDS_WORD + slot)
     if threading.promotion.active and not (
-            value.is_immediate(got) or raw_word(got, value.FLAGS_WORD)
+            value.is_immediate(got) or header_word(got, value.FLAGS_WORD)
             & value.FL_SHAREABLE):
         return value.Q_UNDEF
     return got
@@ -253,7 +255,7 @@ def ivar_set(obj, mid, v):
         _ivar_set_slow(obj, mid, v)
         return
     rid = rubycall.const_rid(mid)
-    flags = raw_word(obj, value.FLAGS_WORD)
+    flags = header_word(obj, value.FLAGS_WORD)
     hdr = promote(flags & value.IV_SET_HEADER_MASK)
     if hdr & value.FL_FREEZE:
         _ivar_set_slow(obj, mid, v)
@@ -264,7 +266,7 @@ def ivar_set(obj, mid, v):
         return
     own = (hdr & value.T_MASK) == value.T_OBJECT
     if not own:
-        hdr = promote(raw_word(fields, value.FLAGS_WORD)
+        hdr = promote(header_word(fields, value.FLAGS_WORD)
                       & value.IV_SET_HEADER_MASK)
     shape_id = _shape_id(hdr)
     slot = iv_slot(shape_id, rid)

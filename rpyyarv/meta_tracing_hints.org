@@ -216,3 +216,157 @@ measured iterations (=census2/tools/hints.py --all=):
 
 The remaining =values= reads are pure, one per object and label region;
 the item reads and writes of the list are unchanged.
+
+* Header facts for instance variable access
+
+** What it removes
+
+=host/objects.py= read every flags word of the instance variable
+paths with the plain =raw_word=: the receiver's, that of a class's or a
+typed data object's fields object, and that of a value read from a
+class under ractor promotion. The heap pass never forwards a plain raw
+load. =@a + @b + @a= on one receiver therefore loaded word 0 three times
+and guarded =flags & IV_HEADER_MASK= three times. These reads now go
+through =rlib.header_word=, so patch 0010 forwards a repeated load and
+the repeated guard folds. Slot values and the fields pointers stay
+plain loads (see Effect for why the pointers were left out).
+
+** Why each read holds as a fact
+
+A fact lives from its load to the next operation that may run host
+code, write raw memory or allocate (bridge_facts.org, Contract). Every
+event that can change one of these words is such an operation:
+
+| read | written by | event in the trace |
+|------+------------+--------------------|
+| receiver flags (=_read=, =ivar_set=) | =ivar_set='s own shape transition (=set_raw_word(obj, FLAGS_WORD, ...)=); host shape transitions (=rb_ivar_set=, =remove_instance_variable=, the switch to a too-complex shape); =freeze=; the collector's promotion and age bits | raw store; host call of any effect class |
+| fields-object flags (classes, typed data) | host ivar writes; RPyYARV never writes class or data fields inline (=_fields= with =writing= gives 0 for classes, =_data_fields= only reads) | host call |
+| =FL_SHAREABLE= of a value read from a class | =make_shareable=, =freeze= | host call |
+
+- The four effect classes of host_effects.py (leaf, unmarked, marked,
+  reentrant) are all calls, and the heap pass forgets every raw fact at
+  every call, so no class needs a proof of its own. A leaf may write
+  host memory (=rb_gc_writebarrier= records an old owner), which is the
+  reason the rule covers leaves too.
+- Compaction moves objects only inside a collection, which runs only
+  inside a host call or a host allocation. A fact names a word at an
+  address in the trace; after the call it is gone, whether the object
+  moved or the word changed.
+- =ivar_set= stores the slot before the flags word. The slot store is
+  already a raw store and drops every fact; the flags store drops the
+  ones read since. In the jitlog of test/ivarfacts.rb the inlined
+  =add_c= ends in =setarrayitem_raw(i41, 0, ...)= and the next
+  =getinstancevariable= on =i41= loads word 0 again. When the writer
+  reaches the object through memory (=holder[0].add_d=), the store goes
+  to another box (=i205=) and the next read on =self= (=i32=) still
+  loads word 0 again, because the store drops all facts whatever box
+  it names.
+- =ivar_set= writes the flags word back from the value it read, with
+  the collector's low bits included. This is the one place where a
+  stale fact would corrupt the heap instead of failing a guard. The
+  write-back reads its own word in the same straight line, and every
+  write between the read and the write-back (the slot store) drops the
+  fact, so the flags value is the one in memory: =initialize= of =Pair=
+  compiles to load word 0, store word 0, load word 0, store word 0.
+- Another thread runs only after the runtime lock is released, inside a
+  call. A ractor running in parallel races with this read in CRuby as
+  well; forwarding an earlier load equals an order in which its write
+  came after both reads.
+- RPython allocations (=new_with_vtable=) also drop the facts. The
+  collector of the interpreter heap never writes host words (its mark
+  hooks only read), so this is conservative.
+
+** Test
+
+=test/ivarfacts.rb= (in GCSCRIPTS) runs each case hot enough to be
+compiled: repeated reads on one receiver; a shape transition made
+through =self= and through an Array holding =self= between two reads; an ivar store between two
+reads; =defined?= before the ivar exists; an object
+that grows past ten ivars; a class that reaches eight shape variations
+(CRuby's =-W:performance= warning names the class; that RPyYARV then
+sees a too-complex shape is inferred, not checked), with
+=remove_instance_variable=; =freeze= between a read and a write (the
+write must raise); =GC.compact= between two reads of the same
+receivers (compiled as =rpyyarv_cross_entry3= followed by a fresh load
+of word 0); class-level ivars read and grown through
+=instance_variable_set=. Output equals =build/ruby --disable-gems=
+under both binaries and under the base binary.
+
+** Effect
+
+jit-log-opt and jit-backend-counts of one process per app, base
+0491573bbf against this change, weighted by entry counts minus bridge
+exits and divided by the iterations of the run (warmup included). A
+repeat is a load of word 0 of the same box, or a guard_value on the
+same =int_and= of it, with no op between that drops raw facts.
+
+| per iteration                         | railsbench   | lobsters     | rubocop      | hexapdf       |
+|---------------------------------------+--------------+--------------+--------------+---------------|
+| flags-word loads                      | 13.1M -> 11.9M | 7.11M -> 6.59M | 2.90M -> 2.52M | 48.6M -> 42.6M |
+| of which repeated, nothing between    | 878k -> 32k  | 530k -> 6.8k | 409k -> 32k  | 6.14M -> 0.62M |
+| guard_value on flags & IV mask        | 5.38M -> 4.74M | 3.37M -> 2.94M | 1.41M -> 1.03M | 29.2M -> 24.0M |
+| of which repeated, nothing between    | 563k -> 81   | 423k -> 842  | 363k -> 8.9k | 5.14M -> 0.40M |
+| class-word (word 1) repeats           | 582k -> 584k | 286k -> 297k | (not in top) | 1.22M -> 1.52M |
+
+The class-word repeats grow on hexapdf; the likely cause, not
+verified, is that the new facts compete for the eight older facts that
+0011 keeps beside the newest load per index. Resume data grows because guards on a new constant fact get
+resume data of their own (bridge_facts.org, sharing rule); jit-summary
+of a separate process each:
+
+| resume bytes | railsbench | lobsters | rubocop | hexapdf |
+|--------------+------------+----------+---------+---------|
+| base         | 6.73M      | 40.6M    | 44.9M   | 7.04M   |
+| new          | 7.05M      | 45.3M    | 51.6M   | 8.23M   |
+
+A first version also read the fields pointers (=CLASS_FIELDS_WORD=, the
+data =FIELDS_WORD=, the heap fields pointer) as facts. Repeats at word
+2 did not fall (hexapdf 1.31M -> 1.35M; most word-2 repeats are
+embedded slot values) and word 5 fell by 83k, so those reads stay
+plain.
+
+Time did not move. 5-round ab4 against base (=new/base=, median of
+per-process medians): railsbench 1.003, lobsters 1.034, rubocop 0.993,
+hexapdf 1.003; the first version gave 0.993, 0.993, 0.985, 0.989. All
+are inside the process noise of each app. The removed loads and guards
+are L1 hits next to a load that stays, which fits a time effect below
+1 ms on railsbench. hexapdf peak RSS over 50 iterations: base 946,
+1024, 1010, 950 MB; new 974, 973 MB (and 1020, 957 MB for the first
+version), so the larger resume data is not visible in the peak.
+
+* Inline young-owner write barrier (measured, not implemented)
+
+=objects.written= calls =rb_gc_writebarrier= for every non-immediate
+store from compiled code. CRuby 4.0.6's default GC returns at once
+when it is not marking incrementally and the owner is young or the
+value old (=rb_gc_impl_writebarrier=, =gc/default/default.c=).
+
+What the condition reads, in this build:
+- oldness is =RB_OBJ_PROMOTED_RAW=, bit =FL_PROMOTED= (0x20) of the
+  flags word; the age itself lives in a page bitmap, but the predicate
+  the barrier uses is in the header;
+- marking is the bitfield =objspace->flags.during_incremental_marking=
+  (byte 0x1d, bit 3 of the objspace reached through
+  =ruby_current_vm_ptr=). A bitfield has no address, so an inline test
+  would need host.patch to export its address and mask as computed by
+  the GC itself, and a modular GC (=barrier.direct= false) would keep
+  the call.
+
+Budget, measured on 0491573bbf before any implementation:
+
+| per iteration                          | railsbench | lobsters | rubocop | hexapdf |
+|----------------------------------------+------------+----------+---------+---------|
+| calls from compiled code (jitlog)      | 0.52M      | 0.26M    | 0.084M  | 1.96M   |
+| early return, owner young (LBR)        | 98.2%      | 93.7%    | 98.9%   | 98.7%   |
+| early return, both old                 | 1.7%       | 5.8%     | 0       | 0       |
+| cycles from call to return (LBR mean)  | 17.3       | 19.1     | 15.7    | 16.1    |
+| upper bound of the call, ms            | 3.4        | 1.9      | 0.5     | 12.1    |
+| upper bound, share of the iteration    | 0.17%      | 0.16%    | 0.33%   | 0.79%   |
+
+Most =rb_gc_writebarrier= time in the profiles comes from libruby's
+own =RB_OBJ_WRITE= (=rb_ary_new_from_values=, =rb_hash_aset=), which an
+inline test in RPyYARV cannot reach. The bound is before the cost of
+the inline test itself (two or three loads and a =cond_call=), and a
+=cond_call= still drops the raw facts, so header facts gain nothing.
+Every app's bound is under its process noise (2-8%), so it was not
+built.

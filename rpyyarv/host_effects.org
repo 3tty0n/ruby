@@ -144,8 +144,9 @@ stores, allocations and flushes forget them.
 | =value.str_len=, =str_ptr= | RSTRING len word; NOEMBED flag, heap pointer word, embedded byte offset | =str_len=, =str_empty_p=, =str_ptr= in =str_of= |
 | =value.is_array=, =is_string= (existing) | T_MASK | =is_array=, =is_string= |
 
-Main's =host/objects.py= still reads flags with =raw_word= in six
-places. That code belongs to the ivar fast paths and is left alone.
+The ivar fast paths in =host/objects.py= read their header words
+through =header_word= as well; [[file:meta_tracing_hints.org]] states
+why each of those reads holds as a fact.
 
 =host/hostconsts.c= emits the constants for each host version
 (=host/v4_0/consts.py=, =host/v4_1/consts.py=). At boot,

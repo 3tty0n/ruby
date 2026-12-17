@@ -478,3 +478,5 @@ test-arg-window:
 test: test-arg-window
 
 GCSCRIPTS += test/forward_window.rb
+
+GCSCRIPTS += test/ivarfacts.rb
