@@ -19,7 +19,8 @@ try:
         JitDriver, elidable, promote, unroll_safe, dont_look_inside, hint,
         isconstant, not_in_trace, set_user_param, we_are_jitted)
     from rpython.rlib.objectmodel import (always_inline, compute_identity_hash,
-                                          newlist_hint, specialize)
+                                          move_to_end, newlist_hint,
+                                          specialize)
     from rpython.rlib.unroll import unrolling_iterable
     from rpython.rlib.longlong2float import float2longlong, longlong2float
     from rpython.rlib.rarithmetic import LONG_BIT, intmask, ovfcheck, r_uint
@@ -175,6 +176,9 @@ except ImportError:
 
     def rpython_gc_collect():
         pass
+
+    def move_to_end(d, key):
+        d[key] = d.pop(key)
 
     def newlist_hint(sizehint):
         return []

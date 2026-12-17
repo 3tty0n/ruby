@@ -93,6 +93,46 @@ def check_contract():
     assert flushes == 1 and fills == 3
 
 
+def _colliding(m, first, count):
+    keys = [first]
+    k = first + 8
+    while len(keys) < count:
+        if m._slot(k, 3) is m._slot(first, 3):
+            keys.append(k)
+        k += 8
+    return keys
+
+
+def _cycle(m, keys, rounds):
+    for _ in range(rounds):
+        for k in keys:
+            if m.find(k, 3, HAVE_ANSWER) is None:
+                m.keep_int(k, 3, HAVE_ANSWER, k)
+            else:
+                assert m.find(k, 3, HAVE_ANSWER).i == k
+
+
+def check_census():
+    m = SmallMemo()
+    assert m.census_counts() == []
+    m.keep_census()
+    _cycle(m, _colliding(m, 8, 2), 3)
+    cold, conflict, capacity, evictions, live, peak, keys = m.census_counts()
+    assert (cold, conflict, capacity, evictions) == (2, 4, 0, 5)
+    assert live == 1 and peak == 1 and keys == 2
+    m.forget_all()
+    m.keep_census()
+    _cycle(m, _colliding(m, 8, 3), 3)
+    cold, conflict, capacity, evictions, live, peak, keys = m.census_counts()
+    assert (cold, conflict, capacity, evictions) == (3, 0, 6, 8)
+    assert keys == 3
+    m.forget_all()
+    assert m.census_counts()[4] == 0
+    m.keep_int(8, 3, HAVE_ANSWER, 1)
+    assert m.find(8, 3, HAVE_OTHER) is None
+    assert m.census_counts()[0] == 4
+
+
 driver = JitDriver(greens=[], reds=['n', 'total'])
 NCLASSES = 50
 
@@ -120,6 +160,7 @@ def expected(n):
 
 def entry_point(argv):
     check_contract()
+    check_census()
     n = 200000
     want = expected(n)
     total = loop(n)

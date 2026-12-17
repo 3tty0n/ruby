@@ -244,6 +244,7 @@ def configure_coverage():
         coverage.enabled = True
         from rpyyarv import dispatch
         dispatch.send_ladder.keep_sites()
+        dispatch.keep_memo_census()
 
 
 def record_file(path, total, supported, reason):
@@ -284,6 +285,12 @@ def report():
         probes, fills, flushes = counts
         note('%s memo: %d probe(s), %d fill(s), %d flush(es)'
              % (label, probes, fills, flushes))
+    for label, c in dispatch.memo_census():
+        if len(c) == 7:
+            note('%s memo misses: %d cold, %d conflict, %d capacity; '
+                 '%d eviction(s); %d live slot(s), peak %d; '
+                 'peak %d key(s) in one epoch'
+                 % (label, c[0], c[1], c[2], c[3], c[4], c[5], c[6]))
     levels = dispatch.send_ladder.census()
     note('send ladder sites by level: %s'
          % ' '.join([str(n) for n in levels]))

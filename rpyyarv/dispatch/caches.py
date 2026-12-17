@@ -157,6 +157,18 @@ def memo_stats():
             ('known', known_memo.stats()), ('name', name_memo.stats())]
 
 
+def keep_memo_census():
+    target_memo.keep_census()
+    known_memo.keep_census()
+    name_memo.keep_census()
+
+
+def memo_census():
+    return [('target', target_memo.census_counts()),
+            ('known', known_memo.census_counts()),
+            ('name', name_memo.census_counts())]
+
+
 def forget_memos():
     target_memo.forget_all()
     known_memo.forget_all()
