@@ -196,6 +196,8 @@ class ActivatableThreadLocalReference(object):
 
 
 class _Nesting(object):
+    _immutable_fields_ = ['status_pool', 'argv_pool']
+
     def __init__(self):
         self.status = 0
         self.argv = 0

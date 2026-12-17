@@ -180,3 +180,39 @@ Two 5-round ab4 runs compared both commits against base. Ratios
 
 With 0017 alone, rubocop was 1.023, so the rubocop gain belongs to this
 change. It is near the noise floor.
+
+* Immutable fields: SharedLocals.values and the nesting pools
+
+** Hints and why each holds
+
+- =SharedLocals.values= (=frame.py=): =_immutable_fields_ = ['values']=.
+  The field is assigned once, in =__init__=. =local_set= writes items of
+  the list, never the field, so the hint is on the field only and not
+  =values[*]=. =gcroots= only reads it.
+- =_Nesting.status_pool=, =_Nesting.argv_pool= (=boot/_core.py=):
+  =_immutable_fields_ = ['status_pool', 'argv_pool']=. Both are assigned
+  once, in =__init__=. =release_thread_state= frees the two raw buffers of
+  a thread's nesting and drops that nesting from the thread-local in the
+  same step; it returns early for the prebuilt =_nesting=, which is never
+  freed. So when the trace folds the prebuilt nesting's pool addresses to
+  constants, they stay valid for the life of the process. A thread's
+  nesting reaches the trace through the loop-invariant =_thread_nesting=
+  as a box, never as a constant.
+
+No writer outside =__init__= exists (=git grep= for the field names and
+for =setattr=).
+
+** Effect on traces
+
+jit-log-opt and jit-backend-counts of one process per app, base
+df85d480e7 against the commit, weighted by entry counts and divided by
+measured iterations (=census2/tools/hints.py --all=):
+
+| per iteration                                        | railsbench | lobsters | rubocop | hexapdf |
+|------------------------------------------------------+------------+----------+---------+---------|
+| =SharedLocals.values= re-read on the same object      | 349k -> 0  | 183k -> 0 | 13.5k -> 0 | 1.54M -> 0 |
+| =SharedLocals.values= non-pure reads                  | 1.45M -> 0 | 0.79M -> 0 | 0.24M -> 0 | 8.32M -> 0 |
+| =_Nesting.status_pool= non-pure reads                 | 785k -> 0  | 443k -> 0 | 74k -> 0 | 1.61M -> 0 |
+
+The remaining =values= reads are pure, one per object and label region;
+the item reads and writes of the list are unchanged.

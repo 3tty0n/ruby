@@ -13,6 +13,8 @@ PENDING_FOREIGN = 6
 
 
 class SharedLocals(object):
+    _immutable_fields_ = ['values']
+
     def __init__(self, n):
         self.values = [value.Q_NIL] * n
 
