@@ -182,3 +182,38 @@ owners and entries for a name that is not a trace constant on a splat,
 where the host did it in C. That reading was not traced through. They
 are not re-landed; the prelude pieces are not rows and stay out with
 them.
+
+* Declined: =Class#new= reached as a cfunc
+
+A row answering =klass.new(...)= (non-constant receiver, =Class#new=
+not redefined, resolved allocator, RPyYARV =initialize=) would remove a
+host crossing into =rb_class_new_instance_pass_kw= and the trampoline
+back into =initialize=. Counted on 0491573bbf with =RPYYARV_COVERAGE=1=
+(per iteration, the difference of two run lengths), =initialize=
+trampolines that follow a host =Class#new=, split by how =new= was
+reached:
+
+| app        | plain send (row reaches) | =super= in a guest =self.new= | splat =new= | private =new= (zsuper entry) |
+|------------+--------------------------+-------------------------------+-------------+------------------------------|
+| railsbench | about 30                 | 10,000 (Concurrent::*)        | -           | -                            |
+| lobsters   | 640 to 1,700 (note a)    | 570                           | about 2,000 (Relations) | -                |
+| hexapdf    | 0                        | -                             | -           | 2,365 (SimpleLineWrapping)   |
+| rubocop    | 0                        | -                             | -           | -                            |
+
+(a) 641 for =Arel::Nodes::Limit= and =And= (=direct new= sites), plus
+up to 1,026 =initialize(ActionDispatch::Request)= trampolines whose
+=new= path was not traced (the 1,140 =direct new= sends of
+=Rack::Request= are the likely source).
+
+Host =new= sends per iteration (all receivers, =cruby send: new=):
+railsbench 26,004, lobsters 15,874; most construct host classes
+(=Thread::ConditionVariable=, =Gem::Version=, =StringIO=, =Digest=)
+whose =initialize= is not RPyYARV's, so no trampoline follows.
+
+The send-site row reaches only the first column. The others need
+=interp/supers.py=, the splat path (which never asks =SEND_ENTRY=) or an
+owner test that sees through a visibility-only zsuper entry. At about
+0.3 µs per round trip (=C_h=, specialization.org) the first column is
+at most 0.5 ms of lobsters' 1,060 ms per iteration and below 0.1 ms on
+the others, while two similar rows that removed 26k trampolines per
+iteration cost railsbench 2.4%. Not implemented.

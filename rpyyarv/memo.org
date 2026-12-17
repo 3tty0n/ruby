@@ -281,3 +281,26 @@ round. Each round defines, includes and removes methods after the sites
 have climbed, and lets the classes die under =GC.start= before the next
 round allocates new ones. Its output must match
 =../build/ruby --disable-gems=.
+
+* Declined: a site-local front memo
+
+A two-entry front cache per =BY_TARGET= send site (key, answer and the
+memo's epoch, allocated on the site's first lookup past =BY_CLASS=,
+consulted before =target_memo=) was built and counted. Coverage runs
+on 0491573bbf, per iteration (rubocop the difference of 150+40 and
+150+120 iterations, the others of 10+10 and 10+30):
+
+| app        | target memo probes | front lookups | front hits |
+|------------+--------------------+---------------+------------|
+| rubocop    |            227,681 |       121,400 |  570 (0.5%) |
+| lobsters   |             34,449 |        13,549 | 1,374 (10%) |
+| railsbench |              8,686 |             0 |           - |
+| hexapdf    |             21,464 |             0 |           - |
+
+The hit path in the trace was the same length (one =call_r= with the
+site as a constant argument, then the same three ops). The sites that
+climb meet hundreds of classes about once each per iteration
+(specialization.org), so a small per-site cache sees a new class on
+almost every call; it only adds a probe in front of every miss. It was
+not timed and is not in the tree. The memo's cost remains its first
+load.
