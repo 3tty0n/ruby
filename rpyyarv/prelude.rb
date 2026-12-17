@@ -301,25 +301,6 @@ class Array
 end
 
 class Hash
-  def each
-    return to_enum(:each) unless block_given?
-    ps = __rpyyarv_hash_pairs__(self)
-    i = 0
-    if __rpyyarv_pair_yield__
-      while i < ps.length
-        yield ps[i], ps[i + 1]
-        i = i + 2
-      end
-    else
-      while i < ps.length
-        yield [ps[i], ps[i + 1]]
-        i = i + 2
-      end
-    end
-    self
-  end
-  alias_method :each_pair, :each
-
   def each_key
     return to_enum(:each_key) unless block_given?
     ks = keys
@@ -646,6 +627,30 @@ module Enumerable
     end
     best
   end
+end
+
+class Hash
+  __rpyyarv_block_only__
+
+  def each
+    t = __rpyyarv_hash_begin__(self)
+    begin
+      i = -1
+      if __rpyyarv_pair_yield__
+        while (i = __rpyyarv_hash_next__(self, t, i)) >= 0
+          yield __rpyyarv_hash_key__(self, i), __rpyyarv_hash_value__(self, i)
+        end
+      else
+        while (i = __rpyyarv_hash_next__(self, t, i)) >= 0
+          yield [__rpyyarv_hash_key__(self, i), __rpyyarv_hash_value__(self, i)]
+        end
+      end
+    ensure
+      __rpyyarv_hash_end__(self, t)
+    end
+    self
+  end
+  alias_method :each_pair, :each
 end
 
 class Range

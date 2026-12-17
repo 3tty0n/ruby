@@ -64,6 +64,20 @@ long rpyyarv_iseqw_child_index(uintptr_t children, uintptr_t ary, long hint);
 void *rb_rpyyarv_cref_new(const void *outer, uintptr_t klass, int by_eval);
 void *rb_rpyyarv_cref_refined(const void *cref, uintptr_t refinements);
 int rb_rpyyarv_gc_hooks_run_p(void);
+long rb_rpyyarv_hash_iter_begin(uintptr_t hash);
+uintptr_t rb_rpyyarv_hash_iter_begin_slow(uintptr_t hash);
+long rb_rpyyarv_hash_iter_next(uintptr_t hash, long token, long last);
+long rb_rpyyarv_hash_iter_advance(uintptr_t hash, long token, long last);
+uintptr_t rb_rpyyarv_hash_iter_verify(uintptr_t hash, long last);
+uintptr_t rb_rpyyarv_hash_iter_key(uintptr_t hash, long i);
+uintptr_t rb_rpyyarv_hash_iter_value(uintptr_t hash, long i);
+long rb_rpyyarv_hash_iter_delete(uintptr_t hash, long token, long i);
+uintptr_t rb_rpyyarv_hash_iter_delete_slow(uintptr_t hash, long i);
+uintptr_t rb_rpyyarv_hash_iter_fail(uintptr_t hash, long code);
+long rb_rpyyarv_hash_iter_end(uintptr_t hash, long token);
+uintptr_t rb_rpyyarv_hash_iter_end_slow(uintptr_t hash);
+uintptr_t rb_rpyyarv_hash_dup_plain(uintptr_t hash);
+uintptr_t rb_rpyyarv_hash_compact(uintptr_t hash);
 
 const char *rpyyarv_inspect_cstr(uintptr_t obj);
 

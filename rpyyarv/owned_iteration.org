@@ -90,9 +90,10 @@ carries a block (=BLOCK_ONLY=). Enumerable's three (=BLOCK_EACH_ONLY=) also
 decline a receiver whose =each= resolves to a host method (a Set, a Struct, an
 Enumerator): there the guest loop would add a Ruby frame around the same host
 block per element. They decline a receiver whose =each= is the prelude's own
-=Hash#each= (its owner is Hash) too: that loop walks a snapshot, and CRuby's
-=all?=, =max_by= and =each_cons= over a Hash see the live table under its
-iteration lock (see Not owned). A Hash subclass or a single Hash with its own
+=Hash#each= (its owner is Hash) too. That loop walked a snapshot when this
+was written; it now walks the live table under the host's iteration lock
+(=cursor_iteration.org=), so the decline is no longer needed for
+exactness, but it is kept until it is measured on its own. A Hash subclass or a single Hash with its own
 =each= keeps the guest loop, which calls that =each= as CRuby does.
 =skips_send(entry, klass, has_block)= decides this at the send. For the
 =each= test it promotes the receiver class, so on a send path that two
@@ -183,24 +184,9 @@ An earlier version also owned =Hash#each_value=, =reject=, =delete_if= and
 CRuby's semantics: adding a key inside the block does not raise "can't add a
 new key into hash during iteration", deleting a key not yet visited still
 yields it, and a value updated for a key not yet visited is not seen. Those
-loops are not taken in. They await an iteration-lock primitive: the host's
-=iter_lev= increment with an =ensure= decrement, plus a live read per step
-(=key?= and =[]= cost about 25 ns). With it, the same prelude loops could
-keep the host's live-update and new-key semantics. =Hash#each= itself
-(an existing prelude loop) still walks a snapshot; this change does not
-alter it. =test/prelude_blocks.rb= checks that the Hash methods, and
-=all?=, =max_by= and =each_cons= on a Hash, raise and see updates as CRuby
-does.
-
-The pairs copy itself is still there: =Hash#each=, =select= and =merge!=
-allocate one Array per call (67k per iteration on railsbench, 15.9k on
-lobsters, 6.4k on hexapdf; YJIT allocates none). Walking the host table by
-index under the iteration lock needs new per-step primitives (entry at a
-cursor, lock and unlock) answered inline at the send, and that decision
-point (=interp/sends.py=) was outside this change. Reaching the same
-reads as host C methods instead would pay a crossing per element to save
-one Array per call (an estimate; the per-call table sizes were not
-measured).
+loops were taken out again. Hash loops are now written over the live table
+with the host's iteration lock held (=cursor_iteration.org=), which keeps
+those semantics; this file's mechanism is not involved.
 
 * Divergences (not hidden)
 

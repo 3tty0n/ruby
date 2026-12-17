@@ -2343,6 +2343,59 @@ rb_st_compact_table(st_table *tab)
     }
 }
 
+st_index_t
+rb_st_cursor_next(st_table *tab, st_index_t i)
+{
+    if (i < tab->entries_start) i = tab->entries_start;
+    for (; i < tab->entries_bound; i++) {
+        if (!DELETED_ENTRY_P(&tab->entries[i])) return i;
+    }
+    return (st_index_t)-1;
+}
+
+int
+rb_st_cursor_entry(st_table *tab, st_index_t i, st_data_t *key, st_data_t *value)
+{
+    st_table_entry *entry;
+    if (i < tab->entries_start || i >= tab->entries_bound) return 0;
+    entry = &tab->entries[i];
+    if (DELETED_ENTRY_P(entry)) return 0;
+    *key = entry->key;
+    *value = entry->record;
+    return 1;
+}
+
+void
+rb_st_cursor_delete(st_table *tab, st_index_t i)
+{
+    st_table_entry *entries = tab->entries;
+    st_data_t key = entries[i].key;
+    st_hash_t hash = entries[i].hash;
+    st_index_t bin, bin_ind;
+
+  again:
+    entries = tab->entries;
+    if (tab->bins == NULL) {
+        bin = find_entry(tab, hash, key);
+        if (EXPECT(bin == REBUILT_TABLE_ENTRY_IND, 0))
+            goto again;
+        if (bin == UNDEFINED_ENTRY_IND)
+            return;
+    }
+    else {
+        bin_ind = find_table_bin_ind(tab, hash, key);
+        if (EXPECT(bin_ind == REBUILT_TABLE_BIN_IND, 0))
+            goto again;
+        if (bin_ind == UNDEFINED_BIN_IND)
+            return;
+        bin = get_bin(tab->bins, get_size_ind(tab), bin_ind) - ENTRY_BASE;
+        MARK_BIN_DELETED(tab, bin_ind);
+    }
+    MARK_ENTRY_DELETED(&entries[bin]);
+    tab->num_entries--;
+    update_range_for_deleted(tab, bin);
+}
+
 /*
  * set_table related code
  */

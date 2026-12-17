@@ -1561,6 +1561,250 @@ hash_dup_with_compare_by_id(VALUE hash)
     return hash_copy(dup, hash);
 }
 
+#define RPYYARV_ITER_LOCKED 1
+#define RPYYARV_ITER_ST 2
+#define RPYYARV_ITER_DONE (-1)
+#define RPYYARV_ITER_VERIFY (-2)
+#define RPYYARV_ITER_SLOW (-3)
+#define RPYYARV_ITER_REPRESENTATION (-4)
+#define RPYYARV_ITER_MODIFIED (-5)
+
+st_index_t rb_st_cursor_next(st_table *tab, st_index_t i);
+int rb_st_cursor_entry(st_table *tab, st_index_t i, st_data_t *key, st_data_t *value);
+void rb_st_cursor_delete(st_table *tab, st_index_t i);
+
+RBIMPL_SYMBOL_EXPORT_BEGIN()
+long rb_rpyyarv_hash_iter_begin(VALUE hash);
+VALUE rb_rpyyarv_hash_iter_begin_slow(VALUE hash);
+long rb_rpyyarv_hash_iter_next(VALUE hash, long token, long last);
+long rb_rpyyarv_hash_iter_advance(VALUE hash, long token, long last);
+VALUE rb_rpyyarv_hash_iter_verify(VALUE hash, long last);
+VALUE rb_rpyyarv_hash_iter_key(VALUE hash, long i);
+VALUE rb_rpyyarv_hash_iter_value(VALUE hash, long i);
+long rb_rpyyarv_hash_iter_delete(VALUE hash, long token, long i);
+VALUE rb_rpyyarv_hash_iter_delete_slow(VALUE hash, long i);
+NORETURN(VALUE rb_rpyyarv_hash_iter_fail(VALUE hash, long code));
+long rb_rpyyarv_hash_iter_end(VALUE hash, long token);
+VALUE rb_rpyyarv_hash_iter_end_slow(VALUE hash);
+VALUE rb_rpyyarv_hash_dup_plain(VALUE hash);
+VALUE rb_rpyyarv_hash_compact(VALUE hash);
+RBIMPL_SYMBOL_EXPORT_END()
+
+static long
+rpyyarv_iter_token(VALUE hash)
+{
+    if (RHASH_ST_TABLE_P(hash)) {
+        return RPYYARV_ITER_ST | ((long)RHASH_ST_TABLE(hash)->rebuilds_num << 2);
+    }
+    return 0;
+}
+
+long
+rb_rpyyarv_hash_iter_begin(VALUE hash)
+{
+    long token = rpyyarv_iter_token(hash);
+    if (RHASH_TABLE_EMPTY_P(hash) || RB_OBJ_FROZEN(hash)) return token;
+    if (iter_lev_in_flags(hash) >= RHASH_LEV_MAX - 1) return RPYYARV_ITER_SLOW;
+    hash_iter_lev_inc(hash);
+    return token | RPYYARV_ITER_LOCKED;
+}
+
+VALUE
+rb_rpyyarv_hash_iter_begin_slow(VALUE hash)
+{
+    long token = rpyyarv_iter_token(hash);
+    hash_iter_lev_inc(hash);
+    return (VALUE)(token | RPYYARV_ITER_LOCKED);
+}
+
+static long
+rpyyarv_iter_check(VALUE hash, long token)
+{
+    if (token & RPYYARV_ITER_ST) {
+        if (!RHASH_ST_TABLE_P(hash) ||
+            RHASH_ST_TABLE(hash)->rebuilds_num != (unsigned int)((unsigned long)token >> 2)) {
+            return RPYYARV_ITER_MODIFIED;
+        }
+        return 0;
+    }
+    if (!RHASH_AR_TABLE_P(hash)) return RPYYARV_ITER_REPRESENTATION;
+    return 0;
+}
+
+static long
+rpyyarv_ar_recheck(VALUE hash, unsigned last)
+{
+    VALUE key;
+    ar_hint_t hint;
+    unsigned j;
+
+    if (last >= RHASH_AR_TABLE_BOUND(hash)) return 0;
+    key = RHASH_AR_TABLE_REF(hash, last)->key;
+    if (UNDEF_P(key)) return 0;
+    hint = ar_hint(hash, last);
+    for (j = 0; j < last; j++) {
+        VALUE other;
+        if (ar_hint(hash, j) != hint) continue;
+        other = RHASH_AR_TABLE_REF(hash, j)->key;
+        if (other == key) return 0;
+        if (UNDEF_P(other)) continue;
+        if (SYMBOL_P(key) && SYMBOL_P(other)) continue;
+        if (RB_TYPE_P(key, T_STRING) && RBASIC(key)->klass == rb_cString &&
+            RB_TYPE_P(other, T_STRING) && RBASIC(other)->klass == rb_cString &&
+            RSTRING_LEN(key) != RSTRING_LEN(other)) {
+            continue;
+        }
+        return RPYYARV_ITER_VERIFY;
+    }
+    return 0;
+}
+
+long
+rb_rpyyarv_hash_iter_advance(VALUE hash, long token, long last)
+{
+    long r = rpyyarv_iter_check(hash, token);
+    if (r) return r;
+    if (token & RPYYARV_ITER_ST) {
+        st_index_t i = rb_st_cursor_next(RHASH_ST_TABLE(hash), (st_index_t)(last + 1));
+        return i == (st_index_t)-1 ? RPYYARV_ITER_DONE : (long)i;
+    }
+    else {
+        unsigned i, bound = RHASH_AR_TABLE_BOUND(hash);
+        for (i = (unsigned)(last + 1); i < bound; i++) {
+            if (!ar_cleared_entry(hash, i)) return (long)i;
+        }
+        return RPYYARV_ITER_DONE;
+    }
+}
+
+long
+rb_rpyyarv_hash_iter_next(VALUE hash, long token, long last)
+{
+    long r = rpyyarv_iter_check(hash, token);
+    if (r) return r;
+    if (last >= 0 && !(token & RPYYARV_ITER_ST)) {
+        r = rpyyarv_ar_recheck(hash, (unsigned)last);
+        if (r) return r;
+    }
+    return rb_rpyyarv_hash_iter_advance(hash, token, last);
+}
+
+VALUE
+rb_rpyyarv_hash_iter_verify(VALUE hash, long last)
+{
+    VALUE key;
+    unsigned ret;
+
+    ensure_ar_table(hash);
+    if (last < 0 || (unsigned long)last >= RHASH_AR_TABLE_BOUND(hash)) return Qnil;
+    key = RHASH_AR_TABLE_REF(hash, (unsigned)last)->key;
+    if (UNDEF_P(key)) return Qnil;
+    ret = ar_find_entry_hint(hash, ar_hint(hash, (unsigned)last), key);
+    if (UNLIKELY(ret == RHASH_AR_TABLE_CONVERTED_TO_ST_TABLE)) {
+        ensure_ar_table(hash);
+    }
+    if (ret == RHASH_AR_TABLE_MAX_BOUND) {
+        rb_raise(rb_eRuntimeError, "ret: %d, hash modified during iteration", 2);
+    }
+    return Qnil;
+}
+
+static int
+rpyyarv_iter_entry(VALUE hash, long i, st_data_t *key, st_data_t *value)
+{
+    if (i < 0) return 0;
+    if (RHASH_AR_TABLE_P(hash)) {
+        ar_table_pair *pair;
+        if ((unsigned long)i >= RHASH_AR_TABLE_BOUND(hash)) return 0;
+        pair = RHASH_AR_TABLE_REF(hash, (unsigned)i);
+        if (UNDEF_P(pair->key)) return 0;
+        *key = (st_data_t)pair->key;
+        *value = (st_data_t)pair->val;
+        return 1;
+    }
+    return rb_st_cursor_entry(RHASH_ST_TABLE(hash), (st_index_t)i, key, value);
+}
+
+VALUE
+rb_rpyyarv_hash_iter_key(VALUE hash, long i)
+{
+    st_data_t key, value;
+    if (!rpyyarv_iter_entry(hash, i, &key, &value)) return Qnil;
+    return (VALUE)key;
+}
+
+VALUE
+rb_rpyyarv_hash_iter_value(VALUE hash, long i)
+{
+    st_data_t key, value;
+    if (!rpyyarv_iter_entry(hash, i, &key, &value)) return Qnil;
+    return (VALUE)value;
+}
+
+long
+rb_rpyyarv_hash_iter_delete(VALUE hash, long token, long i)
+{
+    long r = rpyyarv_iter_check(hash, token);
+    if (r) return r;
+    if (token & RPYYARV_ITER_ST) return RPYYARV_ITER_SLOW;
+    if (i < 0 || (unsigned long)i >= RHASH_AR_TABLE_BOUND(hash)) return 0;
+    if (!ar_cleared_entry(hash, (unsigned)i)) {
+        ar_clear_entry(hash, (unsigned)i);
+        RHASH_AR_TABLE_SIZE_DEC(hash);
+    }
+    return 0;
+}
+
+VALUE
+rb_rpyyarv_hash_iter_delete_slow(VALUE hash, long i)
+{
+    st_data_t key, value;
+    if (RHASH_ST_TABLE_P(hash) &&
+        rb_st_cursor_entry(RHASH_ST_TABLE(hash), (st_index_t)i, &key, &value)) {
+        rb_st_cursor_delete(RHASH_ST_TABLE(hash), (st_index_t)i);
+    }
+    return Qnil;
+}
+
+VALUE
+rb_rpyyarv_hash_iter_fail(VALUE hash, long code)
+{
+    if (code == RPYYARV_ITER_REPRESENTATION) ensure_ar_table(hash);
+    rb_raise(rb_eRuntimeError, "ret: %d, hash modified during iteration", 1);
+    UNREACHABLE_RETURN(Qnil);
+}
+
+long
+rb_rpyyarv_hash_iter_end(VALUE hash, long token)
+{
+    unsigned long lev;
+    if (!(token & RPYYARV_ITER_LOCKED)) return 0;
+    lev = iter_lev_in_flags(hash);
+    if (lev == 0 || lev >= RHASH_LEV_MAX) return RPYYARV_ITER_SLOW;
+    hash_iter_lev_dec(hash);
+    return 0;
+}
+
+VALUE
+rb_rpyyarv_hash_iter_end_slow(VALUE hash)
+{
+    hash_iter_lev_dec(hash);
+    return Qnil;
+}
+
+VALUE
+rb_rpyyarv_hash_dup_plain(VALUE hash)
+{
+    return hash_dup_with_compare_by_id(hash);
+}
+
+VALUE
+rb_rpyyarv_hash_compact(VALUE hash)
+{
+    compact_after_delete(hash);
+    return Qnil;
+}
+
 static VALUE
 hash_dup(VALUE hash, VALUE klass, VALUE flags)
 {

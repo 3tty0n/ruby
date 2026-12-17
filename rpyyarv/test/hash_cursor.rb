@@ -1,0 +1,211 @@
+def try
+  yield
+rescue => e
+  [e.class, e.message]
+end
+
+def big(n = 20)
+  h = {}
+  n.times { |i| h[i] = i * 10 }
+  h
+end
+
+def shapes
+  r = []
+  [{a: 1, b: 2}, big].each do |h|
+    r << h.each { |k, v| }.equal?(h)
+    out = []
+    h.each { |k, v| out << [k, v] }
+    r << out
+    out = []
+    h.each_pair { |pair| out << pair }
+    r << out
+    out = []
+    h.each { |k| out << k }
+    r << out
+    out = []
+    h.each { |*a| out << a }
+    r << out
+    out = []
+    h.each { |k, (x, y)| out << [k, x, y] }
+    r << out
+    out = []
+    r << try { h.each(&->(k, v) { out << [v, k] }) }
+    r << out
+    out = []
+    r << try { h.each(&->(pair) { out << pair }) }
+    r << out
+    r << try { h.each(&->(a, b, c) { }) }
+    out = []
+    pr = proc { |k, v| out << [k, v] }
+    h.each(&pr)
+    r << out
+    r << h.each(&:frozen?).size
+    m = []
+    def m.add(k, v) = (self << [k, v])
+    r << try { h.each(&m.method(:add)) }
+    r << m
+    m2 = []
+    def m2.add1(pair) = (self << pair)
+    h.each(&m2.method(:add1))
+    r << m2
+  end
+  r
+end
+
+def enumerators
+  h = {a: 1, b: 2}
+  r = []
+  r << h.each.size << h.each_pair.size << h.each.inspect << h.each_pair.inspect
+  r << h.each.to_a << h.each_pair.with_index.to_a
+  e = h.each
+  r << e.next
+  r << try { h[:new] = 1 }
+  r << e.next << try { e.next }
+  r << (h[:later] = 3)
+  r << h.each.lazy.map { |k, v| v * 2 }.first(2)
+  r
+end
+
+def mutations
+  r = []
+  [{a: 1, b: 2, c: 3, d: 4}, big].each do |h|
+    seen = []
+    r << try { h.each { |k, v| seen << k; h[:zz] = 1 } }
+    r << seen
+    h[:zz] = 26
+    r << h.size
+    k0 = h.keys.first
+    k1 = h.keys[1]
+    k2 = h.keys[2]
+    seen = []
+    h.each { |k, v| seen << [k, v]; h.delete(k1) if k == k0; h.delete(k) if k == k2 }
+    r << seen << h.size
+    seen = []
+    first = h.keys.first
+    last = h.keys.last
+    h.each { |k, v| seen << [k, v]; h[last] = :updated if k == first; h[k] = :mine }
+    r << seen << h.values.uniq.sort_by(&:to_s)
+    r << try { h.each { h.rehash } }
+    r << try { h.each { h.compare_by_identity } }
+    r << try { h.each { h.replace({}) } }
+    r << try { h.each { h.clear; :cleared } } << h.size
+    h[:after] = 1
+    r << h
+  end
+  r
+end
+
+def exits
+  r = []
+  h = {a: 1, b: 2, c: 3}
+  r << h.each { |k, v| break [:broke, k] if v == 2 }
+  r << h.each { |k, v| next if v == 2 }.size
+  r << try { h.each { |k, v| raise "boom #{k}" } }
+  r << (h[:x] = 1)
+  r << catch(:t) { h.each { |k, v| throw :t, [:thrown, k] } }
+  r << (h[:y] = 2)
+  r << lambda { h.each { |k, v| return [:returned, k] } }.call
+  r << (h[:z] = 3)
+  def ret_from(h) = h.each { |k, v| return [:method_return, k] }
+  r << ret_from(h)
+  r << (h[:w] = 4)
+  f = Fiber.new { h.each { |k, v| Fiber.yield k } }
+  r << f.resume << try { h[:in_fiber] = 1 }
+  f.kill
+  r << (h[:after_kill] = 5)
+  r << h.size
+  r
+end
+
+def nesting
+  r = []
+  h = {a: 1, b: 2}
+  out = []
+  h.each { |k, v| h.each { |k2, v2| out << [k, k2]; h[k2] = v2 + 1 } }
+  r << out << h
+  r << try { h.each { h.each { h[:n] = 1 } } }
+  r << (h[:n] = 2)
+  deep = lambda { |n| n == 0 ? try { h[:deep] = 1 } : h.each { |k, v| break deep.(n - 1) } }
+  r << deep.(200)
+  r << (h[:deep2] = 3)
+  r << h.size
+  r
+end
+
+class SubEach < Hash
+  def each
+    super { |k, v| yield k.to_s, v }
+  end
+end
+
+class SubPlain < Hash; end
+
+class EqlCounter
+  attr_reader :n
+  @@calls = 0
+  def self.calls = @@calls
+  def initialize(n) = @n = n
+  def hash = 7
+  def eql?(o)
+    @@calls += 1
+    o.is_a?(EqlCounter) && o.n == n
+  end
+end
+
+def receivers
+  r = []
+  s = SubEach[a: 1]
+  out = []
+  s.each { |k, v| out << [k, v] }
+  r << out
+  p2 = SubPlain[a: 1, b: 2]
+  out = []
+  p2.each { |k, v| out << [k, v] }
+  r << out << p2.each_pair.to_a
+  d = Hash.new { |hh, k| hh[k] = :defaulted }
+  d[:a] = 1
+  out = []
+  d.each { |k, v| out << [k, v, d[:a]] }
+  r << out << d.size
+  i = {}.compare_by_identity
+  i["x".dup] = 1
+  i["x".dup] = 2
+  out = []
+  i.each { |k, v| out << [k, v] }
+  r << out
+  fz = {q: 1, w: 2}.freeze
+  out = []
+  fz.each { |k, v| out << k }
+  r << out << try { fz.each { fz[:e] = 1 } }
+  e = {}
+  r << e.each { raise "never" }.size
+  keys = [EqlCounter.new(1), EqlCounter.new(2), EqlCounter.new(3)]
+  ec = {}
+  keys.each { |k| ec[k] = k.n }
+  before = EqlCounter.calls
+  out = []
+  ec.each { |k, v| out << v }
+  r << out << (EqlCounter.calls - before)
+  env = []
+  ENV.each_pair { |k, v| env << k if k == "HOME" }
+  r << env
+  r
+end
+
+def shareable
+  h = Ractor.make_shareable({a: 1, b: [2]})
+  out = []
+  h.each { |k, v| out << k }
+  [out, h.frozen?]
+end
+
+SECTIONS = %i[shapes enumerators mutations exits nesting receivers shareable]
+
+SECTIONS.each do |name|
+  first = send(name)
+  first.each_with_index { |v, i| puts "#{name} #{i}: #{v.inspect}" }
+  stable = true
+  200.times { stable &&= (send(name) == first) }
+  puts "#{name} stable: #{stable}"
+end

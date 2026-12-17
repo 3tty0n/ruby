@@ -469,6 +469,10 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             result = boot.bsearch_sign(result)
         _drop(frame, recv_at)
         return result
+    if fcall and iteration.is_cursor_mid(mid):
+        v = iteration.cursor_send(frame, recv_at, mid, argc)
+        if v != value.Q_UNDEF:
+            return v
     if mid == HASH_PAIRS_PRIM and fcall and argc == 1 \
             and boot.is_hash(frame.slots[recv_at + 1]):
         v = boot.hash_pairs(frame.slots[recv_at + 1])
@@ -1685,6 +1689,7 @@ from rpyyarv.interp.evalsrc import _binding_rpy, _eval_receiver, _eval_rpy, _mod
 from rpyyarv.interp.blocks import _blockarg, _block_send, _block_send_args, _is_proxy_call, _proc_block_of, _run_bmethod, _to_proc, call_block
 from rpyyarv.interp.callbacks import _call_with_block, _check_block_error
 from rpyyarv.interp.stackops import _drop
+from rpyyarv.interp import iteration
 from rpyyarv.interp.execute import execute
 
 _host_send = make_stack_call(_drop, rubycall.call, rubycall.calln)

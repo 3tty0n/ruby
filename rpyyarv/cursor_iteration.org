@@ -1,0 +1,133 @@
+#+TITLE: Cursor iteration: a guest loop over a live host container
+
+* The problem
+
+A Hash loop either ran in the host (=rb_hash_foreach=, one host yield per
+entry into an RPyYARV block, about 100 ns marginal plus about 200 ns per
+call) or in the prelude over a flat snapshot (=__rpyyarv_hash_pairs__=, one
+Array per call: 67k per iteration on railsbench, 15.9k on lobsters, 6.4k on
+hexapdf). The snapshot loses CRuby's semantics (adding a key does not raise,
+a deleted key not yet visited is still yielded, an updated value is not seen),
+so the earlier owned versions of =each_value=, =reject=, =delete_if= and
+=transform_keys= were taken out again (=owned_iteration.org=, Not owned).
+
+The cursor gives a guest loop the host's own iteration: the host's iteration
+level is raised for the loop's lifetime, and each step reads the live table at
+a cursor. Every host rule about mutation during iteration (new key, rehash,
+=compare_by_identity=, =replace=, frozen) is enforced by the host itself,
+unchanged.
+
+* Mechanism, policy, ABI
+
+| Layer | Owns |
+|-------+------|
+| =cursor_iteration.py= (mechanism, imports only =rpyyarv.rlib=) | =make_cursor_iterator(lock, lock_slow, step, verify, advance, fail, unlock, unlock_slow, remove, remove_slow)= returns =begin, next_entry, delete, end= |
+| =interp/iteration.py= (Ruby policy) | binds the mechanism to a Hash; =cursor_send= answers the =__rpyyarv_hash_*__= primitives inline at the send |
+| =interp/sends.py= | an fcall of a cursor primitive goes to =cursor_send= before the other native answers |
+| =prelude.rb= | the loops, in a =__rpyyarv_block_only__= section, with the primitives in an =ensure= |
+| =boot/hash.py=, =boot_shim.h= | leaf bindings for the per-step calls, protected shims for the slow paths |
+| =hash.c=, =st.c= (CRuby ABI, =host/v4_0/host.patch=) | =rb_rpyyarv_hash_iter_*=, written with =hash.c='s own helpers; =rb_st_cursor_*= in =st.c=, because =st_table_entry= is opaque outside it |
+
+* Contract
+
+- =begin(c)= returns a token. Between =begin= and =end= the container's
+  host iteration level is raised (CRuby: =hash_iter_lev_inc=). An empty or
+  frozen container is not locked, as =rb_hash_foreach= does not lock it.
+  The token records the representation (ar or st) and, for st, the table's
+  =rebuilds_num=.
+- =next_entry(c, t, cursor)= returns the next live index after =cursor=
+  (=-1= starts) or =DONE=. It allocates nothing, runs no guest-visible code
+  except where CRuby does (the eql? recheck below), and tolerates deletion of
+  any entry between steps. A representation change (ar to st) raises CRuby's
+  "hash representation was changed during iteration"; an st rebuild raises
+  "ret: 1, hash modified during iteration".
+- =delete(c, t, cursor)= deletes the entry at the cursor by position, as
+  =ST_DELETE= does.
+- =end(c, t)= lowers the level. The prelude calls it from an =ensure=, so it
+  runs on normal exit, =break=, =next=, =return=, =throw=, an exception, and
+  a Fiber killed inside the block.
+- The key and value read at a cursor are ordinary stack values of the guest
+  loop: they are rooted while the block runs, whatever the block deletes.
+- Every per-step call is LEAF (no GC, no re-entry). Anything that may raise,
+  collect or call Ruby (=verify=, =fail=, the 127-level overflow, st deletion)
+  is a separate protected slow path, chosen by a return code.
+
+Primitives (all fcalls, first argument the Hash, the rest fixnums; any other
+shape is not answered inline and goes on as an ordinary send):
+
+| Primitive | Returns |
+|-----------+---------|
+| =__rpyyarv_hash_begin__(h)= | token |
+| =__rpyyarv_hash_next__(h, t, i)= | next index or -1 |
+| =__rpyyarv_hash_key__(h, i)=, =__rpyyarv_hash_value__(h, i)= | the entry, nil if the slot is empty |
+| =__rpyyarv_hash_delete__(h, t, i)= | nil |
+| =__rpyyarv_hash_end__(h, t)= | nil |
+
+* Exactness, where CRuby does more than a cursor
+
+=ar_foreach_check= re-finds the current key after every callback that
+continues (=ar_find_entry_hint=). That search compares hints, and for an equal
+hint calls =eql?= on an earlier key, which a user class can observe. The leaf
+step repeats the same search in the cases where no Ruby code can run (an
+identical key, a cleared slot, two Symbols, two plain Strings of different
+length) and returns =VERIFY= otherwise; =verify= is then a protected call of
+=ar_find_entry_hint= itself, which calls =eql?= exactly as CRuby does and
+raises "ret: 2" when the key is gone. =test/hash_cursor.rb= counts the =eql?=
+calls of colliding keys against CRuby.
+
+Divergences (not hidden):
+- Two Symbols with equal hints are taken as different without calling
+  =Symbol#eql?=; CRuby calls it. Only a redefined =Symbol#eql?= can see this.
+- An st table rebuilt during iteration raises "ret: 1" where
+  =st_general_foreach= re-finds the entry and continues. A rebuild needs an
+  insertion, a =rehash=, =replace= or =compare_by_identity=, all of which the
+  host refuses during iteration, so no Ruby program reaches it.
+- At iteration level 126 and above the lock and unlock go through the host's
+  ivar path in the protected slow calls, so nesting deeper than 127 behaves as
+  CRuby (=test/hash_cursor.rb= nests 200).
+
+* Which methods use it
+
+| Method | Shape |
+|--------+-------|
+| =Hash#each=, =each_pair= | yields =k, v= when the block takes them apart (=__rpyyarv_pair_yield__=), =[k, v]= otherwise; a blockless call declines to the host, so the Enumerator is CRuby's |
+
+A Hash subclass that overrides =each= keeps its own method; =ENV= is not a
+Hash and is untouched.
+
+* Host surface
+
+- =hash.c=: =rb_rpyyarv_hash_iter_begin/_begin_slow/_next/_advance/_verify/
+  _key/_value/_delete/_delete_slow/_fail/_end/_end_slow=,
+  =rb_rpyyarv_hash_dup_plain=, =rb_rpyyarv_hash_compact=. They use
+  =hash_iter_lev_inc/dec=, =iter_lev_in_flags=, =ar_hint=,
+  =ar_find_entry_hint=, =ar_clear_entry=, =ensure_ar_table=,
+  =hash_dup_with_compare_by_id=, =compact_after_delete=.
+- =st.c=: =rb_st_cursor_next=, =rb_st_cursor_entry=, =rb_st_cursor_delete=
+  (the =ST_DELETE= arm of =st_general_foreach= at a given index). Hidden
+  visibility, used only by =hash.c=.
+- =host/v4_1/host.patch= is not updated (4.1 is not built here).
+
+* Fix carried with it
+
+=hash_aset='s unprotected fast path (=boot.hash_aset_fast=, used when the key
+cannot re-enter) checked only the frozen flag. A new key stored into a Hash
+under iteration raised through it without a protect frame and crashed the
+process; this was already reachable on the base with a host-iterated Hash
+(=h.each_value { h[:new] = 1 }=). The fast path now also requires an
+iteration level of 0 (=value.hash_writable=, =HASH_LEV_MASK= from
+=host/hostconsts.c=).
+
+* Conditions for reuse
+
+A container fits when the host has an iteration level that makes it refuse
+structural changes, a stable integer position for every live entry that
+deletion does not move, and a cheap way to tell that the representation
+changed (a flag bit, a rebuild counter). The mechanism does not know the
+container; the binding chooses which returns are slow paths.
+
+* Reproduce
+
+- =make test-cursor-iteration= (mechanism, plain and =--jit=: the loop
+  compiles to no allocation and no residual call)
+- =test/hash_cursor.rb=, =test/hash_cursor_roots.rb= (in =GCSCRIPTS=)

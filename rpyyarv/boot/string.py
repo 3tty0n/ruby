@@ -36,6 +36,7 @@ str_layout = shim('str_layout', 'int i', 'long', '''
       case 7: return RHASH_PASS_AS_KEYWORDS;
       case 8: return T_MASK;
       case 9: return RHASH_ST_TABLE_FLAG;
+      case 10: return RHASH_LEV_MASK;
     }
     return -1;''', reenters=False, gc=False)
 
@@ -45,7 +46,7 @@ def check_string_layout():
     want = [_value.T_STRING, _value.T_HASH, _value.T_SYMBOL,
             _value.STR_NOEMBED, _value.STR_LEN_WORD, _value.STR_HEAP_PTR_WORD,
             _value.STR_EMBED_BYTE, _value.HASH_PASS_AS_KEYWORDS,
-            _value.T_MASK, _value.HASH_ST_TABLE]
+            _value.T_MASK, _value.HASH_ST_TABLE, _value.HASH_LEV_MASK]
     i = 0
     while i < len(want):
         if str_layout(i) != want[i]:

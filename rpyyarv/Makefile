@@ -488,3 +488,11 @@ test-leaf-callee:
 test: test-leaf-callee
 
 GCSCRIPTS += test/leaf_callee.rb test/leaf_callee_refine.rb
+
+test-cursor-iteration:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_cursor_iteration.py
+	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_cursor_iteration.py --jit
+
+test: test-cursor-iteration
+
+GCSCRIPTS += test/hash_cursor.rb test/hash_cursor_roots.rb

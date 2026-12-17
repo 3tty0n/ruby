@@ -119,6 +119,94 @@ to_hash_type = shim('to_hash_type', 'VALUE v', 'VALUE',
                     protect='Hash()')
 
 
+_LONG = rffi.LONG
+
+_hash_iter_lock = _ext('rb_rpyyarv_hash_iter_begin', [VALUE], _LONG,
+                       reenters=False, gc=False)
+
+_hash_iter_step = _ext('rb_rpyyarv_hash_iter_next', [VALUE, _LONG, _LONG],
+                       _LONG, reenters=False, gc=False)
+
+_hash_iter_advance = _ext('rb_rpyyarv_hash_iter_advance',
+                          [VALUE, _LONG, _LONG], _LONG, reenters=False,
+                          gc=False)
+
+_hash_iter_key = _ext('rb_rpyyarv_hash_iter_key', [VALUE, _LONG], VALUE,
+                      reenters=False, gc=False)
+
+_hash_iter_value = _ext('rb_rpyyarv_hash_iter_value', [VALUE, _LONG], VALUE,
+                        reenters=False, gc=False)
+
+_hash_iter_remove = _ext('rb_rpyyarv_hash_iter_delete',
+                         [VALUE, _LONG, _LONG], _LONG, reenters=False,
+                         gc=False)
+
+_hash_iter_unlock = _ext('rb_rpyyarv_hash_iter_end', [VALUE, _LONG], _LONG,
+                         reenters=False, gc=False)
+
+
+def _signed(n):
+    return rffi.cast(lltype.Signed, n)
+
+
+def hash_iter_lock(hash_v):
+    return _signed(_hash_iter_lock(_v(hash_v)))
+
+
+def hash_iter_step(hash_v, token, last):
+    return _signed(_hash_iter_step(_v(hash_v), token, last))
+
+
+def hash_iter_advance(hash_v, token, last):
+    return _signed(_hash_iter_advance(_v(hash_v), token, last))
+
+
+def hash_iter_key(hash_v, i):
+    return rffi.cast(lltype.Signed, _hash_iter_key(_v(hash_v), i))
+
+
+def hash_iter_value(hash_v, i):
+    return rffi.cast(lltype.Signed, _hash_iter_value(_v(hash_v), i))
+
+
+def hash_iter_remove(hash_v, token, i):
+    return _signed(_hash_iter_remove(_v(hash_v), token, i))
+
+
+def hash_iter_unlock(hash_v, token):
+    return _signed(_hash_iter_unlock(_v(hash_v), token))
+
+hash_iter_lock_slow = shim('hash_iter_lock_slow', 'VALUE hash_v', 'VALUE',
+                           'rb_rpyyarv_hash_iter_begin_slow(hash_v)',
+                           protect='Hash#each')
+
+hash_iter_verify = shim('hash_iter_verify', 'VALUE hash_v, long last',
+                        'VALUE', 'rb_rpyyarv_hash_iter_verify(hash_v, last)',
+                        protect='Hash#each')
+
+hash_iter_remove_slow = shim('hash_iter_remove_slow', 'VALUE hash_v, long i',
+                             'VALUE',
+                             'rb_rpyyarv_hash_iter_delete_slow(hash_v, i)',
+                             protect='Hash#delete_if')
+
+hash_iter_fail = shim('hash_iter_fail', 'VALUE hash_v, long code', 'VALUE',
+                      'rb_rpyyarv_hash_iter_fail(hash_v, code)',
+                      protect='Hash#each')
+
+hash_iter_unlock_slow = shim('hash_iter_unlock_slow', 'VALUE hash_v',
+                             'VALUE', 'rb_rpyyarv_hash_iter_end_slow(hash_v)',
+                             protect='Hash#each')
+
+hash_dup_plain = shim('hash_dup_plain', 'VALUE hash_v', 'VALUE',
+                      'rb_rpyyarv_hash_dup_plain(hash_v)', protect='Hash#dup')
+
+hash_compact = shim('hash_compact', 'VALUE hash_v', 'VALUE',
+                    'rb_rpyyarv_hash_compact(hash_v)', protect='Hash#delete')
+
+hash_check_frozen = shim('hash_check_frozen', 'VALUE hash_v', 'void',
+                         'rb_check_frozen(hash_v)', protect='Hash#delete')
+
+
 def hash_pairs(hash_v):
     state = _enter_status()
     v = rb_hash_pairs(_v(hash_v), state)

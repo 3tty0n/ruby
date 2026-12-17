@@ -47,8 +47,7 @@ def hash_aset(recv, key, val):
             and value.hash_ar_table(recv) \
             and boot.hash_store_sym(recv, key, val) != 0:
         return val
-    if _hash_key_cannot_reenter(key) \
-            and not value.heap_frozen(recv):
+    if _hash_key_cannot_reenter(key) and value.hash_writable(recv):
         boot.hash_aset_fast(recv, key, val)
         return val
     boot.hash_aset(recv, key, val)
