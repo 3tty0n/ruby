@@ -262,8 +262,12 @@ class Loader(object):
             if entry.w_iseq is not None:
                 shares = True
         consts = [v for v in pool.consts]
+        window = 0
+        if raw.forwardable and not raw.forward_captured and \
+                self.forwards_only(opcodes, operands, raw):
+            window = self.FORWARD_WINDOW
         w_iseq = W_ISeq(raw.name, code, consts, [w for w in pool.iseqs],
-                        [c for c in pool.callinfos], raw.nlocals,
+                        [c for c in pool.callinfos], raw.nlocals + window,
                         raw.stack_max, raw.lead_num, simple,
                         catches,
                         [p for p in pool.paths], opt_table, raw.rest_start,
@@ -279,11 +283,47 @@ class Loader(object):
                         projections.analyze(raw, simple, shares, pool, code, starts))
         if raw.forwardable:
             w_iseq.r2k = True
+        if window > 0:
+            w_iseq.forward_base = raw.nlocals
+            w_iseq.forward_width = window
         gcroots.register_literals(consts)
         gcroots.register_cache(w_iseq.once_cache)
         return w_iseq
 
     RETURN_TARGETS = ['method', 'top', 'main']
+
+    FORWARD_WINDOW = 4
+
+    def forwards_only(self, opcodes, operands, raw):
+        for i in range(len(opcodes)):
+            op = opcodes[i]
+            types = insns.OPERAND_TYPES[op]
+            for pos in range(len(types)):
+                if types[pos] != insns.T_LINDEX_T or \
+                        (op == insns.CHECKKEYWORD and pos == 1):
+                    continue
+                level = 0
+                if op != insns.CHECKKEYWORD:
+                    level = self.int_of(operands[i][1], op, raw, 'level')
+                if level != 0:
+                    continue
+                idx = self.int_of(operands[i][pos], op, raw, 'local index')
+                slot = raw.nlocals - idx + optable.ENV_DATA_SIZE - 1
+                if slot != raw.rest_start:
+                    continue
+                if op != insns.GETLOCAL or i + 1 >= len(opcodes):
+                    return False
+                if not self.consumes_forward(opcodes[i + 1],
+                                             operands[i + 1]):
+                    return False
+        return True
+
+    def consumes_forward(self, op, ops):
+        if op == insns.SENDFORWARD or op == insns.INVOKESUPERFORWARD:
+            return True
+        return op == insns.OPT_NEW and len(ops) > 0 and \
+            ops[0].kind == rawiseq.OP_CALL and \
+            (ops[0].flag & optable.CALL_FLAG_FORWARDING) != 0
 
     def throws_return(self, opcodes, operands, raw, pool, catches):
         for i in range(len(opcodes)):
@@ -634,6 +674,8 @@ class Loader(object):
                                    level))
             owner = parents[level - 1]
         slot = owner.nlocals - idx + optable.ENV_DATA_SIZE - 1
+        if level > 0 and owner.forwardable and slot == owner.rest_start:
+            owner.forward_captured = True
         if slot < 0 or slot >= owner.nlocals:
             raise LoadError("%s in '%s' names local index %d, outside the %d "
                             "local(s) of '%s'"

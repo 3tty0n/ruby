@@ -72,6 +72,7 @@ class RawISeq(object):
         self.opt_labels = opt_labels if opt_labels is not None else []
         self.rest_start = rest_start
         self.forwardable = False
+        self.forward_captured = False
         self.post_start = post_start
         self.block_start = -1
         self.post_num = post_num

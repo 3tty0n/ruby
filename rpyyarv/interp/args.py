@@ -7,10 +7,14 @@ from rpyyarv import gcroots
 from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import value
+from rpyyarv.arg_window import make_arg_window
 from rpyyarv.error import RubyException, UnsupportedOperation
 from rpyyarv.rlib import dont_look_inside, unroll_safe
 
 NO_KEYWORDS = []
+
+lend_window, window_holds, spread_window = make_arg_window(
+    value.int2fix, value.fix2int, value.is_fixnum)
 
 
 def _declare_locals(names):
@@ -115,7 +119,11 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
         callee.local_set(lead + i, args[lead + i])
         i += 1
 
-    if rest >= 0:
+    if rest >= 0 and lend_window(callee, rest, w_iseq.forward_base,
+                                 w_iseq.forward_width, args, lead + filled,
+                                 given - filled):
+        pass
+    elif rest >= 0:
         count = given - filled
         values = [0] * count
         i = 0

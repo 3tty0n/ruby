@@ -470,3 +470,11 @@ test-packed:
 test: test-packed
 
 GCSCRIPTS += test/owned_callback.rb test/owned_callback_roots.rb
+
+test-arg-window:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_arg_window.py
+	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_arg_window.py --jit
+
+test: test-arg-window
+
+GCSCRIPTS += test/forward_window.rb
