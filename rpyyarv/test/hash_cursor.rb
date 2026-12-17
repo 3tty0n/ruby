@@ -301,6 +301,38 @@ def filters
   r
 end
 
+class HashLike
+  def to_hash = {z: 26}
+end
+
+def merges
+  r = []
+  %i[merge! update].each do |m|
+    h = {a: 1, b: 2}
+    r << h.send(m, {b: 3, c: 4}).equal?(h) << h
+    r << h.send(m, {a: 0}, {d: 5}) << h.send(m)
+    out = []
+    r << h.send(m, {a: 10, e: 6}) { |k, o, n| out << [k, o, n]; o + n } << out
+    r << try { h.send(m, {a: 1}) { |k, o, n| h[:brand_new] = 1 } } << h.key?(:brand_new)
+    o = {a: 1, q: 2}
+    r << try { h.send(m, o) { |k, x, y| o[:other_new] = 1 } }
+    r << h.send(m, HashLike.new)
+    r << try { h.send(m, 1) } << try { h.send(m, nil) }
+    r << try { {}.freeze.send(m, {}) } << try { {}.freeze.send(m) }
+    i = {}.compare_by_identity
+    i.send(m, {"s" => 1})
+    i.send(m, {"s" => 2})
+    r << i.size
+    k = "key".dup
+    s = {}
+    s.send(m, {k => 1})
+    r << s.keys[0].frozen? << k.frozen?
+    r << h.send(m, {a: 1}) { |*args| break args }
+    r << h.send(m, {a: 2}, &->(k, x, y) { [k, x, y] })[:a]
+  end
+  r
+end
+
 def shareable
   h = Ractor.make_shareable({a: 1, b: [2]})
   out = []
@@ -308,7 +340,7 @@ def shareable
   [out, h.frozen?]
 end
 
-SECTIONS = %i[shapes enumerators mutations exits nesting receivers keys_values filters shareable]
+SECTIONS = %i[shapes enumerators mutations exits nesting receivers keys_values filters merges shareable]
 
 SECTIONS.each do |name|
   first = send(name)

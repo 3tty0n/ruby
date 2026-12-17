@@ -249,7 +249,6 @@ long rpyyarv_pop_dead_handle(void);
 long rpyyarv_dead_handle_count(void);
 uintptr_t rpyyarv_block_sentinel(void);
 long rpyyarv_proc_handle(uintptr_t v);
-uintptr_t rpyyarv_hash_pairs(uintptr_t hash, int *state);
 uintptr_t rpyyarv_str_start_with(uintptr_t str, uintptr_t prefix);
 uintptr_t rpyyarv_swap_errinfo(uintptr_t v);
 

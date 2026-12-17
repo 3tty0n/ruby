@@ -301,34 +301,6 @@ class Array
 end
 
 class Hash
-  def merge!(*others)
-    i = 0
-    while i < others.length
-      o = others[i]
-      o = Hash.try_convert(o) unless o.is_a?(Hash)
-      if o.nil?
-        d = others[i]
-        n = d.nil? || d == true || d == false ? d.inspect : d.class.to_s
-        raise TypeError, "no implicit conversion of #{n} into Hash"
-      end
-      ps = __rpyyarv_hash_pairs__(o)
-      j = 0
-      while j < ps.length
-        k = ps[j]
-        v = ps[j + 1]
-        if block_given? && key?(k)
-          self[k] = yield(k, self[k], v)
-        else
-          self[k] = v
-        end
-        j = j + 2
-      end
-      i = i + 1
-    end
-    self
-  end
-  alias_method :update, :merge!
-
   def fetch(k, default = (no_default = true; nil))
     return self[k] if key?(k)
     return yield(k) if block_given?

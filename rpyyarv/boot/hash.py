@@ -29,8 +29,6 @@ hash_lookup = shim('hash_lookup', 'VALUE hash_v, VALUE key', 'VALUE',
 hash_aref_value = shim('hash_aref_v', 'VALUE hash_v, VALUE key', 'VALUE',
                        'rb_hash_aref(hash_v, key)', protect='Hash#[]')
 
-rb_hash_pairs = _ext('rpyyarv_hash_pairs', [VALUE, INTP], VALUE,
-                     reenters=True)
 
 
 hash_lookup_fast = shim('hash_lookup_fast', 'VALUE hash_v, VALUE key',
@@ -205,16 +203,6 @@ hash_compact = shim('hash_compact', 'VALUE hash_v', 'VALUE',
 
 hash_check_frozen = shim('hash_check_frozen', 'VALUE hash_v', 'void',
                          'rb_check_frozen(hash_v)', protect='Hash#delete')
-
-
-def hash_pairs(hash_v):
-    state = _enter_status()
-    v = rb_hash_pairs(_v(hash_v), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('Hash#each')
-    return ret
 
 
 def hash_keys_fast(hash_v):

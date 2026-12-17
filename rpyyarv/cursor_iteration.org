@@ -99,6 +99,15 @@ Divergences (not hidden):
 | =select=, =filter=, =reject= | as =rb_hash_select=: iterate a private copy (=hash_dup_with_compare_by_id=, so a plain Hash that keeps =compare_by_identity= and drops the default) under the copy's lock, delete by position, then =compact_after_delete=; the block may change the receiver freely, as in CRuby |
 | =delete_if=, =keep_if=, =reject!=, =select!=, =filter!= | lock the receiver; a frozen check before the loop and before each delete (=rb_hash_modify=); the bang forms compare the size before and after for their nil result; delete by position |
 
+=merge!= and =update= are no longer prelude methods: the snapshot loop
+allowed a new key in the block and made three lookups per entry where
+=rb_hash_update= makes one, and an exact guest loop would have to lock the
+receiver around each yield. The host's C method runs both forms; the
+blockless form (7.3k calls per iteration on railsbench, 3.1k on lobsters)
+yields nothing, and the block form is rare (0 and 29 calls per iteration).
+With it the last user of =__rpyyarv_hash_pairs__= is gone, and the
+primitive is removed.
+
 A Hash subclass that overrides =each= keeps its own method; =ENV= is not a
 Hash and is untouched.
 

@@ -2375,31 +2375,6 @@ rpyyarv_obj_is_kind_of(uintptr_t obj, uintptr_t klass, int *state)
     return RTEST(r) ? 1 : 0;
 }
 
-static int
-hash_pairs_i(VALUE key, VALUE val, VALUE out)
-{
-    rb_ary_push(out, key);
-    rb_ary_push(out, val);
-    return ST_CONTINUE;
-}
-
-static VALUE
-hash_pairs_body(VALUE h)
-{
-    VALUE out = rb_ary_new_capa(2 * (long)rb_hash_size_num(h));
-    rb_hash_foreach(h, hash_pairs_i, out);
-    return out;
-}
-
-uintptr_t
-rpyyarv_hash_pairs(uintptr_t hash, int *state)
-{
-    *state = 0;
-    VALUE r = rb_rpyyarv_protect(hash_pairs_body, (VALUE)hash, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
 uintptr_t
 rpyyarv_str_casecmp(uintptr_t a, uintptr_t b)
 {
