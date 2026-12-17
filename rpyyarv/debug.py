@@ -285,6 +285,9 @@ def report():
         probes, fills, flushes = counts
         note('%s memo: %d probe(s), %d fill(s), %d flush(es)'
              % (label, probes, fills, flushes))
+    for label, shape in dispatch.memo_shapes():
+        slots, grows = shape
+        note('%s memo: %d slot(s) after %d growth(s)' % (label, slots, grows))
     for label, c in dispatch.memo_census():
         if len(c) == 7:
             note('%s memo misses: %d cold, %d conflict, %d capacity; '

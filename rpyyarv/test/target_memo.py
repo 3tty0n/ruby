@@ -18,17 +18,23 @@ class Authority(object):
         return self.answers.get(klass * 1000 + name, MISS)
 
 
+class Box(object):
+    def __init__(self, n):
+        self.n = n
+
+
 authority = Authority()
-Memo = make_memo(6)
+Memo = make_memo(5, 5)
 memo = Memo()
-SmallMemo = make_memo(1)
+SmallMemo = make_memo(1, 1)
+GrowMemo = make_memo(1, 3, False)
 
 
 @dont_look_inside
 def probe(klass, name):
-    s = memo.find(klass, name, HAVE_ANSWER)
-    if s is not None:
-        return s.i
+    e = memo.find(klass, name, HAVE_ANSWER)
+    if e >= 0:
+        return memo.int_at(e)
     got = authority.get(klass, name)
     if got != MISS:
         memo.keep_int(klass, name, HAVE_ANSWER, got)
@@ -63,32 +69,33 @@ def forget(klass, name):
 
 def check_contract():
     m = Memo()
-    assert m.find(5, 9, HAVE_ANSWER) is None
+    assert m.find(5, 9, HAVE_ANSWER) == -1
     m.keep_int(5, 9, HAVE_ANSWER, 42)
-    s = m.find(5, 9, HAVE_ANSWER)
-    assert s is not None and s.i == 42
-    assert m.find(5, 9, HAVE_OTHER) is None
-    m.keep_ref(5, 9, HAVE_OTHER, s)
-    s2 = m.find(5, 9, HAVE_OTHER)
-    assert s2 is s and s2.r is s and s2.i == 42
-    assert m.find(9, 5, HAVE_ANSWER) is None
+    e = m.find(5, 9, HAVE_ANSWER)
+    assert e >= 0 and m.int_at(e) == 42
+    assert m.find(5, 9, HAVE_OTHER) == -1
+    box = Box(1)
+    m.keep_ref(5, 9, HAVE_OTHER, box)
+    e2 = m.find(5, 9, HAVE_OTHER)
+    assert e2 == e and m.ref_at(e2) is box and m.int_at(e2) == 42
+    assert m.find(9, 5, HAVE_ANSWER) == -1
     m.forget_all()
-    assert m.find(5, 9, HAVE_ANSWER) is None
-    assert m.find(5, 9, HAVE_OTHER) is None
+    assert m.find(5, 9, HAVE_ANSWER) == -1
+    assert m.find(5, 9, HAVE_OTHER) == -1
     m.keep_int(5, 9, HAVE_ANSWER, 43)
-    assert m.find(5, 9, HAVE_ANSWER).i == 43
-    assert m.find(5, 9, HAVE_OTHER) is None
+    assert m.int_at(m.find(5, 9, HAVE_ANSWER)) == 43
+    assert m.find(5, 9, HAVE_OTHER) == -1
     small = SmallMemo()
     for k in range(64):
         small.keep_int(k * 40, 3, HAVE_ANSWER, k)
-        assert small.find(k * 40, 3, HAVE_ANSWER).i == k
+        assert small.int_at(small.find(k * 40, 3, HAVE_ANSWER)) == k
     held = 0
     for k in range(64):
-        s = small.find(k * 40, 3, HAVE_ANSWER)
-        if s is not None:
-            assert s.i == k
+        e = small.find(k * 40, 3, HAVE_ANSWER)
+        if e >= 0:
+            assert small.int_at(e) == k
             held += 1
-    assert 1 <= held <= SmallMemo.SIZE
+    assert 1 <= held <= small.capacity() == 8
     probes, fills, flushes = m.stats()
     assert flushes == 1 and fills == 3
 
@@ -97,7 +104,7 @@ def _colliding(m, first, count):
     keys = [first]
     k = first + 8
     while len(keys) < count:
-        if m._slot(k, 3) is m._slot(first, 3):
+        if m._first(k, 3) == m._first(first, 3):
             keys.append(k)
         k += 8
     return keys
@@ -106,31 +113,71 @@ def _colliding(m, first, count):
 def _cycle(m, keys, rounds):
     for _ in range(rounds):
         for k in keys:
-            if m.find(k, 3, HAVE_ANSWER) is None:
+            e = m.find(k, 3, HAVE_ANSWER)
+            if e < 0:
                 m.keep_int(k, 3, HAVE_ANSWER, k)
             else:
-                assert m.find(k, 3, HAVE_ANSWER).i == k
+                assert m.int_at(e) == k
 
 
 def check_census():
     m = SmallMemo()
     assert m.census_counts() == []
     m.keep_census()
-    _cycle(m, _colliding(m, 8, 2), 3)
+    _cycle(m, _colliding(m, 8, 4), 3)
     cold, conflict, capacity, evictions, live, peak, keys = m.census_counts()
-    assert (cold, conflict, capacity, evictions) == (2, 4, 0, 5)
-    assert live == 1 and peak == 1 and keys == 2
+    assert (cold, conflict, capacity, evictions) == (4, 0, 0, 0)
     m.forget_all()
     m.keep_census()
-    _cycle(m, _colliding(m, 8, 3), 3)
+    _cycle(m, _colliding(m, 8, 5), 3)
     cold, conflict, capacity, evictions, live, peak, keys = m.census_counts()
-    assert (cold, conflict, capacity, evictions) == (3, 0, 6, 8)
-    assert keys == 3
+    assert (cold, conflict, capacity, evictions) == (5, 10, 0, 11)
+    assert live == 4 and peak == 4 and keys == 5
+    m.forget_all()
+    m.keep_census()
+    _cycle(m, _colliding(m, 8, 9), 3)
+    cold, conflict, capacity, evictions, live, peak, keys = m.census_counts()
+    assert (cold, conflict, capacity, evictions) == (9, 0, 18, 23)
+    assert keys == 9
     m.forget_all()
     assert m.census_counts()[4] == 0
     m.keep_int(8, 3, HAVE_ANSWER, 1)
-    assert m.find(8, 3, HAVE_OTHER) is None
-    assert m.census_counts()[0] == 4
+    assert m.find(8, 3, HAVE_OTHER) == -1
+    assert m.census_counts()[0] == 10
+
+
+def check_growth():
+    m = GrowMemo()
+    assert m.shape() == (8, 0)
+    m.settle()
+    assert m.shape() == (8, 0)
+    k = 0
+    while not m.due:
+        m.keep_int(k * 8 + 8, 0, HAVE_ANSWER, k)
+        k += 1
+    held = []
+    for j in range(k):
+        e = m.find(j * 8 + 8, 0, HAVE_ANSWER)
+        if e >= 0:
+            assert m.int_at(e) == j
+            held.append(j)
+    assert 4 <= len(held) <= 8
+    m.settle()
+    assert m.shape() == (16, 1) and not m.due
+    for j in held:
+        assert m.int_at(m.find(j * 8 + 8, 0, HAVE_ANSWER)) == j
+    while m.capacity() < 32:
+        m.keep_int(k * 8 + 8, 0, HAVE_ANSWER, k)
+        k += 1
+        m.settle()
+    assert m.shape() == (32, 2)
+    for j in range(k, k + 500):
+        m.keep_int(j * 8 + 8, 0, HAVE_ANSWER, j)
+    assert not m.due
+    m.settle()
+    assert m.shape() == (32, 2)
+    m.forget_all()
+    assert m.find(8, 0, HAVE_ANSWER) == -1
 
 
 driver = JitDriver(greens=[], reds=['n', 'total'])
@@ -161,6 +208,7 @@ def expected(n):
 def entry_point(argv):
     check_contract()
     check_census()
+    check_growth()
     n = 200000
     want = expected(n)
     total = loop(n)

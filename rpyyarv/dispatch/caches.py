@@ -142,14 +142,12 @@ def resolved(klass, mid, version, nversion):
     return table.get(mid, LOOKUP_PENDING)
 
 
-TARGET_MEMO_BITS = 14
-PAIR_MEMO_BITS = 12
 _HAVE_ENTRY = 1
 _HAVE_OWNER = 2
 _HAVE_ANSWER = 1
-target_memo = make_memo(TARGET_MEMO_BITS)()
-known_memo = make_memo(PAIR_MEMO_BITS)()
-name_memo = make_memo(PAIR_MEMO_BITS)()
+target_memo = make_memo(6, 14)()
+known_memo = make_memo(8, 10, False)()
+name_memo = make_memo(8, 10, False)()
 
 
 def memo_stats():
@@ -161,6 +159,17 @@ def keep_memo_census():
     target_memo.keep_census()
     known_memo.keep_census()
     name_memo.keep_census()
+
+
+def memo_shapes():
+    return [('target', target_memo.shape()),
+            ('known', known_memo.shape()), ('name', name_memo.shape())]
+
+
+def settle_memos():
+    target_memo.settle()
+    known_memo.settle()
+    name_memo.settle()
 
 
 def memo_census():
@@ -177,9 +186,11 @@ def forget_memos():
 
 @dont_look_inside
 def memo_lookup(klass, mid):
-    s = target_memo.find(klass, mid, _HAVE_ENTRY)
-    if s is not None:
-        return s.r
+    if target_memo.due:
+        return LOOKUP_PENDING
+    e = target_memo.find(klass, mid, _HAVE_ENTRY)
+    if e >= 0:
+        return target_memo.ref_at(e)
     got = resolved(klass, mid, registry.version, name_version(mid))
     if got is LOOKUP_PENDING:
         return got
@@ -508,6 +519,7 @@ def _owner_of(klass, mid, version, nversion, cversion):
 
 @dont_look_inside
 def _fill_owner(klass, mid):
+    settle_memos()
     got = owners.tab.get((klass, mid), OWNER_UNKNOWN)
     if got != OWNER_UNKNOWN:
         return got
@@ -527,9 +539,11 @@ def _fill_untraced(klass, mid):
 
 @dont_look_inside
 def _memo_owner(klass, mid):
-    s = target_memo.find(klass, mid, _HAVE_OWNER)
-    if s is not None:
-        return s.i
+    if target_memo.due:
+        return OWNER_UNKNOWN
+    e = target_memo.find(klass, mid, _HAVE_OWNER)
+    if e >= 0:
+        return target_memo.int_at(e)
     got = owners.tab.get((klass, mid), OWNER_UNKNOWN)
     if got != OWNER_UNKNOWN:
         target_memo.keep_int(klass, mid, _HAVE_OWNER, got)
@@ -615,6 +629,7 @@ def _sym_name(sym, version):
 
 @dont_look_inside
 def _fill_sym_name(sym):
+    settle_memos()
     got = sym_names.tab.get(sym, 0)
     if got != 0:
         return got
@@ -626,9 +641,11 @@ def _fill_sym_name(sym):
 
 @dont_look_inside
 def _memo_sym_name(sym):
-    s = name_memo.find(sym, 0, _HAVE_ANSWER)
-    if s is not None:
-        return s.i
+    if name_memo.due:
+        return 0
+    e = name_memo.find(sym, 0, _HAVE_ANSWER)
+    if e >= 0:
+        return name_memo.int_at(e)
     got = sym_names.tab.get(sym, 0)
     if got != 0:
         name_memo.keep_int(sym, 0, _HAVE_ANSWER, got)
@@ -666,9 +683,9 @@ def _fill_kind_of(klass, target):
 
 @dont_look_inside
 def memo_known(klass):
-    s = known_memo.find(klass, 0, _HAVE_ANSWER)
-    if s is not None:
-        return s.i != 0
+    e = known_memo.find(klass, 0, _HAVE_ANSWER)
+    if e >= 0:
+        return known_memo.int_at(e) != 0
     got = klass in registry.supers
     known_memo.keep_int(klass, 0, _HAVE_ANSWER, 1 if got else 0)
     return got
