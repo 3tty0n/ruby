@@ -46,4 +46,33 @@ end
     h.each { |k, v| h.each { |k2, v2| churn }; h.delete(k); churn; ok &&= check(k, v) }
     ok
   end
+
+  run("reject dup #{n}") do
+    h = fresh(n)
+    ok = true
+    r = h.reject { |k, v| h.delete(k); churn; ok &&= check(k, v); k.end_with?("0-" + "k" * 40) }
+    ok && r.all? { |k, v| check(k, v) }
+  end
+
+  run("select dup #{n}") do
+    h = fresh(n)
+    ok = true
+    r = h.select { |k, v| churn; ok &&= check(k, v); true }
+    ok && r.size == n
+  end
+
+  run("delete_if #{n}") do
+    h = fresh(n)
+    ok = true
+    h.delete_if { |k, v| churn; ok &&= check(k, v); true }
+    churn
+    ok && h.empty?
+  end
+
+  run("keep_if delete other #{n}") do
+    h = fresh(n)
+    ok = true
+    h.keep_if { |k, v| h.delete(h.keys.last); churn; ok &&= check(k, v); false }
+    ok && h.empty?
+  end
 end

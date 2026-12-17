@@ -134,13 +134,15 @@ HASH_END = symbols.intern('__rpyyarv_hash_end__')
 HASH_DUP = symbols.intern('__rpyyarv_hash_dup__')
 HASH_COMPACT = symbols.intern('__rpyyarv_hash_compact__')
 HASH_MODIFY = symbols.intern('__rpyyarv_hash_modify__')
+HASH_SIZE = symbols.intern('__rpyyarv_hash_size__')
 
 
 @always_inline
 def is_cursor_mid(mid):
     return (mid == HASH_BEGIN or mid == HASH_NEXT or mid == HASH_KEY
             or mid == HASH_VALUE or mid == HASH_DELETE or mid == HASH_END
-            or mid == HASH_DUP or mid == HASH_COMPACT or mid == HASH_MODIFY)
+            or mid == HASH_DUP or mid == HASH_COMPACT or mid == HASH_MODIFY
+            or mid == HASH_SIZE)
 
 
 def _fix(frame, at):
@@ -170,6 +172,8 @@ def cursor_send(frame, recv_at, mid, argc):
             if value.heap_frozen(h):
                 boot.hash_check_frozen(h)
             v = value.Q_NIL
+        elif mid == HASH_SIZE:
+            v = value.int2fix(boot.hash_size(h))
         else:
             return value.Q_UNDEF
     elif argc == 2:

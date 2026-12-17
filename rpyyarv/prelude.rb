@@ -301,21 +301,6 @@ class Array
 end
 
 class Hash
-  def select
-    return to_enum(:select) unless block_given?
-    out = {}
-    ps = __rpyyarv_hash_pairs__(self)
-    i = 0
-    while i < ps.length
-      k = ps[i]
-      v = ps[i + 1]
-      out[k] = v if yield k, v
-      i = i + 2
-    end
-    out
-  end
-  alias_method :filter, :select
-
   def merge!(*others)
     i = 0
     while i < others.length
@@ -653,6 +638,115 @@ class Hash
     end
     self
   end
+
+  def select
+    h = __rpyyarv_hash_dup__(self)
+    t = __rpyyarv_hash_begin__(h)
+    begin
+      i = -1
+      while (i = __rpyyarv_hash_next__(h, t, i)) >= 0
+        unless yield __rpyyarv_hash_key__(h, i), __rpyyarv_hash_value__(h, i)
+          __rpyyarv_hash_delete__(h, t, i)
+        end
+      end
+    ensure
+      __rpyyarv_hash_end__(h, t)
+    end
+    __rpyyarv_hash_compact__(h)
+    h
+  end
+  alias_method :filter, :select
+
+  def reject
+    h = __rpyyarv_hash_dup__(self)
+    t = __rpyyarv_hash_begin__(h)
+    begin
+      i = -1
+      while (i = __rpyyarv_hash_next__(h, t, i)) >= 0
+        if yield __rpyyarv_hash_key__(h, i), __rpyyarv_hash_value__(h, i)
+          __rpyyarv_hash_delete__(h, t, i)
+        end
+      end
+    ensure
+      __rpyyarv_hash_end__(h, t)
+    end
+    __rpyyarv_hash_compact__(h)
+    h
+  end
+
+  def delete_if
+    __rpyyarv_hash_modify__(self)
+    t = __rpyyarv_hash_begin__(self)
+    begin
+      i = -1
+      while (i = __rpyyarv_hash_next__(self, t, i)) >= 0
+        if yield __rpyyarv_hash_key__(self, i), __rpyyarv_hash_value__(self, i)
+          __rpyyarv_hash_modify__(self)
+          __rpyyarv_hash_delete__(self, t, i)
+        end
+      end
+    ensure
+      __rpyyarv_hash_end__(self, t)
+    end
+    __rpyyarv_hash_compact__(self)
+    self
+  end
+
+  def reject!
+    __rpyyarv_hash_modify__(self)
+    n = __rpyyarv_hash_size__(self)
+    return nil if n == 0
+    t = __rpyyarv_hash_begin__(self)
+    begin
+      i = -1
+      while (i = __rpyyarv_hash_next__(self, t, i)) >= 0
+        if yield __rpyyarv_hash_key__(self, i), __rpyyarv_hash_value__(self, i)
+          __rpyyarv_hash_modify__(self)
+          __rpyyarv_hash_delete__(self, t, i)
+        end
+      end
+    ensure
+      __rpyyarv_hash_end__(self, t)
+    end
+    n == __rpyyarv_hash_size__(self) ? nil : self
+  end
+
+  def keep_if
+    __rpyyarv_hash_modify__(self)
+    t = __rpyyarv_hash_begin__(self)
+    begin
+      i = -1
+      while (i = __rpyyarv_hash_next__(self, t, i)) >= 0
+        unless yield __rpyyarv_hash_key__(self, i), __rpyyarv_hash_value__(self, i)
+          __rpyyarv_hash_modify__(self)
+          __rpyyarv_hash_delete__(self, t, i)
+        end
+      end
+    ensure
+      __rpyyarv_hash_end__(self, t)
+    end
+    self
+  end
+
+  def select!
+    __rpyyarv_hash_modify__(self)
+    n = __rpyyarv_hash_size__(self)
+    return nil if n == 0
+    t = __rpyyarv_hash_begin__(self)
+    begin
+      i = -1
+      while (i = __rpyyarv_hash_next__(self, t, i)) >= 0
+        unless yield __rpyyarv_hash_key__(self, i), __rpyyarv_hash_value__(self, i)
+          __rpyyarv_hash_modify__(self)
+          __rpyyarv_hash_delete__(self, t, i)
+        end
+      end
+    ensure
+      __rpyyarv_hash_end__(self, t)
+    end
+    n == __rpyyarv_hash_size__(self) ? nil : self
+  end
+  alias_method :filter!, :select!
 
   def each_value
     t = __rpyyarv_hash_begin__(self)

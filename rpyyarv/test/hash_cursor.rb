@@ -225,6 +225,82 @@ def keys_values
   r
 end
 
+def filters
+  r = []
+  [{a: 1, b: 2, c: 3, d: 4}, big].each do |src|
+    %i[select filter reject].each do |m|
+      h = src.dup
+      out = []
+      res = h.send(m) { |k, v| out << k; v.is_a?(Integer) && v.even? }
+      r << m << res << res.class << out
+      r << h.send(m) { |k, v| h[k] = :seen; true }.size << h.values.uniq
+      h = src.dup
+      r << h.send(m) { |k, v| h[:added] = 1; false }.size << h.size
+      h = src.dup
+      seen = []
+      r << h.send(m) { |k, v| seen << k; h.delete(h.keys.last); true }.size << seen << h.size
+      i = {}.compare_by_identity
+      i["x".dup] = 1
+      i["x".dup] = 2
+      res = i.send(m) { |k, v| v == 1 }
+      r << res.compare_by_identity? << res.size
+      d = Hash.new(5)
+      d[:a] = 1
+      res = d.send(m) { true }
+      r << res.default << res[:zz]
+      r << SubPlain[a: 1].send(m) { true }.class
+      r << src.dup.freeze.send(m) { |k, v| true }.frozen?
+      r << src.send(m) { |k| k }.size
+      r << try { src.send(m, &->(k) { true }) }
+      r << src.send(m, &->(k, v) { true }).size
+      r << src.send(m).size << src.send(m).inspect.size
+      r << src.send(m) { |k, v| break [:broke, k] }
+    end
+    %i[delete_if reject! select! filter! keep_if].each do |m|
+      h = src.dup
+      out = []
+      res = h.send(m) { |k, v| out << k; v.is_a?(Integer) && v.even? }
+      r << m << res.equal?(h) << res.nil? << h << out
+      h = src.dup
+      r << h.send(m) { false }.nil? << h.send(m) { true }.nil? << h
+      r << {}.send(m) { true }.inspect
+      h = src.dup
+      r << try { h.send(m) { h[:added] = 1 } } << h.size
+      h = src.dup
+      ks = h.keys
+      out = []
+      h.send(m) { |k, v| out << k; h.delete(ks[2]) if k == ks[0]; h.delete(k) if k == ks[1]; k == ks[3] }
+      r << out << h
+      h = src.dup
+      r << try { h.send(m) { |k, v| h.freeze; true } } << h.frozen? << h.size
+      h = src.dup
+      r << try { h.send(m) { |k, v| h.freeze; false } } << h.size
+      r << try { src.dup.freeze.send(m) { true } }
+      r << try { {}.freeze.send(m) { true } }
+      h = src.dup
+      r << h.send(m) { |k, v| break [:broke, k] } << h.size
+      h = src.dup
+      r << try { h.send(m) { |k, v| raise "x" if v == 2; true } } << h.size << (h[:after] = 1)
+      r << src.dup.send(m).size
+      out = []
+      h = src.dup
+      h.send(m) { |k, v| h[k] = :updated; out << h[k]; false }
+      r << out << h.values.uniq
+    end
+    h = src.dup
+    out = []
+    h.delete_if { |k, v| h.each { |k2, v2| out << k2 }; true }
+    r << out.size << h
+  end
+  keys = [EqlCounter.new(1), EqlCounter.new(2), EqlCounter.new(3)]
+  ec = {}
+  keys.each { |k| ec[k] = k.n }
+  before = EqlCounter.calls
+  r << ec.select { |k, v| v.odd? }.size << ec.reject { |k, v| v.odd? }.size
+  r << ec.dup.delete_if { |k, v| v == 2 }.size << (EqlCounter.calls - before)
+  r
+end
+
 def shareable
   h = Ractor.make_shareable({a: 1, b: [2]})
   out = []
@@ -232,7 +308,7 @@ def shareable
   [out, h.frozen?]
 end
 
-SECTIONS = %i[shapes enumerators mutations exits nesting receivers keys_values shareable]
+SECTIONS = %i[shapes enumerators mutations exits nesting receivers keys_values filters shareable]
 
 SECTIONS.each do |name|
   first = send(name)
