@@ -421,3 +421,36 @@ SECTIONS.each do |name|
   200.times { stable &&= (send(name) == first) }
   puts "#{name} stable: #{stable}"
 end
+
+[3, 8, 12, 20].each do |n|
+  keys = (1..n).map { |i| EqlCounter.new(i) }
+  %i[each delete_if select reject keep_if any? transform_keys].each do |m|
+    h = {}
+    keys.each { |k| h[k] = k.n }
+    before = EqlCounter.calls
+    out = []
+    res = h.send(m) { |k, v| out << k.n; k.n.odd? }
+    res = res.size if res.is_a?(Hash)
+    puts "eql #{n} #{m}: #{EqlCounter.calls - before} #{out.size} #{res.inspect.size} #{h.size}"
+  end
+end
+
+hot = 0
+3000.times do |i|
+  h = {a: 1, b: 2}
+  ["k#{i}", :"s#{i % 7}", i, "lit", 1.5].each do |key|
+    begin
+      h.each { h[key] = 1 }
+    rescue RuntimeError
+      hot += 1
+    end
+    begin
+      h.each_value { h[key] = 2 }
+    rescue RuntimeError
+      hot += 1
+    end
+  end
+  h[:after] = i
+  hot += 1 if h.size == 3
+end
+puts "hot inserts #{hot}"

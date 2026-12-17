@@ -72,16 +72,14 @@ shape is not answered inline and goes on as an ordinary send):
 =ar_foreach_check= re-finds the current key after every callback that
 continues (=ar_find_entry_hint=). That search compares hints, and for an equal
 hint calls =eql?= on an earlier key, which a user class can observe. The leaf
-step repeats the same search in the cases where no Ruby code can run (an
-identical key, a cleared slot, two Symbols, two plain Strings of different
-length) and returns =VERIFY= otherwise; =verify= is then a protected call of
+step repeats the same search in the cases where =rb_any_cmp= runs no Ruby
+code either (an identical key, a cleared slot, two Symbols, two plain Strings
+of different length) and returns =VERIFY= otherwise; =verify= is then a protected call of
 =ar_find_entry_hint= itself, which calls =eql?= exactly as CRuby does and
 raises "ret: 2" when the key is gone. =test/hash_cursor.rb= counts the =eql?=
 calls of colliding keys against CRuby.
 
 Divergences (not hidden):
-- Two Symbols with equal hints are taken as different without calling
-  =Symbol#eql?=; CRuby calls it. Only a redefined =Symbol#eql?= can see this.
 - An st table rebuilt during iteration raises "ret: 1" where
   =st_general_foreach= re-finds the entry and continues. A rebuild needs an
   insertion, a =rehash=, =replace= or =compare_by_identity=, all of which the
@@ -117,6 +115,56 @@ Hash and is untouched.
 A pattern passed with a block to =any?= warns "given block not used" from the
 host method without the caller's line number (the same holds for the
 existing =Enumerable#all?= fallback).
+
+* Measured (0491573bbf base, cumulative commits)
+
+Objects allocated per measured iteration (=GC.stat(:total_allocated_objects)=,
+no counting wrappers):
+
+| | railsbench | lobsters | rubocop | hexapdf |
+|-+-----------:+---------:+--------:+--------:|
+| base | 1 965 637 | 710 434 | 174 041 | 1 799 260 |
+| =each=, =each_pair= | 1 913 524 | 698 001 | 174 024 | 1 791 067 |
+| =each_key=, =each_value= | 1 900 351 | 696 935 | 174 018 | 1 786 991 |
+| =select= family | 1 900 374 | 696 960 | 173 953 | 1 786 991 |
+| =merge!= to the host | 1 869 827 | 689 983 | 173 953 | 1 786 981 |
+| =any?=, =transform_keys= | 1 865 830 | 689 852 | 173 949 | 1 786 981 |
+| Enumerable on a Hash | 1 865 844 | 689 847 | 167 677 | 1 786 981 |
+
+Host yields per iteration (=RPYYARV_COVERAGE=, 4 minus 1 measured
+iterations): railsbench 244 782 to 179 090, lobsters 93 682 to 62 077,
+rubocop 12 738 to 12 398, hexapdf 31 845 to 25 306. Host sends on rubocop
+90 224 to 86 524 (=all?= on a Hash no longer crosses). What is left under
+Hash: =transform_keys!= (43.7k on railsbench, 2.3k on lobsters),
+=each_with_object= and =flat_map= over a Hash (3.1k and 1.8k on lobsters,
+Enumerable methods the prelude does not own), =delete= with a block (2k),
+=transform_values= (0.5k).
+
+Time, 5-round ab4 ratios of the cumulative tree against the base (process
+noise: railsbench 2%, hexapdf 4%, lobsters 5-8%, rubocop 6%):
+
+| | railsbench | lobsters | rubocop | hexapdf |
+|-+-----------+----------+---------+---------|
+| =each=, =each_pair= | 1.000 | 0.974 | 1.000 | 1.001 |
+| =each_key=, =each_value= | 0.999 | 1.019 | 1.016 | 1.005 |
+| =select= family | 0.992 | 0.984 | 1.000 | 1.008 |
+| =merge!= to the host | 0.991 | 1.000 | 0.992 | 0.995 |
+| =any?=, =transform_keys= | 0.973 | 0.980 | 0.985 | 0.995 |
+| Enumerable on a Hash | 0.977 | 0.986 | 0.992 | 0.977 |
+| all, rebased on c9655563b7 (against its own base) | 0.988 | 1.020 | 1.008 | 1.000 |
+
+The removed work was estimated below 1% per app before the change; the
+railsbench gain of the later rows is at the edge of its noise and shrinks to
+1.2% against the newer base.
+
+hexapdf peak RSS over 50 iterations (=/usr/bin/time=, KB), same session, two
+runs each: base 999 444 and 1 008 920, rebased tree 1 014 000 and 986 772;
+on the earlier base 962 200 and 1 007 372 against 958 336 and 990 968.
+
+=make stresscompactcheck= runs =test/prelude_blocks.rb= under the JIT
+binary in 60.2 to 61.6 s, the base in 54.6 to 55.1 s, against the 60 s
+alarm, so that gate reports it as an alarm (exit 142). The stress mode compacts every 4096 sends and every cursor primitive
+is a send (2996 collections against 2626); the output still equals CRuby's.
 
 * Host surface
 
