@@ -368,6 +368,43 @@ def others
   r
 end
 
+class HashEach < Hash
+  def each
+    yield :own, 1
+    yield :two, 2
+    self
+  end
+end
+
+def enum_each
+  r = []
+  [{a: 1, b: 2, c: 3}, big].each do |src|
+    h = src.dup
+    out = []
+    r << h.all? { |k, v| out << k; h.delete(h.keys.last); true } << out << h.size
+    h = src.dup
+    r << try { h.all? { h[:enum_new] = 1 } } << (h[:after] = 1)
+    r << h.all? { |kv| kv.is_a?(Array) } << h.all? { |k, v| v }
+    r << try { h.all?(&->(k, v) { v }) } << h.all?(&->(kv) { kv })
+    h = src.dup
+    r << h.max_by { |k, v| h[k] = v.to_s.size; v } << h.max_by(2) { |k, v| -v.to_s.size }
+    r << try { h.max_by { h[:enum_new] = 1 } }
+    r << h.max_by { |kv| kv.size }
+    h = src.dup
+    out = []
+    h.each_cons(2) { |a| out << a; h.delete(h.keys.last) }
+    r << out << h.size
+    r << try { h.each_cons(2) { h[:enum_new] = 1 } }
+    r << src.dup.each_cons(2).to_a.size
+    r << src.count { |k, v| v.is_a?(Integer) && v.odd? } << src.find { |k, v| v == 2 }
+    r << src.map { |k, v| [v, k] }.size << src.each_with_object([]) { |(k, v), a| a << k }.size
+    r << try { src.dup.then { |g| g.count { g[:x] = 1 } } }
+  end
+  e = HashEach[q: 9]
+  r << e.all? { |k, v| v > 0 } << e.max_by { |k, v| v } << e.each_cons(2).to_a << e.count << e.map { |k, v| k }
+  r
+end
+
 def shareable
   h = Ractor.make_shareable({a: 1, b: [2]})
   out = []
@@ -375,7 +412,7 @@ def shareable
   [out, h.frozen?]
 end
 
-SECTIONS = %i[shapes enumerators mutations exits nesting receivers keys_values filters merges others shareable]
+SECTIONS = %i[shapes enumerators mutations exits nesting receivers keys_values filters merges others enum_each shareable]
 
 SECTIONS.each do |name|
   first = send(name)

@@ -100,6 +100,7 @@ Divergences (not hidden):
 | =delete_if=, =keep_if=, =reject!=, =select!=, =filter!= | lock the receiver; a frozen check before the loop and before each delete (=rb_hash_modify=); the bang forms compare the size before and after for their nil result; delete by position |
 | =any?= | as =rb_hash_any_p= with a block: pair or packed yield as =each=, stops at the first true; a pattern argument goes to the host method (=__rpyyarv_c_any?=) |
 | =transform_keys= | as =transform_keys_i=: the value is read before the yield, the result is a plain Hash filled by =[]== (=rb_hash_aset=); a mapping argument goes to the host method |
+| =Enumerable#all?=, =max_by=, =each_cons= on a Hash | the owned loops (=owned_iteration.org=) call the receiver's =each=, now this one; they used to decline a Hash and cross to the host's C method |
 
 =merge!= and =update= are no longer prelude methods: the snapshot loop
 allowed a new key in the block and made three lookups per entry where

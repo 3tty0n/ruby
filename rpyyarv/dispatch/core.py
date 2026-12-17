@@ -454,8 +454,7 @@ def skips_send(entry, klass, has_block):
         return True
     if entry.block_only != BLOCK_EACH_ONLY:
         return False
-    each = lookup(promote(klass), EACH_MID)
-    return each is None or each.owner == value.core_class(value.C_HASH)
+    return lookup(promote(klass), EACH_MID) is None
 
 
 def owns_identity(klass, mid):

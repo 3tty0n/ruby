@@ -52,7 +52,7 @@ answers inline; it never yields.
 | =Array#delete_if, select!, filter!= | length, entry, frozen?, =[]== splice | no block |
 | =Array#map!, collect!= | length, entry, frozen?, =[]= | no block |
 | =Array#bsearch= | the existing =bsearch_index= (length, entry, sign) | no block |
-| =Enumerable#all?= | each | no block; a pattern; the receiver's =each= is the host's or the prelude's =Hash#each= |
+| =Enumerable#all?= | each | no block; a pattern; the receiver's =each= is the host's |
 | =Enumerable#each_cons= | each, =size= | no block; non-Integer, non-positive or huge size; =each= as for =all?= |
 | =Enumerable#max_by= | each | no block; an =n= argument; =each= as for =all?= |
 | =Range#bsearch= | sign | no block; not a Fixnum Integer range |
@@ -89,11 +89,10 @@ Which receivers are declined. The entry is installed only for a send that
 carries a block (=BLOCK_ONLY=). Enumerable's three (=BLOCK_EACH_ONLY=) also
 decline a receiver whose =each= resolves to a host method (a Set, a Struct, an
 Enumerator): there the guest loop would add a Ruby frame around the same host
-block per element. They decline a receiver whose =each= is the prelude's own
-=Hash#each= (its owner is Hash) too. That loop walked a snapshot when this
-was written; it now walks the live table under the host's iteration lock
-(=cursor_iteration.org=), so the decline is no longer needed for
-exactness, but it is kept until it is measured on its own. A Hash subclass or a single Hash with its own
+block per element. A receiver whose =each= is the prelude's own =Hash#each=
+was declined too while that loop walked a snapshot; it now walks the live
+table under the host's iteration lock (=cursor_iteration.org=), so a Hash
+takes the guest loop like any receiver with a guest =each=. A Hash subclass or a single Hash with its own
 =each= keeps the guest loop, which calls that =each= as CRuby does.
 =skips_send(entry, klass, has_block)= decides this at the send. For the
 =each= test it promotes the receiver class, so on a send path that two
@@ -151,8 +150,8 @@ Ruby meaning (=e= an Array, =argc= nil).
 Unchanged: the owner still calls the receiver's own =each=, so a
 subclass override, a =def each(&b)= that hands the block to a host
 iterator, =b.call=, =instance_exec= and keyword yields all reach the
-callback as before. Which receivers are declined (host =each=, the
-prelude's =Hash#each=) is unchanged.
+callback as before. Which receivers are declined (host =each=) is
+unchanged.
 
 ** What the trace removes
 
