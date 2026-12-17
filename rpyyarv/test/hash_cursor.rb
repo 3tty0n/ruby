@@ -333,6 +333,41 @@ def merges
   r
 end
 
+def others
+  r = []
+  [{a: 1, b: 2, c: 3}, big, {}].each do |h|
+    h = h.dup
+    out = []
+    r << h.any? { |k, v| out << k; v == 2 } << out
+    r << h.any? { |pair| pair.is_a?(Array) } << h.any? { |*a| a.size == 2 }
+    r << h.any? << h.any?([:a, 1]) << h.any?(Array)
+    r << h.any?([:a, 1]) { |k| raise "never" }
+    r << try { h.any? { h[:new_any] = 1 } } << h.key?(:new_any)
+    r << try { h.any?(&->(k, v) { v == 1 }) } << try { h.any?(&->(pair) { true }) }
+    out = []
+    r << h.any? { |k, v| h.delete(h.keys.last); out << k; false } << out << h.size
+    r << try { h.any?(1, 2) }
+    h = {a: 1, b: 2, "s" => 3}
+    out = []
+    t = h.transform_keys { |k| out << k; k.to_s }
+    r << t << t.class << out
+    r << h.transform_keys(&:to_s).keys.map(&:frozen?)
+    r << h.transform_keys({a: :x}) << h.transform_keys({a: :x}) { |k| [k] } << h.transform_keys({a: :x}, &:to_s)
+    r << try { h.transform_keys { h[:tk_new] = 1 } }
+    r << h.transform_keys { |k| h[:b] = :changed; k }[:b] << (h[:b] = 2)
+    r << h.transform_keys { |k| :same } << h.transform_keys { |k, x| [k, x] }
+    r << try { h.transform_keys(&->(k, v) { k }) }
+    r << SubPlain[a: 1].transform_keys { |k| k }.class
+    i = {}.compare_by_identity
+    i["a".dup] = 1
+    r << i.transform_keys { |k| k }.compare_by_identity?
+    r << h.freeze.transform_keys { |k| k }.frozen? << h.transform_keys(&:to_s).size
+    r << {}.transform_keys { raise "never" }
+    r << h.transform_keys { |k| break [:broke, k] }
+  end
+  r
+end
+
 def shareable
   h = Ractor.make_shareable({a: 1, b: [2]})
   out = []
@@ -340,7 +375,7 @@ def shareable
   [out, h.frozen?]
 end
 
-SECTIONS = %i[shapes enumerators mutations exits nesting receivers keys_values filters merges shareable]
+SECTIONS = %i[shapes enumerators mutations exits nesting receivers keys_values filters merges others shareable]
 
 SECTIONS.each do |name|
   first = send(name)

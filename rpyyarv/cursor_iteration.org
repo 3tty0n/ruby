@@ -98,6 +98,8 @@ Divergences (not hidden):
 | =each_key=, =each_value= | yields one value, as =rb_yield= does; replaces a =keys= snapshot (=each_key=) and a host yield per entry (=each_value=) |
 | =select=, =filter=, =reject= | as =rb_hash_select=: iterate a private copy (=hash_dup_with_compare_by_id=, so a plain Hash that keeps =compare_by_identity= and drops the default) under the copy's lock, delete by position, then =compact_after_delete=; the block may change the receiver freely, as in CRuby |
 | =delete_if=, =keep_if=, =reject!=, =select!=, =filter!= | lock the receiver; a frozen check before the loop and before each delete (=rb_hash_modify=); the bang forms compare the size before and after for their nil result; delete by position |
+| =any?= | as =rb_hash_any_p= with a block: pair or packed yield as =each=, stops at the first true; a pattern argument goes to the host method (=__rpyyarv_c_any?=) |
+| =transform_keys= | as =transform_keys_i=: the value is read before the yield, the result is a plain Hash filled by =[]== (=rb_hash_aset=); a mapping argument goes to the host method |
 
 =merge!= and =update= are no longer prelude methods: the snapshot loop
 allowed a new key in the block and made three lookups per entry where
@@ -110,6 +112,10 @@ primitive is removed.
 
 A Hash subclass that overrides =each= keeps its own method; =ENV= is not a
 Hash and is untouched.
+
+A pattern passed with a block to =any?= warns "given block not used" from the
+host method without the caller's line number (the same holds for the
+existing =Enumerable#all?= fallback).
 
 * Host surface
 

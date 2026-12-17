@@ -578,6 +578,47 @@ end
 class Hash
   __rpyyarv_block_only__
 
+  alias_method :__rpyyarv_c_any?, :any?
+  alias_method :__rpyyarv_c_transform_keys, :transform_keys
+  private :__rpyyarv_c_any?, :__rpyyarv_c_transform_keys
+
+  def any?(pat = (no_pat = true; nil))
+    return __rpyyarv_c_any?(pat) { |*a| yield(*a) } unless no_pat
+    t = __rpyyarv_hash_begin__(self)
+    begin
+      i = -1
+      if __rpyyarv_pair_yield__
+        while (i = __rpyyarv_hash_next__(self, t, i)) >= 0
+          return true if yield __rpyyarv_hash_key__(self, i), __rpyyarv_hash_value__(self, i)
+        end
+      else
+        while (i = __rpyyarv_hash_next__(self, t, i)) >= 0
+          return true if yield [__rpyyarv_hash_key__(self, i), __rpyyarv_hash_value__(self, i)]
+        end
+      end
+    ensure
+      __rpyyarv_hash_end__(self, t)
+    end
+    false
+  end
+
+  def transform_keys(map = (no_map = true; nil))
+    return __rpyyarv_c_transform_keys(map) { |k| yield k } unless no_map
+    out = {}
+    t = __rpyyarv_hash_begin__(self)
+    begin
+      i = -1
+      while (i = __rpyyarv_hash_next__(self, t, i)) >= 0
+        k = __rpyyarv_hash_key__(self, i)
+        v = __rpyyarv_hash_value__(self, i)
+        out[yield(k)] = v
+      end
+    ensure
+      __rpyyarv_hash_end__(self, t)
+    end
+    out
+  end
+
   def each
     t = __rpyyarv_hash_begin__(self)
     begin
