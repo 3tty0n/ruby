@@ -71,8 +71,11 @@ first =respond_to?= row slow rubocop.
 
 * Degrade
 
-Every row kind degrades through the ladder of the site it sits at
-([[file:specialization.org]]): =upto= names the highest rung at which the
+There is no degrade policy of its own. A row that promotes the
+receiver class or calls guest code carries =upto= (or the "keeps class"
+condition) and so reuses the ladder of the send site it sits at
+([[file:specialization.org]]); value and owner-checked rows carry
+neither and never degrade, as before. =upto= names the highest rung at which the
 row applies and =declines(site, upto, ctx)= reads the rung (a
 quasi-immutable field) in traces only. The ladder already observes both
 the interpreter and the blackhole, and its climbs already invalidate the
@@ -133,7 +136,8 @@ tagging; =miss= is the guest's.
   singleton method or refined; Comparable redefined after hot;
   =respond_to_missing?= defined later on a 40-class site, overridden in
   one subclass, a private method under it, =respond_to?= itself
-  redefined; GC.compact. Output equals =build/ruby --disable-gems=.
+  redefined; =respond_to_missing?= given by =define_method=, then by
+  =alias_method=, then removed; GC.compact. Output equals =build/ruby --disable-gems=.
 - =test/host_protocol.rb= covers the =respond_to?= protocol cases.
 
 * Migration status
@@ -145,19 +149,20 @@ Comparable), FALLBACK_CASES (=respond_to?=).
 
 Still hand-written: the rest of =_native_send= (106 branches: method
 definition and visibility, eval and binding, block-taking primitives,
-prelude primitives, keyword natives), the inline cases =!==, splat
-=method_missing=, the =respond_to?= answer cache itself, the
-site_resolution kinds, and =operators.py='s OPERATORS rows, which keep
+prelude primitives, keyword natives), the type-test sends answered
+outside BINARY_NATIVES, the =respond_to?= answer cache itself, the
+site_resolution kinds, the call shapes (=...= forwarding, =|*e|=, block
+handles), and =operators.py='s OPERATORS rows, which keep
 their own row format (=make_operator_dispatch=).
 
 * The rpyyarv-rt pieces that cost railsbench
 
-e2db8dda62 also answered =!== over a guest =\=\== and a splat send under
+e2db8dda62 also answered =!== over a guest ==== and a splat send under
 a guest =method_missing= directly; a151c18727 and 092f27ed82 moved
 Hash#transform_keys!, Hash#reject, each_with_object, flat_map and
 group_by into the prelude. Together they cost railsbench 2.3%.
 
-The two e2db8dda62 pieces were rebuilt as rows bounded by the send
+The two e2db8dda62 pieces (not in this tree) were re-expressed as rows bounded by the send
 site's ladder (=upto= BY_CLASS) on top of the =respond_to?= row and
 measured alone. Railsbench trampolines fell from 74 k to 48 k per
 iteration (the 24 k =method_missing= calls on
@@ -167,9 +172,9 @@ a151c18727 and 092f27ed82 stacked on top (railsbench host yields 250 k
 -> 180 k per iteration) the ab4 gave railsbench 1.021, lobsters 0.999,
 rubocop 1.000, hexapdf 0.993. So the railsbench cost is in the two
 e2db8dda62 pieces, not in the prelude iteration, and the
-ladder bound does not remove it: the direct guest call is slower per
-call than the trampoline it replaces. Which of the two pieces, and why,
-was not split. A whole-run perf profile (one process each, warmup
+ladder bound does not remove it. This measured the row re-expression,
+not the original inline code. Which of the two pieces costs, and why,
+was not established: they were not split. A whole-run perf profile (one process each, warmup
 included) shows the new build spending about 1.2% more in RPython dict
 lookups and 0.24% more in the portal, against about 0.5% less in
 CRuby's method lookup, allocation and the trampoline: the rows look up

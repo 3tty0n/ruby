@@ -93,6 +93,16 @@ class Base0
 end
 out << hot(4000) { |i| objs[i % 40].respond_to?(:zap) }
 
+class Dyn0; end
+dyns = (0...3).map { |k| Class.new(Dyn0) }.map(&:new)
+out << hot(4000) { |i| dyns[i % 3].respond_to?(:dz) }
+Dyn0.define_method(:respond_to_missing?) { |m, priv = false| m == :dz }
+out << hot(4000) { |i| [dyns[i % 3].respond_to?(:dz), dyns[0].respond_to?(:other)] }
+Dyn0.class_eval { def never(m, priv = false) = m == :other; alias_method :respond_to_missing?, :never }
+out << hot(4000) { |i| [dyns[i % 3].respond_to?(:dz), dyns[1].respond_to?(:other)] }
+Dyn0.remove_method(:respond_to_missing?)
+out << hot(4000) { |i| dyns[i % 3].respond_to?(:dz) }
+
 GC.compact if GC.respond_to?(:compact)
 out << hot { |i| [[i].last, "q".ord, :w.to_sym, objs[0].respond_to?(:zap)] }
 
