@@ -480,3 +480,11 @@ test: test-arg-window
 GCSCRIPTS += test/forward_window.rb
 
 GCSCRIPTS += test/ivarfacts.rb
+
+test-leaf-callee:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_leaf_callee.py
+	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_leaf_callee.py --jit
+
+test: test-leaf-callee
+
+GCSCRIPTS += test/leaf_callee.rb test/leaf_callee_refine.rb

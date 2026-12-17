@@ -35,7 +35,8 @@ class W_ISeq(object):
                           'line_pcs[*]', 'line_nums[*]', 'shares_locals',
                           'local_names[*]', 'read_plans[*]', 'block_start', 'native', 'r2k?',
                           'iterates', 'forwards', 'key_table',
-                          'packs_values', 'forward_base', 'forward_width']
+                          'packs_values', 'forward_base', 'forward_width',
+                          'leaf_kind', 'leaf_operand']
 
     iterates = False
     forwards = False
@@ -47,6 +48,8 @@ class W_ISeq(object):
     r2k = False
     forward_base = -1
     forward_width = 0
+    leaf_kind = 0
+    leaf_operand = 0
 
     def __init__(self, name, code, consts, iseqs, callinfos, nlocals,
                  stack_max, nparams=0, simple_params=True, catches=None,

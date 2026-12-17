@@ -9,6 +9,7 @@ from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import value, projections
 from rpyyarv.error import LoadError, UnsupportedOperation
+from rpyyarv.leaf_callee import LeafOps, make_leaf_classifier
 from rpyyarv.iseq import (CATCH_ENSURE, CATCH_RESCUE, CATCH_RETRY,
                           NO_BLOCK_ISEQ, W_Catch,
                   W_CallInfo, W_ISeq)
@@ -286,6 +287,11 @@ class Loader(object):
         if window > 0:
             w_iseq.forward_base = raw.nlocals
             w_iseq.forward_width = window
+        if simple and len(catches) == 0 and raw.type == 'method' and \
+                raw.block_start < 0 and not raw.forwardable:
+            kind, operand = leaf_classify(code, raw.lead_num)
+            w_iseq.leaf_kind = kind
+            w_iseq.leaf_operand = operand
         gcroots.register_literals(consts)
         gcroots.register_cache(w_iseq.once_cache)
         return w_iseq
@@ -781,6 +787,18 @@ class Loader(object):
             raise LoadError("%s in '%s' wants a name, got %s"
                             % (insns.NAMES[op], raw.name, operand.describe()))
         return operand.strval
+
+
+_LEAF_WIDTHS = [(insns.PUTNIL, 0), (insns.PUTSELF, 0), (insns.DUP, 0),
+                (insns.LEAVE, 0), (insns.PUTOBJECT, 1), (insns.GETLOCAL, 1),
+                (insns.GETINSTANCEVARIABLE, 1),
+                (insns.SETINSTANCEVARIABLE, 1), (insns.BRANCHIF, 1)]
+for _op, _width in _LEAF_WIDTHS:
+    assert optable.NUM_OPERANDS[_op] == _width
+leaf_classify = make_leaf_classifier(LeafOps(
+    insns.PUTNIL, insns.PUTOBJECT, insns.PUTSELF, insns.GETLOCAL,
+    insns.GETINSTANCEVARIABLE, insns.SETINSTANCEVARIABLE, insns.DUP,
+    insns.BRANCHIF, insns.LEAVE))
 
 
 def load(program):
