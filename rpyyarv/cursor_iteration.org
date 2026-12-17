@@ -91,6 +91,7 @@ Divergences (not hidden):
 | Method | Shape |
 |--------+-------|
 | =Hash#each=, =each_pair= | yields =k, v= when the block takes them apart (=__rpyyarv_pair_yield__=), =[k, v]= otherwise; a blockless call declines to the host, so the Enumerator is CRuby's |
+| =each_key=, =each_value= | yields one value, as =rb_yield= does; replaces a =keys= snapshot (=each_key=) and a host yield per entry (=each_value=) |
 
 A Hash subclass that overrides =each= keeps its own method; =ENV= is not a
 Hash and is untouched.

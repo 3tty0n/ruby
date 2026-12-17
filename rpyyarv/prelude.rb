@@ -301,17 +301,6 @@ class Array
 end
 
 class Hash
-  def each_key
-    return to_enum(:each_key) unless block_given?
-    ks = keys
-    i = 0
-    while i < ks.length
-      yield ks[i]
-      i = i + 1
-    end
-    self
-  end
-
   def select
     return to_enum(:select) unless block_given?
     out = {}
@@ -651,6 +640,32 @@ class Hash
     self
   end
   alias_method :each_pair, :each
+
+  def each_key
+    t = __rpyyarv_hash_begin__(self)
+    begin
+      i = -1
+      while (i = __rpyyarv_hash_next__(self, t, i)) >= 0
+        yield __rpyyarv_hash_key__(self, i)
+      end
+    ensure
+      __rpyyarv_hash_end__(self, t)
+    end
+    self
+  end
+
+  def each_value
+    t = __rpyyarv_hash_begin__(self)
+    begin
+      i = -1
+      while (i = __rpyyarv_hash_next__(self, t, i)) >= 0
+        yield __rpyyarv_hash_value__(self, i)
+      end
+    ensure
+      __rpyyarv_hash_end__(self, t)
+    end
+    self
+  end
 end
 
 class Range

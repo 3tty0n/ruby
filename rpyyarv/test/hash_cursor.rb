@@ -193,6 +193,38 @@ def receivers
   r
 end
 
+def keys_values
+  r = []
+  [{a: 1, b: 2, c: 3}, big].each do |h|
+    [:each_key, :each_value].each do |m|
+      g = h.dup
+      out = []
+      r << g.send(m) { |x| out << x }.equal?(g) << out
+      out = []
+      r << try { g.send(m) { |x| out << x; g[:new] = 1 } } << out
+      out = []
+      ks = g.keys
+      g.send(m) { |x| out << x; g.delete(ks[1]); g[ks.last] = :late }
+      r << out << g.size
+      out = []
+      g.send(m) { |x| out << x; g.delete(g.keys.first) }
+      r << out << g
+      g[:refill] = 1
+      r << g.send(m).size << g.send(m).inspect.size << g.send(m).to_a
+      r << g.send(m) { |x| break [:broke, x] }
+      r << try { g.send(m) { raise "inner" } } << (g[:again] = 2)
+      r << try { g.send(m) { |a, b| } }.class
+      r << try { g.send(m, &->(a, b) { }) }
+      out = []
+      g.send(m) { |*a| out << a }
+      r << out
+      r << g.freeze.send(m) { }.frozen?
+      r << try { g.send(m) { g[:x] = 1 } }
+    end
+  end
+  r
+end
+
 def shareable
   h = Ractor.make_shareable({a: 1, b: [2]})
   out = []
@@ -200,7 +232,7 @@ def shareable
   [out, h.frozen?]
 end
 
-SECTIONS = %i[shapes enumerators mutations exits nesting receivers shareable]
+SECTIONS = %i[shapes enumerators mutations exits nesting receivers keys_values shareable]
 
 SECTIONS.each do |name|
   first = send(name)
