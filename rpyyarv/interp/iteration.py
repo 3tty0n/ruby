@@ -135,6 +135,9 @@ HASH_DUP = symbols.intern('__rpyyarv_hash_dup__')
 HASH_COMPACT = symbols.intern('__rpyyarv_hash_compact__')
 HASH_MODIFY = symbols.intern('__rpyyarv_hash_modify__')
 HASH_SIZE = symbols.intern('__rpyyarv_hash_size__')
+HASH_HAS_KEY = symbols.intern('__rpyyarv_hash_has_key__')
+HASH_REMOVE = symbols.intern('__rpyyarv_hash_remove__')
+HASH_STORE = symbols.intern('__rpyyarv_hash_store__')
 
 
 @always_inline
@@ -142,7 +145,8 @@ def is_cursor_mid(mid):
     return (mid == HASH_BEGIN or mid == HASH_NEXT or mid == HASH_KEY
             or mid == HASH_VALUE or mid == HASH_DELETE or mid == HASH_END
             or mid == HASH_DUP or mid == HASH_COMPACT or mid == HASH_MODIFY
-            or mid == HASH_SIZE)
+            or mid == HASH_SIZE or mid == HASH_HAS_KEY or mid == HASH_REMOVE
+            or mid == HASH_STORE)
 
 
 def _fix(frame, at):
@@ -159,6 +163,8 @@ def cursor_send(frame, recv_at, mid, argc):
     h = frame.slots[recv_at + 1]
     if not value.is_hash(h):
         return value.Q_UNDEF
+    if mid == HASH_HAS_KEY or mid == HASH_REMOVE or mid == HASH_STORE:
+        return _keyed_send(frame, recv_at, h, mid, argc)
     if argc == 1:
         if mid == HASH_BEGIN:
             v = value.int2fix(hash_begin(h))
@@ -201,6 +207,23 @@ def cursor_send(frame, recv_at, mid, argc):
             v = value.Q_NIL
         else:
             return value.Q_UNDEF
+    else:
+        return value.Q_UNDEF
+    _drop(frame, recv_at)
+    debug.count_native()
+    return v
+
+
+def _keyed_send(frame, recv_at, h, mid, argc):
+    if mid == HASH_HAS_KEY and argc == 2:
+        found = boot.hash_lookup(h, frame.slots[recv_at + 2])
+        v = value.newbool(found != value.Q_UNDEF)
+    elif mid == HASH_REMOVE and argc == 2:
+        boot.hash_delete(h, frame.slots[recv_at + 2])
+        v = value.Q_NIL
+    elif mid == HASH_STORE and argc == 3:
+        boot.hash_aset(h, frame.slots[recv_at + 2], frame.slots[recv_at + 3])
+        v = value.Q_NIL
     else:
         return value.Q_UNDEF
     _drop(frame, recv_at)

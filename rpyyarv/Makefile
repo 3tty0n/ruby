@@ -496,3 +496,5 @@ test-cursor-iteration:
 test: test-cursor-iteration
 
 GCSCRIPTS += test/hash_cursor.rb test/hash_cursor_roots.rb
+
+GCSCRIPTS += test/hash_transform_keys_bang.rb test/hash_transform_keys_roots.rb

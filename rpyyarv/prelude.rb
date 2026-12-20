@@ -580,7 +580,8 @@ class Hash
 
   alias_method :__rpyyarv_c_any?, :any?
   alias_method :__rpyyarv_c_transform_keys, :transform_keys
-  private :__rpyyarv_c_any?, :__rpyyarv_c_transform_keys
+  alias_method :__rpyyarv_c_transform_keys!, :transform_keys!
+  private :__rpyyarv_c_any?, :__rpyyarv_c_transform_keys, :__rpyyarv_c_transform_keys!
 
   def any?(pat = (no_pat = true; nil))
     return __rpyyarv_c_any?(pat) { |*a| yield(*a) } unless no_pat
@@ -617,6 +618,35 @@ class Hash
       __rpyyarv_hash_end__(self, t)
     end
     out
+  end
+
+  def transform_keys!(trans = (no_trans = true; nil))
+    return __rpyyarv_c_transform_keys!(trans) { |k| yield k } unless no_trans
+    __rpyyarv_hash_modify__(self)
+    if __rpyyarv_hash_size__(self) > 0
+      pairs = []
+      t = __rpyyarv_hash_begin__(self)
+      begin
+        i = -1
+        while (i = __rpyyarv_hash_next__(self, t, i)) >= 0
+          pairs << __rpyyarv_hash_key__(self, i) << __rpyyarv_hash_value__(self, i)
+        end
+      ensure
+        __rpyyarv_hash_end__(self, t)
+      end
+      new_keys = {}
+      i = 0
+      while i < pairs.length
+        key = pairs[i]
+        new_key = yield key
+        __rpyyarv_hash_remove__(self, key) unless __rpyyarv_hash_has_key__(new_keys, key)
+        __rpyyarv_hash_store__(self, new_key, pairs[i + 1])
+        __rpyyarv_hash_store__(new_keys, new_key, nil)
+        i = i + 2
+      end
+    end
+    __rpyyarv_hash_compact__(self)
+    self
   end
 
   def each
