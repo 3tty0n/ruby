@@ -111,6 +111,9 @@ def _host_caller():
     v = boot.host_caller()
     if v <= 8:
         return (0, 0, v)
+    if v & 1:
+        v = v - 1
+        return (_report_class(boot.entry_owner(v)), boot.entry_called_id(v), 5)
     owner = _report_class(boot.entry_owner(v))
     mid = boot.entry_called_id(v)
     return (owner, mid, 0 if boot.entry_is_cfunc(v) else 3)
@@ -127,6 +130,8 @@ def _caller_label(owner, mid, code):
         return 'frame without entry'
     if code == 8:
         return 'no host frame (under top/class/eval)'
+    if code == 5:
+        return 'bmethod %s#%s' % (_class_name(owner), boot.id_name(mid))
     return '%s %s#%s' % ('C' if code == 0 else 'iseq', _class_name(owner),
                          boot.id_name(mid))
 

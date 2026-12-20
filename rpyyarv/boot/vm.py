@@ -325,6 +325,9 @@ host_caller = shim('host_caller', '', 'VALUE', '''
     const rb_execution_context_t *ec = th->ec;
     const rb_control_frame_t *cfp = ec->cfp;
     const rb_control_frame_t *end = RUBY_VM_END_CONTROL_FRAME(ec);
+    if (VM_FRAME_TYPE(cfp) == VM_FRAME_MAGIC_IFUNC &&
+        imemo_type_p(cfp->ep[VM_ENV_DATA_INDEX_ME_CREF], imemo_ment))
+        return cfp->ep[VM_ENV_DATA_INDEX_ME_CREF] | 1;
     for (;;) {
         VALUE v;
         cfp = RUBY_VM_PREVIOUS_CONTROL_FRAME(cfp);
