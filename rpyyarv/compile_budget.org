@@ -1,0 +1,99 @@
+#+TITLE: Compile budget: what lobsters compiles after warmup
+
+* Question
+
+Lobsters keeps compiling after the harness declares it warm: at the
+older base df85d480e7, 54 bridges and 13 loops per iteration, 100 ms of
+tracing and compiling (9.4%). A specialization-cost policy was to
+follow from the cause. This note classifies the cause at 8a3725d3de
+and records why no policy was built.
+
+* Method
+
+A measurement-only translation of 8a3725d3de (not in the tree):
+
+- RPython logs every guard failure (blackholed or traced), the value of
+  a failing =guard_value=, each token the memory manager drops (aged or
+  invalidated) and each token a quasi-immutable write invalidates;
+- =get_printable_location= prints the key and the ISeq identity, so a
+  loop's green key is unique in the log;
+- the harness prints a monotonic stamp per iteration and TSC anchors,
+  so every log event is placed in its iteration.
+
+Lobsters ran 69 and 200 iterations, the other apps their default
+counts, alone on CPUs 36-39. Tracing times of this build include log
+writing (about 1.76 times the LBR figure of the plain build at the same
+iterations, one cross-process sample); LBR of the plain build gives the
+time figures.
+
+* Result
+
+| cause                                   | lobsters after warmup                                  |
+|-----------------------------------------+--------------------------------------------------------|
+| recompile churn (aged or freed, then retraced) | 0.05 loops/iter (69 iterations); 0.03 after an aging drop, 0.03 after an invalidation (200 iterations) |
+| invalidation                            | 0 events in iterations 19-199; 849 in the run, all in boot and iterations 0-9 |
+| trace too long                          | 0 aborts; segment ends 3.6 bridges/iter, 47% of bridge ops |
+| new paths                               | the rest: a cascade of bridges on bridges, plus slow counters |
+
+The tail decays and does not plateau (200 iterations, ms and counts
+per iteration):
+
+| iterations | median ms | bridges | loops | tracing ms (log build) |
+|------------+-----------+---------+-------+------------------------|
+| 20-24      | 1075.6    | 51.0    | 10.8  | 219.0 |
+| 30-39      | 994.8     | 29.8    | 3.7   | 119.1 |
+| 50-59      | 920.1     | 8.4     | 0.8   | 44.4  |
+| 80-89      | 877.3     | 2.2     | 0     | 14.2  |
+| 190-199    | 917.4     | 0.6     | 0     | 4.4   |
+
+Two parts, in bridges and in failures (200 iterations, window
+20-199). 61% of the bridges after warmup leave a guard in a trace
+compiled less than 20 iterations earlier, and 59% (751 of 1265) are
+at chain depth 5 or more: a rare recurring path gets a bridge after 25
+failures, its next runs leave that bridge at a deeper guard, which
+waits its own 25 failures. But 62.8 of the 107.4 =guard_value=
+failures per iteration are at guards compiled before warmup ended:
+494 old pairs (39.3 failures/iter, 0.08 per pair) whose counters fill
+slowly, and 181 new values at old guards (23.5). 349 pairs at guards
+compiled after warmup carry the other 44.6.
+
+LBR of the plain build at ab4's window (iterations 32-37): tracing and
+compiling 59.7 ms/iter (6.2%), RPython GC 41.5, blackhole 4.0,
+untraced interpreter 5.0.
+
+* Why no policy
+
+- Churn and invalidation: nothing to keep alive and nothing to scope.
+- Degrade rung: the failing pairs recur; the blackhole is slower per
+  execution than their bridges, and all off-trace execution is 1%.
+- Segment ends: they wait 6.5 iterations for 25 failures although they
+  fail on every arrival. Compiling them at the first failure moves at
+  most a third of their tracing out of a given window: about 5.5
+  ms/iter (0.6%).
+- When to compile. Iterations 20-29 with the window pinned by index,
+  four processes each, =function_threshold=100= and =trace_eagerness=
+  pinned: 5 gives 914 ms, 25 gives 1019, 200 gives 1229; 200 saves
+  about 3.5 s in the first 20 iterations and 5 costs 2-3 s more there
+  (4 of 4 processes). 100 iterations, two processes each, eagerness 5
+  and 25 pinned and the base's adaptive setting (lazy while
+  invalidations exceed 50/s, which is boot): cumulative time at
+  iterations 50 and 100 and the late medians do not separate
+  (79.7-84.2 s and 123.4-130.2 s; 847-920 ms). Against 25 pinned,
+  eagerness 5 compiles 38% more bridges (17.3-17.6k against
+  12.6-12.7k) and 5% more machine code, compiled in the first ten
+  iterations, and ends the tail by iteration 30. Its 10% at iterations
+  20-29 is the window's place on the curve, not a gain, and its first
+  20 iterations are slower, which the warmup condition excludes. The
+  adaptive base itself compiles about 2,000 fewer loops and 8 MB less
+  code than 25 pinned. The ceiling of any timing policy: tracing over
+  iterations 20-99 is about 3.2 s (log build 5.6 s, deflated by the
+  approximate 1.76) of 76 s, 4%, and it can only be moved, not
+  removed; two processes per arm resolve nothing under about 5%.
+
+* What it means for measurements
+
+ab4's harness declares lobsters warm between iterations 18 and 31
+(its settle test or the 60 s cap; ten processes of the integ9 ab4) and
+reports the next five, a point on this tail where it still compiles 30
+to 50 bridges per iteration. Any change that moves warmup
+moves lobsters' ratio, and the ratio does not show steady state.
