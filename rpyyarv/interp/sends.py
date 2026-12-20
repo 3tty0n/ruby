@@ -924,6 +924,9 @@ def _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, fcall):
         if v != value.Q_UNDEF:
             _drop(frame, recv_at)
             debug.count_native()
+        elif n >> 2 == natives.HASH_AREF and argc == 1:
+            v = hash_default.aref_tail(frame, recv_at, recv,
+                                       frame.slots[recv_at + 1], v)
         return v
     if argc > 1 or value.is_immediate(recv):
         return value.Q_UNDEF
@@ -1686,6 +1689,7 @@ from rpyyarv.interp.blocks import _blockarg, _block_send, _block_send_args, _is_
 from rpyyarv.interp.callbacks import _call_with_block, _check_block_error
 from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp import iteration
+from rpyyarv.interp import hash_default
 from rpyyarv.interp.execute import execute
 
 _host_send = make_stack_call(_drop, rubycall.call, rubycall.calln)

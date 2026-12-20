@@ -30,11 +30,12 @@ def hash_aref(recv, key):
         if v != value.Q_UNDEF:
             return v
         if boot.hash_has_sym(recv, key) == 0:
-            return boot.hash_aref_value(recv, key)
+            return boot.hash_miss_value(recv)
     if _hash_key_cannot_reenter(key):
         v = boot.hash_lookup_fast(recv, key)
         if v != value.Q_UNDEF:
             return v
+        return boot.hash_miss_value(recv)
     return boot.hash_aref_value(recv, key)
 
 

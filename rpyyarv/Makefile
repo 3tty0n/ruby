@@ -498,3 +498,11 @@ test: test-cursor-iteration
 GCSCRIPTS += test/hash_cursor.rb test/hash_cursor_roots.rb
 
 GCSCRIPTS += test/hash_transform_keys_bang.rb test/hash_transform_keys_roots.rb
+
+test-tail-callback:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_tail_callback.py
+	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_tail_callback.py --jit
+
+test: test-tail-callback
+
+GCSCRIPTS += test/hash_default_proc.rb test/hash_default_proc_roots.rb

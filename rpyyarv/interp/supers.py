@@ -40,6 +40,11 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
             if v != value.Q_UNDEF:
                 _drop(frame, recv_at)
                 return v
+            if (dispatch.NATIVE_BASE - got) >> 2 == natives.HASH_AREF \
+                    and len(args) == 1:
+                v = hash_default.aref_tail(frame, recv_at, recv, args[0], v)
+                if v != value.Q_UNDEF:
+                    return v
     target = dispatch.super_callee(klass, owner, mid)
     m = dispatch.super_method(klass, owner, mid)
     if target is None and debug.coverage.enabled:
@@ -203,3 +208,6 @@ from rpyyarv.interp.sends import _attr_send, _enter, _kw_splat_hash, _name_mid, 
 from rpyyarv.interp.blocks import _alloc_handle, _blockarg, _to_proc
 from rpyyarv.interp.callbacks import _check_block_error
 from rpyyarv.interp.stackops import _drop
+
+
+from rpyyarv.interp import hash_default

@@ -213,3 +213,19 @@ def hash_keys_fast(hash_v):
     if failed:
         _failed('Hash#keys')
     return ret
+
+_DEFAULT_ID = '''
+    static ID id_default;
+    if (!id_default) id_default = rb_intern("default");'''
+
+hash_miss_value = shim('hash_miss_value', 'VALUE hash_v', 'VALUE', _DEFAULT_ID + '''
+    if (FL_TEST_RAW(hash_v, RHASH_PROC_DEFAULT) ||
+        !rb_method_basic_definition_p(CLASS_OF(hash_v), id_default))
+        return Qundef;
+    return RHASH_IFNONE(hash_v);''', reenters=False)
+
+hash_default_proc = shim('hash_default_proc', 'VALUE hash_v', 'VALUE', _DEFAULT_ID + '''
+    if (!RB_TYPE_P(hash_v, T_HASH) || !FL_TEST_RAW(hash_v, RHASH_PROC_DEFAULT) ||
+        !rb_method_basic_definition_p(CLASS_OF(hash_v), id_default))
+        return Qnil;
+    return RHASH_IFNONE(hash_v);''', reenters=False)

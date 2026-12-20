@@ -550,6 +550,20 @@ def invoke_block(frame, w_ci):
                       caller=frame, caller_sp=at)
 
 
+def call_proc(w_block, args, caller, caller_sp):
+    if w_block.is_lambda:
+        return call_block(w_block, args, caller=caller, caller_sp=caller_sp)
+    try:
+        return call_block(w_block, args, caller=caller, caller_sp=caller_sp)
+    except block_mod.BlockBreak, e:
+        if e.w_block is not w_block:
+            raise
+        raise _local_jump_error('break from proc-closure', e.value,
+                                optable.TAG_BREAK)
+
+
+from rpyyarv import optable
+from rpyyarv.interp.throws import _local_jump_error
 from rpyyarv.interp.builtins import proxy
 from rpyyarv.interp.sends import (_kw_splat_hash, _name_mid, _native_binop,
                                   _refined_call_now,

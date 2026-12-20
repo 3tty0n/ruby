@@ -185,8 +185,16 @@ def _hash_aset_sym(recv, a0, a1):
     return Q_UNDEF
 
 
-native('rb_cHash', '[]', 1, 'rb_hash_lookup2(recv, a0, Qundef)', guard=_KEY,
-       reenters=True, fast=_hash_aref_sym)
+HASH_AREF = native('rb_cHash', '[]', 1, '''
+    static ID id_default;
+    VALUE v = rb_hash_lookup2(recv, a0, Qundef);
+    if (!UNDEF_P(v)) return v;
+    if (!id_default) id_default = rb_intern("default");
+    if (FL_TEST_RAW(recv, RHASH_PROC_DEFAULT) ||
+        !rb_method_basic_definition_p(CLASS_OF(recv), id_default))
+        return Qundef;
+    return RHASH_IFNONE(recv);''', guard=_KEY, reenters=True,
+                   fast=_hash_aref_sym)
 native('rb_cHash', '[]=', 2, '''
     rb_hash_aset(recv, a0, a1);
     return a1;''', guard=_KEY + ' && ' + _WRITABLE, reenters=True,
