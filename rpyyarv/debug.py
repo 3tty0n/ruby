@@ -102,7 +102,33 @@ def count_yield():
 @dont_look_inside
 def _count_yield():
     key = coverage.yield_key
+    c = _host_caller()
+    key = (key[0], key[1], c[0], c[1], c[2])
     coverage.by_yield[key] = coverage.by_yield.get(key, 0) + 1
+
+
+def _host_caller():
+    v = boot.host_caller()
+    if v <= 8:
+        return (0, 0, v)
+    owner = _report_class(boot.entry_owner(v))
+    mid = boot.entry_called_id(v)
+    return (owner, mid, 0 if boot.entry_is_cfunc(v) else 3)
+
+
+def _caller_label(owner, mid, code):
+    if code == 1:
+        return 'no host frame (under an rpyyarv method)'
+    if code == 2:
+        return 'no host frame (under an rpyyarv block)'
+    if code == 4:
+        return 'no frame'
+    if code == 6:
+        return 'frame without entry'
+    if code == 8:
+        return 'no host frame (under top/class/eval)'
+    return '%s %s#%s' % ('C' if code == 0 else 'iseq', _class_name(owner),
+                         boot.id_name(mid))
 
 
 def count_trampoline(recv, rid):
@@ -113,7 +139,8 @@ def count_trampoline(recv, rid):
 
 @dont_look_inside
 def _count_tramp(recv, rid):
-    key = (rid, _report_class(value.class_of(recv)))
+    c = _host_caller()
+    key = (rid, _report_class(value.class_of(recv)), c[0], c[1], c[2])
     coverage.by_tramp[key] = coverage.by_tramp.get(key, 0) + 1
 
 
@@ -320,9 +347,10 @@ def report():
         yields += n
     note('host yields: %d, trampolines: %d' % (yields, coverage.trampolines))
     for key, n in _top_yields():
-        note('  yield under: %s(%s) %d'
+        note('  yield under: %s(%s) <- %s %d'
              % (symbols.name_of(key[0]) if key[1] != 0 else '-',
-                _class_name(key[1]), n))
+                _class_name(key[1]), _caller_label(key[2], key[3], key[4]),
+                n))
     for key, n in _top_sites():
         note('  cruby site: %s%s(%s, %s) %d'
              % (key[3], symbols.name_of(key[0]), _class_name(key[1]),
@@ -375,9 +403,10 @@ def _report_round_trips():
         note('  host iseq: %s %d' % (label, n))
     tramps = {}
     for key, n in coverage.by_tramp.items():
-        label = '%s(%s)' % (boot.id_name(key[0]), _class_name(key[1]))
+        label = '%s(%s) <- %s' % (boot.id_name(key[0]), _class_name(key[1]),
+                                   _caller_label(key[2], key[3], key[4]))
         tramps[label] = tramps.get(label, 0) + n
-    for label, n in _ranked_items(tramps, 60):
+    for label, n in _ranked_items(tramps, 80):
         note('  trampoline: %s %d' % (label, n))
 
 
@@ -441,7 +470,7 @@ def _top_yields():
         keys.insert(at, key)
     out = []
     for i in range(len(counts)):
-        if i == 40:
+        if i == 80:
             break
         out.append((keys[i], counts[i]))
     return out

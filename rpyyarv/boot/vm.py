@@ -319,3 +319,43 @@ HASH_MEASURE = _watch('Hash', _measurements)
 ARRAY_FIRST = _watch('Array', ['first'])
 ARRAY_LAST = _watch('Array', ['last'])
 projection_mask = shim('projection_mask', '', 'int', ' | '.join(_projections))
+
+host_caller = shim('host_caller', '', 'VALUE', '''
+    const rb_thread_t *th = (const rb_thread_t *)RTYPEDDATA_GET_DATA(rb_thread_current());
+    const rb_execution_context_t *ec = th->ec;
+    const rb_control_frame_t *cfp = ec->cfp;
+    const rb_control_frame_t *end = RUBY_VM_END_CONTROL_FRAME(ec);
+    for (;;) {
+        VALUE v;
+        cfp = RUBY_VM_PREVIOUS_CONTROL_FRAME(cfp);
+        if (!RUBY_VM_VALID_CONTROL_FRAME_P(cfp, end)) return 4;
+        switch (VM_FRAME_TYPE(cfp)) {
+          case VM_FRAME_MAGIC_IFUNC:
+            if (((const struct vm_ifunc *)cfp->iseq)->func ==
+                    (rb_block_call_func_t)block_yielder) return 2;
+            continue;
+          case VM_FRAME_MAGIC_CFUNC:
+          case VM_FRAME_MAGIC_METHOD:
+            v = cfp->ep[VM_ENV_DATA_INDEX_ME_CREF];
+            if (!imemo_type_p(v, imemo_ment)) return 6;
+            if (((const rb_callable_method_entry_t *)v)->def->type ==
+                    VM_METHOD_TYPE_CFUNC &&
+                ((const rb_callable_method_entry_t *)v)->def->body.cfunc.func ==
+                    (void *)rpyyarv_trampoline) return 1;
+            return v;
+          case VM_FRAME_MAGIC_BLOCK:
+            continue;
+          default:
+            return 8;
+        }
+    }''', reenters=False, gc=False)
+
+entry_called_id = shim(
+    'entry_called_id', 'VALUE cme', 'VALUE',
+    '(VALUE)((const rb_callable_method_entry_t *)cme)->called_id',
+    reenters=False, gc=False)
+
+entry_is_cfunc = shim(
+    'entry_is_cfunc', 'VALUE cme', 'bool',
+    '((const rb_callable_method_entry_t *)cme)->def->type == VM_METHOD_TYPE_CFUNC',
+    reenters=False, gc=False)
