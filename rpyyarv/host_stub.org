@@ -140,6 +140,28 @@ The ZJIT annotations agree: =CCall= without a frame only for =leaf= and
   path vanished and the pair snapshot cost nothing; 8.8 ms on lobsters,
   2.3 ms on hexapdf.
 
+** Yields into define_method bodies
+
+A method defined by =define_method= with an RPyYARV block has a guest
+entry (=dispatch.define_bmethod=), and a guest send runs it with
+=_run_bmethod=. The entry was made private whenever the defining frame
+had no class cref, which is every method body and the top level, so
+=owner.define_method(name, &block)= inside a helper (=class_attribute=,
+route helpers) gave a guest entry that a call with a receiver could not
+use: the send went to the host, which yielded back into the block. CRuby
+applies the scope visibility only when the caller's self is the receiver
+and the scope is private (=rb_vm_cref_in_context=); the guest entry now
+follows exactly that, and the =private= sent to the host on that pragma
+also no longer reaches a receiver other than self. Coverage labels these
+=<- bmethod Class#name=. Host yields per iteration went from 80,514 to
+77,114 on railsbench (=post_path= and other route helpers) and from
+25,685 to 24,160 on lobsters (=root_path=, =root_url=). Not removed:
+=__class_attr_config= (9,987) and =__class_attr___callbacks= (6,667) on
+railsbench, whose guest sites find no guest entry at all (decline
+=host:type:bmethod=; cause not identified), and
+=OpenSSL::Digest::SHA256#initialize= (1,987), defined by
+=define_method(name, lambda)=, which has no guest entry by design.
+
 * Trampolines
 
 C calling an RPyYARV method costs 68.9 ms per railsbench iteration and

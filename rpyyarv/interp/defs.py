@@ -94,6 +94,7 @@ def _is_class_or_module(v):
 
 @unroll_safe
 def _define_bmethod(frame, mid, recv, recv_at, w_block, private_pragma=False):
+    private_pragma = private_pragma and recv == frame.self_val
     name_v = frame.slots[recv_at + 1]
     _drop(frame, recv_at)
     ret = _call_with_block(recv, mid, [name_v], w_block)
@@ -111,7 +112,7 @@ def _define_bmethod(frame, mid, recv, recv_at, w_block, private_pragma=False):
     lambda_block = block_mod.W_Block(w_block.w_iseq, w_block.frame,
                                      w_block.outer, is_lambda=True)
     dispatch.define_bmethod(owner, returned_mid, lambda_block,
-                            _is_toplevel(frame.cref) or private_pragma)
+                            private_pragma)
     return ret
 
 
