@@ -2263,12 +2263,6 @@ rpyyarv_call_with_proc(uintptr_t recv, uintptr_t mid, int argc,
     rpyyarv_maybe_flush_classes_gone();
     *state = 0;
     VALUE r = rpyyarv_protect_cached(call_with_proc_body, (VALUE)&a, state);
-    if (*state && *state != RUBY_TAG_RAISE) {
-        pending_tag = *state;
-        *state = RPYYARV_PARKED_TAG;
-        rpyyarv_maybe_flush_classes_gone();
-        return (uintptr_t)Qnil;
-    }
     absorb_unwind(state);
     rpyyarv_maybe_flush_classes_gone();
     if (*state) return (uintptr_t)Qnil;
@@ -3945,11 +3939,6 @@ rpyyarv_scoped_call(uintptr_t self, uintptr_t recv, uintptr_t mid,
 
     *state = 0;
     VALUE r = rpyyarv_protect_guest(scoped_call_body, (VALUE)&a, state);
-    if (*state && *state != RUBY_TAG_RAISE) {
-        pending_tag = *state;
-        *state = RPYYARV_PARKED_TAG;
-        return (uintptr_t)Qnil;
-    }
     absorb_unwind(state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
