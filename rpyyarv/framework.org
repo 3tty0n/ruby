@@ -185,8 +185,9 @@ Evidence for the rows that carry the argument:
 - Virtualization and allocation. A search of =ykrt/src/compile/j2= and
   =docs= for escape analysis, virtual objects, scalar replacement and
   sinking finds nothing. [T1] footnote 4 says an allocation-heavy program
-  sees "only small benefits". arXiv:2609.23759 (v2, 2026-11-20) also
-  states that yk has no counterpart to virtualizables.
+  sees "only small benefits". Our own arXiv:2609.23759 (v2,
+  2026-11-20) says yk has no counterpart to virtualizables; it cites yk's
+  authors and is not independent evidence.
 - Invalidation. [yk] =ykcapi/yk.h=: a retired id is not in use "and will
   never in the future" be. =mt.rs= resets incoming guards to deoptimize,
   returns a root location to counting and follows trace couplers. It is
