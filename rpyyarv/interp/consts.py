@@ -114,13 +114,7 @@ def _cbase(frame):
 
 
 def _const_base(frame):
-    node = frame.cref
-    if node is not None and node.const_base != 0:
-        return node.const_base
-    entry = frame.entry
-    if entry is not None and entry.cref != 0:
-        return entry.cref
-    return value.core_class(value.C_OBJECT)
+    return frame.const_base
 
 
 def _defined_const(cref, rid):

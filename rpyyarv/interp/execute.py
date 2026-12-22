@@ -307,7 +307,7 @@ def _execute(iseq, frame, pc):
             idx = packed & optable.LOCAL_SLOT_MASK
             assert idx >= 0
             if packed == idx:
-                frame.push(frame.local_get(idx))
+                frame.push(frame.local_get_iseq(iseq, idx))
             else:
                 level = packed >> optable.LOCAL_LEVEL_SHIFT
                 frame.push(_outer_frame(frame, level).local_get(idx))
@@ -317,7 +317,7 @@ def _execute(iseq, frame, pc):
             idx = packed & optable.LOCAL_SLOT_MASK
             assert idx >= 0
             if packed == idx:
-                frame.local_set(idx, frame.pop())
+                frame.local_set_iseq(iseq, idx, frame.pop())
             else:
                 level = packed >> optable.LOCAL_LEVEL_SHIFT
                 _outer_frame(frame, level).local_set(idx, frame.pop())
@@ -328,7 +328,8 @@ def _execute(iseq, frame, pc):
             assert idx >= 0
             f = _local_frame(frame, packed)
             if f.block_param_set:
-                frame.push(f.local_get(idx))
+                frame.push(frame.local_get_iseq(iseq, idx) if packed == idx
+                           else f.local_get(idx))
             elif f.block is None:
                 frame.push(value.Q_NIL)
             else:
@@ -340,16 +341,24 @@ def _execute(iseq, frame, pc):
             assert idx >= 0
             f = _local_frame(frame, packed)
             if not f.block_param_set:
-                f.local_set(idx, _to_proc(f.block))
+                proc = _to_proc(f.block)
+                if packed == idx:
+                    frame.local_set_iseq(iseq, idx, proc)
+                else:
+                    f.local_set(idx, proc)
                 f.block_param_set = True
-            frame.push(f.local_get(idx))
+            frame.push(frame.local_get_iseq(iseq, idx) if packed == idx
+                       else f.local_get(idx))
         elif opcode == insns.SETBLOCKPARAM:
             packed = code[pc]
             pc += 1
             idx = packed & optable.LOCAL_SLOT_MASK
             assert idx >= 0
             f = _local_frame(frame, packed)
-            f.local_set(idx, frame.pop())
+            if packed == idx:
+                frame.local_set_iseq(iseq, idx, frame.pop())
+            else:
+                f.local_set(idx, frame.pop())
             f.block_param_set = True
         elif opcode == insns.DUP:
             v = frame.pop()
@@ -612,7 +621,7 @@ def _execute(iseq, frame, pc):
             pc += 2
             assert idx >= 0
             frame.push(value.newbool(
-                (value.fix2int(frame.local_get(idx)) & (1 << bit)) == 0))
+                (value.fix2int(frame.local_get_iseq(iseq, idx)) & (1 << bit)) == 0))
         elif opcode == insns.THROW:
             throw_state = code[pc]
             pc += 1

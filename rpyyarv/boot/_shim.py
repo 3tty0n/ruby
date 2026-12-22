@@ -52,7 +52,7 @@ def _impl_body(ret, body):
 
 
 @not_rpython
-def _emit_c(name, params, ret, body, protect):
+def _emit_c(name, params, ret, body, protect, reenters=False):
     c_ret, impl_ret, _ = _RETS[ret]
     impl = 'rpyyarv_gen_%s' % name
     typed = ', '.join('%s %s' % (_ARGS[k][1], n) for k, n in params)
@@ -70,7 +70,18 @@ def _emit_c(name, params, ret, body, protect):
             stmt = 'return (uintptr_t)%s;' % call
         else:
             stmt = 'return %s;' % call
-        _c_defs.append('%s\n{\n    %s\n}\n' % (proto, stmt))
+        if reenters:
+            if ret == 'void':
+                body_s = ('rpyyarv_maybe_flush_classes_gone();\n    '
+                          '%s\n    rpyyarv_maybe_flush_classes_gone();' % stmt)
+            else:
+                res_decl = '%s _r = %s;' % (c_ret, call if ret != 'VALUE' else '(uintptr_t)' + call)
+                body_s = ('rpyyarv_maybe_flush_classes_gone();\n    '
+                          '%s\n    rpyyarv_maybe_flush_classes_gone();\n    '
+                          'return _r;' % res_decl)
+        else:
+            body_s = stmt
+        _c_defs.append('%s\n{\n    %s\n}\n' % (proto, body_s))
     else:
         assert ret in ('VALUE', 'void'), 'protected shims return VALUE/void'
         proto = '%s rpyyarv_%s(%s)' % (c_ret, name,
@@ -86,10 +97,15 @@ def _emit_c(name, params, ret, body, protect):
             % (impl, fields, impl, impl, impl, result))
         init = ''.join('    a.%s = (%s)%s;\n' % (n, _ARGS[k][1], n)
                        for k, n in params)
-        tail = ('    rb_rpyyarv_protect(%s_body, (VALUE)&a, state);\n' % impl
+        flush_s = '    rpyyarv_maybe_flush_classes_gone();\n' if reenters else ''
+        tail = (flush_s
+                + '    rb_rpyyarv_protect(%s_body, (VALUE)&a, state);\n' % impl
+                + flush_s
                 if ret == 'void' else
-                '    VALUE r = rb_rpyyarv_protect(%s_body, (VALUE)&a, state);\n'
-                '    return *state ? (uintptr_t)Qnil : (uintptr_t)r;\n' % impl)
+                flush_s
+                + '    VALUE r = rb_rpyyarv_protect(%s_body, (VALUE)&a, state);\n' % impl
+                + flush_s
+                + '    return *state ? (uintptr_t)Qnil : (uintptr_t)r;\n')
         _c_defs.append('%s\n{\n    struct %s_args a;\n%s    *state = 0;\n%s}\n'
                        % (proto, impl, init, tail))
     _c_protos.append(proto + ';')
@@ -139,7 +155,7 @@ def shim(name, sig, ret, body, protect=None, fail_arg=None, raw=False,
          reenters=True, gc=True, marks=None, releasegil=False):
     assert protect is None or reenters, 'a protected call re-enters Ruby'
     params = _params(sig)
-    _emit_c(name, params, ret, body, protect)
+    _emit_c(name, params, ret, body, protect, reenters=reenters)
     ll_args = [_ARGS[k][2] for k, n in params]
     if protect is not None:
         ll_args.append(INTP)

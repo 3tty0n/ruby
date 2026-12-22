@@ -80,8 +80,11 @@ def int2fix(n):
     return (n << 1) | FIXNUM_FLAG
 
 
+assert Q_FALSE == 0 and Q_NIL == 4
+
+
 def is_true(v):
-    return v != Q_FALSE and v != Q_NIL
+    return (v & ~Q_NIL) != 0
 
 
 def newbool(flag):
@@ -90,8 +93,12 @@ def newbool(flag):
     return Q_FALSE
 
 
+def is_heap_obj(v):
+    return (int(v == 0) | (v & IMMEDIATE_MASK)) == 0
+
+
 def is_immediate(v):
-    return v == 0 or (v & IMMEDIATE_MASK) != 0
+    return (int(v == 0) | (v & IMMEDIATE_MASK)) != 0
 
 
 class _Classes(object):
@@ -120,18 +127,18 @@ def heap_frozen(v):
 
 
 def is_class(v, singleton):
-    if is_immediate(v):
+    if not is_heap_obj(v):
         return False
     kind = header_word(v, FLAGS_WORD) & (T_MASK | FL_SINGLETON)
     return kind == (T_CLASS | FL_SINGLETON if singleton else T_CLASS)
 
 
 def is_plain_hash(v):
-    return not is_immediate(v) and header_word(v, KLASS_WORD) == core_class(C_HASH)
+    return is_heap_obj(v) and header_word(v, KLASS_WORD) == core_class(C_HASH)
 
 
 def class_of(v):
-    if v != 0 and (v & IMMEDIATE_MASK) == 0:
+    if is_heap_obj(v):
         return header_word(v, KLASS_WORD)
     if (v & FIXNUM_FLAG) != 0:
         return core_class(C_INTEGER)
@@ -153,7 +160,7 @@ def is_flonum(v):
 
 
 def is_heap_float(v):
-    return (v != 0 and (v & IMMEDIATE_MASK) == 0
+    return (is_heap_obj(v)
             and header_word(v, KLASS_WORD) == core_class(C_FLOAT))
 
 
@@ -186,28 +193,28 @@ def dbl2flonum(v):
 
 
 def is_plain_array(v):
-    return (v != 0 and (v & IMMEDIATE_MASK) == 0
+    return (is_heap_obj(v)
             and header_word(v, KLASS_WORD) == core_class(C_ARRAY))
 
 
 def is_array(v):
-    return (v != 0 and (v & IMMEDIATE_MASK) == 0
+    return (is_heap_obj(v)
             and header_word(v, FLAGS_WORD) & T_MASK == T_ARRAY)
 
 
 def is_string(v):
-    return (v != 0 and (v & IMMEDIATE_MASK) == 0
+    return (is_heap_obj(v)
             and header_word(v, FLAGS_WORD) & T_MASK == T_STRING)
 
 
 def is_hash(v):
-    return (v != 0 and (v & IMMEDIATE_MASK) == 0
+    return (is_heap_obj(v)
             and header_word(v, FLAGS_WORD) & T_MASK == T_HASH)
 
 
 def is_kw_hash(v):
     want = T_HASH | HASH_PASS_AS_KEYWORDS
-    return (v != 0 and (v & IMMEDIATE_MASK) == 0
+    return (is_heap_obj(v)
             and header_word(v, FLAGS_WORD) & (T_MASK | HASH_PASS_AS_KEYWORDS)
             == want)
 
@@ -223,12 +230,12 @@ def hash_writable(v):
 def is_symbol(v):
     if (v & SYMBOL_MASK) == SYMBOL_FLAG:
         return True
-    return (v != 0 and (v & IMMEDIATE_MASK) == 0
+    return (is_heap_obj(v)
             and header_word(v, FLAGS_WORD) & T_MASK == T_SYMBOL)
 
 
 def is_class_or_module(v):
-    if v == 0 or (v & IMMEDIATE_MASK) != 0:
+    if not is_heap_obj(v):
         return False
     t = header_word(v, FLAGS_WORD) & T_MASK
     return t == T_CLASS or t == T_MODULE
@@ -245,7 +252,7 @@ def str_ptr(v):
 
 
 def is_plain_string(v):
-    return (v != 0 and (v & IMMEDIATE_MASK) == 0
+    return (is_heap_obj(v)
             and header_word(v, KLASS_WORD) == core_class(C_STRING))
 
 

@@ -194,7 +194,7 @@ def _try_array_read(frame, iseq, pc, proxy):
             index = iseq.consts[operand]
         elif operand == (operand & optable.LOCAL_SLOT_MASK):
             assert operand >= 0
-            index = frame.local_get(operand)
+            index = frame.local_get_iseq(iseq, operand)
         if value.is_fixnum(index) and helpers._ary_op(helpers.B_ARY_AREF):
             i = value.fix2int(index)
             if i < 0:

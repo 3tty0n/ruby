@@ -59,6 +59,11 @@ def main():
     f = bind(body_marked, 'marked_fn', he.MARKED)
     check(f(1) == 2 and seen[-1] == (1, True) and host.nocollect == 0,
           'marked: collector guard held during the call only')
+    bind_none = he.make_entry_binder(
+        None, None, host.unmarked_enter, host.unmarked_leave)
+    f_none = bind_none(body_marked, 'marked_noop_fn', he.MARKED)
+    check(f_none(1) == 2 and seen[-1] == (0, True) and host.nocollect == 0,
+          'marked with None hooks: zero wrapper state changes')
     f = bind(body_marked, 'unmarked_fn', he.UNMARKED)
     check(f(1) == 2 and seen[-1] == (1, False) and host.may_allocate,
           'unmarked: hooks may not allocate during the call only')

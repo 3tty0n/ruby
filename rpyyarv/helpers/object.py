@@ -32,10 +32,9 @@ def instance_eval_pristine(mid):
 def identity_op(recv, mid):
     if bops.disabled:
         return False
-    klass = value.class_of(recv)
+    klass = promote(value.class_of(recv))
     if klass == 0:
         return False
-    klass = promote(klass)
     if mid == NEQ:
         return (dispatch.owns_identity(klass, NEQ)
                 and dispatch.owns_identity(klass, EQ))
@@ -54,10 +53,10 @@ def kind_of(recv, target, mid):
         return value.Q_UNDEF
     if value.is_immediate(target):
         return value.Q_UNDEF
-    klass = value.class_of(recv)
+    klass = promote(value.class_of(recv))
     if klass == 0:
         return value.Q_UNDEF
-    got = dispatch.kind_of(promote(klass), target)
+    got = dispatch.kind_of(klass, target)
     if got < 0:
         return value.Q_UNDEF
     return value.newbool(got == 1)
@@ -66,10 +65,10 @@ def kind_of(recv, target, mid):
 def responds_to(recv, sym):
     if (sym & value.SYMBOL_MASK) != value.SYMBOL_FLAG:
         return value.Q_UNDEF
-    klass = value.class_of(recv)
+    klass = promote(value.class_of(recv))
     if klass == 0:
         return value.Q_UNDEF
-    got = dispatch.responds(promote(klass), sym)
+    got = dispatch.responds(klass, sym)
     if got < 0 or got == dispatch.RESPONDS_MISSING:
         return value.Q_UNDEF
     return value.newbool(got == 1)
@@ -78,10 +77,9 @@ def responds_to(recv, sym):
 def _real_class_of(recv, mid):
     if modules.kernel == 0 or bops.disabled:
         return 0
-    klass = value.class_of(recv)
+    klass = promote(value.class_of(recv))
     if klass == 0:
         return 0
-    klass = promote(klass)
     if not value.is_class(klass, False):
         return 0
     if dispatch.lookup(klass, mid) is not None:
@@ -144,10 +142,10 @@ def mod_eqq(a, b):
     if dispatch.owner_of(ka, EQQ) != value.core_class(value.C_MODULE) \
             or dispatch.lookup(ka, EQQ) is not None:
         return value.Q_UNDEF
-    kb = value.class_of(b)
+    kb = promote(value.class_of(b))
     if kb == 0:
         return value.Q_UNDEF
-    got = dispatch.kind_of(promote(kb), a)
+    got = dispatch.kind_of(kb, a)
     if got < 0:
         return value.Q_UNDEF
     return value.newbool(got == 1)
@@ -324,10 +322,11 @@ def nil_p(recv):
                                          NIL_P) is None:
             return value.Q_TRUE
         return value.Q_UNDEF
-    klass = value.class_of(recv)
-    if klass == 0 or modules.kernel == 0 or not _cruby_owns(B_KERNEL_NIL_P):
+    if modules.kernel == 0 or not _cruby_owns(B_KERNEL_NIL_P):
         return value.Q_UNDEF
-    klass = promote(klass)
+    klass = promote(value.class_of(recv))
+    if klass == 0:
+        return value.Q_UNDEF
     if dispatch.lookup(klass, NIL_P) is not None:
         return value.Q_UNDEF
     if dispatch.owner_of(klass, NIL_P) != modules.kernel:

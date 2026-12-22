@@ -112,7 +112,10 @@ def make_entry_binder(marked_enter, marked_leave, unmarked_enter,
             enter, leave = _noop_enter, _noop_leave
 
         def call(*args):
-            token = enter()
+            if enter is not None:
+                token = enter()
+            else:
+                token = 0
             if witness.checking:
                 r = witness.reentries
                 c = witness.collections
@@ -121,7 +124,8 @@ def make_entry_binder(marked_enter, marked_leave, unmarked_enter,
                 witness.verify(name, effect, r, c, i)
             else:
                 res = fn(*args)
-            leave(token)
+            if leave is not None:
+                leave(token)
             return res
         return call
     return bind

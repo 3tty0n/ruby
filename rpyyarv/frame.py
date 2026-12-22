@@ -21,7 +21,8 @@ class SharedLocals(object):
 
 class Frame(object):
     _virtualizable_ = ['sp', 'pc', 'slots[*]']
-    _immutable_fields_ = ['shared', 'locals_at', 'w_iseq', 'self_val', 'entry']
+    _immutable_fields_ = ['shared', 'locals_at', 'w_iseq', 'self_val', 'entry',
+                          'const_base']
 
     block_param_set = False
 
@@ -64,6 +65,12 @@ class Frame(object):
         self.self_val = self_val
         self.cref = cref
         self.entry = entry
+        if cref is not None and cref.const_base != 0:
+            self.const_base = cref.const_base
+        elif entry is not None and entry.cref != 0:
+            self.const_base = entry.cref
+        else:
+            self.const_base = value.core_class(value.C_OBJECT)
 
     @jit.unroll_safe
     def trim_resume_stack(self, stack_max):
@@ -91,6 +98,21 @@ class Frame(object):
             s.values[idx] = v
         else:
             at = self.locals_at + idx
+            assert at >= 0
+            self.slots[at] = v
+
+    def local_get_iseq(self, iseq, idx):
+        if iseq.shares_locals:
+            return self.shared.values[idx]
+        at = iseq.stack_max + idx
+        assert at >= 0
+        return self.slots[at]
+
+    def local_set_iseq(self, iseq, idx, v):
+        if iseq.shares_locals:
+            self.shared.values[idx] = v
+        else:
+            at = iseq.stack_max + idx
             assert at >= 0
             self.slots[at] = v
 

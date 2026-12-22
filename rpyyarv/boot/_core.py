@@ -102,15 +102,6 @@ nocollect = lltype.malloc(rffi.CArray(lltype.Signed), 1, flavor='raw',
                           zero=True, immortal=True)
 
 
-def _marked_enter():
-    nocollect[0] += 1
-    return 0
-
-
-def _marked_leave(token):
-    nocollect[0] -= 1
-
-
 def _unmarked_enter():
     prev = gc_mark_state.may_allocate
     gc_mark_state.may_allocate = False
@@ -124,7 +115,7 @@ def _unmarked_leave(token):
 
 
 _bind_entry = host_effects.make_entry_binder(
-    _marked_enter, _marked_leave, _unmarked_enter, _unmarked_leave)
+    None, None, _unmarked_enter, _unmarked_leave)
 
 
 def _ext(name, args, result, reenters=True, marks=None, releasegil=False,

@@ -570,10 +570,12 @@ rpyyarv_call0(uintptr_t recv, const char *mid, int *state)
     a.recv = (VALUE)recv;
     a.mid  = rb_intern(mid);
 
+    rpyyarv_maybe_flush_classes_gone();
     *state = 0;
     VALUE saved = rb_errinfo();
     VALUE r = rb_rpyyarv_protect(call0_body, (VALUE)&a, state);
     absorb_unwind(state);
+    rpyyarv_maybe_flush_classes_gone();
     if (*state == RPYYARV_PARKED_TAG) return (uintptr_t)Qnil;
     if (*state) {
         rb_set_errinfo(saved);
@@ -693,6 +695,7 @@ funcallv_buf(VALUE recv, ID mid, int argc, const VALUE *buf, int flags,
 {
     struct funcallv_args a = { recv, mid, argc, buf, flags };
     VALUE r;
+    rpyyarv_maybe_flush_classes_gone();
     if (flags & RPYYARV_CALL_BLOCKING) rpyyarv_gil_release();
     *state = 0;
     r = rb_rpyyarv_protect(funcallv_body, (VALUE)&a, state);
@@ -701,6 +704,7 @@ funcallv_buf(VALUE recv, ID mid, int argc, const VALUE *buf, int flags,
         reacquire_rpython_gil();
         collect_after_ractors();
     }
+    rpyyarv_maybe_flush_classes_gone();
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -733,11 +737,13 @@ call_entry_buf(VALUE recv, ID mid, VALUE klass, const void *cme, int argc,
                const VALUE *buf, int flags, int *state)
 {
     VALUE r;
+    rpyyarv_maybe_flush_classes_gone();
     *state = 0;
     r = rb_rpyyarv_call_entry(recv, mid, klass, cme, argc, buf,
                               (flags & RPYYARV_CALL_PUBLIC) != 0,
                               (flags & RPYYARV_CALL_KW) != 0, state);
     absorb_unwind(state);
+    rpyyarv_maybe_flush_classes_gone();
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -746,9 +752,13 @@ uintptr_t
 rpyyarv_cross_entry3(uintptr_t recv, uintptr_t klass, uintptr_t cme, int mode,
                      uintptr_t a0, uintptr_t a1, uintptr_t a2)
 {
-    return (uintptr_t)rb_rpyyarv_cross_entry((VALUE)recv, (VALUE)klass,
-                                             (const void *)cme, mode,
-                                             (VALUE)a0, (VALUE)a1, (VALUE)a2);
+    VALUE r;
+    rpyyarv_maybe_flush_classes_gone();
+    r = rb_rpyyarv_cross_entry((VALUE)recv, (VALUE)klass,
+                               (const void *)cme, mode,
+                               (VALUE)a0, (VALUE)a1, (VALUE)a2);
+    rpyyarv_maybe_flush_classes_gone();
+    return (uintptr_t)r;
 }
 
 int
@@ -964,6 +974,10 @@ static VALUE *weak_classes;
 static long weak_len, weak_capa;
 static VALUE *gone_classes;
 static long gone_len, gone_capa;
+static VALUE *draining_classes;
+static long draining_len, draining_capa;
+static int classes_gone_draining;
+long rpyyarv_classes_gone_pending;
 static void (*classes_gone_hook)(long);
 static long *nocollect;
 static VALUE pin_probe = Qnil;
@@ -1040,14 +1054,16 @@ value_cmp(const void *a, const void *b)
 }
 
 static void
-forget_native_methods(void)
+forget_native_methods(long from)
 {
     struct rpyyarv_native_method *entry;
-    qsort(gone_classes, gone_len, sizeof(VALUE), value_cmp);
+    long count = gone_len - from;
+    if (count <= 0) return;
+    qsort(gone_classes + from, (size_t)count, sizeof(VALUE), value_cmp);
     for (entry = rpyyarv_native_methods; entry; entry = entry->next) {
         st_data_t key = (st_data_t)entry->def;
-        if (!bsearch(&entry->klass, gone_classes, gone_len, sizeof(VALUE),
-                     value_cmp)) continue;
+        if (!bsearch(&entry->klass, gone_classes + from, (size_t)count,
+                     sizeof(VALUE), value_cmp)) continue;
         entry->klass = Qfalse;
         if (rpyyarv_native_by_def) {
             st_delete(rpyyarv_native_by_def, &key, NULL);
@@ -1058,10 +1074,9 @@ forget_native_methods(void)
 static void
 weak_classes_sweep(VALUE tpval, void *data)
 {
-    long i, kept = 0;
+    long i, kept = 0, old_gone = gone_len;
     (void)tpval;
     (void)data;
-    gone_len = 0;
     if (!gc_major_p()) return;
     for (i = 0; i < weak_len; i++) {
         VALUE k = weak_classes[i];
@@ -1069,16 +1084,37 @@ weak_classes_sweep(VALUE tpval, void *data)
         else push_value(&gone_classes, &gone_len, &gone_capa, k);
     }
     weak_len = kept;
-    if (gone_len == 0) return;
-    if (*nocollect) rb_bug("rpyyarv: a weak class died in a no-collect call");
-    forget_native_methods();
-    if (classes_gone_hook) classes_gone_hook(gone_len);
+    if (gone_len == old_gone) return;
+    forget_native_methods(old_gone);
+    rpyyarv_classes_gone_pending = 1;
+}
+
+void
+rpyyarv_flush_classes_gone(void)
+{
+    VALUE *tmp_buf;
+    long tmp_capa;
+    if (!classes_gone_hook || gone_len == 0 || classes_gone_draining) return;
+    classes_gone_draining = 1;
+    while (gone_len > 0) {
+        tmp_buf = draining_classes;
+        tmp_capa = draining_capa;
+        draining_classes = gone_classes;
+        draining_len = gone_len;
+        draining_capa = gone_capa;
+        gone_classes = tmp_buf;
+        gone_len = 0;
+        gone_capa = tmp_capa;
+        rpyyarv_classes_gone_pending = 0;
+        classes_gone_hook(draining_len);
+    }
+    classes_gone_draining = 0;
 }
 
 uintptr_t
 rpyyarv_gone_class(long i)
 {
-    return (uintptr_t)gone_classes[i];
+    return (uintptr_t)draining_classes[i];
 }
 
 void
@@ -1312,6 +1348,7 @@ void
 rpyyarv_gc_start(void)
 {
     rb_gc_start();
+    rpyyarv_maybe_flush_classes_gone();
 }
 
 uintptr_t
@@ -1468,8 +1505,10 @@ rpyyarv_call_super_method(uintptr_t m, uintptr_t recv, int argc,
     a.argv = local;
     a.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
     a.proc = proc ? (VALUE)proc : Qnil;
-    return (uintptr_t)rb_rpyyarv_protect(call_super_method_body, (VALUE)&a,
-                                         state);
+    rpyyarv_maybe_flush_classes_gone();
+    VALUE r = rb_rpyyarv_protect(call_super_method_body, (VALUE)&a, state);
+    rpyyarv_maybe_flush_classes_gone();
+    return (uintptr_t)r;
 }
 
 struct super_entry_args {
@@ -1513,8 +1552,10 @@ rpyyarv_call_super_entry(uintptr_t recv, uintptr_t mid, uintptr_t klass,
     a.argv = local;
     a.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
     a.proc = proc ? (VALUE)proc : Qnil;
-    return (uintptr_t)rb_rpyyarv_protect(call_super_entry_body, (VALUE)&a,
-                                         state);
+    rpyyarv_maybe_flush_classes_gone();
+    VALUE r = rb_rpyyarv_protect(call_super_entry_body, (VALUE)&a, state);
+    rpyyarv_maybe_flush_classes_gone();
+    return (uintptr_t)r;
 }
 
 static VALUE
@@ -2118,14 +2159,17 @@ rpyyarv_call_with_proc(uintptr_t recv, uintptr_t mid, int argc,
     a.proc = proc ? (VALUE)proc : Qnil;
     a.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
 
+    rpyyarv_maybe_flush_classes_gone();
     *state = 0;
     VALUE r = rb_rpyyarv_protect(call_with_proc_body, (VALUE)&a, state);
     if (*state && *state != RUBY_TAG_RAISE) {
         pending_tag = *state;
         *state = RPYYARV_PARKED_TAG;
+        rpyyarv_maybe_flush_classes_gone();
         return (uintptr_t)Qnil;
     }
     absorb_unwind(state);
+    rpyyarv_maybe_flush_classes_gone();
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -2164,12 +2208,14 @@ rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
     a.ractor_new = ractor_new;
     if (ractor_new && native_iseq) prepare_native_ractors();
     if (ractor_new && !native_iseq) prepare_ractor_block(handle);
+    rpyyarv_maybe_flush_classes_gone();
     *state = 0;
     VALUE r = rb_rpyyarv_protect(call_with_block_body, (VALUE)&a, state);
     if (ractor_new && native_iseq && !*state) remember_native_ractor(r);
     if (ractor_new && !native_iseq && *state) cancel_ractor_block(handle);
     if (!ractor_new) settle_lent_proc(a.owner, a.proc);
     absorb_unwind(state);
+    rpyyarv_maybe_flush_classes_gone();
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -2194,10 +2240,12 @@ rpyyarv_cross_block3(uintptr_t recv, uintptr_t klass, uintptr_t cme, int mode,
 {
     const VALUE argv[3] = { (VALUE)a0, (VALUE)a1, (VALUE)a2 };
     struct cross_lend l = { handle, 0, 0 };
+    rpyyarv_maybe_flush_classes_gone();
     VALUE r = rb_rpyyarv_cross_block((VALUE)recv, (VALUE)klass,
                                      (const void *)cme, mode, argv,
                                      cross_lend_proc, &l);
     settle_lent_proc(l.owner, l.proc);
+    rpyyarv_maybe_flush_classes_gone();
     return (uintptr_t)r;
 }
 
@@ -2256,9 +2304,11 @@ rpyyarv_call_super_lent(uintptr_t recv, uintptr_t mid, uintptr_t klass,
     a.m = (VALUE)m;
     a.handle = handle;
     a.owner = 0;
+    rpyyarv_maybe_flush_classes_gone();
     r = rb_rpyyarv_protect(call_super_lent_body, (VALUE)&a, state);
     settle_lent_proc(a.owner, a.e.proc);
     absorb_unwind(state);
+    rpyyarv_maybe_flush_classes_gone();
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -2339,6 +2389,7 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
         rb_raise(rb_eRuntimeError, "rpyyarv: no trampoline callback");
     }
     acquired = enter_rpython(-1);
+    rpyyarv_maybe_flush_classes_gone();
     r = (VALUE)tramp_callback((uintptr_t)self, (uintptr_t)mid,
                               (uintptr_t)owner, defkey, argc,
                               (uintptr_t *)argv, (uintptr_t)blockproc, kw,
@@ -2407,8 +2458,10 @@ rpyyarv_define_method(uintptr_t klass, uintptr_t mid, int visibility,
     a.native_iseq = native_iseq;
     a.native_cref = native_cref;
     a.def = NULL;
+    rpyyarv_maybe_flush_classes_gone();
     *state = 0;
     rb_rpyyarv_protect(define_method_body, (VALUE)&a, state);
+    rpyyarv_maybe_flush_classes_gone();
     if (*state) return 0;
     return (uintptr_t)a.def;
 }
