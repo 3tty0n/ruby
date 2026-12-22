@@ -98,7 +98,8 @@ def _ary_eq_false(a, b):
 def ary_new_pristine(recv):
     return (recv == value.core_class(value.C_ARRAY)
             and _cruby_owns(B_ARY_NEW) and _cruby_owns(B_ARY_INITIALIZE)
-            and dispatch.lookup_core(recv, INITIALIZE) is None)
+            and dispatch.lookup_core(value.core_class(value.C_ARRAY),
+                                     INITIALIZE) is None)
 
 
 def ary_rotate_bang(recv, cnt):

@@ -891,6 +891,8 @@ from rpyyarv.interp.consts import _cbase, _checkmatch, _const_base, _const_lexic
 from rpyyarv.interp import literals
 
 def _succ(recv):
+    if not value.is_fixnum(recv) or not helpers._int_owns(SUCC):
+        return value.Q_UNDEF
     return helpers.add(recv, value.int2fix(1))
 
 

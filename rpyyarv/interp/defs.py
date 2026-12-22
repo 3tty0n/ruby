@@ -10,7 +10,7 @@ from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.rlib import dont_look_inside, unroll_safe
 
-from rpyyarv.interp.consts_ids import ALIAS_METHOD, NEW, PROTECTED, ATTR_READER, ATTR_WRITER, CORE_ALIAS, CORE_UNDEF, INSTANCE_EXEC, MODULE_FUNCTION, PRIVATE, PRIVATE_CLASS_METHOD, UNDEF_METHOD
+from rpyyarv.interp.consts_ids import ALIAS_METHOD, NEW, PROTECTED, ATTR_READER, ATTR_WRITER, CORE_ALIAS, CORE_UNDEF, INSTANCE_EXEC, MODULE_FUNCTION, PRIVATE, PRIVATE_CLASS_METHOD
 from rpyyarv.interp.cref import (_cref_of, _is_toplevel, _materialize,
                                  _push_cref, _push_self_cref)
 from rpyyarv.interp.args import NO_KEYWORDS
@@ -104,7 +104,10 @@ def _define_bmethod(frame, mid, recv, recv_at, w_block, private_pragma=False):
     search = recv if _is_class_or_module(recv) else value.class_of(recv)
     if value.is_immediate(search):
         return ret
-    owner = dispatch.owner_of(search, returned_mid)
+    if boot.method_def(search, rubycall.rid(returned_mid)) != 0:
+        owner = search
+    else:
+        owner = dispatch.owner_of(search, returned_mid)
     if value.is_immediate(owner) or owner == value.Q_NIL:
         return ret
     if private_pragma:
@@ -245,19 +248,10 @@ def _visibility_names(frame, mid, recv, recv_at, argc):
         args.append(frame.slots[recv_at + 1 + i])
         i += 1
     _drop(frame, recv_at)
-    entries = _lookup_all(recv, args)
+    entries = _own_entries(recv, args)
     ret = rubycall.call(recv, mid, args)
     _mark_visibility(recv, args, entries, mid == PRIVATE, mid == PROTECTED)
     return ret
-
-
-def _lookup_all(klass, args):
-    entries = []
-    i = 0
-    while i < len(args):
-        entries.append(dispatch.lookup(klass, symbols.intern(_attr_name(args[i]))))
-        i += 1
-    return entries
 
 
 @dont_look_inside
@@ -265,38 +259,10 @@ def _mark_visibility(klass, args, entries, private, prot=False):
     i = 0
     while i < len(args):
         entry = entries[i]
-        if entry is not None and entry.kind != dispatch.KIND_UNDEF:
-            name_mid = symbols.intern(_attr_name(args[i]))
-            if entry.owner == klass:
-                dispatch.set_visibility(klass, name_mid, entry, private, prot)
-            elif entry.kind == dispatch.KIND_ISEQ:
-                dispatch.define(klass, name_mid, entry.w_iseq, private,
-                                entry.cref, entry.lexical, 0, 0, prot)
-            elif entry.kind == dispatch.KIND_BMETHOD:
-                dispatch.define_bmethod(klass, name_mid, entry.w_block,
-                                        private, prot)
-            else:
-                dispatch.define_attr(klass, name_mid, entry.ivar,
-                                     entry.kind, private, prot)
+        if entry is not None:
+            dispatch.set_visibility(klass, symbols.intern(_attr_name(args[i])),
+                                    entry, private, prot)
         i += 1
-
-
-@unroll_safe
-def _remove_or_undef(frame, mid, recv, recv_at, argc):
-    args = []
-    i = 0
-    while i < argc:
-        args.append(frame.slots[recv_at + 1 + i])
-        i += 1
-    _drop(frame, recv_at)
-    ret = rubycall.call(recv, mid, args)
-    for v in args:
-        name_mid = symbols.intern(_attr_name(v))
-        if mid == UNDEF_METHOD:
-            dispatch.undef_method(recv, name_mid)
-        else:
-            dispatch.undefine(recv, name_mid)
-    return ret
 
 
 @dont_look_inside
@@ -355,7 +321,6 @@ def _core_method(frame, mid, recv, recv_at, argc):
         raise UnsupportedOperation('alias or undef outside a class body')
     name = _sym_mid(frame.slots[recv_at + 2])
     if mid == CORE_UNDEF:
-        dispatch.undefine(cbase, name)
         args = [cbase, frame.slots[recv_at + 2]]
         _drop(frame, recv_at)
         ret = rubycall.call(recv, mid, args)
@@ -363,7 +328,6 @@ def _core_method(frame, mid, recv, recv_at, argc):
         return ret
     old = _sym_mid(frame.slots[recv_at + 3])
     entry = dispatch.lookup(cbase, old)
-    dispatch.undefine(cbase, name)
     if entry is not None and entry.kind == dispatch.KIND_ISEQ \
             and (not entry.block_only or frame.block_only_pragma):
         dispatch.define(cbase, name, entry.w_iseq, entry.private,
@@ -387,7 +351,8 @@ def _realias(klass, name, entry):
     if entry is None:
         return
     if _is_attr_kind(entry.kind):
-        dispatch.define_attr(klass, name, entry.ivar, entry.kind)
+        dispatch.define_attr(klass, name, entry.ivar, entry.kind,
+                             entry.private, entry.prot)
     elif entry.kind == dispatch.KIND_BMETHOD and entry.w_block is not None:
         dispatch.define_bmethod(klass, name, entry.w_block, entry.private,
                                 entry.prot)
@@ -402,16 +367,13 @@ def _alias_method(frame, recv, recv_at):
         name = symbols.intern(boot.sym_of(new_v))
         old = symbols.intern(boot.sym_of(old_v))
         entry = dispatch.lookup(recv, old)
-        if entry is not None:
-            dispatch.undefine(recv, name)
-            if entry.kind == dispatch.KIND_ISEQ \
-                    and (not entry.block_only or frame.block_only_pragma):
-                dispatch.define(recv, name, entry.w_iseq, entry.private,
-                                entry.cref, entry.lexical,
-                                entry.mid, entry.owner, entry.prot,
-                                entry.block_only)
-                _drop(frame, recv_at)
-                return new_v
+        if entry is not None and entry.kind == dispatch.KIND_ISEQ \
+                and (not entry.block_only or frame.block_only_pragma):
+            dispatch.define(recv, name, entry.w_iseq, entry.private,
+                            entry.cref, entry.lexical, entry.mid,
+                            entry.owner, entry.prot, entry.block_only)
+            _drop(frame, recv_at)
+            return new_v
     args = [frame.slots[recv_at + 1], frame.slots[recv_at + 2]]
     _drop(frame, recv_at)
     ret = rubycall.call(recv, ALIAS_METHOD, args)

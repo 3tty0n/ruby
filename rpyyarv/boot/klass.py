@@ -29,6 +29,49 @@ singleton_class = shim('singleton_class', 'VALUE obj', 'VALUE',
 method_owner = shim('method_owner', 'VALUE klass, ID rid', 'VALUE',
                     'rb_rpyyarv_method_owner(klass, rid)')
 
+method_def = shim('method_def', 'VALUE klass, ID rid', 'VALUE',
+                  '(VALUE)rb_rpyyarv_method_def(klass, rid)')
+
+basic_method_p = shim('basic_method_p', 'VALUE klass, ID rid', 'bool',
+                      'rb_method_basic_definition_p(klass, rid)')
+
+method_visibility = shim('method_visibility', 'VALUE klass, ID rid', 'int',
+                         '''
+    if (rb_method_boundp(klass, rid, 3)) return 0;
+    return rb_method_boundp(klass, rid, 1) ? 2 : 1;''')
+
+shown_owner = shim('shown_owner', 'VALUE klass, VALUE owner, ID rid', 'VALUE',
+                   '''
+    const rb_method_definition_t *def;
+    VALUE ancestors, found = Qnil;
+    long i = 0;
+    if (NIL_P(owner)) return Qnil;
+    def = rb_rpyyarv_method_def(owner, rid);
+    if (!def || def->type != VM_METHOD_TYPE_ZSUPER) return Qnil;
+    ancestors = rb_mod_ancestors(klass);
+    while (i < RARRAY_LEN(ancestors) && RARRAY_AREF(ancestors, i) != owner) i++;
+    while (++i < RARRAY_LEN(ancestors)) {
+        def = rb_rpyyarv_method_def(RARRAY_AREF(ancestors, i), rid);
+        if (!def || def->type == VM_METHOD_TYPE_ZSUPER) continue;
+        if (def->type != VM_METHOD_TYPE_UNDEF) found = RARRAY_AREF(ancestors, i);
+        break;
+    }
+    RB_GC_GUARD(ancestors);
+    return found;''')
+
+struct_accessor = shim('struct_accessor', 'VALUE klass, ID rid', 'long', '''
+    const rb_method_definition_t *def;
+    VALUE owner = rb_rpyyarv_method_owner(klass, rid);
+    if (NIL_P(owner) || !rb_method_boundp(klass, rid, 3)) return -1;
+    def = rb_rpyyarv_method_def(owner, rid);
+    while (def && def->type == VM_METHOD_TYPE_ALIAS)
+        def = def->body.alias.original_me->def;
+    if (!def || def->type != VM_METHOD_TYPE_OPTIMIZED) return -1;
+    if (def->body.optimized.type != OPTIMIZED_METHOD_TYPE_STRUCT_AREF &&
+        def->body.optimized.type != OPTIMIZED_METHOD_TYPE_STRUCT_ASET)
+        return -1;
+    return (long)def->body.optimized.index;''')
+
 send_entry = shim('send_entry', 'VALUE klass, ID rid', 'VALUE',
                   '(VALUE)rb_rpyyarv_send_entry(klass, rid)')
 

@@ -17,9 +17,9 @@ from rpyyarv import value
 from rpyyarv import rubycall
 from rpyyarv import threading
 from rpyyarv.rlib import (always_inline, dont_look_inside, elidable,
-                          isconstant, not_in_trace, we_are_jitted)
+                          isconstant, not_in_trace, specialize, we_are_jitted)
 from rpyyarv.dispatch.refine import note_refined_name, bump_refinements
-from rpyyarv.dispatch.core import (lookup, lookup_opaque, registry, MethodEntry, Version,
+from rpyyarv.dispatch.core import (lookup, lookup_opaque, own_lookup, registry, MethodEntry, Version,
                                    bump_name, name_version,
                                    bump_class, bump_singleton, class_version, class_cell,
                                    singleton_cells, _class_bucket)
@@ -28,6 +28,8 @@ from rpyyarv.dispatch.core import (lookup, lookup_opaque, registry, MethodEntry,
 class _Owners(object):
     def __init__(self):
         self.tab = {}
+        self.shown = {}
+        self.intact = {}
         self.stab = {}
         self.smtab = {}
         self.atab = {}
@@ -70,13 +72,25 @@ def set_invalidation_hook(hook):
     invalidations.hook = hook
 
 
-class _OwnHook(object):
+class Install(object):
+    _immutable_fields_ = ['klass', 'rid', 'replaced']
+
+    def __init__(self, klass, rid, replaced):
+        self.klass = klass
+        self.rid = rid
+        self.replaced = replaced
+
+    def announces(self, rid):
+        return rid == self.rid and \
+            boot.method_def(self.klass, rid) == self.replaced
+
+
+class _OwnInstall(object):
     def __init__(self):
-        self.depth = 0
-        self.rid = 0
+        self.now = None
 
 
-own_hook = _OwnHook()
+own_install = _OwnInstall()
 
 
 def method_state_changed(klass, rid):
@@ -85,7 +99,8 @@ def method_state_changed(klass, rid):
     own_klass = boot.as_signed(klass)
     if own_klass != 0 and own_rid != 0 and boot.is_refinement(own_klass):
         _refinement_changed(own_rid)
-    if own_hook.depth > 0 and own_rid != 0 and own_rid == own_hook.rid:
+    install = own_install.now
+    if install is not None and install.announces(own_rid):
         owners.skipped += 1
         return
     debug.count_invalidation(own_klass, own_rid)
@@ -121,6 +136,8 @@ def _drop_redefined(klass, rid):
 
 
 OWNER_UNKNOWN = -1
+VISI_PRIVATE = 1
+VISI_PROTECTED = 2
 
 
 def _note_key(index, name, klass):
@@ -466,6 +483,10 @@ def invalidate_for(mid, only=0):
                 continue
             if (klass, mid) in owners.tab:
                 del owners.tab[(klass, mid)]
+            if (klass, mid) in owners.shown:
+                del owners.shown[(klass, mid)]
+            if (klass, mid) in owners.intact:
+                del owners.intact[(klass, mid)]
             if (klass, mid) in struct_slots.tab:
                 del struct_slots.tab[(klass, mid)]
             if (klass, mid) in owners.atab:
@@ -501,6 +522,7 @@ def invalidate_for(mid, only=0):
 
 def _purge_tables():
     if owners.cres is None and len(owners.tab) == 0 and len(owners.stab) == 0 \
+            and len(owners.intact) == 0 \
             and len(owners.smtab) == 0 and len(owners.atab) == 0 \
             and len(owners.rtab) == 0 and len(owners.ktab) == 0 \
             and len(owners.res) == 0 and sites.size() == 0:
@@ -508,6 +530,8 @@ def _purge_tables():
     forget_memos()
     sites.clear()
     owners.tab = {}
+    owners.shown = {}
+    owners.intact = {}
     owners.stab = {}
     owners.smtab = {}
     owners.atab = {}
@@ -569,7 +593,51 @@ def _fill_owner(klass, mid):
     gcroots.register_class(owner)
     owners.tab[(klass, mid)] = owner
     _note_key(owners.by_mid, mid, klass)
+    if own_lookup(owner, mid) is None:
+        _fill_shown(klass, mid, owner)
     return owner
+
+
+def _fill_shown(klass, mid, owner):
+    rid = rubycall.rid(mid)
+    entry = own_lookup(boot.shown_owner(klass, owner, rid), mid)
+    if entry is None:
+        return
+    visibility = boot.method_visibility(klass, rid)
+    owners.shown[(klass, mid)] = MethodEntry(
+        entry.w_iseq, visibility == VISI_PRIVATE, entry.owner, entry.mid,
+        entry.cref, entry.kind, entry.ivar, entry.lexical, entry.w_block,
+        visibility == VISI_PROTECTED, entry.block_only, owner)
+
+
+CORE_UNKNOWN = -1
+
+
+@elidable
+def _core_intact(klass, mid, version, nversion, cversion):
+    return owners.intact.get((klass, mid), CORE_UNKNOWN)
+
+
+def _fill_core_intact(klass, mid):
+    gcroots.register_class(klass)
+    owners.intact[(klass, mid)] = 1 if boot.basic_method_p(
+        klass, rubycall.rid(mid)) else 0
+    _note_key(owners.by_mid, mid, klass)
+
+
+@not_in_trace
+def _fill_core_untraced(klass, mid):
+    _fill_core_intact(klass, mid)
+
+
+def core_intact(klass, mid):
+    got = _core_intact(klass, mid, registry.version, name_version(mid),
+                       class_version(klass))
+    if got == CORE_UNKNOWN:
+        _fill_core_untraced(klass, mid)
+        got = _core_intact(klass, mid, registry.version, name_version(mid),
+                           class_version(klass))
+    return got == 1
 
 
 @not_in_trace
@@ -664,6 +732,8 @@ def _fill_responds(klass, sym):
     got = owners.rtab.get((klass, sym), RESPONDS_UNKNOWN)
     if got != RESPONDS_UNKNOWN:
         return got
+    if (sym & value.SYMBOL_MASK) == value.SYMBOL_FLAG:
+        rubycall.rid(symbols.intern(boot.sym_of(sym)))
     got = boot.responds(klass, sym)
     gcroots.register_class(klass)
     gcroots.register_class(sym)
@@ -783,10 +853,7 @@ def _fill_struct_index(klass, mid):
     got = struct_slots.tab.get((klass, mid), IV_UNKNOWN)
     if got != IV_UNKNOWN:
         return got
-    name = symbols.name_of(mid)
-    if name.endswith('='):
-        name = name[:-1]
-    got = boot.struct_member_index(klass, boot.intern(name))
+    got = boot.struct_accessor(klass, rubycall.rid(mid))
     gcroots.register_class(klass)
     struct_slots.tab[(klass, mid)] = got
     _note_key(owners.by_mid, mid, klass)
@@ -1143,6 +1210,7 @@ def classes_gone(n):
         threading.leave_callback(acquired)
 
 
+@specialize.call_location()
 def _drop_pairs(tab, dead):
     keys = []
     for key in tab:
@@ -1189,6 +1257,8 @@ def _forget_classes(n):
     if len(dropped) > 0:
         registry.defs.discard(dropped)
     _drop_pairs(owners.tab, dead)
+    _drop_pairs(owners.shown, dead)
+    _drop_pairs(owners.intact, dead)
     _drop_pairs(owners.rtab, dead)
     _drop_pairs(owners.ktab, dead)
     _drop_pairs(struct_slots.tab, dead)

@@ -223,10 +223,8 @@ PROTECTED = symbols.intern('protected')
 DEFINE = symbols.intern('define')
 
 
-REMOVE_METHOD = symbols.intern('remove_method')
 
 
-UNDEF_METHOD = symbols.intern('undef_method')
 
 
 ALIAS_METHOD = symbols.intern('alias_method')

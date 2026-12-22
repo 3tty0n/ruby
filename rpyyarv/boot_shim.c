@@ -3039,38 +3039,6 @@ rpyyarv_range_part(uintptr_t range, int which)
     }
 }
 
-struct struct_member_args {
-    VALUE klass;
-    ID id;
-};
-
-static VALUE
-struct_member_index_body(VALUE argp)
-{
-    struct struct_member_args *a = (struct struct_member_args *)argp;
-    VALUE members = rb_struct_s_members(a->klass);
-    long i;
-    for (i = 0; i < RARRAY_LEN(members); i++) {
-        if (SYM2ID(RARRAY_AREF(members, i)) == a->id) return LONG2FIX(i);
-    }
-    return INT2FIX(-1);
-}
-
-int
-rpyyarv_struct_member_index(uintptr_t klass, uintptr_t id)
-{
-    struct struct_member_args a;
-    int state = 0;
-    VALUE out;
-    a.klass = (VALUE)klass;
-    a.id = (ID)id;
-    out = protect_keeping_errinfo(struct_member_index_body, (VALUE)&a, &state);
-    if (state) {
-        return -1;
-    }
-    return FIX2INT(out);
-}
-
 static VALUE
 struct_arity_body(VALUE k)
 {

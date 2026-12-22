@@ -342,8 +342,10 @@ START_WITH_P = symbols.intern('start_with?')
 
 
 def _owned_by_core(recv, klass_i, mid):
-    return not bops.disabled and dispatch.owner_of(
-        promote(value.class_of(recv)), mid) == value.core_class(klass_i)
+    klass = value.core_class(klass_i)
+    return (not bops.disabled
+            and dispatch.owner_of(promote(value.class_of(recv)), mid) == klass
+            and dispatch.core_intact(klass, mid))
 
 
 def _int_owns(mid):

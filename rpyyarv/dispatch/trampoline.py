@@ -4,10 +4,11 @@ from rpyyarv import boot
 from rpyyarv import gcroots
 from rpyyarv import value
 from rpyyarv import rubycall
+from rpyyarv.error import RubyException
 from rpyyarv.rlib import dont_look_inside, elidable, intmask
 from rpyyarv.dispatch.core import (registry, record_class, own_lookup,
                                    MAX_ANCESTORS, MethodEntry, KIND_BMETHOD,
-                                   bump_name, name_version)
+                                   bump_name, name_version, _put_row)
 
 
 class _Trampoline(object):
@@ -23,20 +24,23 @@ def enable_trampolines():
 
 
 @dont_look_inside
-def _install_trampoline(klass, mid, visibility, entry):
-    if not trampoline.enabled:
-        return
+def _install_trampoline(klass, mid, visibility, entry, before):
     rid = rubycall.rid(mid)
-    prev = own_hook.rid
-    own_hook.rid = rid
-    own_hook.depth += 1
+    if not trampoline.enabled and boot.method_owner(klass, rid) != value.Q_NIL:
+        return
+    prev = own_install.now
+    replaced = boot.method_def(klass, rid)
+    own_install.now = Install(klass, rid, replaced)
     try:
         key = boot.define_method_entry(klass, rid, visibility,
                                        entry.w_iseq.native,
                                        boot.native_cref(entry.lexical))
+    except RubyException:
+        if boot.method_def(klass, rid) == replaced:
+            _put_row(klass, mid, before)
+        raise
     finally:
-        own_hook.depth -= 1
-        own_hook.rid = prev
+        own_install.now = prev
     if key != 0:
         registry.defs.install(key, entry)
         if mid not in guest_names.tab:
@@ -129,20 +133,15 @@ def lookup_from_def(key):
 
 @dont_look_inside
 def trampoline_entry(rid, owner, def_key, recv_klass):
-    from_def = registry.defs.lookup(def_key)
-    if from_def is not None:
-        if rubycall.rid(from_def.mid) != rid:
-            from_def = None
-            if rubycall.mid_of_rid(rid) == rubycall.NO_MID:
-                rubycall.intern_rid(rid)
-        elif owner == value.Q_NIL or owner == 0 or owner == from_def.owner:
-            return from_def.mid, from_def
+    entry = registry.defs.lookup(def_key)
+    if entry is not None:
+        mid = rubycall.mid_of_rid(rid)
+        if mid == rubycall.NO_MID:
+            mid = rubycall.intern_rid(rid)
+        return mid, entry
     if owner == value.Q_NIL or owner == 0:
         owner = recv_klass
     mid, entry = lookup_from_trampoline(rid, owner)
-    if entry is None and from_def is not None:
-        mid = from_def.mid
-        entry = from_def
     if entry is None and owner != recv_klass:
         mid, entry = lookup_from_trampoline(rid, recv_klass)
     return mid, entry
@@ -163,4 +162,4 @@ def lookup_from_trampoline(rid, klass):
     return mid, entry
 
 
-from rpyyarv.dispatch.caches import owner_of, own_hook
+from rpyyarv.dispatch.caches import owner_of, own_install, Install

@@ -4,6 +4,7 @@ from rpyyarv import boot
 from rpyyarv import gcroots
 from rpyyarv import symbols
 from rpyyarv import value
+from rpyyarv import rubycall
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.rlib import (elidable, dont_look_inside, isconstant, promote,
                           we_are_jitted)
@@ -122,17 +123,16 @@ KIND_ISEQ = 0
 KIND_ATTR_READER = 1
 KIND_ATTR_WRITER = 2
 KIND_BMETHOD = 3
-KIND_UNDEF = 4
 
 
 class MethodEntry(object):
     _immutable_fields_ = ['w_iseq', 'private?', 'prot?', 'owner', 'mid',
                           'cref', 'kind', 'ivar', 'lexical', 'w_block',
-                          'block_only']
+                          'block_only', 'shown_by']
 
     def __init__(self, w_iseq, private, owner=0, mid=0, cref=0,
                  kind=KIND_ISEQ, ivar=0, lexical=None, w_block=None,
-                 prot=False, block_only=0):
+                 prot=False, block_only=0, shown_by=0):
         self.w_iseq = w_iseq
         self.kind = kind
         self.ivar = ivar
@@ -144,6 +144,7 @@ class MethodEntry(object):
         self.mid = mid
         self.w_block = w_block
         self.block_only = block_only
+        self.shown_by = shown_by if shown_by != 0 else owner
 
 
 BLOCK_ONLY = 1
@@ -151,6 +152,7 @@ BLOCK_EACH_ONLY = 2
 EACH_MID = symbols.intern('each')
 
 OWNER_PENDING = MethodEntry(None, False)
+HOST_REPLACED = MethodEntry(None, False)
 
 
 class _Definitions(object):
@@ -211,39 +213,45 @@ def _table_for(klass):
     return table
 
 
+@dont_look_inside
+def _put_row(klass, mid, entry):
+    rubycall.rid(mid)
+    if entry is not None:
+        _table_for(klass)[mid] = entry
+    else:
+        table = registry.methods.get(klass, None)
+        if table is not None and mid in table:
+            del table[mid]
+    flush_trampoline_cache()
+    invalidate_for(mid, heirless(klass))
+
+
 def define(klass, mid, w_iseq, private, cref=0, lexical=None,
            orig_mid=0, orig_owner=0, prot=False, block_only=0):
     entry = MethodEntry(w_iseq, private,
                         orig_owner if orig_owner != 0 else klass,
                         orig_mid if orig_mid != 0 else mid,
                         cref, KIND_ISEQ, 0, lexical, None, prot, block_only)
-    _table_for(klass)[mid] = entry
-    flush_trampoline_cache()
-    invalidate_for(mid, heirless(klass))
+    before = own_lookup(klass, mid)
+    _put_row(klass, mid, entry)
     _install_trampoline(klass, mid, 2 if prot else (1 if private else 0),
-                        entry)
+                        entry, before)
 
 
 def set_visibility(klass, mid, entry, private, prot):
     entry.private = private
     entry.prot = prot
-    _table_for(klass)[mid] = entry
-    flush_trampoline_cache()
-    invalidate_for(mid, heirless(klass))
+    _put_row(klass, mid, entry)
 
 
 def define_attr(klass, mid, ivar, kind, private=False, prot=False):
-    _table_for(klass)[mid] = MethodEntry(None, private, klass, mid, 0, kind,
-                                         ivar, None, None, prot)
-    flush_trampoline_cache()
-    invalidate_for(mid, heirless(klass))
+    _put_row(klass, mid, MethodEntry(None, private, klass, mid, 0, kind,
+                                     ivar, None, None, prot))
 
 
 def define_bmethod(klass, mid, w_block, private, prot=False):
-    _table_for(klass)[mid] = MethodEntry(None, private, klass, mid, 0,
-                                         KIND_BMETHOD, 0, None, w_block, prot)
-    flush_trampoline_cache()
-    invalidate_for(mid, heirless(klass))
+    _put_row(klass, mid, MethodEntry(None, private, klass, mid, 0,
+                                     KIND_BMETHOD, 0, None, w_block, prot))
     gcroots.register_bmethod(w_block)
 
 
@@ -267,22 +275,6 @@ def define_singleton_bmethod(obj, mid, w_block):
     if klass not in registry.supers:
         _record_ancestry(klass)
     define_bmethod(klass, mid, w_block, False)
-
-
-def undefine(klass, mid):
-    table = registry.methods.get(klass, None)
-    if table is None or mid not in table:
-        return False
-    del table[mid]
-    flush_trampoline_cache()
-    invalidate_for(mid, heirless(klass))
-    return True
-
-
-def undef_method(klass, mid):
-    _table_for(klass)[mid] = MethodEntry(None, False, klass, mid, 0, KIND_UNDEF)
-    flush_trampoline_cache()
-    invalidate_for(mid, heirless(klass))
 
 
 def own_lookup(klass, mid):
@@ -330,43 +322,25 @@ def _walk(klass, mid):
         if table is not None:
             entry = table.get(mid, None)
             if entry is not None:
-                return None if entry.kind == KIND_UNDEF else entry
+                return entry
         k = supers.get(k, 0)
         n += 1
     table = methods.get(value.core_class(value.C_OBJECT), None)
     if table is not None:
-        entry = table.get(mid, None)
-        return None if entry is not None and entry.kind == KIND_UNDEF else entry
+        return table.get(mid, None)
     return None
-
-
-def _module_lookup(klass, mid):
-    owner = owners.tab.get((klass, mid), OWNER_UNKNOWN)
-    if owner == OWNER_UNKNOWN:
-        return OWNER_PENDING
-    if owner == value.Q_NIL:
-        return None
-    table = registry.methods.get(owner, None)
-    if table is None:
-        return None
-    return table.get(mid, None)
 
 
 @elidable
 def _lookup(klass, mid, version, nversion, cversion):
-    entry = _walk(klass, mid)
-    if entry is None:
-        if not registry.module_owned:
-            return None
-        return _module_lookup(klass, mid)
+    if not registry.module_owned and _walk(klass, mid) is None:
+        return None
     owner = owners.tab.get((klass, mid), OWNER_UNKNOWN)
     if owner == OWNER_UNKNOWN:
         return OWNER_PENDING
-    if owner != entry.owner and owner != value.Q_NIL:
-        table = registry.methods.get(owner, None)
-        if table is None:
-            return None
-        return table.get(mid, None)
+    entry = own_lookup(owner, mid)
+    if entry is None and (klass, mid) in owners.shown:
+        return owners.shown[(klass, mid)]
     return entry
 
 
@@ -430,21 +404,27 @@ def _lookup_core(klass, mid, version, nversion, cversion):
         if table is not None:
             entry = table.get(mid, None)
             if entry is not None:
-                return None if entry.kind == KIND_UNDEF else entry
+                return entry
         k = supers.get(k, 0)
         n += 1
     return None
 
 
+def _replacement(klass, mid):
+    entry = _lookup_core(klass, mid, registry.version, name_version(mid),
+                         class_version(klass))
+    if entry is None and not core_intact(klass, mid):
+        return HOST_REPLACED
+    return entry
+
+
 def lookup_core(klass, mid):
     if we_are_jitted():
-        return _lookup_core(klass, mid, registry.version, name_version(mid),
-                            class_version(klass))
+        return _replacement(klass, mid)
     got = core_resolved(klass, mid)
     if got is not LOOKUP_PENDING:
         return got
-    entry = _lookup_core(klass, mid, registry.version, name_version(mid),
-                         class_version(klass))
+    entry = _replacement(klass, mid)
     keep_core(klass, mid, entry)
     return entry
 
@@ -465,7 +445,7 @@ def owns_identity(klass, mid):
 
 from rpyyarv.dispatch.caches import (LOOKUP_MISS, LOOKUP_PENDING, keep_resolved,
                                      resolved, core_resolved, keep_core,
-                                     invalidate_for, heirless, invalidate_owners, owner_of, owners,
+                                     invalidate_for, heirless, invalidate_owners, owner_of, owners, core_intact,
                                      _fill_owner, _fill_untraced, OWNER_UNKNOWN,
                                      memo_lookup, entry_memo_lookup, memo_known, forget_memos,
                                      settle_memos)

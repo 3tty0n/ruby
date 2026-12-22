@@ -288,7 +288,6 @@ uintptr_t rpyyarv_bop_mask(int *count);
 #define RPYYARV_RANGE_END  1
 #define RPYYARV_RANGE_EXCL 2
 uintptr_t rpyyarv_range_part(uintptr_t range, int which);
-int rpyyarv_struct_member_index(uintptr_t klass, uintptr_t id);
 long rpyyarv_struct_arity(uintptr_t klass);
 uintptr_t rpyyarv_yield_values(int argc, const uintptr_t *argv, int kw,
                                int *state);

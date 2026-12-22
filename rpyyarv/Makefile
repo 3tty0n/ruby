@@ -533,3 +533,7 @@ GCSCRIPTS += test/weak_class_yield.rb test/strconcat_encodings.rb \
   test/cached_ec_fibers.rb test/cached_ec_scheduler.rb \
   test/elided_frame_roots.rb test/lexical_split_refine.rb \
   test/perm_root_churn.rb
+
+GCSCRIPTS += test/undefs.rb test/undef_ancestry.rb test/failed_defs.rb
+GCSCRIPTS += test/shared_bodies.rb
+GCSCRIPTS += test/shown_methods.rb test/core_replaced.rb test/respond_unnamed.rb

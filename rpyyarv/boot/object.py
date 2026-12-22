@@ -131,10 +131,6 @@ rb_range_part = _ext('rpyyarv_range_part', [VALUE, rffi.INT], VALUE,
                      reenters=False, gc=False)
 
 
-rb_struct_member_index = _ext('rpyyarv_struct_member_index',
-                              [VALUE, VALUE], rffi.INT, reenters=True)
-
-
 rb_struct_layout = _ext('rpyyarv_struct_layout', [INTP], lltype.Void,
                         reenters=False, gc=False)
 
@@ -188,11 +184,6 @@ RANGE_EXCL = 2
 def range_part(v, which):
     return rffi.cast(lltype.Signed,
                      rb_range_part(_v(v), rffi.cast(rffi.INT, which)))
-
-
-def struct_member_index(klass, rid):
-    return rffi.cast(lltype.Signed,
-                     rb_struct_member_index(_v(klass), _v(rid)))
 
 
 def struct_arity(klass):

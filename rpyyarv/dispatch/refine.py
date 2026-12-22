@@ -7,7 +7,7 @@ from rpyyarv import symbols
 from rpyyarv.rlib import dont_look_inside
 from rpyyarv.scoped_dispatch import Scope, make_scoped_resolver
 from rpyyarv.dispatch.core import (registry, name_version, class_version,
-                                   own_lookup, KIND_UNDEF)
+                                   own_lookup)
 
 
 class W_Refinements(Scope):
@@ -34,8 +34,6 @@ def _refine_query(klass, mid, hash):
     entry = registry.defs.lookup(d)
     if entry is None or entry.owner != owner:
         entry = own_lookup(owner, mid)
-    if entry is not None and entry.kind == KIND_UNDEF:
-        entry = None
     gcroots.register_class(owner)
     gcroots.register_class(klass)
     return RefinedTarget(entry)
