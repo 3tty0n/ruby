@@ -537,3 +537,10 @@ GCSCRIPTS += test/weak_class_yield.rb test/strconcat_encodings.rb \
 GCSCRIPTS += test/undefs.rb test/undef_ancestry.rb test/failed_defs.rb
 GCSCRIPTS += test/shared_bodies.rb
 GCSCRIPTS += test/shown_methods.rb test/core_replaced.rb test/respond_unnamed.rb
+
+test-settled-walk:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_settled_walk.py
+
+test: test-settled-walk
+
+GCSCRIPTS += test/settled_roots.rb

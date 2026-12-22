@@ -8,6 +8,7 @@ from rpyyarv import threading
 from rpyyarv import value
 from rpyyarv.rlib import clock_ns, dont_look_inside, gc_mark_state
 from rpyyarv.settle import make_settle_returning
+from rpyyarv.settled_walk import WalkClock, make_settled_walk
 
 
 class Registry(object):
@@ -193,8 +194,8 @@ tags = _MarkTags()
 def _mark(v, tag):
     if tags.on and value.heap_type(v) == 0:
         debug.note('corpse in %s' % tag)
-        return
-    boot.gc_mark_value(v)
+        return False
+    return boot.gc_mark_value(v)
 
 
 def _mark_array(a, tag):
@@ -207,27 +208,27 @@ def _mark_array(a, tag):
         i += 1
 
 
-def _mark_frame(f):
-    if f.marked_gen == gc_mark_state.generation:
-        return
-    f.marked_gen = gc_mark_state.generation
-    _mark_frame_now(f)
+def _mark_fixed_value(v, tag):
+    return value.is_immediate(v) or _mark(v, tag)
 
 
-def _mark_frame_now(f):
-    _mark_array(f.slots, 'frame-slots')
-    s = f.shared
-    if s is not None:
-        _mark_array(s.values, 'frame-shared')
-    if not value.is_immediate(f.self_val):
-        _mark(f.self_val, 'frame-self')
+def _mark_frame_fixed(f):
+    old = _mark_fixed_value(f.self_val, 'frame-self')
     c = f.cref
     if c is None and f.entry is not None:
         c = f.entry.lexical
     while c is not None:
-        if not value.is_immediate(c.klass):
-            _mark(c.klass, 'frame-cref')
+        if not _mark_fixed_value(c.klass, 'frame-cref'):
+            old = False
         c = c.outer
+    return old
+
+
+def _mark_frame_mutable(f):
+    _mark_array(f.slots, 'frame-slots')
+    s = f.shared
+    if s is not None:
+        _mark_array(s.values, 'frame-shared')
     if not value.is_immediate(f.pending_value):
         _mark(f.pending_value, 'frame-pending')
     splat = f.splat_args
@@ -247,14 +248,23 @@ def _mark_block_procs(w_block):
         w_block = w_block.outer
 
 
+def _defining_frame(f):
+    return f.defining_frame
+
+
+walk_clock = WalkClock()
+
+
+_open_walk, _mark_frame, _mark_frame_deep = make_settled_walk(
+    gc_mark_state, walk_clock, boot.atomic_mark_epoch, _mark_frame_fixed,
+    _mark_frame_mutable, _defining_frame)
+
+
 def _mark_block_deep(w_block):
     while w_block is not None:
         if not value.is_immediate(w_block.proc_value):
             _mark(w_block.proc_value, 'block-deep-proc')
-        f = w_block.frame
-        while f is not None:
-            _mark_frame(f)
-            f = f.defining_frame
+        _mark_frame_deep(w_block.frame)
         w_block = w_block.outer
 
 
@@ -275,7 +285,7 @@ def _mark_handle(h):
     if w_block is None:
         return
     prev = gc_mark_state.marking
-    gc_mark_state.generation += 1
+    _open_walk()
     gc_mark_state.marking = True
     try:
         v = b.selves[h]
@@ -287,6 +297,8 @@ def _mark_handle(h):
 
 
 def _mark_word(w):
+    if value.is_immediate(w):
+        return
     boot.gc_mark_maybe(w)
 
 
@@ -318,7 +330,7 @@ def mark_roots():
 
 def _mark_roots():
     prev = gc_mark_state.marking
-    gc_mark_state.generation += 1
+    _open_walk()
     gc_mark_state.marking = True
     try:
         _mark_all()
@@ -365,7 +377,7 @@ def _mark_chain(ref):
 
 def mark_suspended(ref):
     prev = gc_mark_state.marking
-    gc_mark_state.generation += 1
+    _open_walk()
     gc_mark_state.marking = True
     try:
         _mark_chain(ref)

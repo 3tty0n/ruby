@@ -86,9 +86,11 @@ void rpyyarv_patch_method_equality(void);
 
 void rpyyarv_gc_set_mark_hook(void (*fn)(void));
 
-void rpyyarv_gc_mark_value(uintptr_t v);
+int rpyyarv_gc_mark_value(uintptr_t v);
 
 void rpyyarv_gc_mark_maybe(uintptr_t v);
+
+long rpyyarv_atomic_mark_epoch(void);
 
 long rpyyarv_perm_root_add(uintptr_t v);
 void rpyyarv_perm_root_clear(long root);

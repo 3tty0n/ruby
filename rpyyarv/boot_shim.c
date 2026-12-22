@@ -1116,6 +1116,21 @@ gc_major_p(void)
     return !NIL_P(rb_gc_latest_gc_info(sym_major_by));
 }
 
+long
+rpyyarv_atomic_mark_epoch(void)
+{
+    static size_t seen;
+    static int minor;
+    size_t count;
+    if (!sym_major_by || !rb_during_gc()) return 0;
+    count = rb_gc_count();
+    if (count != seen) {
+        seen = count;
+        minor = !gc_major_p();
+    }
+    return minor ? (long)count : 0;
+}
+
 static int
 weak_classes_held_p(void)
 {
@@ -1130,7 +1145,7 @@ weak_classes_mark(void)
     long i;
     if (weak_len == 0 || !weak_classes_held_p()) return;
     i = 0;
-    if (!gc_major_p()) {
+    if (rpyyarv_atomic_mark_epoch() != 0) {
         while (weak_settled < weak_len &&
                 RB_OBJ_PROMOTED_RAW(weak_classes[weak_settled]))
             weak_settled++;
@@ -1424,10 +1439,12 @@ rpyyarv_gc_set_mark_hook(void (*fn)(void))
     rb_gc_register_address(&gc_hook_obj);
 }
 
-void
+int
 rpyyarv_gc_mark_value(uintptr_t v)
 {
+    int promoted = RB_OBJ_PROMOTED_RAW((VALUE)v) ? 1 : 0;
     rb_gc_mark((VALUE)v);
+    return promoted;
 }
 
 void

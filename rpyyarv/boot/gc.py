@@ -10,12 +10,16 @@ rb_gc_set_mark_hook = _ext('rpyyarv_gc_set_mark_hook', [MARK_HOOK],
                            lltype.Void, reenters=False)
 
 
-rb_gc_mark_value = _ext('rpyyarv_gc_mark_value', [VALUE], lltype.Void,
+rb_gc_mark_value = _ext('rpyyarv_gc_mark_value', [VALUE], rffi.INT,
                         reenters=False, gc=False)
 
 
 rb_gc_mark_maybe = _ext('rpyyarv_gc_mark_maybe', [VALUE], lltype.Void,
                         reenters=False, gc=False)
+
+
+rb_atomic_mark_epoch = _ext('rpyyarv_atomic_mark_epoch', [], lltype.Signed,
+                            reenters=False, gc=False)
 
 
 rb_set_handle_mark = _ext('rpyyarv_set_handle_mark_callback',
@@ -97,11 +101,15 @@ def gc_register(v):
 
 
 def gc_mark_value(v):
-    rb_gc_mark_value(rffi.cast(VALUE, v))
+    return rffi.cast(lltype.Signed, rb_gc_mark_value(rffi.cast(VALUE, v))) != 0
 
 
 def gc_mark_maybe(w):
     rb_gc_mark_maybe(rffi.cast(VALUE, w))
+
+
+def atomic_mark_epoch():
+    return rffi.cast(lltype.Signed, rb_atomic_mark_epoch())
 
 
 def gc_start():
