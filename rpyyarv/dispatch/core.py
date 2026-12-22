@@ -373,6 +373,8 @@ def _lookup(klass, mid, version, nversion, cversion):
 def lookup(klass, mid):
     jitted = we_are_jitted()
     if jitted and not (isconstant(klass) and isconstant(mid)):
+        if isconstant(mid):
+            return entry_memo_lookup(klass, mid)
         entry = memo_lookup(klass, mid)
         if entry is LOOKUP_PENDING:
             entry = lookup_opaque(klass, mid)
@@ -465,7 +467,7 @@ from rpyyarv.dispatch.caches import (LOOKUP_MISS, LOOKUP_PENDING, keep_resolved,
                                      resolved, core_resolved, keep_core,
                                      invalidate_for, heirless, invalidate_owners, owner_of, owners,
                                      _fill_owner, _fill_untraced, OWNER_UNKNOWN,
-                                     memo_lookup, memo_known, forget_memos,
+                                     memo_lookup, entry_memo_lookup, memo_known, forget_memos,
                                      settle_memos)
 from rpyyarv.dispatch.trampoline import (flush_trampoline_cache,
                                          _install_trampoline, _record_ancestry)

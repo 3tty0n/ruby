@@ -8,7 +8,7 @@ from rpyyarv import debug
 from rpyyarv import host_effects
 from rpyyarv import gcroots
 from rpyyarv.host_callee import make_host_entry
-from rpyyarv.memo import make_memo
+from rpyyarv.memo import make_memo, make_partitioned_memo
 from rpyyarv.residency import make_residency
 from rpyyarv.site_resolution import make_site_resolver
 from rpyyarv.specialization import make_ladder
@@ -19,7 +19,7 @@ from rpyyarv import threading
 from rpyyarv.rlib import (always_inline, dont_look_inside, elidable,
                           isconstant, not_in_trace, we_are_jitted)
 from rpyyarv.dispatch.refine import note_refined_name, bump_refinements
-from rpyyarv.dispatch.core import (lookup, registry, MethodEntry, Version,
+from rpyyarv.dispatch.core import (lookup, lookup_opaque, registry, MethodEntry, Version,
                                    bump_name, name_version,
                                    bump_class, bump_singleton, class_version, class_cell,
                                    singleton_cells, _class_bucket)
@@ -148,11 +148,17 @@ _HAVE_ANSWER = 1
 target_memo = make_memo(6, 14)()
 known_memo = make_memo(8, 10, False)()
 name_memo = make_memo(8, 10, False)()
+entry_memos = make_partitioned_memo(3, 7, True)()
+owner_memos = make_partitioned_memo(3, 7, False)()
+site_memos = make_partitioned_memo(3, 7, True)()
+attr_memos = make_partitioned_memo(3, 7, False)()
 
 
 def memo_stats():
     return [('target', target_memo.stats()),
-            ('known', known_memo.stats()), ('name', name_memo.stats())]
+            ('known', known_memo.stats()), ('name', name_memo.stats()),
+            ('entry', entry_memos.stats()), ('owner', owner_memos.stats()),
+            ('site', site_memos.stats()), ('attr', attr_memos.stats())]
 
 
 def keep_memo_census():
@@ -163,7 +169,9 @@ def keep_memo_census():
 
 def memo_shapes():
     return [('target', target_memo.shape()),
-            ('known', known_memo.shape()), ('name', name_memo.shape())]
+            ('known', known_memo.shape()), ('name', name_memo.shape()),
+            ('entry', entry_memos.shape()), ('owner', owner_memos.shape()),
+            ('site', site_memos.shape()), ('attr', attr_memos.shape())]
 
 
 def settle_memos():
@@ -182,6 +190,31 @@ def forget_memos():
     target_memo.forget_all()
     known_memo.forget_all()
     name_memo.forget_all()
+    entry_memos.forget_all()
+    owner_memos.forget_all()
+    site_memos.forget_all()
+    attr_memos.forget_all()
+
+
+@dont_look_inside
+def _miss_entry_memo(memo, klass, mid):
+    got = resolved(klass, mid, registry.version, name_version(mid))
+    if got is LOOKUP_PENDING:
+        entry = lookup_opaque(klass, mid)
+    else:
+        entry = None if got is LOOKUP_MISS else got
+    if klass != 0:
+        memo.keep_ref(klass, entry)
+    return entry
+
+
+@always_inline
+def entry_memo_lookup(klass, mid):
+    memo = entry_memos.for_key(mid)
+    slot = memo.probe(klass)
+    if slot >= 0:
+        return memo.ref_at(slot)
+    return _miss_entry_memo(memo, klass, mid)
 
 
 @dont_look_inside
@@ -412,8 +445,12 @@ def invalidate_for(mid, only=0):
         return
     owners.skipped += 1
     _respond_protocol_changed(mid)
+    entry_memos.forget_part(mid, only)
+    owner_memos.forget_part(mid, only)
+    site_memos.forget_part(mid, only)
+    attr_memos.forget_part(mid, only)
     if mid in owners.res_by_mid or mid in owners.by_mid:
-        forget_memos()
+        target_memo.forget_all()
     _drop_resolved(owners.res, owners.res_by_mid, mid, only)
     if owners.cres is not None:
         owners.cres[mid & (_CORE_NAMES - 1)] = None
@@ -462,7 +499,7 @@ def _purge_tables():
     if owners.cres is None and len(owners.tab) == 0 and len(owners.stab) == 0 \
             and len(owners.smtab) == 0 and len(owners.atab) == 0 \
             and len(owners.rtab) == 0 and len(owners.ktab) == 0 \
-            and sites.size() == 0:
+            and len(owners.res) == 0 and sites.size() == 0:
         return False
     forget_memos()
     sites.clear()
@@ -550,8 +587,29 @@ def _memo_owner(klass, mid):
     return got
 
 
+@dont_look_inside
+def _miss_owner_memo(memo, klass, mid):
+    got = owners.tab.get((klass, mid), OWNER_UNKNOWN)
+    if got == OWNER_UNKNOWN:
+        got = _fill_owner(klass, mid)
+    if klass != 0:
+        memo.keep_int(klass, got)
+    return got
+
+
+@always_inline
+def owner_memo_lookup(klass, mid):
+    memo = owner_memos.for_key(mid)
+    slot = memo.probe(klass)
+    if slot >= 0:
+        return memo.int_at(slot)
+    return _miss_owner_memo(memo, klass, mid)
+
+
 def owner_of(klass, mid):
     if we_are_jitted() and not isconstant(klass):
+        if isconstant(mid):
+            return owner_memo_lookup(klass, mid)
         got = _memo_owner(klass, mid)
         if got == OWNER_UNKNOWN:
             got = _fill_owner(klass, mid)
@@ -766,7 +824,28 @@ def _fill_cruby_attr(klass, mid):
     return got
 
 
+@dont_look_inside
+def _miss_attr_memo(memo, klass, mid):
+    got = owners.atab.get((klass, mid), IV_UNKNOWN)
+    if got == IV_UNKNOWN:
+        got = _fill_cruby_attr(klass, mid)
+    if klass != 0:
+        memo.keep_int(klass, got)
+    return got
+
+
+@always_inline
+def attr_memo_lookup(klass, mid):
+    memo = attr_memos.for_key(mid)
+    slot = memo.probe(klass)
+    if slot >= 0:
+        return memo.int_at(slot)
+    return _miss_attr_memo(memo, klass, mid)
+
+
 def cruby_attr(klass, mid):
+    if we_are_jitted() and isconstant(mid) and not isconstant(klass):
+        return attr_memo_lookup(klass, mid)
     got = _cruby_attr(klass, mid, registry.version, name_version(mid),
                       class_version(klass))
     if got == IV_UNKNOWN:
@@ -846,7 +925,27 @@ callees = make_host_entry(rubycall.call_entry_words,
                           rubycall.call_entry_vector)
 
 
+@dont_look_inside
+def _miss_site_memo(memo, klass, mid):
+    got = sites.find(SEND_ENTRY, klass, mid, 0, registry.version,
+                     name_version(mid), class_version(klass))
+    if klass != 0:
+        memo.keep_ref(klass, got)
+    return got
+
+
+@always_inline
+def site_memo_lookup(klass, mid):
+    memo = site_memos.for_key(mid)
+    slot = memo.probe(klass)
+    if slot >= 0:
+        return memo.ref_at(slot)
+    return _miss_site_memo(memo, klass, mid)
+
+
 def host_callee(klass, mid):
+    if we_are_jitted() and isconstant(mid) and not isconstant(klass):
+        return site_memo_lookup(klass, mid)
     return sites.find(SEND_ENTRY, klass, mid, 0, registry.version,
                       name_version(mid), class_version(klass))
 
