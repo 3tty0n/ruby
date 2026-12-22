@@ -97,16 +97,13 @@ def _emit_c(name, params, ret, body, protect, reenters=False):
             % (impl, fields, impl, impl, impl, result))
         init = ''.join('    a.%s = (%s)%s;\n' % (n, _ARGS[k][1], n)
                        for k, n in params)
-        flush_s = '    rpyyarv_maybe_flush_classes_gone();\n' if reenters else ''
-        tail = (flush_s
-                + '    rpyyarv_protect_cached(%s_body, (VALUE)&a, state);\n' % impl
-                + flush_s
-                if ret == 'void' else
-                flush_s
-                + '    VALUE r = rpyyarv_protect_cached(%s_body, (VALUE)&a, state);\n' % impl
-                + flush_s
-                + '    return *state ? (uintptr_t)Qnil : (uintptr_t)r;\n')
-        _c_defs.append('%s\n{\n    struct %s_args a;\n%s    *state = 0;\n%s}\n'
+        call = 'rpyyarv_protect_guest(%s_body, (VALUE)&a, state);' % impl
+        tail = ('    %s\n' % call if ret == 'void' else
+                '    VALUE r = %s\n'
+                '    return *state ? (uintptr_t)Qnil : (uintptr_t)r;\n' % call)
+        _c_defs.append('%s\n{\n    struct %s_args a;\n%s'
+                       '    *state = 0;\n'
+                       '    rpyyarv_maybe_flush_classes_gone();\n%s}\n'
                        % (proto, impl, init, tail))
     _c_protos.append(proto + ';')
 
