@@ -54,9 +54,9 @@ class Frame(object):
         self.w_iseq = iseq
         top = iseq.stack_max
         self.locals_at = top
-        if iseq.shares_locals:
-            self.slots = [value.Q_NIL] * top
-            self.shared = SharedLocals(iseq.nlocals)
+        if iseq.shared_count > 0:
+            self.slots = [value.Q_NIL] * (top + iseq.private_count)
+            self.shared = SharedLocals(iseq.shared_count)
         else:
             self.slots = [value.Q_NIL] * (top + iseq.nlocals)
             self.shared = None
@@ -85,6 +85,18 @@ class Frame(object):
             i += 1
 
     def local_get(self, idx):
+        m = self.w_iseq.local_map
+        if len(m) > 0:
+            at = m[idx]
+            if at >= 0:
+                pos = self.locals_at + at
+                assert pos >= 0
+                return self.slots[pos]
+            s = self.shared
+            assert s is not None
+            si = ~at
+            assert si >= 0
+            return s.values[si]
         s = self.shared
         if s is not None:
             return s.values[idx]
@@ -93,6 +105,20 @@ class Frame(object):
         return self.slots[at]
 
     def local_set(self, idx, v):
+        m = self.w_iseq.local_map
+        if len(m) > 0:
+            at = m[idx]
+            if at >= 0:
+                pos = self.locals_at + at
+                assert pos >= 0
+                self.slots[pos] = v
+                return
+            s = self.shared
+            assert s is not None
+            si = ~at
+            assert si >= 0
+            s.values[si] = v
+            return
         s = self.shared
         if s is not None:
             s.values[idx] = v

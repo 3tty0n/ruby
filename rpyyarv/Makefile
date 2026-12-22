@@ -90,7 +90,7 @@ GCENV ?=
 # Where gccheck finds rpyyarv and rpyyarv-jit.
 BIN       ?= .
 
-.PHONY: all test test-virtual test-host-callee test-host-effects test-scoped-dispatch test-borrowed test-fold test-settle test-continuation microbench awfy bench bench-viz eval eval-test setup setup-gems
+.PHONY: all test test-virtual test-host-callee test-host-effects test-scoped-dispatch test-borrowed test-fold test-settle test-continuation test-lexical-split microbench awfy bench bench-viz eval eval-test setup setup-gems
 .PHONY: bench-bootstrap bench-setup
 .PHONY: gccheck gcscripts compactcheck stresscompactcheck timercompactcheck
 .PHONY: ractorcheck purgecheck coveragecompactcheck
@@ -165,7 +165,11 @@ test-continuation:
 	PYTHONPATH=$(TOP) $(PYTHON) test/target_continuation.py
 	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_continuation.py --jit
 
-test: $(SHIM) test-virtual test-host-callee test-host-effects test-scoped-dispatch test-borrowed test-fold test-settle test-continuation
+test-lexical-split:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_lexical_split.py
+	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_lexical_split.py --jit
+
+test: $(SHIM) test-virtual test-host-callee test-host-effects test-scoped-dispatch test-borrowed test-fold test-settle test-continuation test-lexical-split
 	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_boot_ctypes.py $(SCRIPT)
 	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_gc_ctypes.py
 

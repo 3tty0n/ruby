@@ -27,7 +27,13 @@ try:
     from rpython.rlib.rfloat import INFINITY, NAN
     from rpython.rlib.rstackovf import StackOverflow, check_stack_overflow
     from rpython.rlib import rstack
-    from rpython.rtyper.lltypesystem import lltype, rffi
+    from rpython.rtyper.annlowlevel import cast_instance_to_gcref
+    from rpython.rtyper.lltypesystem import llmemory, lltype, rffi
+
+    NULL_GCREF = lltype.nullptr(llmemory.GCREF.TO)
+
+    def as_gcref(obj):
+        return cast_instance_to_gcref(obj)
 
     def set_stack_length(nbytes):
         cur = rstack._stack_get_length()
@@ -111,6 +117,11 @@ except ImportError:
 
     def float2bits(f):
         return struct.unpack('<q', struct.pack('<d', f))[0]
+
+    NULL_GCREF = None
+
+    def as_gcref(obj):
+        return obj
 
     StackOverflow = RuntimeError
 

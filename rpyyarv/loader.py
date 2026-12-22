@@ -10,6 +10,7 @@ from rpyyarv import symbols
 from rpyyarv import value, projections
 from rpyyarv.error import LoadError, UnsupportedOperation
 from rpyyarv.leaf_callee import LeafOps, make_leaf_classifier
+from rpyyarv.lexical_split import compute_split
 from rpyyarv.iseq import (CATCH_ENSURE, CATCH_RESCUE, CATCH_RETRY,
                           NO_BLOCK_ISEQ, W_Catch,
                   W_CallInfo, W_ISeq)
@@ -73,6 +74,8 @@ class Loader(object):
         self.reasons = []
         self.has_super = False
         self.cref_call = ''
+        self.captured_slots = {}
+        self.dynamic_scope = {}
         for raw in program.iseqs:
             for insn in raw.insns:
                 if insn.name == 'invokesuper' or \
@@ -258,17 +261,21 @@ class Loader(object):
 
         catches = self.catches(raw, labels, parents)
         returns = self.throws_return(opcodes, operands, raw, pool, catches)
-        shares = raw.shares_locals
+        has_backedge, has_block_send = self.scan_control(code)
+        force_all = raw in self.dynamic_scope
         for entry in catches:
             if entry.w_iseq is not None:
-                shares = True
+                force_all = True
         consts = [v for v in pool.consts]
         window = 0
         if raw.forwardable and not raw.forward_captured and \
                 self.forwards_only(opcodes, operands, raw):
             window = self.FORWARD_WINDOW
+        nlocals_total = raw.nlocals + window
+        shares, shared_count, private_count, local_map = compute_split(
+            nlocals_total, self.captured_slots.get(raw), force_all)
         w_iseq = W_ISeq(raw.name, code, consts, [w for w in pool.iseqs],
-                        [c for c in pool.callinfos], raw.nlocals + window,
+                        [c for c in pool.callinfos], nlocals_total,
                         raw.stack_max, raw.lead_num, simple,
                         catches,
                         [p for p in pool.paths], opt_table, raw.rest_start,
@@ -281,7 +288,9 @@ class Loader(object):
                         [p for p in line_pcs], [n for n in line_nums],
                         shares, [n for n in raw.local_names],
                         raw.block_start, raw.native,
-                        projections.analyze(raw, simple, shares, pool, code, starts))
+                        projections.analyze(raw, simple, shares, pool, code, starts),
+                        shared_count, private_count, local_map,
+                        has_backedge, has_block_send)
         if raw.forwardable:
             w_iseq.r2k = True
         if window > 0:
@@ -477,13 +486,16 @@ class Loader(object):
             if entry.iseq_index < 0:
                 raise LoadError("a %s catch-table entry in '%s' has no ISeq"
                                 % (entry.kind, raw.name))
+            child_w = self.load_iseq(entry.iseq_index, [raw] + parents)
+            if self.program.iseqs[entry.iseq_index] in self.dynamic_scope:
+                self.dynamic_scope[raw] = True
             out[at] = W_Catch(
                 CATCH_KINDS[entry.kind],
                 self.catch_label(entry.start, raw, labels),
                 self.catch_label(entry.end, raw, labels),
                 self.catch_label(entry.cont, raw, labels),
                 entry.sp,
-                self.load_iseq(entry.iseq_index, [raw] + parents))
+                child_w)
             at += 1
         return out
 
@@ -591,11 +603,11 @@ class Loader(object):
                 raise LoadError("%s in '%s' wants an ISeq, got %s"
                                 % (insns.NAMES[op], raw.name,
                                    operand.describe()))
-            if op == insns.SEND or op == insns.INVOKESUPER \
-                    or op == insns.ONCE:
-                raw.shares_locals = True
-            return pool.add_iseq(
-                self.load_iseq(operand.intval, [raw] + parents))
+            child_w = self.load_iseq(operand.intval, [raw] + parents)
+            if 0 <= operand.intval < len(self.program.iseqs) and \
+                    self.program.iseqs[operand.intval] in self.dynamic_scope:
+                self.dynamic_scope[raw] = True
+            return pool.add_iseq(child_w)
         if t == insns.T_CALL_DATA:
             return pool.add_callinfo(self.callinfo(operand, op, raw))
         raise LoadError("%s in '%s' has an operand of type %s, which "
@@ -680,8 +692,14 @@ class Loader(object):
                                    level))
             owner = parents[level - 1]
         slot = owner.nlocals - idx + optable.ENV_DATA_SIZE - 1
-        if level > 0 and owner.forwardable and slot == owner.rest_start:
-            owner.forward_captured = True
+        if level > 0:
+            if owner.forwardable and slot == owner.rest_start:
+                owner.forward_captured = True
+            caps = self.captured_slots.get(owner)
+            if caps is None:
+                caps = []
+                self.captured_slots[owner] = caps
+            caps.append(slot)
         if slot < 0 or slot >= owner.nlocals:
             raise LoadError("%s in '%s' names local index %d, outside the %d "
                             "local(s) of '%s'"
@@ -706,6 +724,8 @@ class Loader(object):
         if operand.kind != rawiseq.OP_CALL:
             raise LoadError("%s in '%s' wants call data, got %s"
                             % (insns.NAMES[op], raw.name, operand.describe()))
+        if operand.strval in self.DYNAMIC_SCOPE_CALLS:
+            self.dynamic_scope[raw] = True
         if operand.intval == 1 and (operand.strval == 'refine'
                                     or operand.strval == 'using'):
             self.check_refinement_call(operand, op, raw)
@@ -740,6 +760,25 @@ class Loader(object):
                           simple, (flags & optable.CALL_FLAG_FCALL) != 0,
                           (flags & optable.CALL_FLAG_SUPER) != 0, blockarg,
                           [m for m in kw_names], kw_splat, splat)
+
+    DYNAMIC_SCOPE_CALLS = ['eval', 'binding', 'module_eval',
+                           'class_eval', 'instance_eval']
+    BACKEDGE_OPS = [insns.JUMP, insns.BRANCHIF,
+                    insns.BRANCHUNLESS, insns.BRANCHNIL]
+
+    def scan_control(self, code):
+        has_backedge = False
+        has_block_send = False
+        pc = 0
+        n = len(code)
+        while pc < n:
+            op = code[pc]
+            if op == insns.INVOKEBLOCK:
+                has_block_send = True
+            elif op in self.BACKEDGE_OPS and code[pc + 1] <= pc:
+                has_backedge = True
+            pc += 1 + optable.NUM_OPERANDS[op]
+        return has_backedge, has_block_send
 
     USING_SCOPES = ['class', 'top', 'main']
 

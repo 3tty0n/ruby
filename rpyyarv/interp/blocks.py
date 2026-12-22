@@ -15,7 +15,7 @@ from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
 from rpyyarv.host import arrays
 from rpyyarv.packed import make_packed_binding
-from rpyyarv.rlib import dont_look_inside, promote, unroll_safe
+from rpyyarv.rlib import dont_look_inside, promote, specialize, unroll_safe
 
 from rpyyarv.interp.consts_ids import AREF, ARITY, CALL, EQQ_, LAMBDA_P, TO_PROC, YIELD
 from rpyyarv.interp.args import NO_KEYWORDS, _iseq_arity, _kw_to_positional, setup_params
@@ -231,18 +231,47 @@ def _bind_params(b_iseq, callee, args, is_block, kw_names, kw_splat, bound):
         gcroots.release(bound)
 
 
+@specialize.argtype(0)
+def _bcount(args):
+    if isinstance(args, int):
+        return args
+    return len(args)
+
+
+@specialize.argtype(1)
+def _barg(caller, args, caller_sp, i):
+    if isinstance(args, int):
+        return caller.slots[caller_sp + i]
+    return args[i]
+
+
+@specialize.argtype(1)
+@unroll_safe
+def _barg_list(caller, args, caller_sp):
+    if not isinstance(args, int):
+        return args
+    given = [0] * args
+    i = 0
+    while i < args:
+        given[i] = caller.slots[caller_sp + i]
+        i += 1
+    return given
+
+
+@specialize.argtype(1)
 @unroll_safe
 def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
                self_val=value.Q_UNDEF, cref=None, entry_override=None,
                passed=None, caller=None, caller_sp=0):
     keyed = len(kw_names) > 0 or kw_splat
     if w_block.kind != block_mod.KIND_ISEQ:
+        arg_list = _barg_list(caller, args, caller_sp)
         _drop_caller(caller, caller_sp)
         if keyed:
-            return _call_foreign_block_kw(w_block, args, kw_names, kw_splat)
+            return _call_foreign_block_kw(w_block, arg_list, kw_names, kw_splat)
         if w_block.kind == block_mod.KIND_SYM:
-            return _sym_yield(w_block, args)
-        return _call_foreign_block(w_block, args)
+            return _sym_yield(w_block, arg_list)
+        return _call_foreign_block(w_block, arg_list)
     b_iseq = promote(w_block.w_iseq)
     callee = _block_frame(w_block, b_iseq, self_val, cref, entry_override)
     bound = value.Q_NIL
@@ -251,27 +280,45 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
         callee.local_set(b_iseq.block_start, bound)
         callee.block_param_set = True
     if w_block.is_lambda or entry_override is not None:
-        pc = _bind_params(b_iseq, callee, args, False, kw_names, kw_splat,
+        arg_list = _barg_list(caller, args, caller_sp)
+        pc = _bind_params(b_iseq, callee, arg_list, False, kw_names, kw_splat,
                           bound)
         if b_iseq.packs_values:
             _repack(callee)
         _drop_caller(caller, caller_sp)
         return _run_lambda(w_block, b_iseq, callee, pc)
-    if b_iseq.autosplat and len(args) == 1 and not keyed:
-        args = _autosplat(args)
+    argc = _bcount(args)
     pc = 0
-    if b_iseq.packs_values and not keyed:
-        _bind_packed(callee, args)
+    if b_iseq.autosplat and argc == 1 and not keyed:
+        arg_list = _autosplat(_barg_list(caller, args, caller_sp))
+        if b_iseq.packs_values:
+            _bind_packed(callee, arg_list)
+        elif b_iseq.simple_params:
+            n = len(arg_list)
+            if n > b_iseq.nparams:
+                n = b_iseq.nparams
+            i = 0
+            while i < n:
+                callee.local_set(i, arg_list[i])
+                i += 1
+        else:
+            pc = _bind_params(b_iseq, callee, arg_list, True, kw_names, kw_splat,
+                              bound)
+            if b_iseq.packs_values:
+                _repack(callee)
+    elif b_iseq.packs_values and not keyed:
+        _bind_packed(callee, _barg_list(caller, args, caller_sp))
     elif b_iseq.simple_params and not keyed:
-        n = len(args)
+        n = argc
         if n > b_iseq.nparams:
             n = b_iseq.nparams
         i = 0
         while i < n:
-            callee.local_set(i, args[i])
+            callee.local_set(i, _barg(caller, args, caller_sp, i))
             i += 1
     else:
-        pc = _bind_params(b_iseq, callee, args, True, kw_names, kw_splat,
+        arg_list = _barg_list(caller, args, caller_sp)
+        pc = _bind_params(b_iseq, callee, arg_list, True, kw_names, kw_splat,
                           bound)
         if b_iseq.packs_values:
             _repack(callee)
@@ -540,13 +587,9 @@ def invoke_block(frame, w_ci):
     if w_ci.splat:
         trailing = 1 if w_ci.kw_splat else len(w_ci.kw_names)
         args = _splat_args(frame, at, argc - trailing, trailing)
-    else:
-        args = [0] * argc
-        i = 0
-        while i < argc:
-            args[i] = frame.slots[at + i]
-            i += 1
-    return call_block(w_block, args, w_ci.kw_names, w_ci.kw_splat,
+        return call_block(w_block, args, w_ci.kw_names, w_ci.kw_splat,
+                          caller=frame, caller_sp=at)
+    return call_block(w_block, argc, w_ci.kw_names, w_ci.kw_splat,
                       caller=frame, caller_sp=at)
 
 

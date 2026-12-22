@@ -16,8 +16,8 @@ from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv.error import RubyException, UnsupportedOperation
 from rpyyarv.frame import Frame, PENDING_BREAK, PENDING_FOREIGN, PENDING_NEXT, PENDING_RAISE, PENDING_RETURN
-from rpyyarv.iseq import NO_BLOCK_ISEQ
-from rpyyarv.rlib import (JitDriver, always_inline, clock_ns,
+from rpyyarv.iseq import NO_BLOCK_ISEQ, W_ISeq
+from rpyyarv.rlib import (JitDriver, NULL_GCREF, always_inline, as_gcref, clock_ns,
                           dont_look_inside, promote, set_user_param,
                           we_are_jitted)
 
@@ -92,8 +92,76 @@ def disable_jit_for_ractor():
     set_user_param(jitdriver, 'off')
 
 
+TINY_CODE_MAX = 32
+OUTLINE_CODE_MIN = 120
+
+
+class _Inlining(object):
+    def __init__(self):
+        self.enabled = True
+        self.tiny_max = TINY_CODE_MAX
+        self.outline_min = OUTLINE_CODE_MIN
+
+
+inlining = _Inlining()
+
+
+def configure_inlining():
+    if os.environ.get('RPYYARV_INLINE_POLICY') == '0':
+        inlining.enabled = False
+        return
+    spec = os.environ.get('RPYYARV_TINY_INLINE')
+    if spec is not None:
+        try:
+            inlining.tiny_max = int(spec)
+        except ValueError:
+            pass
+    spec = os.environ.get('RPYYARV_OUTLINE_SIZE')
+    if spec is not None:
+        try:
+            inlining.outline_min = int(spec)
+        except ValueError:
+            pass
+
+
+def confirm_enter_jit(pc, key, iseq, frame):
+    if inlining.enabled and pc == 0 and not iseq.has_backedge \
+            and len(iseq.code) <= inlining.tiny_max:
+        return False
+    return True
+
+
+def can_never_inline(pc, key, iseq):
+    if inlining.enabled and pc == 0 and not iseq.iterates \
+            and not iseq.has_block_send \
+            and len(iseq.code) > inlining.outline_min:
+        return True
+    return False
+
+
+def get_cached_jitcell(pc, key, iseq):
+    if pc == 0 and key == 0:
+        return iseq.entry_jitcell
+    return NULL_GCREF
+
+
+def set_cached_jitcell(cell, pc, key, iseq):
+    if pc == 0 and key == 0:
+        iseq.entry_jitcell = cell
+
+
+def _keep_hook_fields():
+    if os.environ.get('RPYYARV_HOOK_SELFTEST') == '1':
+        dummy = W_ISeq('', [], [], [], [], 0, 0)
+        dummy.entry_jitcell = as_gcref(dummy)
+        if dummy.has_backedge or dummy.has_block_send or dummy.entry_jitcell:
+            dummy.entry_jitcell = NULL_GCREF
+
+
 def install():
+    _keep_hook_fields()
     configure_reselection()
+    configure_inlining()
     joins.configure()
     configure_jitparams()
     boot.rb_patch_method_equality()
@@ -164,11 +232,25 @@ try:
     jitdriver = JitDriver(greens=['pc', 'key', 'iseq'], reds=['frame'],
                           virtualizables=['frame'], is_recursive=True,
                           get_printable_location=get_printable_location,
-                          is_join_point=joins.is_join_point)
+                          confirm_enter_jit=confirm_enter_jit,
+                          can_never_inline=can_never_inline,
+                          is_join_point=joins.is_join_point,
+                          get_cached_jitcell=get_cached_jitcell,
+                          set_cached_jitcell=set_cached_jitcell)
 except TypeError:
-    jitdriver = JitDriver(greens=['pc', 'key', 'iseq'], reds=['frame'],
-                          virtualizables=['frame'], is_recursive=True,
-                          get_printable_location=get_printable_location)
+    try:
+        jitdriver = JitDriver(greens=['pc', 'key', 'iseq'], reds=['frame'],
+                              virtualizables=['frame'], is_recursive=True,
+                              get_printable_location=get_printable_location,
+                              confirm_enter_jit=confirm_enter_jit,
+                              can_never_inline=can_never_inline,
+                              is_join_point=joins.is_join_point)
+    except TypeError:
+        jitdriver = JitDriver(greens=['pc', 'key', 'iseq'], reds=['frame'],
+                              virtualizables=['frame'], is_recursive=True,
+                              get_printable_location=get_printable_location,
+                              confirm_enter_jit=confirm_enter_jit,
+                              can_never_inline=can_never_inline)
 
 
 class _Reselection(object):
