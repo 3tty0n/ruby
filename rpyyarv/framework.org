@@ -1,0 +1,360 @@
+#+TITLE: A framework for borrowing a runtime in a meta-tracer
+
+* Status
+
+Design note at 546972c213. Nothing here is implemented beyond what the
+other notes describe. Three labels are used:
+
+- [fact]: read in this tree or in the cited source.
+- [proposal]: a design we could build.
+- [open]: a hypothesis with no evidence yet.
+
+One guest (Ruby) and one host (CRuby 4.0) exist. Portability is
+unproven: a mechanism that imports nothing from Ruby has only been shown
+to translate without it, not to fit another guest.
+
+Companion notes: [[file:host_contract.org]] (layer 2) and
+[[file:call_pipeline.org]] (layer 3).
+
+* The problem
+
+RPython asks the author to write the whole runtime in RPython: object
+layout, collector and library all become visible to the JIT. This
+project keeps the runtime of an existing implementation and rewrites
+only the interpreter. The host's objects, collector and C methods stay
+in a separately compiled library the tracer cannot see into. The
+framework question is what the author must then say about the host, and
+what the meta-tracer must offer, so that frames stay virtual, objects
+stay unallocated and host state folds.
+
+* Four layers
+
+| Layer | Holds | Size now | Written per language |
+|-------+-------+----------+----------------------|
+| 1 meta-compiler primitives | what no library can express: patches to RPython | 15 patches, 3258 lines | nothing |
+| 2 host contract | words, roots, effects, exits, signals, handles | =boot/=, =boot_shim.c= (3953 lines), =host/v4_0/host.patch= (1808 lines); no single declaration | the declaration and host C |
+| 3 call pipeline | resolve, specialize, bind, enter, return | no module; spread over =interp/= and =dispatch/= | stage bindings |
+| 4 guest definition | operator rows, call shapes, lookup rules, value semantics | =interp/= and =dispatch/=, about 9,300 lines | everything |
+
+[fact] The mechanism library (21 modules, about 1,900 lines) serves
+layers 2 and 3 but does not compose them. =interp_definition.org= says
+the call protocol "is Ruby policy, not portable as is". A second guest
+would reuse the parts and rebuild the assembly.
+
+** Layer 1: the patches
+
+| Patch | Offers | Assumes about the host |
+|-------+--------+------------------------|
+| 0001 aarch64 int_ror | a rotate operation | nothing |
+| 0002 mark reads vables without forcing | the host collector reads a virtualizable in place | a collector that calls back to mark |
+| 0003 aarch64 callee-saved VFP | correct callbacks on aarch64 | nothing |
+| 0004 forces_virtualizable extern | an effect between "none" and "random" | effect classes form this chain |
+| 0005 mark peeks virtual refs | the same for =virtual_ref= | a marking collector |
+| 0006 mark-hook reads count | stores the marker must see are not left pending | a marking collector |
+| 0007 segment too-long traces | a long trace becomes several | nothing |
+| 0008 decay counters by time only | hotness survives long runs | nothing |
+| 0009 larger counter table | fewer hash collisions | nothing |
+| 0010 cache opted-in raw reads | a header word is a fact until the next call | the condition list in =bridge_facts.org= |
+| 0011 raw facts into bridges | the same across a guard | as 0010 |
+| 0012 declared join points | bridges share a continuation | nothing |
+| 0016 portal entry without exception | cheap host-to-guest entry | nothing |
+| 0017 direct jitcell cache | the cell hangs off the code object | nothing |
+| 0018 x86 hot/cold split | denser hot code | nothing; placement work in progress |
+
+[fact] No patch text names Ruby, YARV or CRuby (=grep -i= over
+=pypy-patches/=). 0002, 0005 and 0006 are needed only by a host that
+marks. A reference-counting host needs a different primitive: see "What a
+counting host changes".
+
+** Layers 2 and 3: the 21 mechanism modules
+
+| Module | Layer | Role |
+|--------+-------+------|
+| =host_effects= | 2 | effect classes, extern flags, run-time witness |
+| =host_crossing= | 2 | in-band non-local exit |
+| =cursor_iteration= | 2 | guest loop over a locked host container |
+| =settle= | 2 | force a frame that outlives its call |
+| =borrowed= | 2, 3 | host argv bound without a list |
+| =site_resolution=, =host_callee= | 3 resolve | typed Target under epochs |
+| =scoped_dispatch= | 3 resolve | lexically scoped answers |
+| =memo= | 3 resolve | red-key answers |
+| =residency= | 3 resolve | who runs the callee |
+| =specialization= | 3 specialize | ladder of promoted keys |
+| =continuation= | 3 specialize | bounded key as a green |
+| =arg_window=, =packed= | 3 bind | rest arguments and packed parameters |
+| =leaf_callee=, =frame_elision= | 3 enter | callee without a frame |
+| =tail_callback= | 3 enter | host's last step taken by the guest |
+| =site_cases= | 3, 4 | ordered rows a site answers |
+| =operators= | 4 | operator rows |
+| =virtual= | 2, 4 | borrowed stack window, virtual sequence, read plan |
+| =lexical_split= | 4 | captured and private locals |
+
+** Leaked assumptions
+
+[fact] All 21 import only =rpyyarv.rlib=, apart from =host_callee.py:4=,
+which imports =site_resolution=. That does not make them independent.
+Leaks found by reading:
+
+| Where | Assumption | Consequence elsewhere |
+|-------+------------+-----------------------|
+| =frame_elision.py:11-16= | the constructor lists YARV's instruction set (=checkkeyword=, =definedivar=, =opt_nil_p=, ...) | a guest supplies sets of pure and guarded opcodes instead |
+| =frame_elision.py:80-85= | a local's slot and level are packed in one operand | pass a predicate "is own local" |
+| =leaf_callee.py:35-60= | bodies are matched in YARV's stack-code shape, including the =@x ||= y= form | pass patterns, or classify in the loader |
+| =leaf_callee.py:83-85= | a setter answers its argument | Ruby attr_writer; Python's answers None |
+| =borrowed.py:11= | extra arguments are dropped, missing ones left at the default | Ruby block arity; a strict guest must raise |
+| =packed.py:11-16= | one argument binds itself, none binds nil, many are packed | Ruby =|a|= under several yields |
+| =residency.py:29-37= | one visibility bit, tested for an explicit receiver | constant true for a guest without visibility |
+| =host_effects.py:5-8,14-21= | effects are a chain: whatever raises also re-enters | false for a host that reports errors by value |
+| =virtual.py:26-36= | operands leave the marked stack before the host call | needs a host that scans C frames conservatively; breaks counting |
+| =virtual.py:8-11= | absent short arguments are the word 0 | 0 must not be read past =count= |
+| =virtual.py:8,29,45=, =site_cases.py:18= | three is the short-call width | make it a parameter |
+| =site_resolution.py:28,61=, =scoped_dispatch.py:61= | exactly three epochs | pad today (cvar passes one twice); take a tuple |
+| =site_resolution.py:37= | handle 0 means none | a host with valid zero handles must encode |
+| =site_resolution.py:29=, =memo.py= | integer keys compare by address | needs non-moving or pinned keys and a death signal |
+| =memo.py:6-7= | 64-bit words in the hash constants | 64-bit hosts only |
+| =cursor_iteration.py:10-11= | the container has an iteration lock | stated in =cursor_iteration.org=; a host without one cannot bind it |
+
+Most of these are parameters that were never needed. Two are structural:
+the effect chain and the rooting of outgoing arguments. Both belong to
+the host contract and are treated there.
+
+* Comparison with yk
+
+yk (ykjit) derives a JIT from an existing C interpreter. It is the
+closest system with the same goal of keeping the reference runtime.
+
+Sources, read at these commits:
+- [yk] https://github.com/ykjit/yk at 7d53ca5aca (2026-12-20)
+- [ykllvm] https://github.com/ykjit/ykllvm at 90925f346a (2026-12-19)
+- [yklua] https://github.com/ykjit/yklua at c09926668c (2026-12-17)
+- [ykcpython] https://github.com/ykjit/ykcpython at 9dbf007e65 (2026-11-23)
+- [T1] Tratt, 2026-04-15, https://tratt.net/laurie/blog/2026/retrofitting_jit_compilers_into_c_interpreters.html
+- [T2] Tratt, 2026-11-12, https://tratt.net/laurie/blog/2026/adapting_cpython_for_yk.html
+
+** How yk works
+
+- The interpreter is compiled with ykllvm, a fork of LLVM, under fat
+  LTO. The build embeds a serialized IR of the whole program ([yk]
+  =docs/src/dev/gotchas.md=, [T1]).
+- The author calls =yk_mt_control_point(mt, loc)= in the loop with one
+  =YkLocation= per possible loop start ([yk] =ykcapi/yk.h=). ykllvm turns
+  the call into a patchpoint that records live variables ([ykllvm]
+  =Transforms/Yk/ControlPoint.cpp=).
+- Every traceable basic block records its id while tracing ([T1]; [yk]
+  =ykrt/src/trace/swt/mod.rs=). The ids select embedded IR blocks, which
+  are stitched, optimized and compiled. This tree holds only the software
+  tracer.
+- Hints: =yk_promote=; =yk_idempotent= (constant arguments: the recorded
+  result replaces the call); =yk_outline=; =yk_unroll= for functions with
+  loops, outlined by default; =yk_indirect_inline=;
+  =yk_promote_code_id= with =yk_retire_code_id= ([yk] =ykcapi/yk.h=,
+  [T2]).
+- A guard failure rebuilds the native frames from extended stackmaps,
+  including those of inlined functions. Address-taken locals live on a
+  shadow stack shared by compiled and interpreted code ([T1]; [ykllvm]
+  =ShadowStack.cpp=).
+- The optimizer has constant folding and strength reduction, CSE, known
+  bits and load/store elimination ([yk] =ykrt/src/compile/j2/opt/=). Code
+  is generated backwards, which also removes dead code. Traces compile on
+  other threads ([T1], [T2]). x86-64 is the only backend in =j2/=.
+
+** By axis
+
+| Axis | yk | RPyYARV | Decision |
+|------+----+---------+----------|
+| runtime owner | the host; its C source is compiled again, so the tracer sees it | the host; a separate library, opaque to the tracer | keep ours; it defines the project |
+| what is traced | the host's own C interpreter and any C it calls | a new interpreter in RPython; host calls are residual | keep; adapt the idea for leaves, below |
+| loop detection | explicit control point and location word | =jit_merge_point= with greens; the cell hangs off the code object (0017) | keep; the same idea already |
+| annotations | C attributes and macros in the host source | RPython hints, factories, rows | adapt: small and named by meaning |
+| host effects | inlined code needs none; an outlined call gets LLVM's memory class (none, read, write, both) | declared classes, checked by a witness | adapt: derive a check from host IR |
+| guest frame | the host's real frame, in memory; C locals in registers | virtualizable frame, inlined frames virtual | reject theirs |
+| deoptimization | stackmaps, shadow stack, jump into AOT code | resume data, blackhole interpreter | reject; needs their compiler |
+| allocation removal | none found | virtual objects, virtual sequences | reject theirs; this is our distinct gain |
+| invalidation | retire a code id that will never be used again | quasi-immutable epochs for state that changes and is used again | keep; adopt ids that are never reused |
+| code generation | backwards, off-thread | forwards, on-thread | out of scope here |
+
+Evidence for the rows that carry the argument:
+
+- Effects. [yk] =aot_to_hir.rs= (=p_static_call=) maps the function's
+  memory class to =CallEffects=; an indirect call is ReadWrite. ykllvm
+  takes the class from LLVM's own attributes (=YkIRWriter.cpp=,
+  =serialiseFuncFlags=). [yk] =opt/load_store.rs= says that at a barrier
+  "all of its knowledge of heap values is destroyed". There is no class
+  for re-entry, collection or invalidation. An outlined call does not
+  need one for correctness, because every frame is already in memory.
+- Virtualization and allocation. A search of =ykrt/src/compile/j2= and
+  =docs= for escape analysis, virtual objects, scalar replacement and
+  sinking finds nothing. [T1] footnote 4 says an allocation-heavy program
+  sees "only small benefits". arXiv:2609.23759 (v2, 2026-11-20) also
+  states that yk has no counterpart to virtualizables.
+- Invalidation. [yk] =ykcapi/yk.h=: a retired id is not in use "and will
+  never in the future" be. =mt.rs= resets incoming guards to deoptimize,
+  returns a root location to counting and follows trace couplers. It is
+  used when a Lua prototype is freed ([yklua] =src/lfunc.c=,
+  =luaF_freeproto=) and when a CPython executor dies ([ykcpython]
+  =Python/optimizer.c=). We found no guard that a running trace checks
+  for a changed assumption.
+- Non-local exit. =gotchas.md= says =longjmp= is not handled. The newer
+  =yk.h= has =yk_longjmp=, which aborts the trace being recorded
+  (=mt.rs=, =longjmp_encountered=). The header and tests are the later
+  statement; the page looks stale.
+
+** What yk does better
+
+- Effort. PUC Lua needed about 400 added lines ([T1]) and CPython just
+  under 450 ([T2]). Our guest policy is about 9,300 lines and must track
+  Ruby by hand.
+- It inlines the host. =len(list)= becomes a load ([T2]). Our trace stops
+  at the library boundary, and a crossing takes two to five times as long
+  as YJIT's call to the same C function (=host_stub.org=, Micro).
+- Compatibility. Frames, backtraces, errors and finalizers are the
+  host's own. We re-implement each one we elide.
+- Tracking upstream. yklua moved from Lua 5.4.6 to 5.5.0 in under two
+  hours ([T1]).
+- It already runs CPython. [T2] reports it faster than CPython 3.15.1 on
+  12 of 13 are-we-fast-yet programs, and than CPython's own JIT on 8.
+
+** What yk gives up
+
+- Traceable functions are compiled =optnone= after the IR passes
+  (=yk-config=, =--yk-mark-traceable-optnone-after-ir-passes=); [T1] says
+  this slows the interpreter somewhat.
+- Code loaded with =dlopen= cannot be traced (=gotchas.md=). C extensions
+  are opaque to yk as the host is to us, and yk has no declaration for
+  them beyond "may do anything".
+- Trace memory was never freed as of [T2], footnote 10.
+
+** Does yk threaten the novelty claim?
+
+Yes, as first worded. The claim was that effect and invalidation
+contracts suffice to virtualize, fold and inline without owning the
+runtime.
+
+- "Without owning the runtime" is not new. yk does it with less work.
+- "Fold and inline" is not new either. yk inlines the runtime itself,
+  which we cannot, and folds through =yk_idempotent=.
+- "Virtualize" survives. We found no frame virtualization or allocation
+  removal in yk.
+- "Contracts" survives in part. yk's =idempotent= is an unchecked
+  contract too; its documentation warns that a mistake is undefined
+  behaviour. It covers constants, not effects of opaque calls.
+
+[proposal] The narrowed claim:
+
+#+begin_quote
+When the host runtime stays a separately compiled library that the
+tracer cannot see into, a declared contract of effects, exits, roots
+and change signals lets an RPython-class optimizer keep guest frames
+virtual across host calls and host collections, remove allocations of
+host-typed objects until they escape, fold host state that can still
+change, and inline guest code in both directions across the host.
+#+end_quote
+
+Limits to state with it:
+
+- It is shown for one guest and one host. "Suffices" is an observation
+  about CRuby, not a theorem.
+- The host is opaque to the optimizer, not unmodified: =host.patch= adds
+  1808 lines, mostly signals and entries. yk also edits its hosts.
+- yk is the alternative to beat in the argument. The trade is optimizer
+  power against rewriting the interpreter.
+
+[open] The two compose. A small host leaf could be given to the tracer as
+IR while the rest stays opaque.
+
+* What we take from yk
+
+[proposal]
+
+1. Derive, then compare. Compile the shim and the host to LLVM IR once,
+   compute for each declared entry whether a path reaches a call-in
+   point, the allocator, a raise or a signal hook, and report entries
+   whose declaration is weaker than the derived bound. Function pointers
+   make the bound coarse, so it is a review list, not a proof. It covers
+   the untaken paths the witness cannot see. The compiler that builds
+   CRuby does not change.
+2. IR for leaves. Let a declared leaf carry an RPython body next to its
+   C body. =rlib.header_word= projections do this by hand today
+   (=host_effects.org=, Layout projections). Generating the body from IR
+   is [open]. The census in =host_stub.org= bounds what cheap entries (its tiers
+   A and B and the builtins) can pay on the four applications: 3 % on
+   hexapdf and under 1 % on the others.
+3. Ids that are never reused. yk's code id must increase monotonically.
+   Our keys are addresses, so every table needs a death signal. A serial
+   per class would remove that obligation where the host can store one.
+
+* Prior art that changes a decision
+
+- RPython virtualizables let a frame live in registers while outside code
+  sees a consistent object
+  (https://rpython.readthedocs.io/en/latest/jit/virtualizable.html).
+  0002 to 0006 extend this to an outside reader that is not RPython.
+- HPy gives extensions opaque handles so a runtime can move objects, and
+  its debug mode finds leaked handles and handles used after closing
+  (https://hpy.readthedocs.io/en/0.9.0/debug-mode.html).
+  =host_stub.org= rejects handles for our direction. The debug mode is
+  still worth copying: the counting contract needs a leak detector.
+- Truffle's =@TruffleBoundary= marks calls partial evaluation does not
+  inline, and =Assumption= is a flag that starts true and can be
+  invalidated
+  (https://www.graalvm.org/truffle/javadoc/com/oracle/truffle/api/Assumption.html).
+  Our epochs are assumptions whose invalidation arrives from a foreign
+  runtime. Assumptions as such are not a contribution.
+
+* Second host: CPython or not
+
+yk changes this choice. CPython was proposed because its watchers and
+error convention fit the contract. ykcpython now occupies that ground.
+
+- For: a three-way comparison no other host allows, between owning
+  (PyPy), deriving (yk) and borrowing (us) one language's runtime.
+- For: reference counting tests the part of the contract CRuby cannot.
+- Against: the result will be read as a race, and a subset will not win.
+
+[proposal] Keep CPython as the second host, limited to integer loops,
+attribute reads and calls, and evaluate the contract (lines written,
+mechanisms reused unchanged, residual operations), not speed. Before
+it, run the pipeline on a toy host in the =test/target_*.py= style. Lua
+remains a poor second choice: its value is a tag and a payload, so the
+one-word assumption fails first and hides everything else.
+
+** What a counting host changes
+
+Layer 1 needs an ownership primitive: a reference held only by a virtual
+frame has not been counted, and a guard failure must create the counts
+the frame implies. Resume data already lists the live values, so the
+increment can run while the frame is rebuilt. [open] Whether increment
+and decrement pairs cancel in RPython's optimizer without a new pass has
+not been tried.
+
+* Division of responsibilities
+
+| Layer | Owns | Must not know |
+|-------+------+---------------|
+| 1 patches, =rlib= | virtual state, resume data, facts, code layout | any host or guest name |
+| 2 contract | what the host does at each entry and which facts it signals | guest syntax, call shapes |
+| 3 pipeline | order of stages, the commit point, green and red status | method lookup rules, host symbols |
+| 4 guest | lookup rules, shapes, operators, errors | resume data, extern flags |
+
+Work in progress on 546972c213, results not assumed here: generational
+guest roots (layer 2), a compiled host-to-guest entry (layer 3, with a
+layer 1 patch) and x86 code placement (layer 1).
+
+* Conditions for reuse
+
+- The guest interpreter can be rewritten in RPython. If it cannot, yk is
+  the better tool.
+- The host can be linked as a library and entered from outside its own
+  interpreter loop.
+- The host's value fits one machine word.
+- Every host change that compiled code assumes away has a signal, or the
+  host can be patched to give one.
+- Host objects do not move, or can be pinned.
+
+* What would refute this design
+
+- A second host needs a change in more than a few mechanism modules, or
+  a new kind of contract entry for most of its functions.
+- The pipeline cannot express two guests without adding residual
+  operations to the first.
+- Removing a contract item changes neither speed nor correctness.

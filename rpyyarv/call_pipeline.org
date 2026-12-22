@@ -1,0 +1,326 @@
+#+TITLE: The call pipeline: resolve, specialize, bind, enter, return
+
+* Status
+
+Design note at 546972c213, layer 3 of [[file:framework.org]]. [fact] is
+read in this tree, [proposal] is not built, [open] has no evidence.
+
+* What the trace can remove
+
+Nothing new. The gate is that of [[file:interp_definition.org]]: the same
+residual operations per loop and bridge before and after. What it removes
+is source: the order of steps, now written out in =invoke=,
+=_splat_invoke=, =_opt_send= and =invoke_super=, and again for calls that
+arrive from the host.
+
+* The stages
+
+#+begin_example
+ guest site or host callback
+        |
+   [ window ]     where the receiver and arguments are; owns nothing
+        |
+   select(key) -> resolve -> select(target)     specialize wraps resolve
+        |
+   try producer 1, producer 2, ...              each: a word, or miss
+        |
+ ====== commit ======                           after this, no miss
+        |
+   bind -> enter -> return
+#+end_example
+
+Two corrections to the plain sequence "resolve, specialize, bind, enter,
+return", both forced by the code:
+
+- [fact] Specialization is not a stage after resolution. At =BY_CLASS= the
+  ladder promotes the class before lookup; at =BY_TARGET= it looks up with
+  a red class and promotes the result (=dispatch/caches.py:376-394=). It
+  wraps resolve as =select(key)= and =select(target)=.
+- [fact] There is not one resolve. =site_resolution.org= lists eight
+  producers in a fixed order, and some answer without a target.
+
+** Stage table
+
+| Stage | Input | Output | Green or constant in a trace | Red | May it miss? |
+|-------+-------+--------+------------------------------+-----+--------------|
+| window | shape, stack or list or argv | =Window= | shape, count, source kind | words | no |
+| select(key) | class word | class word | at =BY_CLASS=: promoted, one =guard_value= | above it | no |
+| resolve | key, name, qualifier, epochs | Target or None | all, if the key is constant | the key: a memo probe | yes, None |
+| select(target) | Target | Target | at =BY_TARGET=: promoted | - | no |
+| producer | Window, key, Target | word or =miss= | row constants | operands | yes, before commit |
+| bind | Window, callee parameters | callee frame | parameter layout, count | words | no; may raise |
+| enter | callee frame or host entry | word | code object, pc | frame, virtual | declared decline only |
+| return | word, exit | word pushed | catch policy | word | no; may raise |
+
+** Miss contract
+
+One rule, as in the other notes: a miss has performed no guest-visible
+work. Per stage:
+
+- resolve runs no guest code. It may allocate host memory. It reads no
+  operand.
+- a producer that returns =miss= has not dropped the window, written a
+  slot, allocated an object that escapes, raised, or run guest code.
+  Coverage counters are exempt.
+- commit is the moment the window is dropped or the first guest-visible
+  effect happens, whichever is first. Exactly one producer commits.
+- bind runs after commit. Arity errors belong to it: raising is an
+  answer, not a miss.
+- a host entry may decline inside the call. It then performs the generic
+  send itself (=rpyyarv_call_entry_body=) or returns the declared word
+  with nothing done (=rb_rpyyarv_enter_super=, =site_resolution.org=).
+  Both are =declines= or =exit= in [[file:host_contract.org]].
+
+=site_cases.py= already has this shape. A row is =ANSWER= (returns a word,
+the table commits) or =TAKE= (commits itself), and =sure= marks a row that
+cannot miss. The pipeline generalizes it from the natives to every
+producer.
+
+* Interfaces
+
+[proposal] A factory in the style of the other mechanisms, bound at
+translation time:
+
+#+begin_src python
+def make_call_pipeline(shape_of, window, key_of, select, producers,
+                       bind, enter, catch, miss):
+    producers = unrolling_iterable(producers)
+
+    @always_inline
+    @specialize.arg(1)
+    def call(frame, spec, site, args, block):
+        ...
+#+end_src
+
+- =spec= is a translation-time constant: which class policy, which
+  producers, which catch policy, where arguments live. Each entry point
+  is one =spec=. No branch on =spec= exists at run time.
+- =args= is an int or a list, specialized by type, as =_count=, =_arg= and
+  =_arg_list= are (=interp/sends.py:948-973=).
+- =select= has two operations, =key(site, k)= and =target(site, t)=. Three
+  policies exist:
+
+| Policy | key | target | Used today by |
+|--------+-----+--------+---------------|
+| LADDER | =site_class= | =key_ref= at =BY_TARGET= | =invoke=, =_splat_invoke= through =site_lookup= |
+| NOW | =promote= | - | =_opt_send=, =invoke_super= |
+| LATE | - until a producer needs it | - | the tail of =_splat_invoke= |
+
+- a producer is =try_(frame, window, site, key, ctx) -> word or miss=.
+
+** Why producers return words, not targets
+
+=interp_definition.org= gives the reason no ordered list exists: "it would
+need one return type for a resolved entry, a host Target and a refined
+Target, and today the producers differ in what they have already consumed
+from the stack". Both parts dissolve if a producer runs its own bind and
+enter and returns the guest's answer:
+
+- the common type is the guest word plus =miss=, which every host already
+  has as a sentinel;
+- "what has been consumed" has two values: all if it answered, nothing if
+  it missed.
+
+The cost is that bind and enter are reached from several producers. They
+are =always_inline= or already separate jitcodes, so this is what the
+hand-written code does.
+
+* Mapping the existing paths
+
+** Guest to guest, guest to host
+
+| Path | Args | Select | Producers in order | Catch | Fits |
+|------+------+--------+--------------------+-------+------|
+| =invoke= (=sends.py:141=) | slots | LADDER | scoped, guest, resident, natives, host attr, cases, missing, host entry, generic | written block | yes |
+| =_splat_invoke= (=sends.py:1269=) | list | LADDER, then LATE | scoped, guest, resident, proxy call, generic | written block | yes, once its send unwrapping is a pre-step |
+| =_opt_send= (=sends.py:1602=) | slots | NOW | scoped, guest, resident, binary natives, comparable, host attr, host entry, generic | none | yes |
+| =invoke_super= (=supers.py:132=) | slots or list | NOW, with a qualifier | guest super, resident super, missing, host super | in its wrapper =invoke_super_block= | yes, as its own spec |
+| =_method_missing= (=sends.py:693=) | list with the name first | given | guest only | written block | a producer that rewrites the window |
+| host callee (=_host_callee=, =_callee_send=) | slots | given | - | host exit | a producer |
+| leaf callee (=sends.py:1380=) | slots | given | - | none | an enter variant that never commits early |
+
+** Host to guest
+
+| Path | Window | Resolve | Specialize | Bind | Return |
+|------+--------+---------+------------+------+--------|
+| trampoline (=callbacks.py:148=) | borrowed argv | =trampoline_entry=: definition, then owner, then class | none | words into slots if plain, else =setup_params= | status and error cells |
+| block callback (=callbacks.py:41=) | borrowed argv | handle to block, bmethod identity | none | =make_borrowed_entry= | parked exit, re-raised by the shim |
+
+[fact] Both are the same stages with the envelope of
+[[file:host_contract.org]] around them. Neither has a specialize stage: the
+target is red on every entry. The entry-portal work in progress is about
+that stage; its result decides whether a =select= is added here.
+
+** The reasons they were kept apart
+
+=interp_definition.org=, Left as they are, answered one by one:
+
+| Reason given | Answer |
+|--------------+--------|
+| =invoke=, =_splat_invoke= and =_opt_send= promote at different points; "one definition would move a promote or a guard" | True for one body. The position becomes part of =spec= (LADDER, NOW, LATE), so each instance keeps its own. If an instance cannot reproduce its guard order, it stays by hand. The note is out of date on one point: =_splat_invoke= now goes through =site_lookup= first (=sends.py:1300=) |
+| =_simple_fallback= and =_kw_fallback= have different natives | Different producer lists, not different code |
+| producers have different return types | They return words |
+| producers consume the stack before computing (about half of =_native_send=) | The real work. A row that drops first must be shown =sure=, or drop after answering. See migration step 3 |
+| super has no written-block break to catch there | =catch= is =NONE= or =WRITTEN= in the spec |
+| keyword Hash builders differ in names and position | Not folded. They are =bind= policy, and one builder would add a branch to each |
+
+** What does not fit
+
+- The =send= and =public_send= unwrapping loop. It changes the name and
+  window before resolution. It stays a guest-specific step in front.
+- =_native_send= rows that need the caller's frame (=binding=, =eval=,
+  =block_given?=, visibility pragmas). They commit at once and are
+  policy. They can only be =TAKE= rows.
+- =Class#new= with a block, =using= and =refine=. They run guest code
+  between steps.
+- Operators. =operators.py= has its own shape and falls into =_opt_send=.
+- Fibers. A switch inside enter leaves the pipeline on another stack. The
+  crossing contract covers it, not this one.
+
+* Constraints on trace shape
+
+A migration step is wrong if it changes any of these:
+
+1. Guards. No new guard, none moved across another. Moving a =promote=
+   changes which guard fails first, and so which bridge is compiled.
+2. Inlined frames. Stage functions are =always_inline=, or stay the
+   separate jitcodes they are now. [fact] =interp_definition.org=: without
+   the hint each operator added two frames in the tracer and reordered
+   the bridges of =megamorphic_send= with no change in residual
+   operations.
+3. Resume snapshots. Every inlined frame alive at a guard adds its live
+   variables to the snapshot. =Window= and =spec= must not be live there:
+   =spec= is a constant, and =Window= is plain variables, not an instance.
+4. Reads of the site. Its fields are read at the same points. A
+   quasi-immutable read moved before a call that can invalidate needs a
+   second =guard_not_invalidated=.
+5. Allocation order. Rooting is the caller's. Arguments stay on the
+   marked stack until bind has written them into the callee.
+6. Unrolled producer lists are over green conditions only. A red
+   condition becomes a guard in every trace that passes it.
+
+Item 3 is the reason not to build a =Call= object with fields for each
+stage. It would be virtual, but it would sit in every snapshot.
+
+* Migration
+
+[proposal] Each step is one commit, reverted if its gate fails.
+
+Gate for every step: =make test= and =make gccheck=; then, with
+=PYPYLOG=jit-log-opt=, =setarch -R= and
+=RPYYARV_JITPARAM=function_threshold=100,trace_eagerness=25=, equal loops,
+bridges and operations per loop and bridge for the fixed program set of
+=interp_definition.org=, Result. =megamorphic_send= is checked per
+instruction, as that note does, because its trace order follows the shape
+of the jitcode.
+
+| Step | Change | Extra gate |
+|------+--------+------------|
+| 0 | Pipeline on a toy guest and host, =test/target_call_pipeline.py=, no libruby. A hand-written toy is the reference | =--jit=: same loop operations as the hand-written toy |
+| 1 | =_opt_send= as a spec; =_call_entry= is its enter. No site, block or keywords | - |
+| 2 | =_method_missing=, resident, host attr and host callee as producers used by =_opt_send= and =invoke= | order equals =site_resolution.org= |
+| 3 | =_native_send=: each remaining row classed =ANSWER=, =TAKE= or =sure=; early drops moved after the answer or proved | a run with every =ANSWER= row forced to miss gives the host's output |
+| 4 | =invoke= as a spec with LADDER | rubocop's climbs and rungs unchanged |
+| 5 | =_splat_invoke=, LATE policy | - |
+| 6 | =invoke_super= with the qualifier | - |
+| 7 | the two host callbacks, after the entry portal lands | re-entry counts unchanged |
+| 8 | parameterize three short words and three epochs | identical binary behaviour for Ruby |
+
+Stop rules. If step 0 needs an operation the hand-written toy does not,
+the design is wrong. If steps 1 to 4 do not make =interp/sends.py= shorter
+by more than the pipeline module adds, keep the producers and drop the
+factory. A timing run belongs after 4 and after 7, on the large
+applications. Until then the expected change is zero.
+
+* A CPython call, worked
+
+Not run. API facts are in [[file:host_contract.org]]. The guest is an
+RPython interpreter for CPython bytecode; objects, dicts and C functions
+are CPython's.
+
+** =f(x)=, =f= a module-level Python function
+
+| Stage | Work |
+|-------+------|
+| window | stack slots; one positional, no names |
+| select(key) | NOW on the globals dict, a constant of the code unit |
+| resolve | (GLOBAL, dict, 'f') to a function object, then its code and defaults. Epochs: the dict's watcher, the function watcher filtered to =f= |
+| producer | =f= is a Python function: the guest entry |
+| commit | the frame's references move into the callee frame; the count is unchanged |
+| bind | arity from the code object; a mismatch raises =TypeError= |
+| enter | the guest's own frame, virtual |
+| return | the result is owned; the callee's locals are released |
+
+The last row is where the pipeline differs from Ruby. Releasing a local
+can run =__del__=, so =return= contains calls that may run guest code,
+unless the trace knows the object is virtual, immortal or still owned
+elsewhere.
+
+** =o.m(x)=
+
+| Stage | Work |
+|-------+------|
+| select(key) | LADDER on =type(o)= |
+| resolve | (METHOD, type, 'm') through the MRO. Epoch: the type watcher, valid only if =PyUnstable_Type_AssignVersionTag= returned 1 after the last signal |
+| producer | first the instance: if =o= can have its own attributes, a per-object test that 'm' is absent; a hit there is a different callee. Then the function, with =o= put in front |
+| bind | no bound-method object: =o= is argument 0 |
+| enter | guest entry for a Python function. For a C method, =PyObject_VectorcallMethod= with =ERROR(NULL)= |
+
+The per-object test has no Ruby counterpart. In Ruby an instance variable
+never shadows a method. It is a red condition inside a producer and so
+one guard in every trace (constraint 6). It cannot be folded by a watcher
+we know of.
+
+** =len(xs)= and =o.a=
+
+- =len= on an exact list: resolve the builtin through globals then
+  builtins (two dict epochs), then an =ANSWER= row that reads the size word.
+  yk obtains the same load by inlining =list_length=
+  (https://tratt.net/laurie/blog/2026/adapting_cpython_for_yk.html). We
+  must write the row and own its correctness.
+- =o.a= is a pipeline with an empty window: resolve looks for a data
+  descriptor on the type, then the producers are descriptor, instance
+  slot, class attribute, =__getattr__=. Only the first and third fold on
+  the type. This suggests attribute reads and calls are one mechanism.
+  [open]: the Ruby guest gives no evidence, because its attribute reads
+  are calls already.
+
+** What this example tests
+
+- LADDER, the epochs, ordered producers and the commit point are reused
+  as they are.
+- New: a qualifier made of two epoch sources, owned words at commit and
+  return, a red test in front of the first producer.
+- Lost: Ruby's visibility, refinements, written blocks and bmethods, all
+  in =spec= or the producer list. If any of them turns out to be needed in
+  the factory, the factory is Ruby policy.
+
+* Division of responsibilities
+
+| Layer | Owns |
+|-------+------|
+| =call_pipeline.py= (proposed; imports only =rpyyarv.rlib=) | stage order, commit, spec specialization |
+| =site_resolution.py=, =memo.py=, =scoped_dispatch.py=, =residency.py= | answers under epochs |
+| =specialization.py= | what =select= promotes |
+| =arg_window.py=, =packed.py=, =borrowed.py= | bind variants |
+| =leaf_callee.py=, =frame_elision.py=, =tail_callback.py= | enter variants |
+| =host_crossing.py= and the host contract | entering and leaving the host |
+| Ruby policy (=interp/sends.py=, =interp/supers.py=, =dispatch/=) | specs, producer rows, visibility, keywords |
+
+* Conditions for reuse
+
+A guest supplies:
+
+- a shape that is constant per call site, and a window whose words stay
+  rooted or owned until commit;
+- a key word per receiver, constant while the trace holds it;
+- producers in an order fixed at translation time, each obeying the miss
+  contract;
+- a =miss= word that no guest value equals.
+
+It does not fit a guest whose lookup runs guest code before it decides:
+Python's metaclass =__getattribute__=, or a Ruby =method_missing= that also
+answers =respond_to?=. Those need a =TAKE= producer at that point, and
+nothing after it folds.
+
+Portability is a hypothesis until step 0 and one second guest exist.
