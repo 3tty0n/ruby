@@ -53,9 +53,6 @@ def capture(w_block):
 
 
 def _perm_add(v, tag):
-    if tags.on and value.heap_type(v) == 0:
-        debug.note('corpse in %s' % tag)
-        return -1
     if len(state.free_slots) > 0:
         slot = state.free_slots.pop()
         boot.perm_root_set(slot, v)
