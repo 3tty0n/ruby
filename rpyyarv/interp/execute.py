@@ -234,8 +234,6 @@ try:
     jitdriver = JitDriver(greens=['pc', 'key', 'iseq'], reds=['frame'],
                           virtualizables=['frame'], is_recursive=True,
                           get_printable_location=get_printable_location,
-                          confirm_enter_jit=confirm_enter_jit,
-                          can_never_inline=can_never_inline,
                           is_join_point=joins.is_join_point,
                           get_cached_jitcell=get_cached_jitcell,
                           set_cached_jitcell=set_cached_jitcell)
@@ -244,15 +242,11 @@ except TypeError:
         jitdriver = JitDriver(greens=['pc', 'key', 'iseq'], reds=['frame'],
                               virtualizables=['frame'], is_recursive=True,
                               get_printable_location=get_printable_location,
-                              confirm_enter_jit=confirm_enter_jit,
-                              can_never_inline=can_never_inline,
                               is_join_point=joins.is_join_point)
     except TypeError:
         jitdriver = JitDriver(greens=['pc', 'key', 'iseq'], reds=['frame'],
                               virtualizables=['frame'], is_recursive=True,
-                              get_printable_location=get_printable_location,
-                              confirm_enter_jit=confirm_enter_jit,
-                              can_never_inline=can_never_inline)
+                              get_printable_location=get_printable_location)
 
 
 class _Reselection(object):

@@ -289,7 +289,7 @@ index 1da3dfe..88528fe 100644
 +    finally:
 +        mgr._delete()
 diff --git a/rpython/jit/backend/x86/assembler.py b/rpython/jit/backend/x86/assembler.py
-index f92763d..90938c8 100644
+index f92763d..2337b0a 100644
 --- a/rpython/jit/backend/x86/assembler.py
 +++ b/rpython/jit/backend/x86/assembler.py
 @@ -75,7 +75,7 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
@@ -479,15 +479,33 @@ index f92763d..90938c8 100644
          return AsmInfo(ops_offset, rawstart + looppos,
                         size_excluding_failure_stuff - looppos, rawstart)
  
-@@ -652,7 +688,7 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
-         self.write_pending_failure_recoveries(regalloc)
-         fullsize = self.mc.get_relative_pos()
-         #
--        rawstart = self.materialize_loop(original_loop_token)
-+        rawstart = self.materialize_loop(original_loop_token, cold=True)
+@@ -626,7 +662,7 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
+             # Arguments should be unique
+             assert len(set(inputargs)) == len(inputargs)
+ 
+-        self.setup(original_loop_token)
++        self.setup(original_loop_token, use_cold=True)
+         if self.cpu.HAS_CODEMAP:
+             self.codemap_builder.inherit_code_from_position(
+                 faildescr.adr_jump_offset)
+@@ -656,7 +692,7 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
          original_loop_token._ll_raw_start = rawstart
          self.patch_gcref_table(original_loop_token, rawstart)
          self.patch_stack_checks(frame_depth_no_fixed_size + JITFRAME_FIXED_SIZE,
+-                                rawstart)
++                                rawstart, self.cold_rawstart)
+         debug_start("jit-backend-addr")
+         debug_print("bridge out of Guard 0x%x has address 0x%x to 0x%x" %
+                     (r_uint(descr_number), r_uint(rawstart + startpos),
+@@ -685,7 +721,7 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
+         debug_print("num moves spills to existing:", self.num_spills_to_existing)
+         debug_print("num moves register reloads:", self.num_reloads)
+         debug_stop("jit-regalloc-stats")
+-        self.patch_pending_failure_recoveries(rawstart)
++        self.patch_pending_failure_recoveries(rawstart, self.cold_rawstart)
+         # patch the jump from original guard
+         self.patch_jump_for_descr(faildescr, rawstart + startpos)
+         ops_offset = self.mc.ops_offset
 @@ -726,8 +762,8 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
          assert asminfo.rawstart != 0
          self.mc = codebuf.MachineCodeBlockWrapper()
