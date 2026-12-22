@@ -491,6 +491,22 @@ rpyyarv_rethrow_if_fiber_kill(uintptr_t v)
     return 1;
 }
 
+static int enc_utf8 = -1;
+static int enc_usascii = -1;
+static int enc_ascii8bit = -1;
+
+static void
+ensure_enc_indices(void)
+{
+    if (enc_utf8 < 0) {
+        enc_utf8 = rb_utf8_encindex();
+        enc_usascii = rb_usascii_encindex();
+        enc_ascii8bit = rb_ascii8bit_encindex();
+    }
+}
+
+static void perm_roots_init(void);
+
 void *
 rpyyarv_boot(int argc, char **argv, int *status_out)
 {
@@ -511,6 +527,8 @@ rpyyarv_boot(int argc, char **argv, int *status_out)
         *status_out = status;
         return NULL;
     }
+    ensure_enc_indices();
+    perm_roots_init();
     *status_out = 0;
     return n;
 }
@@ -1149,9 +1167,94 @@ static const rb_data_type_t gc_hook_type = {
 static int gc_hook_payload;
 static VALUE gc_hook_obj = Qnil;
 
+static VALUE *perm_roots;
+static long perm_roots_len, perm_roots_capa;
+static int perm_roots_payload;
+static VALUE perm_roots_obj = Qnil;
+
+static void
+perm_roots_dmark(void *unused)
+{
+    long i;
+    (void)unused;
+    for (i = 0; i < perm_roots_len; i++) {
+        VALUE v = perm_roots[i];
+        if (!SPECIAL_CONST_P(v)) rb_gc_mark(v);
+    }
+}
+
+static size_t
+perm_roots_dsize(const void *unused)
+{
+    (void)unused;
+    return (size_t)perm_roots_capa * sizeof(VALUE);
+}
+
+static const rb_data_type_t perm_roots_type = {
+    "rpyyarv/perm_roots",
+    { perm_roots_dmark, NULL, perm_roots_dsize, NULL, { NULL } },
+    0, 0, RUBY_TYPED_WB_PROTECTED,
+};
+
+static void
+perm_roots_init(void)
+{
+    if (!NIL_P(perm_roots_obj)) return;
+    perm_roots_obj = TypedData_Wrap_Struct(0, &perm_roots_type, &perm_roots_payload);
+    rb_gc_register_mark_object(perm_roots_obj);
+}
+
+long
+rpyyarv_perm_root_add(uintptr_t v)
+{
+    long idx;
+    VALUE val = (VALUE)v;
+    if (perm_roots_len == perm_roots_capa) {
+        long n = perm_roots_capa ? perm_roots_capa * 2 : 1024;
+        VALUE *p = realloc(perm_roots, (size_t)n * sizeof(VALUE));
+        if (!p) rb_bug("rpyyarv: out of memory for perm roots");
+        perm_roots = p;
+        perm_roots_capa = n;
+    }
+    idx = perm_roots_len++;
+    perm_roots[idx] = val;
+    if (!NIL_P(perm_roots_obj) && !SPECIAL_CONST_P(val)) {
+        RB_OBJ_WRITTEN(perm_roots_obj, Qundef, val);
+    }
+    return idx;
+}
+
+void
+rpyyarv_perm_root_set(long idx, uintptr_t v)
+{
+    VALUE old, val = (VALUE)v;
+    if (idx < 0 || idx >= perm_roots_len)
+        rb_bug("rpyyarv: perm root index %ld out of range (len=%ld)", idx, perm_roots_len);
+    old = perm_roots[idx];
+    perm_roots[idx] = val;
+    if (!NIL_P(perm_roots_obj) && !SPECIAL_CONST_P(val)) {
+        RB_OBJ_WRITTEN(perm_roots_obj, old, val);
+    }
+}
+
+long
+rpyyarv_perm_root_mark(void)
+{
+    return perm_roots_len;
+}
+
+void
+rpyyarv_perm_root_rollback(long mark)
+{
+    if (mark < 0 || mark > perm_roots_len)
+        rb_bug("rpyyarv: perm root rollback %ld out of range (len=%ld)", mark, perm_roots_len);
+    perm_roots_len = mark;
+}
+
 void
 rpyyarv_gc_set_mark_hook(void (*fn)(void))
 {
+    perm_roots_init();
     gc_mark_hook = fn;
     if (fn == NULL) return;
     if (!NIL_P(gc_hook_obj)) return;
@@ -2879,19 +2982,20 @@ rpyyarv_str_append(uintptr_t str, uintptr_t other)
     VALUE s = (VALUE)str;
     VALUE o = (VALUE)other;
     if (!RB_TYPE_P(s, T_STRING) || RB_OBJ_FROZEN_RAW(s)) return (uintptr_t)Qundef;
+    if (RB_UNLIKELY(enc_utf8 < 0)) ensure_enc_indices();
     if (RB_FIXNUM_P(o)) {
         long n = FIX2LONG(o);
         char c;
         if (n < 0 || n > 0xff) return (uintptr_t)Qundef;
-        if (ENCODING_GET(s) != rb_ascii8bit_encindex()) return (uintptr_t)Qundef;
+        if (ENCODING_GET(s) != enc_ascii8bit) return (uintptr_t)Qundef;
         c = (char)n;
         return (uintptr_t)rb_str_cat(s, &c, 1);
     }
     if (!RB_TYPE_P(o, T_STRING)) return (uintptr_t)Qundef;
     if (ENCODING_GET(s) != ENCODING_GET(o)) {
         int e = ENCODING_GET(s);
-        if (e != rb_utf8_encindex() && e != rb_usascii_encindex() &&
-            e != rb_ascii8bit_encindex())
+        if (e != enc_utf8 && e != enc_usascii &&
+            e != enc_ascii8bit)
             return (uintptr_t)Qundef;
         if (rb_enc_str_coderange(o) != ENC_CODERANGE_7BIT)
             return (uintptr_t)Qundef;
@@ -2921,11 +3025,17 @@ str_concat_body(VALUE argp)
         VALUE v = a->parts[i];
         int encidx = ENCODING_GET(v);
         rb_str_buf_append(str, v);
-        if (encidx != rb_usascii_encindex() &&
-            ENCODING_GET_INLINED(str) == rb_usascii_encindex())
+        if (encidx != enc_usascii &&
+            ENCODING_GET_INLINED(str) == enc_usascii)
             rb_enc_set_index(str, encidx);
     }
     return str;
+}
+
+static inline int
+fast_enc_p(int e)
+{
+    return e == enc_utf8 || e == enc_usascii || e == enc_ascii8bit;
 }
 
 uintptr_t
@@ -2934,10 +3044,93 @@ rpyyarv_str_concat(int n, const uintptr_t *parts, int *state)
     VALUE buf[RPYYARV_MAX_ARGC];
     struct str_concat_args a;
     VALUE out;
-    int i;
+    int i, fast = 1, res_enc = -1, res_cr = ENC_CODERANGE_7BIT;
+    long total_len = 0;
     *state = 0;
     if (n < 0 || n > RPYYARV_MAX_ARGC) return (uintptr_t)Qundef;
-    for (i = 0; i < n; i++) buf[i] = (VALUE)parts[i];
+    if (n == 0) return (uintptr_t)rb_str_new(0, 0);
+    if (n == 1) {
+        VALUE p0 = (VALUE)parts[0];
+        if (!SPECIAL_CONST_P(p0) && RB_TYPE_P(p0, T_STRING))
+            return (uintptr_t)rb_str_resurrect(p0);
+        buf[0] = p0;
+        a.n = 1;
+        a.parts = buf;
+        out = rb_rpyyarv_protect(str_concat_body, (VALUE)&a, state);
+        if (*state) return (uintptr_t)Qnil;
+        return (uintptr_t)out;
+    }
+    if (RB_UNLIKELY(enc_utf8 < 0)) ensure_enc_indices();
+    for (i = 0; i < n; i++) {
+        VALUE v = (VALUE)parts[i];
+        buf[i] = v;
+        if (!fast) continue;
+        if (SPECIAL_CONST_P(v) || !RB_TYPE_P(v, T_STRING)) {
+            fast = 0;
+            continue;
+        }
+        long len = RSTRING_LEN(v);
+        if (len < 0 || len > (LONG_MAX / 2) - total_len) {
+            fast = 0;
+            continue;
+        }
+        total_len += len;
+        int e = ENCODING_GET(v);
+        if (!fast_enc_p(e)) {
+            fast = 0;
+            continue;
+        }
+        int cr = ENC_CODERANGE(v);
+        if (i == 0) {
+            res_enc = e;
+            res_cr = len ? cr : ENC_CODERANGE_7BIT;
+        }
+        else if (e == res_enc) {
+            if (len) {
+                if (res_cr == ENC_CODERANGE_7BIT)
+                    res_cr = cr;
+                else if (res_cr == ENC_CODERANGE_VALID) {
+                    if (!ENC_CODERANGE_CLEAN_P(cr)) res_cr = cr;
+                }
+                else {
+                    res_cr = ENC_CODERANGE_UNKNOWN;
+                }
+            }
+        }
+        else {
+            if (len == 0) {
+                if (res_enc == enc_usascii) res_enc = e;
+            }
+            else {
+                if (cr == ENC_CODERANGE_UNKNOWN)
+                    cr = rb_enc_str_coderange(v);
+                if (cr == ENC_CODERANGE_7BIT) {
+                    if (res_enc == enc_usascii) res_enc = e;
+                }
+                else if (res_cr == ENC_CODERANGE_7BIT) {
+                    res_enc = e;
+                    res_cr = cr;
+                }
+                else {
+                    fast = 0;
+                }
+            }
+        }
+    }
+    if (fast) {
+        VALUE str = rb_str_new(NULL, total_len);
+        char *dst = RSTRING_PTR(str);
+        for (i = 0; i < n; i++) {
+            long len = RSTRING_LEN(buf[i]);
+            if (len) {
+                memcpy(dst, RSTRING_PTR(buf[i]), len);
+                dst += len;
+            }
+        }
+        ENCODING_CODERANGE_SET(str, res_enc,
+                               total_len ? res_cr : ENC_CODERANGE_7BIT);
+        return (uintptr_t)str;
+    }
     a.n = n;
     a.parts = buf;
     out = rb_rpyyarv_protect(str_concat_body, (VALUE)&a, state);
@@ -3453,20 +3646,32 @@ rpyyarv_cgi_escape_html(uintptr_t str)
 {
     VALUE s = (VALUE)str, escaped;
     rb_encoding *enc;
-    const char *cstr, *end;
+    const char *cstr, *end, *p;
+    char stack_buf[1024];
     char *buf, *dest;
-    long len;
+    long len, prefix;
     if (!RB_TYPE_P(s, T_STRING)) return (uintptr_t)Qundef;
     enc = rb_enc_get(s);
     if (!rb_enc_asciicompat(enc)) return (uintptr_t)Qundef;
     len = RSTRING_LEN(s);
     if (len >= LONG_MAX / 6) return (uintptr_t)Qundef;
-    buf = ALLOC_N(char, len * 6);
     cstr = RSTRING_PTR(s);
     end = cstr + len;
-    dest = buf;
-    while (cstr < end) {
-        unsigned char c = (unsigned char)*cstr++;
+    for (p = cstr; p < end; p++) {
+        if (cgi_html_escape_table[(unsigned char)*p].len) break;
+    }
+    if (p == end) return (uintptr_t)rb_str_dup(s);
+    prefix = p - cstr;
+    if (len <= (long)(sizeof(stack_buf) / 6)) {
+        buf = stack_buf;
+    }
+    else {
+        buf = ALLOC_N(char, len * 6);
+    }
+    if (prefix) memcpy(buf, cstr, prefix);
+    dest = buf + prefix;
+    while (p < end) {
+        unsigned char c = (unsigned char)*p++;
         unsigned char l = cgi_html_escape_table[c].len;
         if (l) {
             memcpy(dest, cgi_html_escape_table[c].str, l);
@@ -3476,14 +3681,9 @@ rpyyarv_cgi_escape_html(uintptr_t str)
             *dest++ = (char)c;
         }
     }
-    if (len < dest - buf) {
-        escaped = rb_str_new(buf, dest - buf);
-        rb_enc_associate(escaped, enc);
-    }
-    else {
-        escaped = rb_str_dup(s);
-    }
-    xfree(buf);
+    escaped = rb_str_new(buf, dest - buf);
+    rb_enc_associate(escaped, enc);
+    if (buf != stack_buf) xfree(buf);
     return (uintptr_t)escaped;
 }
 

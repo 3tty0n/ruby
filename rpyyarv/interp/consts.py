@@ -4,6 +4,7 @@ from rpyyarv import boot
 from rpyyarv.host import objects
 from rpyyarv.boot import native as natives
 from rpyyarv import dispatch
+from rpyyarv import gcroots
 from rpyyarv import helpers
 from rpyyarv import optable
 from rpyyarv import rubycall
@@ -67,6 +68,7 @@ def _run_once(frame, iseq, idx):
     callee.defining_frame = frame
     v = execute(body, callee)
     iseq.once_cache[idx] = v
+    gcroots.record_once(iseq, idx, v)
     return v
 
 

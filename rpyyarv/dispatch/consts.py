@@ -14,6 +14,7 @@ class CachedValue(object):
     def __init__(self, v):
         self.value = v
         self.live = True
+        self.root_slot = -1
 
 
 class ConstEntry(CachedValue):
@@ -54,9 +55,17 @@ consts = _Consts()
 gcroots.state.const_cache = consts
 
 
+def _track(entry):
+    entry.root_slot = gcroots.add_const_root(entry.value)
+    consts.entries.append(entry)
+
+
 def _retire(entry):
     if entry.live:
         entry.live = False
+        if entry.root_slot >= 0:
+            gcroots.clear_const_root(entry.root_slot)
+            entry.root_slot = -1
         consts.dead += 1
 
 
@@ -200,7 +209,7 @@ def const_site_fill(site, base, v):
     if entry is None:
         root_base(base)
         site.entry = SiteEntry(base, v)
-        consts.entries.append(site.entry)
+        _track(site.entry)
     elif entry is not SITE_POLY:
         _retire(entry)
         site.entry = SITE_POLY
@@ -271,7 +280,7 @@ def _const_from_fill(klass, mid):
     entry = ConstEntry(boot.const_get_from(klass, rubycall.const_rid(mid)))
     root_base(klass)
     consts.ftab[(klass, mid)] = entry
-    consts.entries.append(entry)
+    _track(entry)
     return entry
 
 
@@ -295,7 +304,7 @@ def _const_at_fill(klass, mid):
     entry = ConstEntry(boot.const_at(klass, rubycall.const_rid(mid)))
     root_base(klass)
     consts.attab[(klass, mid)] = entry
-    consts.entries.append(entry)
+    _track(entry)
     return entry
 
 
@@ -307,7 +316,7 @@ def _const_fill(klass, mid):
     entry = ConstEntry(boot.const_get(klass, rubycall.const_rid(mid)))
     root_base(klass)
     consts.tab[(klass, mid)] = entry
-    consts.entries.append(entry)
+    _track(entry)
     return entry
 
 

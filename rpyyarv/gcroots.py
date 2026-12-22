@@ -13,13 +13,14 @@ from rpyyarv.settle import make_settle_returning
 class Registry(object):
     def __init__(self):
         self.top = jit.vref_None
-        self.literals = []
+        self.literal_slots = []
         self.consts = []
         self.pinned = []
-        self.classes = []
+        self.class_count = 0
         self.class_seen = {}
         self.held = []
-        self.forever = []
+        self.forever_count = 0
+        self.free_slots = []
         self.blocks = None
         self.fibers = None
         self.const_cache = None
@@ -51,6 +52,45 @@ def capture(w_block):
         w_block = w_block.outer
 
 
+def _perm_add(v, tag):
+    if tags.on and value.heap_type(v) == 0:
+        debug.note('corpse in %s' % tag)
+        return -1
+    if len(state.free_slots) > 0:
+        slot = state.free_slots.pop()
+        boot.perm_root_set(slot, v)
+        return slot
+    return boot.perm_root_add(v)
+
+
+def _perm_clear(slot):
+    boot.perm_root_set(slot, value.Q_NIL)
+    state.free_slots.append(slot)
+
+
+def add_const_root(v):
+    if value.is_immediate(v):
+        return -1
+    return _perm_add(v, 'const-cache')
+
+
+def clear_const_root(slot):
+    if slot >= 0:
+        _perm_clear(slot)
+
+
+def record_once(iseq, idx, v):
+    slot = iseq.once_slots[idx]
+    if value.is_immediate(v):
+        if slot >= 0:
+            _perm_clear(slot)
+            iseq.once_slots[idx] = -1
+    elif slot >= 0:
+        boot.perm_root_set(slot, v)
+    else:
+        iseq.once_slots[idx] = _perm_add(v, 'once')
+
+
 def register_class(v):
     if value.is_immediate(v) or v in state.class_seen:
         return
@@ -58,7 +98,8 @@ def register_class(v):
     if boot.weak_class_p(v):
         boot.weak_class_add(v)
     else:
-        state.classes.append(v)
+        state.class_count += 1
+        _perm_add(v, 'classes')
 
 
 def forget_class(v):
@@ -73,7 +114,9 @@ def seen_class(v):
 def register_literals(consts):
     for v in consts:
         if not value.is_immediate(v):
-            state.literals.append(v)
+            slot = _perm_add(v, 'consts')
+            if slot >= 0:
+                state.literal_slots.append(slot)
 
 
 def register_cache(consts):
@@ -82,13 +125,13 @@ def register_cache(consts):
 
 
 def consts_mark():
-    return len(state.consts), len(state.literals)
+    return len(state.consts), len(state.literal_slots)
 
 
 def consts_rollback(mark):
     n, roots = mark
-    while len(state.literals) > roots:
-        state.literals.pop()
+    while len(state.literal_slots) > roots:
+        _perm_clear(state.literal_slots.pop())
     while len(state.consts) > n:
         state.consts.pop()
 
@@ -108,7 +151,9 @@ def hold(v):
 
 
 def pin_forever(v):
-    state.forever.append(v)
+    state.forever_count += 1
+    if not value.is_immediate(v):
+        _perm_add(v, 'forever')
 
 
 def release(v):
@@ -231,7 +276,7 @@ def _mark_block_deep(w_block):
             _mark(w_block.proc_value, 'block-deep-proc')
         f = w_block.frame
         while f is not None:
-            _mark_frame_now(f)
+            _mark_frame(f)
             f = f.defining_frame
         w_block = w_block.outer
 
@@ -312,24 +357,12 @@ def _mark_all():
         if not value.is_immediate(v):
             _mark(v, 'pinned')
         k += 1
-    klasses = state.classes
-    k = 0
-    while k < len(klasses):
-        _mark(klasses[k], 'classes')
-        k += 1
     held = state.held
     k = 0
     while k < len(held):
         v = held[k]
         if not value.is_immediate(v):
             _mark(v, 'held')
-        k += 1
-    forever = state.forever
-    k = 0
-    while k < len(forever):
-        v = forever[k]
-        if not value.is_immediate(v):
-            _mark(v, 'forever')
         k += 1
     errs = errinfos.stack
     k = 0
@@ -338,30 +371,11 @@ def _mark_all():
         if not value.is_immediate(v):
             _mark(v, 'errinfo')
         k += 1
-    literals = state.literals
-    i = 0
-    while i < len(literals):
-        _mark(literals[i], 'consts')
-        i += 1
-    pools = state.consts
-    i = 0
-    while i < len(pools):
-        _mark_array(pools[i], 'consts')
-        i += 1
     bmethods = state.bmethods
     i = 0
     while i < len(bmethods):
         _mark_block_deep(bmethods[i])
         i += 1
-    cache = state.const_cache
-    if cache is not None:
-        entries = cache.entries
-        i = 0
-        while i < len(entries):
-            e = entries[i]
-            if e.live and not value.is_immediate(e.value):
-                _mark(e.value, 'const-cache')
-            i += 1
     _mark_chain(state.top)
 
 
@@ -393,10 +407,10 @@ def root_inventory():
         cached = len(state.const_cache.entries) - state.const_cache.dead
     return ('classes %d, literal roots %d, once caches %d (%d values), pinned %d, held %d, '
             'forever %d, bmethods %d, const cache %d, weak classes %d'
-            % (len(state.classes), len(state.literals), len(state.consts), pools,
-               len(state.pinned), len(state.held), len(state.forever),
+            % (state.class_count, len(state.literal_slots), len(state.consts), pools,
+               len(state.pinned), len(state.held), state.forever_count,
                len(state.bmethods), cached,
-               len(state.class_seen) - len(state.classes)))
+               len(state.class_seen) - state.class_count))
 
 
 jit.register_gc_mark_hook(mark_roots)

@@ -64,6 +64,22 @@ rb_obj_written = _ext('rb_gc_writebarrier', [VALUE, VALUE], lltype.Void,
 rb_wb_direct = _ext('rpyyarv_wb_direct', [], rffi.INT, reenters=False, gc=False)
 
 
+rb_perm_root_add = _ext('rpyyarv_perm_root_add', [VALUE], lltype.Signed,
+                        reenters=False, gc=False)
+
+
+rb_perm_root_set = _ext('rpyyarv_perm_root_set', [lltype.Signed, VALUE],
+                        lltype.Void, reenters=False, gc=False)
+
+
+rb_perm_root_mark = _ext('rpyyarv_perm_root_mark', [], lltype.Signed,
+                         reenters=False, gc=False)
+
+
+rb_perm_root_rollback = _ext('rpyyarv_perm_root_rollback', [lltype.Signed],
+                             lltype.Void, reenters=False, gc=False)
+
+
 def obj_written(a, b):
     return rb_obj_written(_v(a), _v(b))
 
@@ -118,3 +134,19 @@ def gone_class(i):
 
 def set_handle_mark(fn):
     rb_set_handle_mark(fn)
+
+
+def perm_root_add(v):
+    return rffi.cast(lltype.Signed, rb_perm_root_add(_v(v)))
+
+
+def perm_root_set(idx, v):
+    rb_perm_root_set(idx, _v(v))
+
+
+def perm_root_mark():
+    return rffi.cast(lltype.Signed, rb_perm_root_mark())
+
+
+def perm_root_rollback(mark):
+    rb_perm_root_rollback(mark)

@@ -96,6 +96,7 @@ class W_ISeq(object):
         self.paths = paths if paths is not None else []
         self.path_sites = path_sites if path_sites is not None else []
         self.once_cache = [0x24] * len(self.iseqs)
+        self.once_slots = [-1] * len(self.iseqs)
         self.case_tables = case_tables if case_tables is not None else []
 
     def line_for(self, pc):

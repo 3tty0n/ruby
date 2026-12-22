@@ -89,6 +89,11 @@ void rpyyarv_gc_mark_value(uintptr_t v);
 
 void rpyyarv_gc_mark_maybe(uintptr_t v);
 
+long rpyyarv_perm_root_add(uintptr_t v);
+void rpyyarv_perm_root_set(long idx, uintptr_t v);
+long rpyyarv_perm_root_mark(void);
+void rpyyarv_perm_root_rollback(long mark);
+
 int rpyyarv_weak_class_p(uintptr_t v);
 void rpyyarv_weak_class_add(uintptr_t v);
 void rpyyarv_set_classes_gone_hook(void (*fn)(long), long *nocollect_count);
