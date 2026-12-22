@@ -1076,7 +1076,7 @@ push_value(VALUE **buf, long *len, long *capa, VALUE v)
     if (*len == *capa) {
         long n = *capa ? *capa * 2 : 256;
         VALUE *p = realloc(*buf, n * sizeof(VALUE));
-        if (!p) rb_bug("rpyyarv: out of memory for weak classes");
+        if (!p) rb_bug("rpyyarv: out of memory for a root list");
         *buf = p;
         *capa = n;
     }
@@ -1395,14 +1395,8 @@ rpyyarv_perm_root_add(uintptr_t v)
         set->free = FIX2LONG(set->slots[slot]);
     }
     else {
-        if (set->len == set->capa) {
-            long n = set->capa ? set->capa * 2 : 1024;
-            VALUE *p = realloc(set->slots, (size_t)n * sizeof(VALUE));
-            if (!p) rb_bug("rpyyarv: out of memory for perm roots");
-            set->slots = p;
-            set->capa = n;
-        }
-        slot = set->len++;
+        slot = set->len;
+        push_value(&set->slots, &set->len, &set->capa, val);
     }
     set->slots[slot] = val;
     if (!SPECIAL_CONST_P(val))

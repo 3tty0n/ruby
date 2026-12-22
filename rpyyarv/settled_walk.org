@@ -95,7 +95,7 @@ are all mutable gains only the sharing of common parents.
 | file | what |
 |------+------|
 | =settled_walk.py= | the walk, =WalkClock= |
-| =gcroots.py= | =_mark_frame_fixed=, =_mark_frame_mutable=, =_open_walk= in =mark_handle=, =mark_roots=, =mark_suspended= |
+| =gcroots.py= | =_mark_frame_fixed=, =_mark_frame_mutable=, and =_run_walk=, the one entry of every root callback |
 | =boot_shim.c= | =rpyyarv_atomic_mark_epoch=, =rpyyarv_gc_mark_value= (answers whether the value was old), root cards, the settled prefix of weak classes |
 | =test/target_settled_walk.py= | libruby-free: a model of a sticky-old heap with random writes, dropped roots, lost barriers, minor and major GCs |
 | =test/settled_roots.rb= | closures, nested scopes, singleton classes, native constants over minor and major GCs |

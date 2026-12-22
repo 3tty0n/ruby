@@ -6,7 +6,7 @@ from rpyyarv import host_effects
 from rpyyarv.error import errinfos
 from rpyyarv import threading
 from rpyyarv import value
-from rpyyarv.rlib import clock_ns, dont_look_inside, gc_mark_state
+from rpyyarv.rlib import clock_ns, dont_look_inside, gc_mark_state, specialize
 from rpyyarv.settle import make_settle_returning
 from rpyyarv.settled_walk import WalkClock, make_settled_walk
 
@@ -91,8 +91,9 @@ def seen_class(v):
 
 def register_literals(consts):
     for v in consts:
-        if not value.is_immediate(v):
-            state.literal_slots.append(boot.perm_root_add(v))
+        slot = add_const_root(v)
+        if slot >= 0:
+            state.literal_slots.append(slot)
 
 
 def register_cache(consts):
@@ -128,8 +129,7 @@ def hold(v):
 
 def pin_forever(v):
     state.forever_count += 1
-    if not value.is_immediate(v):
-        boot.perm_root_add(v)
+    add_const_root(v)
 
 
 def release(v):
@@ -192,50 +192,43 @@ tags = _MarkTags()
 
 
 def _mark(v, tag):
+    if value.is_immediate(v):
+        return True
     if tags.on and value.heap_type(v) == 0:
         debug.note('corpse in %s' % tag)
         return False
     return boot.gc_mark_value(v)
 
 
-def _mark_array(a, tag):
+@specialize.arg(1)
+def _mark_words(words, tag):
     i = 0
-    n = len(a)
+    n = len(words)
     while i < n:
-        v = a[i]
-        if not value.is_immediate(v):
-            _mark(v, tag)
+        _mark(words[i], tag)
         i += 1
 
 
-def _mark_fixed_value(v, tag):
-    return value.is_immediate(v) or _mark(v, tag)
-
-
 def _mark_frame_fixed(f):
-    old = _mark_fixed_value(f.self_val, 'frame-self')
+    old = _mark(f.self_val, 'frame-self')
     c = f.cref
     if c is None and f.entry is not None:
         c = f.entry.lexical
     while c is not None:
-        if not _mark_fixed_value(c.klass, 'frame-cref'):
+        if not _mark(c.klass, 'frame-cref'):
             old = False
         c = c.outer
     return old
 
 
 def _mark_frame_mutable(f):
-    _mark_array(f.slots, 'frame-slots')
+    _mark_words(f.slots, 'frame-slots')
     s = f.shared
     if s is not None:
-        _mark_array(s.values, 'frame-shared')
-    if not value.is_immediate(f.pending_value):
-        _mark(f.pending_value, 'frame-pending')
-    splat = f.splat_args
-    if splat is not None:
-        for v in splat:
-            if not value.is_immediate(v):
-                _mark(v, 'frame-splat')
+        _mark_words(s.values, 'frame-shared')
+    _mark(f.pending_value, 'frame-pending')
+    if f.splat_args is not None:
+        _mark_words(f.splat_args, 'frame-splat')
     _mark_block_procs(f.block)
     _mark_block_procs(f.own_block)
     _mark_block_procs(f.pending_block)
@@ -243,8 +236,7 @@ def _mark_frame_mutable(f):
 
 def _mark_block_procs(w_block):
     while w_block is not None:
-        if not value.is_immediate(w_block.proc_value):
-            _mark(w_block.proc_value, 'block-proc')
+        _mark(w_block.proc_value, 'block-proc')
         w_block = w_block.outer
 
 
@@ -261,20 +253,28 @@ _open_walk, _mark_frame, _mark_frame_deep = make_settled_walk(
 
 
 def _mark_block_deep(w_block):
+    _mark_block_procs(w_block)
     while w_block is not None:
-        if not value.is_immediate(w_block.proc_value):
-            _mark(w_block.proc_value, 'block-deep-proc')
         _mark_frame_deep(w_block.frame)
         w_block = w_block.outer
 
 
+@specialize.arg(0)
+def _run_walk(walk, arg):
+    acquired = threading.enter_callback()
+    prev = gc_mark_state.marking
+    _open_walk()
+    gc_mark_state.marking = True
+    try:
+        walk(arg)
+    finally:
+        gc_mark_state.marking = prev
+        threading.leave_callback(acquired)
+
+
 @dont_look_inside
 def mark_handle(h):
-    acquired = threading.enter_callback()
-    try:
-        _mark_handle(h)
-    finally:
-        threading.leave_callback(acquired)
+    _run_walk(_mark_handle, h)
 
 
 def _mark_handle(h):
@@ -282,24 +282,14 @@ def _mark_handle(h):
     if b is None or h < 0 or h >= len(b.table):
         return
     w_block = b.table[h]
-    if w_block is None:
-        return
-    prev = gc_mark_state.marking
-    _open_walk()
-    gc_mark_state.marking = True
-    try:
-        v = b.selves[h]
-        if not value.is_immediate(v):
-            _mark(v, 'handle-self')
+    if w_block is not None:
+        _mark(b.selves[h], 'handle-self')
         _mark_block_deep(w_block)
-    finally:
-        gc_mark_state.marking = prev
 
 
 def _mark_word(w):
-    if value.is_immediate(w):
-        return
-    boot.gc_mark_maybe(w)
+    if not value.is_immediate(w):
+        boot.gc_mark_maybe(w)
 
 
 gc_mark_state.mark_word = _mark_word
@@ -318,54 +308,21 @@ mark_cost = _MarkCost()
 @dont_look_inside
 def mark_roots():
     host_effects.witness.collected()
-    acquired = threading.enter_callback()
+    _run_walk(_mark_roots, state)
+
+
+def _mark_roots(roots):
     started = clock_ns()
-    try:
-        _mark_roots()
-    finally:
-        mark_cost.walks += 1
-        mark_cost.ns += clock_ns() - started
-        threading.leave_callback(acquired)
-
-
-def _mark_roots():
-    prev = gc_mark_state.marking
-    _open_walk()
-    gc_mark_state.marking = True
-    try:
-        _mark_all()
-    finally:
-        gc_mark_state.marking = prev
-
-
-def _mark_all():
-    pinned = state.pinned
-    k = 0
-    while k < len(pinned):
-        v = pinned[k]
-        if not value.is_immediate(v):
-            _mark(v, 'pinned')
-        k += 1
-    held = state.held
-    k = 0
-    while k < len(held):
-        v = held[k]
-        if not value.is_immediate(v):
-            _mark(v, 'held')
-        k += 1
-    errs = errinfos.stack
-    k = 0
-    while k < len(errs):
-        v = errs[k]
-        if not value.is_immediate(v):
-            _mark(v, 'errinfo')
-        k += 1
-    bmethods = state.bmethods
+    _mark_words(roots.pinned, 'pinned')
+    _mark_words(roots.held, 'held')
+    _mark_words(errinfos.stack, 'errinfo')
     i = 0
-    while i < len(bmethods):
-        _mark_block_deep(bmethods[i])
+    while i < len(roots.bmethods):
+        _mark_block_deep(roots.bmethods[i])
         i += 1
-    _mark_chain(state.top)
+    _mark_chain(roots.top)
+    mark_cost.walks += 1
+    mark_cost.ns += clock_ns() - started
 
 
 def _mark_chain(ref):
@@ -376,13 +333,7 @@ def _mark_chain(ref):
 
 
 def mark_suspended(ref):
-    prev = gc_mark_state.marking
-    _open_walk()
-    gc_mark_state.marking = True
-    try:
-        _mark_chain(ref)
-    finally:
-        gc_mark_state.marking = prev
+    _run_walk(_mark_chain, ref)
 
 
 def root_inventory():
