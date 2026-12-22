@@ -20,7 +20,6 @@ class Registry(object):
         self.class_seen = {}
         self.held = []
         self.forever_count = 0
-        self.free_slots = []
         self.blocks = None
         self.fibers = None
         self.const_cache = None
@@ -52,40 +51,21 @@ def capture(w_block):
         w_block = w_block.outer
 
 
-def _perm_add(v, tag):
-    if len(state.free_slots) > 0:
-        slot = state.free_slots.pop()
-        boot.perm_root_set(slot, v)
-        return slot
-    return boot.perm_root_add(v)
-
-
-def _perm_clear(slot):
-    boot.perm_root_set(slot, value.Q_NIL)
-    state.free_slots.append(slot)
-
-
 def add_const_root(v):
     if value.is_immediate(v):
         return -1
-    return _perm_add(v, 'const-cache')
+    return boot.perm_root_add(v)
 
 
 def clear_const_root(slot):
     if slot >= 0:
-        _perm_clear(slot)
+        boot.perm_root_clear(slot)
 
 
 def record_once(iseq, idx, v):
     slot = iseq.once_slots[idx]
-    if value.is_immediate(v):
-        if slot >= 0:
-            _perm_clear(slot)
-            iseq.once_slots[idx] = -1
-    elif slot >= 0:
-        boot.perm_root_set(slot, v)
-    else:
-        iseq.once_slots[idx] = _perm_add(v, 'once')
+    clear_const_root(slot)
+    iseq.once_slots[idx] = add_const_root(v)
 
 
 def register_class(v):
@@ -96,7 +76,7 @@ def register_class(v):
         boot.weak_class_add(v)
     else:
         state.class_count += 1
-        _perm_add(v, 'classes')
+        boot.perm_root_add(v)
 
 
 def forget_class(v):
@@ -111,9 +91,7 @@ def seen_class(v):
 def register_literals(consts):
     for v in consts:
         if not value.is_immediate(v):
-            slot = _perm_add(v, 'consts')
-            if slot >= 0:
-                state.literal_slots.append(slot)
+            state.literal_slots.append(boot.perm_root_add(v))
 
 
 def register_cache(consts):
@@ -128,7 +106,7 @@ def consts_mark():
 def consts_rollback(mark):
     n, roots = mark
     while len(state.literal_slots) > roots:
-        _perm_clear(state.literal_slots.pop())
+        boot.perm_root_clear(state.literal_slots.pop())
     while len(state.consts) > n:
         state.consts.pop()
 
@@ -150,7 +128,7 @@ def hold(v):
 def pin_forever(v):
     state.forever_count += 1
     if not value.is_immediate(v):
-        _perm_add(v, 'forever')
+        boot.perm_root_add(v)
 
 
 def release(v):
@@ -405,11 +383,13 @@ def root_inventory():
     if state.const_cache is not None:
         cached = len(state.const_cache.entries) - state.const_cache.dead
     return ('classes %d, literal roots %d, once caches %d (%d values), pinned %d, held %d, '
-            'forever %d, bmethods %d, const cache %d, weak classes %d'
+            'forever %d, bmethods %d, const cache %d, weak classes %d, '
+            'perm roots %d barriered %d unbarriered'
             % (state.class_count, len(state.literal_slots), len(state.consts), pools,
                len(state.pinned), len(state.held), state.forever_count,
                len(state.bmethods), cached,
-               len(state.class_seen) - state.class_count))
+               len(state.class_seen) - state.class_count,
+               boot.perm_root_count(0), boot.perm_root_count(1)))
 
 
 jit.register_gc_mark_hook(mark_roots)

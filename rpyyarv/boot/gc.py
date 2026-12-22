@@ -68,16 +68,12 @@ rb_perm_root_add = _ext('rpyyarv_perm_root_add', [VALUE], lltype.Signed,
                         reenters=False, gc=False)
 
 
-rb_perm_root_set = _ext('rpyyarv_perm_root_set', [lltype.Signed, VALUE],
-                        lltype.Void, reenters=False, gc=False)
+rb_perm_root_clear = _ext('rpyyarv_perm_root_clear', [lltype.Signed],
+                          lltype.Void, reenters=False, gc=False)
 
 
-rb_perm_root_mark = _ext('rpyyarv_perm_root_mark', [], lltype.Signed,
-                         reenters=False, gc=False)
-
-
-rb_perm_root_rollback = _ext('rpyyarv_perm_root_rollback', [lltype.Signed],
-                             lltype.Void, reenters=False, gc=False)
+rb_perm_root_count = _ext('rpyyarv_perm_root_count', [rffi.INT],
+                          lltype.Signed, reenters=False, gc=False)
 
 
 def obj_written(a, b):
@@ -140,13 +136,10 @@ def perm_root_add(v):
     return rffi.cast(lltype.Signed, rb_perm_root_add(_v(v)))
 
 
-def perm_root_set(idx, v):
-    rb_perm_root_set(idx, _v(v))
+def perm_root_clear(root):
+    rb_perm_root_clear(root)
 
 
-def perm_root_mark():
-    return rffi.cast(lltype.Signed, rb_perm_root_mark())
-
-
-def perm_root_rollback(mark):
-    rb_perm_root_rollback(mark)
+def perm_root_count(unbarriered):
+    return rffi.cast(lltype.Signed,
+                     rb_perm_root_count(rffi.cast(rffi.INT, unbarriered)))

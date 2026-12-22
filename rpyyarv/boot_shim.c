@@ -1057,7 +1057,7 @@ rpyyarv_patch_method_equality(void)
 static void (*gc_mark_hook)(void);
 
 static VALUE *weak_classes;
-static long weak_len, weak_capa;
+static long weak_len, weak_capa, weak_settled;
 static VALUE *gone_classes;
 static long gone_len, gone_capa;
 static VALUE *draining_classes;
@@ -1129,7 +1129,14 @@ weak_classes_mark(void)
 {
     long i;
     if (weak_len == 0 || !weak_classes_held_p()) return;
-    for (i = 0; i < weak_len; i++) rb_gc_mark(weak_classes[i]);
+    i = 0;
+    if (!gc_major_p()) {
+        while (weak_settled < weak_len &&
+                RB_OBJ_PROMOTED_RAW(weak_classes[weak_settled]))
+            weak_settled++;
+        i = weak_settled;
+    }
+    for (; i < weak_len; i++) rb_gc_mark(weak_classes[i]);
 }
 
 static int
@@ -1170,6 +1177,7 @@ weak_classes_sweep(VALUE tpval, void *data)
         else push_value(&gone_classes, &gone_len, &gone_capa, k);
     }
     weak_len = kept;
+    weak_settled = 0;
     if (gone_len == old_gone) return;
     forget_native_methods(old_gone);
     rpyyarv_classes_gone_pending = 1;
@@ -1289,88 +1297,119 @@ static const rb_data_type_t gc_hook_type = {
 static int gc_hook_payload;
 static VALUE gc_hook_obj = Qnil;
 
-static VALUE *perm_roots;
-static long perm_roots_len, perm_roots_capa;
-static int perm_roots_payload;
-static VALUE perm_roots_obj = Qnil;
+#define ROOT_CARD_SLOTS 1024
+#define ROOT_CARDS 128
+
+struct root_set {
+    VALUE *slots;
+    long len, capa, cards, free;
+};
+
+struct root_card {
+    struct root_set *set;
+    long index;
+    VALUE owner;
+};
+
+static struct root_set perm_barriered = { NULL, 0, 0, ROOT_CARDS, -1 };
+static struct root_set perm_unbarriered = { NULL, 0, 0, 1, -1 };
+static struct root_card perm_cards[ROOT_CARDS + 1];
+static int perm_roots_ready;
+static ID id_wb_protected;
+
+static struct root_card *
+root_card_of(struct root_set *set, long slot)
+{
+    if (set == &perm_unbarriered) return &perm_cards[ROOT_CARDS];
+    slot /= ROOT_CARD_SLOTS;
+    return &perm_cards[slot < ROOT_CARDS ? slot : ROOT_CARDS - 1];
+}
 
 static void
-perm_roots_dmark(void *unused)
+root_card_dmark(void *p)
 {
-    long i;
-    (void)unused;
-    for (i = 0; i < perm_roots_len; i++) {
-        VALUE v = perm_roots[i];
+    const struct root_card *card = p;
+    const struct root_set *set = card->set;
+    long i = card->index * ROOT_CARD_SLOTS, end = i + ROOT_CARD_SLOTS;
+    if (card->index == set->cards - 1 || end > set->len) end = set->len;
+    for (; i < end; i++) {
+        VALUE v = set->slots[i];
         if (!SPECIAL_CONST_P(v)) rb_gc_mark(v);
     }
 }
 
 static size_t
-perm_roots_dsize(const void *unused)
+root_card_dsize(const void *p)
 {
-    (void)unused;
-    return (size_t)perm_roots_capa * sizeof(VALUE);
+    const struct root_card *card = p;
+    return card->index == 0 ? (size_t)card->set->capa * sizeof(VALUE) : 0;
 }
 
-static const rb_data_type_t perm_roots_type = {
-    "rpyyarv/perm_roots",
-    { perm_roots_dmark, NULL, perm_roots_dsize, NULL, { NULL } },
+static const rb_data_type_t root_card_type = {
+    "rpyyarv/root_card",
+    { root_card_dmark, NULL, root_card_dsize, NULL, { NULL } },
     0, 0, RUBY_TYPED_WB_PROTECTED,
 };
 
 static void
 perm_roots_init(void)
 {
-    if (!NIL_P(perm_roots_obj)) return;
-    perm_roots_obj = TypedData_Wrap_Struct(0, &perm_roots_type, &perm_roots_payload);
-    rb_gc_register_mark_object(perm_roots_obj);
+    int i;
+    if (perm_roots_ready) return;
+    perm_roots_ready = 1;
+    id_wb_protected = rb_intern("wb_protected");
+    for (i = 0; i <= ROOT_CARDS; i++) {
+        struct root_card *card = &perm_cards[i];
+        card->set = i < ROOT_CARDS ? &perm_barriered : &perm_unbarriered;
+        card->index = i < ROOT_CARDS ? i : 0;
+        card->owner = TypedData_Wrap_Struct(0, &root_card_type, card);
+        rb_gc_register_mark_object(card->owner);
+    }
 }
 
 long
 rpyyarv_perm_root_add(uintptr_t v)
 {
-    long idx;
     VALUE val = (VALUE)v;
-    if (perm_roots_len == perm_roots_capa) {
-        long n = perm_roots_capa ? perm_roots_capa * 2 : 1024;
-        VALUE *p = realloc(perm_roots, (size_t)n * sizeof(VALUE));
-        if (!p) rb_bug("rpyyarv: out of memory for perm roots");
-        perm_roots = p;
-        perm_roots_capa = n;
+    struct root_set *set = &perm_barriered;
+    long slot;
+    if (!SPECIAL_CONST_P(val) && !gc_flag_p(val, id_wb_protected))
+        set = &perm_unbarriered;
+    slot = set->free;
+    if (slot >= 0) {
+        set->free = FIX2LONG(set->slots[slot]);
     }
-    idx = perm_roots_len++;
-    perm_roots[idx] = val;
-    if (!NIL_P(perm_roots_obj) && !SPECIAL_CONST_P(val)) {
-        RB_OBJ_WRITTEN(perm_roots_obj, Qundef, val);
+    else {
+        if (set->len == set->capa) {
+            long n = set->capa ? set->capa * 2 : 1024;
+            VALUE *p = realloc(set->slots, (size_t)n * sizeof(VALUE));
+            if (!p) rb_bug("rpyyarv: out of memory for perm roots");
+            set->slots = p;
+            set->capa = n;
+        }
+        slot = set->len++;
     }
-    return idx;
+    set->slots[slot] = val;
+    if (!SPECIAL_CONST_P(val))
+        RB_OBJ_WRITTEN(root_card_of(set, slot)->owner, Qundef, val);
+    return slot << 1 | (set == &perm_unbarriered);
 }
 
 void
-rpyyarv_perm_root_set(long idx, uintptr_t v)
+rpyyarv_perm_root_clear(long root)
 {
-    VALUE old, val = (VALUE)v;
-    if (idx < 0 || idx >= perm_roots_len)
-        rb_bug("rpyyarv: perm root index %ld out of range (len=%ld)", idx, perm_roots_len);
-    old = perm_roots[idx];
-    perm_roots[idx] = val;
-    if (!NIL_P(perm_roots_obj) && !SPECIAL_CONST_P(val)) {
-        RB_OBJ_WRITTEN(perm_roots_obj, old, val);
-    }
+    struct root_set *set = root & 1 ? &perm_unbarriered : &perm_barriered;
+    long slot = root >> 1;
+    if (slot < 0 || slot >= set->len)
+        rb_bug("rpyyarv: perm root %ld out of range (len=%ld)", slot, set->len);
+    set->slots[slot] = LONG2FIX(set->free);
+    set->free = slot;
 }
 
 long
-rpyyarv_perm_root_mark(void)
+rpyyarv_perm_root_count(int unbarriered)
 {
-    return perm_roots_len;
-}
-
-void
-rpyyarv_perm_root_rollback(long mark)
-{
-    if (mark < 0 || mark > perm_roots_len)
-        rb_bug("rpyyarv: perm root rollback %ld out of range (len=%ld)", mark, perm_roots_len);
-    perm_roots_len = mark;
+    return unbarriered ? perm_unbarriered.len : perm_barriered.len;
 }
 
 void
