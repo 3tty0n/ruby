@@ -222,7 +222,6 @@ def _put_row(klass, mid, entry):
         table = registry.methods.get(klass, None)
         if table is not None and mid in table:
             del table[mid]
-    flush_trampoline_cache()
     invalidate_for(mid, heirless(klass))
 
 
@@ -312,28 +311,27 @@ def is_known_module(mod):
     return _is_known_module(mod, registry.version)
 
 
-def _walk(klass, mid):
-    methods = registry.methods
+def _recorded_row(klass, mid):
     supers = registry.supers
     k = klass
     n = 0
     while k != 0 and n < MAX_ANCESTORS:
-        table = methods.get(k, None)
-        if table is not None:
-            entry = table.get(mid, None)
-            if entry is not None:
-                return entry
+        entry = own_lookup(k, mid)
+        if entry is not None:
+            return entry
         k = supers.get(k, 0)
         n += 1
-    table = methods.get(value.core_class(value.C_OBJECT), None)
-    if table is not None:
-        return table.get(mid, None)
     return None
+
+
+def _guest_names_it(klass, mid):
+    return (_recorded_row(klass, mid) is not None
+            or own_lookup(value.core_class(value.C_OBJECT), mid) is not None)
 
 
 @elidable
 def _lookup(klass, mid, version, nversion, cversion):
-    if not registry.module_owned and _walk(klass, mid) is None:
+    if not registry.module_owned and not _guest_names_it(klass, mid):
         return None
     owner = owners.tab.get((klass, mid), OWNER_UNKNOWN)
     if owner == OWNER_UNKNOWN:
@@ -395,19 +393,7 @@ def lookup_owned(klass, mid):
 
 @elidable
 def _lookup_core(klass, mid, version, nversion, cversion):
-    methods = registry.methods
-    supers = registry.supers
-    k = klass
-    n = 0
-    while k != 0 and n < MAX_ANCESTORS:
-        table = methods.get(k, None)
-        if table is not None:
-            entry = table.get(mid, None)
-            if entry is not None:
-                return entry
-        k = supers.get(k, 0)
-        n += 1
-    return None
+    return _recorded_row(klass, mid)
 
 
 def _replacement(klass, mid):

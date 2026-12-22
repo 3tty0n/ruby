@@ -9,6 +9,7 @@ from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.rlib import dont_look_inside, unroll_safe
+from rpyyarv.virtual import copy_slots
 
 from rpyyarv.interp.consts_ids import ALIAS_METHOD, NEW, PROTECTED, ATTR_READER, ATTR_WRITER, CORE_ALIAS, CORE_UNDEF, INSTANCE_EXEC, MODULE_FUNCTION, PRIVATE, PRIVATE_CLASS_METHOD
 from rpyyarv.interp.cref import (_cref_of, _is_toplevel, _materialize,
@@ -33,11 +34,7 @@ def define_method(frame, mid, w_iseq):
 
 @unroll_safe
 def _define_attrs(frame, mid, klass, recv_at, argc):
-    args = []
-    i = 0
-    while i < argc:
-        args.append(frame.slots[recv_at + 1 + i])
-        i += 1
+    args = copy_slots(frame, recv_at + 1, argc)
     _drop(frame, recv_at)
     ret = rubycall.call(klass, mid, args)
     private = frame.private_pragma
@@ -92,6 +89,11 @@ def _is_class_or_module(v):
     return kind == value.T_CLASS or kind == value.T_MODULE
 
 
+def _as_lambda(w_block):
+    return block_mod.W_Block(w_block.w_iseq, w_block.frame, w_block.outer,
+                             is_lambda=True)
+
+
 @unroll_safe
 def _define_bmethod(frame, mid, recv, recv_at, w_block, private_pragma=False):
     private_pragma = private_pragma and recv == frame.self_val
@@ -112,9 +114,7 @@ def _define_bmethod(frame, mid, recv, recv_at, w_block, private_pragma=False):
         return ret
     if private_pragma:
         rubycall.call(owner, PRIVATE, [ret])
-    lambda_block = block_mod.W_Block(w_block.w_iseq, w_block.frame,
-                                     w_block.outer, is_lambda=True)
-    dispatch.define_bmethod(owner, returned_mid, lambda_block,
+    dispatch.define_bmethod(owner, returned_mid, _as_lambda(w_block),
                             private_pragma)
     return ret
 
@@ -127,9 +127,7 @@ def _define_singleton_bmethod(frame, mid, recv, recv_at, w_block):
     if not boot.is_symbol(ret):
         return ret
     returned_mid = symbols.intern(boot.sym_of(ret))
-    lambda_block = block_mod.W_Block(w_block.w_iseq, w_block.frame,
-                                     w_block.outer, is_lambda=True)
-    dispatch.define_singleton_bmethod(recv, returned_mid, lambda_block)
+    dispatch.define_singleton_bmethod(recv, returned_mid, _as_lambda(w_block))
     return ret
 
 
@@ -142,8 +140,7 @@ def _define_bmethod_modfunc(frame, mid, recv, recv_at, w_block):
         return ret
     rubycall.call(recv, MODULE_FUNCTION, [ret])
     returned_mid = symbols.intern(boot.sym_of(ret))
-    lambda_block = block_mod.W_Block(w_block.w_iseq, w_block.frame,
-                                     w_block.outer, is_lambda=True)
+    lambda_block = _as_lambda(w_block)
     dispatch.define_bmethod(recv, returned_mid, lambda_block, True)
     dispatch.define_singleton_bmethod(recv, returned_mid, lambda_block)
     return ret
@@ -151,14 +148,10 @@ def _define_bmethod_modfunc(frame, mid, recv, recv_at, w_block):
 
 @unroll_safe
 def _instance_eval(frame, mid, recv, recv_at, argc, w_block):
-    args = []
     if mid == INSTANCE_EXEC:
-        i = 0
-        while i < argc:
-            args.append(frame.slots[recv_at + 1 + i])
-            i += 1
+        args = copy_slots(frame, recv_at + 1, argc)
     else:
-        args.append(recv)
+        args = [recv]
     cref = None
     if not value.is_immediate(recv):
         cref = _push_self_cref(_cref_of(w_block.frame), recv)
@@ -176,11 +169,7 @@ def _module_eval_block(frame, recv, recv_at, w_block):
 
 @unroll_safe
 def _class_new_block(frame, recv, recv_at, argc, w_block, mid=NEW):
-    args = []
-    i = 0
-    while i < argc:
-        args.append(frame.slots[recv_at + 1 + i])
-        i += 1
+    args = copy_slots(frame, recv_at + 1, argc)
     made = rubycall.call(recv, mid, args)
     _drop(frame, recv_at)
     return _exec_on_made(frame, made, w_block)
@@ -205,11 +194,7 @@ def _module_function(frame, recv, recv_at, argc):
         frame.module_func = True
         _drop(frame, recv_at)
         return recv
-    args = []
-    i = 0
-    while i < argc:
-        args.append(frame.slots[recv_at + 1 + i])
-        i += 1
+    args = copy_slots(frame, recv_at + 1, argc)
     _drop(frame, recv_at)
     entries = _own_entries(recv, args)
     ret = rubycall.call(recv, MODULE_FUNCTION, args)
@@ -219,11 +204,7 @@ def _module_function(frame, recv, recv_at, argc):
 
 @unroll_safe
 def _private_class_method(frame, recv, recv_at, argc):
-    args = []
-    i = 0
-    while i < argc:
-        args.append(frame.slots[recv_at + 1 + i])
-        i += 1
+    args = copy_slots(frame, recv_at + 1, argc)
     _drop(frame, recv_at)
     klass = _singleton_or_zero(recv)
     entries = _own_entries(klass, args)
@@ -242,11 +223,7 @@ def _visibility_pragma(frame, mid, recv, recv_at):
 
 @unroll_safe
 def _visibility_names(frame, mid, recv, recv_at, argc):
-    args = []
-    i = 0
-    while i < argc:
-        args.append(frame.slots[recv_at + 1 + i])
-        i += 1
+    args = copy_slots(frame, recv_at + 1, argc)
     _drop(frame, recv_at)
     entries = _own_entries(recv, args)
     ret = rubycall.call(recv, mid, args)

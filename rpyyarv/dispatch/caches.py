@@ -22,11 +22,16 @@ from rpyyarv.dispatch.refine import note_refined_name, bump_refinements
 from rpyyarv.dispatch.core import (lookup, lookup_opaque, own_lookup, registry, MethodEntry, Version,
                                    bump_name, name_version,
                                    bump_class, bump_singleton, class_version, class_cell,
-                                   singleton_cells, _class_bucket)
+                                   singleton_cells, _class_bucket, _put_row)
 
 
 class _Owners(object):
     def __init__(self):
+        self.reset()
+        self.invalidations = 0
+        self.skipped = 0
+
+    def reset(self):
         self.tab = {}
         self.shown = {}
         self.intact = {}
@@ -41,8 +46,6 @@ class _Owners(object):
         self.res = {}
         self.res_by_mid = {}
         self.cres = None
-        self.invalidations = 0
-        self.skipped = 0
 
 
 owners = _Owners()
@@ -104,10 +107,9 @@ def method_state_changed(klass, rid):
         owners.skipped += 1
         return
     debug.count_invalidation(own_klass, own_rid)
-    _drop_redefined(own_klass, own_rid)
     mid = rubycall.mid_of_rid(own_rid) if own_rid != 0 else rubycall.NO_MID
     if mid != rubycall.NO_MID:
-        invalidate_for(mid, heirless(own_klass))
+        _put_row(own_klass, mid, None)
     elif own_klass != 0:
         invalidate_class(own_klass)
     else:
@@ -121,18 +123,6 @@ def _refinement_changed(rid):
     if mid != rubycall.NO_MID:
         note_refined_name(mid)
     bump_refinements()
-
-
-@dont_look_inside
-def _drop_redefined(klass, rid):
-    if rid == 0:
-        return
-    table = registry.methods.get(klass, None)
-    if table is None:
-        return
-    mid = rubycall.mid_of_rid(rid)
-    if mid != rubycall.NO_MID and mid in table:
-        del table[mid]
 
 
 OWNER_UNKNOWN = -1
@@ -481,16 +471,12 @@ def invalidate_for(mid, only=0):
         for klass in klasses:
             if only != 0 and klass != only:
                 continue
-            if (klass, mid) in owners.tab:
-                del owners.tab[(klass, mid)]
-            if (klass, mid) in owners.shown:
-                del owners.shown[(klass, mid)]
-            if (klass, mid) in owners.intact:
-                del owners.intact[(klass, mid)]
-            if (klass, mid) in struct_slots.tab:
-                del struct_slots.tab[(klass, mid)]
-            if (klass, mid) in owners.atab:
-                del owners.atab[(klass, mid)]
+            key = (klass, mid)
+            _drop_key(owners.tab, key)
+            _drop_key(owners.shown, key)
+            _drop_key(owners.intact, key)
+            _drop_key(owners.atab, key)
+            _drop_key(struct_slots.tab, key)
         if only == 0:
             del owners.by_mid[mid]
     pairs = owners.by_sup.get(mid, None)
@@ -498,18 +484,16 @@ def invalidate_for(mid, only=0):
         for klass, owner in pairs:
             if only != 0 and klass != only:
                 continue
-            if (klass, owner, mid) in owners.stab:
-                del owners.stab[(klass, owner, mid)]
-            if (klass, owner, mid) in owners.smtab:
-                del owners.smtab[(klass, owner, mid)]
+            _drop_key(owners.stab, (klass, owner, mid))
+            _drop_key(owners.smtab, (klass, owner, mid))
         if only == 0:
             del owners.by_sup[mid]
     sym = rubycall.sym_value(mid)
     syms = owners.by_sym.get(sym, None)
     if syms is not None:
         for klass in syms:
-            if (only == 0 or klass == only) and (klass, sym) in owners.rtab:
-                del owners.rtab[(klass, sym)]
+            if only == 0 or klass == only:
+                _drop_key(owners.rtab, (klass, sym))
         if only == 0:
             del owners.by_sym[sym]
             registry.version = Version()
@@ -529,20 +513,7 @@ def _purge_tables():
         return False
     forget_memos()
     sites.clear()
-    owners.tab = {}
-    owners.shown = {}
-    owners.intact = {}
-    owners.stab = {}
-    owners.smtab = {}
-    owners.atab = {}
-    owners.rtab = {}
-    owners.ktab = {}
-    owners.res = {}
-    owners.res_by_mid = {}
-    owners.cres = None
-    owners.by_mid = {}
-    owners.by_sup = {}
-    owners.by_sym = {}
+    owners.reset()
     return True
 
 
@@ -1211,10 +1182,26 @@ def classes_gone(n):
 
 
 @specialize.call_location()
+def _drop_key(tab, key):
+    if key in tab:
+        del tab[key]
+
+
+@specialize.call_location()
 def _drop_pairs(tab, dead):
     keys = []
     for key in tab:
         if key[0] in dead or key[1] in dead:
+            keys.append(key)
+    for key in keys:
+        del tab[key]
+
+
+@specialize.call_location()
+def _drop_receivers(tab, dead):
+    keys = []
+    for key in tab:
+        if key[0] in dead:
             keys.append(key)
     for key in keys:
         del tab[key]
@@ -1265,18 +1252,8 @@ def _forget_classes(n):
     _drop_pairs(owners.atab, dead)
     sites.forget_keys(dead)
     cvar_sites.forget_keys(dead)
-    skeys = []
-    for skey in owners.stab:
-        if skey[0] in dead:
-            skeys.append(skey)
-    for skey in skeys:
-        del owners.stab[skey]
-    skeys = []
-    for skey in owners.smtab:
-        if skey[0] in dead:
-            skeys.append(skey)
-    for skey in skeys:
-        del owners.smtab[skey]
+    _drop_receivers(owners.stab, dead)
+    _drop_receivers(owners.smtab, dead)
     _drop_listed(owners.by_mid, dead)
     _drop_listed(owners.by_sym, dead)
     _drop_listed(owners.res_by_mid, dead)

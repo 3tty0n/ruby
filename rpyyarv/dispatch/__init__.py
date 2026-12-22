@@ -8,7 +8,7 @@ from rpyyarv.dispatch.consts import *
 from rpyyarv.dispatch.caches import *
 from rpyyarv.dispatch.refine import *
 
-from rpyyarv.dispatch.core import (_table_for, _walk, _lookup,
+from rpyyarv.dispatch.core import (_table_for, _lookup,
     _own_lookup, _lookup_core, _is_known_class, _is_known_module)
 from rpyyarv.dispatch.trampoline import (_Trampoline, _install_trampoline,
     _record_ancestry, _TC_SIZE, _TC_MASK, _tc_rids, _tc_klasses, _tc_mids,
