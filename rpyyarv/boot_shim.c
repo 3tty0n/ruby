@@ -523,20 +523,20 @@ unwind_class(void)
 void
 rpyyarv_set_block_unwind(void)
 {
-    block_unwind = 1;
+    block_unwind = RPYYARV_TRAMP_UNWIND;
 }
 
 void
 rpyyarv_set_block_jumptag(void)
 {
-    block_unwind = 2;
+    block_unwind = RPYYARV_TRAMP_JUMPTAG;
 }
 
 void
 rpyyarv_set_block_raise(uintptr_t exc)
 {
     block_exc = (VALUE)exc;
-    block_unwind = 3;
+    block_unwind = RPYYARV_TRAMP_RAISE;
 }
 
 #define RPYYARV_FIBER_KILLED RB_INT2FIX(2)
@@ -2112,22 +2112,56 @@ rpyyarv_block_sentinel(void)
     return (uintptr_t)sentinel_self();
 }
 
+static int
+enter_guest(long handle)
+{
+    int acquired;
+    rpyyarv_cached_ec = NULL;
+    acquired = enter_rpython(handle);
+    rpyyarv_maybe_flush_classes_gone();
+    return acquired;
+}
+
+static VALUE
+leave_guest(int acquired, int status, VALUE result, VALUE err,
+            const char *callee)
+{
+    leave_rpython(acquired);
+    if (status == RPYYARV_TRAMP_OK) return result;
+    if (status == RPYYARV_TRAMP_RAISE) rb_exc_raise(err);
+    if (status == RPYYARV_TRAMP_JUMPTAG) {
+        int tag = pending_tag;
+        pending_tag = 0;
+        if (tag) rb_jump_tag(tag);
+    }
+    if (status == RPYYARV_TRAMP_UNSUPPORTED)
+        rb_exc_raise(rb_exc_new_str(rb_eNotImpError, err));
+    rb_raise(unwind_class(), "rpyyarv: non-local exit from a %s", callee);
+}
+
+static long
+callback_handle(VALUE callback_arg)
+{
+    if (FIXNUM_P(callback_arg)) return (long)FIX2LONG(callback_arg);
+    return (long)(uintptr_t)RTYPEDDATA_DATA(callback_arg) - 1;
+}
+
 static VALUE
 block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
 {
     VALUE buf[RPYYARV_MAX_ARGC];
     int i, n = argc;
-    VALUE r, here;
-    int acquired;
+    VALUE r, here, err;
+    VALUE bowner = Qnil, bproc = Qnil;
+    ID bmid = 0;
+    long handle;
+    int acquired, status;
 
     (void)yielded;
     (void)blockarg;
     if (!block_callback) return Qnil;
-    rpyyarv_cached_ec = NULL;
-    acquired = enter_rpython(
-        FIXNUM_P(callback_arg) ? (long)FIX2LONG(callback_arg) :
-        (long)(uintptr_t)RTYPEDDATA_DATA(callback_arg) - 1);
-    rpyyarv_maybe_flush_classes_gone();
+    handle = callback_handle(callback_arg);
+    acquired = enter_guest(handle);
     if (n < 0) n = 0;
     if (n > RPYYARV_MAX_ARGC) n = RPYYARV_MAX_ARGC;
     if (n <= 2) {
@@ -2138,42 +2172,24 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
         for (i = 0; i < n; i++) buf[i] = argv[i];
     }
     here = rb_current_receiver();
-    {
-        VALUE bowner = Qnil;
-        ID bmid = 0;
-        VALUE bproc = Qnil;
-        if ((FIXNUM_P(callback_arg) ||
-             FL_TEST_RAW(callback_arg, OWNER_ESCAPED)) &&
-            rb_rpyyarv_frame_bmethod(&bowner, &bmid, &bproc) &&
-            rb_rpyyarv_ifunc_data(bproc, block_yielder) != callback_arg) {
-            bowner = Qnil;
-            bmid = 0;
-        }
-        r = (VALUE)block_callback(FIXNUM_P(callback_arg)
-                              ? (long)FIX2LONG(callback_arg)
-                              : (long)(uintptr_t)RTYPEDDATA_DATA(callback_arg) - 1,
-                              n, (uintptr_t *)buf, (uintptr_t)here,
+    if ((FIXNUM_P(callback_arg) ||
+         FL_TEST_RAW(callback_arg, OWNER_ESCAPED)) &&
+        rb_rpyyarv_frame_bmethod(&bowner, &bmid, &bproc) &&
+        rb_rpyyarv_ifunc_data(bproc, block_yielder) != callback_arg) {
+        bowner = Qnil;
+        bmid = 0;
+    }
+    r = (VALUE)block_callback(handle, n, (uintptr_t *)buf, (uintptr_t)here,
                               (uintptr_t)bowner, (uintptr_t)bmid,
                               rb_keyword_given_p() ? 1 : 0);
+    status = block_unwind;
+    err = Qnil;
+    if (status != RPYYARV_TRAMP_OK) {
+        err = block_exc;
+        block_unwind = RPYYARV_TRAMP_OK;
+        block_exc = Qnil;
     }
-    if (block_unwind) {
-        int how = block_unwind;
-        block_unwind = 0;
-        leave_rpython(acquired);
-        if (how == 2) {
-            int tag = pending_tag;
-            pending_tag = 0;
-            if (tag) rb_jump_tag(tag);
-        }
-        if (how == 3) {
-            VALUE e = block_exc;
-            block_exc = Qnil;
-            rb_exc_raise(e);
-        }
-        rb_raise(unwind_class(), "rpyyarv: non-local exit from a block");
-    }
-    leave_rpython(acquired);
-    return r;
+    return leave_guest(acquired, status, r, err, "block");
 }
 
 static VALUE
@@ -2505,27 +2521,12 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
     if (!tramp_callback) {
         rb_raise(rb_eRuntimeError, "rpyyarv: no trampoline callback");
     }
-    rpyyarv_cached_ec = NULL;
-    acquired = enter_rpython(-1);
-    rpyyarv_maybe_flush_classes_gone();
+    acquired = enter_guest(-1);
     r = (VALUE)tramp_callback((uintptr_t)self, (uintptr_t)mid,
                               (uintptr_t)owner, defkey, argc,
                               (uintptr_t *)argv, (uintptr_t)blockproc, kw,
                               &status, (uintptr_t *)&err);
-    leave_rpython(acquired);
-    if (status == RPYYARV_TRAMP_RAISE) rb_exc_raise(err);
-    if (status == RPYYARV_TRAMP_UNWIND) {
-        rb_raise(unwind_class(), "rpyyarv: non-local exit from a method");
-    }
-    if (status == RPYYARV_TRAMP_JUMPTAG) {
-        int tag = pending_tag;
-        pending_tag = 0;
-        if (tag) rb_jump_tag(tag);
-    }
-    if (status != RPYYARV_TRAMP_OK) {
-        rb_exc_raise(rb_exc_new_str(rb_eNotImpError, err));
-    }
-    return r;
+    return leave_guest(acquired, status, r, err, "method");
 }
 
 struct defmeth_args {
