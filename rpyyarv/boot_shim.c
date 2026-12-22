@@ -3252,28 +3252,21 @@ rpyyarv_str_concat(int n, const uintptr_t *parts, int *state)
             }
         }
         else {
-            if (len == 0) {
+            if (len && cr == ENC_CODERANGE_UNKNOWN)
+                cr = rb_enc_str_coderange(v);
+            if (len == 0 || cr == ENC_CODERANGE_7BIT) {
                 if (res_enc == enc_usascii) {
                     res_enc = e;
-                    if (res_cr != ENC_CODERANGE_7BIT) res_cr = ENC_CODERANGE_UNKNOWN;
+                    if (res_cr != ENC_CODERANGE_7BIT)
+                        res_cr = ENC_CODERANGE_UNKNOWN;
                 }
             }
+            else if (res_cr == ENC_CODERANGE_7BIT) {
+                res_enc = e;
+                res_cr = cr;
+            }
             else {
-                if (cr == ENC_CODERANGE_UNKNOWN)
-                    cr = rb_enc_str_coderange(v);
-                if (cr == ENC_CODERANGE_7BIT) {
-                    if (res_enc == enc_usascii) {
-                        res_enc = e;
-                        if (res_cr != ENC_CODERANGE_7BIT) res_cr = ENC_CODERANGE_UNKNOWN;
-                    }
-                }
-                else if (res_cr == ENC_CODERANGE_7BIT) {
-                    res_enc = e;
-                    res_cr = cr;
-                }
-                else {
-                    fast = 0;
-                }
+                fast = 0;
             }
         }
     }
