@@ -529,9 +529,7 @@ test-frame-elision:
 
 test: test-frame-elision
 
-GCSCRIPTS += test/weak_class_yield.rb
-
-GCSCRIPTS += test/strconcat_encodings.rb
-
-GCSCRIPTS += test/cached_ec_fibers.rb test/cached_ec_scheduler.rb
-GCSCRIPTS += test/elided_frame_roots.rb test/lexical_split_refine.rb test/perm_root_churn.rb
+GCSCRIPTS += test/weak_class_yield.rb test/strconcat_encodings.rb \
+  test/cached_ec_fibers.rb test/cached_ec_scheduler.rb \
+  test/elided_frame_roots.rb test/lexical_split_refine.rb \
+  test/perm_root_churn.rb

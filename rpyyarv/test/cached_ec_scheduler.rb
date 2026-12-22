@@ -1,5 +1,5 @@
 class Sched
-  def initialize; @ready = []; @wait = {}; @blocked = {}; @n = 0; end
+  def initialize; @ready = []; @wait = {}; @blocked = {}; end
   def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
   def fiber(&b) = (f = Fiber.new(blocking: false, &b); f.resume; f)
   def kernel_sleep(d = nil) = (block(:sleep, d); true)
@@ -10,7 +10,7 @@ class Sched
     @wait.delete(Fiber.current) ? false : true
   end
   def unblock(b, f) = (@blocked.delete(f); @ready << f; nil)
-  def io_wait(io, ev, t) = (Fiber.yield if false; ev)
+  def io_wait(io, ev, t) = ev
   def fiber_interrupt(f, e) = f.raise(e)
   def run
     until @ready.empty? && @wait.empty? && @blocked.empty?
@@ -36,7 +36,7 @@ q = Queue.new
 Fiber.schedule { 3.times { out << q.pop.to_s.size; boom("q") } }
 Fiber.schedule { 3.times { |i| q << i; boom("w"); sleep 0 } }
 Fiber.schedule { begin; sleep 0.001; raise "in"; rescue => e; out << e.message.size; boom("r"); end }
-e = Fiber.schedule { en = [1, 2, 3].each; 3.times { out << en.next; sleep 0.0005; boom("en") } }
+Fiber.schedule { en = [1, 2, 3].each; 3.times { out << en.next; sleep 0.0005; boom("en") } }
 s.run
 Fiber.set_scheduler(nil)
 p out.size, out.sum, boom("end")

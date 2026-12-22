@@ -63,7 +63,7 @@ GC.stress = true
 GC.stress = false
 p failure { pk.order(nil, 1, 2) }
 p failure { pk.order(1, "a", 2) }
-p failure { pk.order(Object.new.freeze.itself, "a", 2).size }[0]
+p failure { pk.order(Object.new, "a", 2) }[0]
 p failure { pk.pick(1, 2) }
 
 class Tracer

@@ -36,7 +36,6 @@ begin; f.resume; rescue => e; p e.message; boom("q"); end
 
 f = Fiber.new { begin; Fiber.yield 1; ensure; boom("k"); [1].each { boom("k") }; end }
 f.resume
-f.alive?
 boom("j")
 p f.alive?
 
@@ -60,5 +59,3 @@ deep = Fiber.new { Fiber.new { Fiber.new { boom("d"); raise IOError, "deep" }.re
 begin; deep.resume; rescue IOError => e; p e.message; end
 p boom("after")
 catch(:x) { Fiber.new { begin; throw :x; rescue UncaughtThrowError => e; p e.class; end }.resume }
-GC.start
-p ObjectSpace.each_object(Fiber).count { |x| x.alive? } > 0

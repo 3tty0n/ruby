@@ -4,8 +4,6 @@ end
 module Names
 end
 
-ONCE = [3, 1, 2]
-
 def once_pair(a, b)
   [/#{a}-#{"x" * 30}/o, /#{b}-#{"y" * 30}/o]
 end
@@ -39,7 +37,7 @@ def accepted(k)
   RUBY
 end
 
-sums = Hash.new(0)
+rounds = 0
 host = Host.new
 120.times do |k|
   reassign(k)
@@ -61,8 +59,8 @@ host = Host.new
   raise "once #{j}" unless host.send(:"rx2_#{j}", "changed") == "q" + "s#{j}" * 10
   d = k - k % 3
   raise "lit #{d}" unless host.send(:"lit_#{d}")[0] == "declined-#{d}-" + "d" * 40
-  sums[:ok] += 1
+  rounds += 1
   a, b = once_pair(k, k + 1)
   raise "pair" unless a.source == "0-" + "x" * 30 && b.source == "1-" + "y" * 30
 end
-p sums
+p rounds
