@@ -452,6 +452,12 @@ test-operators:
 
 test: test-operators
 
+test-call-pipeline:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_call_pipeline.py
+	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_call_pipeline.py --jit
+
+test: test-call-pipeline
+
 test-host-crossing:
 	PYTHONPATH=$(TOP) $(PYTHON) test/target_host_crossing.py
 	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_host_crossing.py --jit

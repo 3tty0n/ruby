@@ -23,28 +23,31 @@ class Catch(object):
 
 class Row(object):
     def __init__(self, kind, run=None, when=None, find=None, bind=None,
-                 catch=None, sure=False, keyed=False, holds=None):
+                 catch=None, keyed=False, holds=None):
         self.kind = kind
         self.run = run
         self.when = when
         self.find = find
         self.bind = bind
         self.catch = catch
-        self.sure = sure
         self.keyed = keyed
         self.holds = holds
 
 
-def answer(run, when=None, find=None, sure=False, keyed=False, holds=None):
-    return Row(ANSWER, run, when, find, None, None, sure, keyed, holds)
+def sure(v, target):
+    return True
 
 
-def take(run, when=None, find=None, sure=False, keyed=False):
-    return Row(TAKE, run, when, find, None, None, sure, keyed)
+def answer(run, when=None, find=None, keyed=False, holds=None):
+    return Row(ANSWER, run, when, find, keyed=keyed, holds=holds)
+
+
+def take(run, when=None, keyed=False, holds=None):
+    return Row(TAKE, run, when, keyed=keyed, holds=holds)
 
 
 def enter(bind, run, when=None, find=None, catch=None, keyed=False):
-    return Row(ENTER, run, when, find, bind, catch, True, keyed)
+    return Row(ENTER, run, when, find, bind, catch, keyed)
 
 
 def settle():
@@ -121,12 +124,17 @@ def _catching(run, catch):
     return caught
 
 
+def _total(row):
+    return row.when is None and row.find is None and \
+        (row.kind == ENTER or row.holds is sure)
+
+
 def make_call_pipeline(window, policy, resolve, rows, miss):
-    assert rows[-1].sure and rows[-1].when is None and rows[-1].find is None
+    assert _total(rows[-1])
     stages = unrolling_iterable([
         (r.kind, _own(r.when), _own(r.find), _own(r.bind),
          _catching(r.run, r.catch) if r.kind == ENTER else _own(r.run),
-         r.sure, r.keyed, _own(r.holds)) for r in rows])
+         r.keyed, _own(r.holds)) for r in rows])
     locate, receiver, key_of, drop = (
         _own(window.locate), _own(window.receiver), _own(window.key_of),
         window.drop)
@@ -137,7 +145,7 @@ def make_call_pipeline(window, policy, resolve, rows, miss):
         at = locate(frame, args)
         recv = receiver(frame, at)
         key, target, fixed = select(site, name, key_of(recv))
-        for kind, when, find, bind, run, sure, keyed, holds in stages:
+        for kind, when, find, bind, run, keyed, holds in stages:
             if kind == SETTLE:
                 key = promote(key)
                 fixed = True
@@ -155,8 +163,7 @@ def make_call_pipeline(window, policy, resolve, rows, miss):
                         drop(frame, at)
                         return run(site, extra, *words)
                     v = run(frame, site, name, at, args, recv, key, t, extra)
-                    if sure or (v != miss if holds is None
-                                else holds(v, t)):
+                    if v != miss if holds is None else holds(v, t):
                         if kind == ANSWER:
                             drop(frame, at)
                         return v
