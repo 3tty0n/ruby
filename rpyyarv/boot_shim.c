@@ -1935,7 +1935,7 @@ static void **fiber_ss_top;
 static void
 fiber_park(long key)
 {
-    rpyyarv_refresh_ec();
+    rpyyarv_cached_ec = NULL;
     char *buf = fiber_park_callback(key);
     char *base = (char *)*fiber_ss_base;
     long len = (char *)*fiber_ss_top - base;
@@ -1948,7 +1948,7 @@ fiber_park(long key)
 static void
 fiber_unpark(long key, long stack_base, long stack_size)
 {
-    rpyyarv_refresh_ec();
+    rpyyarv_cached_ec = NULL;
     char *buf = fiber_unpark_callback(key, stack_base, stack_size);
     char *base = (char *)*fiber_ss_base;
     long len;
@@ -1962,7 +1962,7 @@ fiber_unpark(long key, long stack_base, long stack_size)
 static void
 fiber_born(long key, long stack_base, long stack_size)
 {
-    rpyyarv_refresh_ec();
+    rpyyarv_cached_ec = NULL;
     fiber_born_callback(key, stack_base, stack_size);
 }
 
@@ -2091,13 +2091,11 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
     int i, n = argc;
     VALUE r, here;
     int acquired;
-    void *prev_ec;
 
     (void)yielded;
     (void)blockarg;
     if (!block_callback) return Qnil;
-    prev_ec = rpyyarv_cached_ec;
-    rpyyarv_refresh_ec();
+    rpyyarv_cached_ec = NULL;
     acquired = enter_rpython(
         FIXNUM_P(callback_arg) ? (long)FIX2LONG(callback_arg) :
         (long)(uintptr_t)RTYPEDDATA_DATA(callback_arg) - 1);
@@ -2133,7 +2131,6 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
         int how = block_unwind;
         block_unwind = 0;
         leave_rpython(acquired);
-        rpyyarv_cached_ec = prev_ec;
         if (how == 2) {
             int tag = pending_tag;
             pending_tag = 0;
@@ -2147,7 +2144,6 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
         rb_raise(unwind_class(), "rpyyarv: non-local exit from a block");
     }
     leave_rpython(acquired);
-    rpyyarv_cached_ec = prev_ec;
     return r;
 }
 
@@ -2486,8 +2482,7 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
     if (!tramp_callback) {
         rb_raise(rb_eRuntimeError, "rpyyarv: no trampoline callback");
     }
-    void *prev_ec = rpyyarv_cached_ec;
-    rpyyarv_refresh_ec();
+    rpyyarv_cached_ec = NULL;
     acquired = enter_rpython(-1);
     rpyyarv_maybe_flush_classes_gone();
     r = (VALUE)tramp_callback((uintptr_t)self, (uintptr_t)mid,
@@ -2495,7 +2490,6 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
                               (uintptr_t *)argv, (uintptr_t)blockproc, kw,
                               &status, (uintptr_t *)&err);
     leave_rpython(acquired);
-    rpyyarv_cached_ec = prev_ec;
     if (status == RPYYARV_TRAMP_RAISE) rb_exc_raise(err);
     if (status == RPYYARV_TRAMP_UNWIND) {
         rb_raise(unwind_class(), "rpyyarv: non-local exit from a method");
