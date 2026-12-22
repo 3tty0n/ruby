@@ -208,13 +208,17 @@ def _miss_entry_memo(memo, klass, mid):
     return entry
 
 
-@always_inline
-def entry_memo_lookup(klass, mid):
-    memo = entry_memos.for_key(mid)
+@dont_look_inside
+def _probe_entry_memo(memo, klass, mid):
     slot = memo.probe(klass)
     if slot >= 0:
         return memo.ref_at(slot)
     return _miss_entry_memo(memo, klass, mid)
+
+
+@always_inline
+def entry_memo_lookup(klass, mid):
+    return _probe_entry_memo(entry_memos.for_key(mid), klass, mid)
 
 
 @dont_look_inside
@@ -597,13 +601,17 @@ def _miss_owner_memo(memo, klass, mid):
     return got
 
 
-@always_inline
-def owner_memo_lookup(klass, mid):
-    memo = owner_memos.for_key(mid)
+@dont_look_inside
+def _probe_owner_memo(memo, klass, mid):
     slot = memo.probe(klass)
     if slot >= 0:
         return memo.int_at(slot)
     return _miss_owner_memo(memo, klass, mid)
+
+
+@always_inline
+def owner_memo_lookup(klass, mid):
+    return _probe_owner_memo(owner_memos.for_key(mid), klass, mid)
 
 
 def owner_of(klass, mid):
@@ -834,13 +842,17 @@ def _miss_attr_memo(memo, klass, mid):
     return got
 
 
-@always_inline
-def attr_memo_lookup(klass, mid):
-    memo = attr_memos.for_key(mid)
+@dont_look_inside
+def _probe_attr_memo(memo, klass, mid):
     slot = memo.probe(klass)
     if slot >= 0:
         return memo.int_at(slot)
     return _miss_attr_memo(memo, klass, mid)
+
+
+@always_inline
+def attr_memo_lookup(klass, mid):
+    return _probe_attr_memo(attr_memos.for_key(mid), klass, mid)
 
 
 def cruby_attr(klass, mid):
@@ -934,13 +946,17 @@ def _miss_site_memo(memo, klass, mid):
     return got
 
 
-@always_inline
-def site_memo_lookup(klass, mid):
-    memo = site_memos.for_key(mid)
+@dont_look_inside
+def _probe_site_memo(memo, klass, mid):
     slot = memo.probe(klass)
     if slot >= 0:
         return memo.ref_at(slot)
     return _miss_site_memo(memo, klass, mid)
+
+
+@always_inline
+def site_memo_lookup(klass, mid):
+    return _probe_site_memo(site_memos.for_key(mid), klass, mid)
 
 
 def host_callee(klass, mid):

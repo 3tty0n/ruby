@@ -94,11 +94,11 @@ def newbool(flag):
 
 
 def is_heap_obj(v):
-    return (int(v == 0) | (v & IMMEDIATE_MASK)) == 0
+    return v != 0 and (v & IMMEDIATE_MASK) == 0
 
 
 def is_immediate(v):
-    return (int(v == 0) | (v & IMMEDIATE_MASK)) != 0
+    return v == 0 or (v & IMMEDIATE_MASK) != 0
 
 
 class _Classes(object):
