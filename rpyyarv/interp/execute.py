@@ -6,6 +6,8 @@ from rpyyarv.host import arrays, objects
 from rpyyarv import debug
 from rpyyarv import dispatch
 from rpyyarv import gcroots
+from rpyyarv import threading
+from rpyyarv.frame_elision import make_frame_elision_guard
 from rpyyarv import helpers
 from rpyyarv import insns
 from rpyyarv import optable
@@ -291,9 +293,28 @@ def _epc(iseq, pc):
     return pc + 1 + optable.NUM_OPERANDS[iseq.code[pc]]
 
 
+def _frame_elision_ready():
+    return not debug.state.enabled and not threading.promotion.active
+
+
+can_elide_frame = make_frame_elision_guard(_frame_elision_ready)
+
+
+def _send_rooted(frame, mid, argc):
+    if frame.gc_pushed:
+        return _opt_send(frame, mid, argc)
+    ref = gcroots.push(frame)
+    try:
+        return _opt_send(frame, mid, argc)
+    finally:
+        gcroots.pop(frame, ref)
+
+
 def execute(iseq, frame, pc=0):
     if iseq.catches_return:
         return _execute_returnable(iseq, frame, pc)
+    if can_elide_frame(iseq.no_gc_frame):
+        return _execute(iseq, frame, pc)
     if len(iseq.catches) == 0:
         ref = gcroots.push(frame)
         try:
@@ -905,5 +926,5 @@ OPERATORS = [
     (insns.OPT_REGEXPMATCH2, MATCH, None, 2, False),
 ]
 
-run_operator = make_operator_dispatch(OPERATORS, _refined_op, _opt_send,
+run_operator = make_operator_dispatch(OPERATORS, _refined_op, _send_rooted,
                                       value.Q_UNDEF)

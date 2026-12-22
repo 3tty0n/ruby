@@ -9,6 +9,7 @@ from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import value, projections
 from rpyyarv.error import LoadError, UnsupportedOperation
+from rpyyarv.frame_elision import FrameElisionOps, make_frame_elision_classifier
 from rpyyarv.leaf_callee import LeafOps, make_leaf_classifier
 from rpyyarv.lexical_split import compute_split
 from rpyyarv.iseq import (CATCH_ENSURE, CATCH_RESCUE, CATCH_RETRY,
@@ -301,6 +302,9 @@ class Loader(object):
             kind, operand = leaf_classify(code, raw.lead_num)
             w_iseq.leaf_kind = kind
             w_iseq.leaf_operand = operand
+        if len(catches) == 0 and not w_iseq.catches_return and \
+                not shares and raw.block_start < 0:
+            w_iseq.no_gc_frame = frame_elision_classify(code)
         gcroots.register_literals(consts)
         gcroots.register_cache(w_iseq.once_cache)
         return w_iseq
@@ -838,6 +842,16 @@ leaf_classify = make_leaf_classifier(LeafOps(
     insns.PUTNIL, insns.PUTOBJECT, insns.PUTSELF, insns.GETLOCAL,
     insns.GETINSTANCEVARIABLE, insns.SETINSTANCEVARIABLE, insns.DUP,
     insns.BRANCHIF, insns.LEAVE))
+frame_elision_classify = make_frame_elision_classifier(FrameElisionOps(
+    insns.NOP, insns.PUTNIL, insns.PUTSELF, insns.PUTOBJECT,
+    insns.GETLOCAL, insns.SETLOCAL, optable.LOCAL_SLOT_MASK,
+    insns.DUP, insns.POP, insns.SWAP, insns.TOPN, insns.SETN,
+    insns.DUPN, insns.ADJUSTSTACK, insns.OPT_REVERSE,
+    insns.JUMP, insns.BRANCHIF, insns.BRANCHUNLESS, insns.BRANCHNIL,
+    insns.LEAVE, insns.CHECKKEYWORD, insns.GETINSTANCEVARIABLE,
+    insns.DEFINEDIVAR, insns.OPT_NIL_P, insns.OPT_NOT,
+    insns.OPT_EQ, insns.OPT_NEQ, insns.OPT_LT, insns.OPT_LE,
+    insns.OPT_GT, insns.OPT_GE, optable.NUM_OPERANDS))
 
 
 def load(program):

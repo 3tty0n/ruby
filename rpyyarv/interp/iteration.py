@@ -216,13 +216,23 @@ def cursor_send(frame, recv_at, mid, argc):
 
 def _keyed_send(frame, recv_at, h, mid, argc):
     if mid == HASH_HAS_KEY and argc == 2:
-        found = boot.hash_lookup(h, frame.slots[recv_at + 2])
+        key = frame.slots[recv_at + 2]
+        if value.is_immediate(key) or value.is_plain_string(key):
+            found = boot.hash_lookup_fast(h, key)
+        else:
+            found = boot.hash_lookup(h, key)
         v = value.newbool(found != value.Q_UNDEF)
     elif mid == HASH_REMOVE and argc == 2:
         boot.hash_delete(h, frame.slots[recv_at + 2])
         v = value.Q_NIL
     elif mid == HASH_STORE and argc == 3:
-        boot.hash_aset(h, frame.slots[recv_at + 2], frame.slots[recv_at + 3])
+        key = frame.slots[recv_at + 2]
+        val = frame.slots[recv_at + 3]
+        if (value.is_immediate(key) or value.is_plain_string(key)) \
+                and value.hash_writable(h):
+            boot.hash_aset_fast(h, key, val)
+        else:
+            boot.hash_aset(h, key, val)
         v = value.Q_NIL
     else:
         return value.Q_UNDEF

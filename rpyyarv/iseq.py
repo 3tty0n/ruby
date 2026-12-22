@@ -40,7 +40,7 @@ class W_ISeq(object):
                           'local_names[*]', 'read_plans[*]', 'block_start', 'native', 'r2k?',
                           'iterates', 'forwards', 'key_table',
                           'packs_values', 'forward_base', 'forward_width',
-                          'leaf_kind', 'leaf_operand']
+                          'leaf_kind', 'leaf_operand', 'no_gc_frame']
 
     iterates = False
     forwards = False
@@ -57,6 +57,7 @@ class W_ISeq(object):
     has_backedge = False
     has_block_send = False
     entry_jitcell = NULL_GCREF
+    no_gc_frame = 0
 
     def __init__(self, name, code, consts, iseqs, callinfos, nlocals,
                  stack_max, nparams=0, simple_params=True, catches=None,

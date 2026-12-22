@@ -38,6 +38,8 @@ class Frame(object):
 
     captured = False
 
+    gc_pushed = False
+
     f_backref = jit.vref_None
 
     block = None
@@ -128,15 +130,45 @@ class Frame(object):
             self.slots[at] = v
 
     def local_get_iseq(self, iseq, idx):
-        if iseq.shares_locals:
-            return self.shared.values[idx]
+        m = iseq.local_map
+        if len(m) > 0:
+            at = m[idx]
+            if at >= 0:
+                pos = iseq.stack_max + at
+                assert pos >= 0
+                return self.slots[pos]
+            s = self.shared
+            assert s is not None
+            si = ~at
+            assert si >= 0
+            return s.values[si]
+        if iseq.shared_count > 0:
+            s = self.shared
+            assert s is not None
+            return s.values[idx]
         at = iseq.stack_max + idx
         assert at >= 0
         return self.slots[at]
 
     def local_set_iseq(self, iseq, idx, v):
-        if iseq.shares_locals:
-            self.shared.values[idx] = v
+        m = iseq.local_map
+        if len(m) > 0:
+            at = m[idx]
+            if at >= 0:
+                pos = iseq.stack_max + at
+                assert pos >= 0
+                self.slots[pos] = v
+                return
+            s = self.shared
+            assert s is not None
+            si = ~at
+            assert si >= 0
+            s.values[si] = v
+            return
+        if iseq.shared_count > 0:
+            s = self.shared
+            assert s is not None
+            s.values[idx] = v
         else:
             at = iseq.stack_max + idx
             assert at >= 0

@@ -1592,14 +1592,20 @@ rb_rpyyarv_call_with_proc_kw(VALUE obj, ID mid, int argc, const VALUE *argv,
     return rb_call(obj, mid, argc, argv, kw_splat ? CALL_FCALL_KW : CALL_FCALL);
 }
 
-VALUE
-rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate)
+void *
+rb_rpyyarv_current_ec(void)
 {
-    volatile VALUE result = Qnil;
-    volatile enum ruby_tag_type state;
-    rb_execution_context_t * volatile ec = GET_EC();
-    rb_control_frame_t *volatile cfp = ec->cfp;
-    volatile VALUE saved = ec->errinfo;
+    return (void *)GET_EC();
+}
+
+VALUE
+rb_rpyyarv_protect_ec(void *ec_ptr, VALUE (*proc)(VALUE), VALUE data, int *pstate)
+{
+    rb_execution_context_t *const ec = ec_ptr ? (rb_execution_context_t *)ec_ptr : GET_EC();
+    rb_control_frame_t *const cfp = ec->cfp;
+    const VALUE saved = ec->errinfo;
+    VALUE result = Qnil;
+    enum ruby_tag_type state;
 
     EC_PUSH_TAG(ec);
     if ((state = EC_EXEC_TAG()) == TAG_NONE) {
@@ -1610,9 +1616,19 @@ rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate)
     }
     EC_POP_TAG();
 
-    if (state == TAG_NONE) ec->errinfo = saved;
+    if (LIKELY(state == TAG_NONE)) {
+        ec->errinfo = saved;
+        *pstate = TAG_NONE;
+        return result;
+    }
     *pstate = state;
-    return result;
+    return Qnil;
+}
+
+VALUE
+rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate)
+{
+    return rb_rpyyarv_protect_ec(GET_EC(), proc, data, pstate);
 }
 
 static inline int
@@ -1842,11 +1858,11 @@ rpyyarv_cross_cfunc(rb_execution_context_t *ec, VALUE recv,
 }
 
 static inline VALUE
-rpyyarv_cross(VALUE recv, VALUE klass, const rb_callable_method_entry_t *cme,
-              int argc, const VALUE *argv, int mode, VALUE (*lend)(void *),
+rpyyarv_cross(rb_execution_context_t *ec, VALUE recv, VALUE klass,
+              const rb_callable_method_entry_t *cme, int argc,
+              const VALUE *argv, int mode, VALUE (*lend)(void *),
               void *data)
 {
-    rb_execution_context_t *ec = GET_EC();
     rb_control_frame_t *const cfp = ec->cfp;
     const VALUE saved = ec->errinfo;
     int with_recv = mode & 1, kw_splat = (mode & 2) != 0;
@@ -1881,18 +1897,37 @@ rpyyarv_cross(VALUE recv, VALUE klass, const rb_callable_method_entry_t *cme,
 }
 
 VALUE
+rb_rpyyarv_cross_entry_ec(void *ec_ptr, VALUE recv, VALUE klass,
+                          const void *cme, int mode,
+                          VALUE a0, VALUE a1, VALUE a2)
+{
+    rb_execution_context_t *const ec = ec_ptr ? (rb_execution_context_t *)ec_ptr : GET_EC();
+    const VALUE argv[3] = { a0, a1, a2 };
+    return rpyyarv_cross(ec, recv, klass, cme, mode >> 8, argv, mode, NULL, NULL);
+}
+
+VALUE
 rb_rpyyarv_cross_entry(VALUE recv, VALUE klass, const void *cme, int mode,
                        VALUE a0, VALUE a1, VALUE a2)
 {
     const VALUE argv[3] = { a0, a1, a2 };
-    return rpyyarv_cross(recv, klass, cme, mode >> 8, argv, mode, NULL, NULL);
+    return rpyyarv_cross(GET_EC(), recv, klass, cme, mode >> 8, argv, mode, NULL, NULL);
+}
+
+VALUE
+rb_rpyyarv_cross_block_ec(void *ec_ptr, VALUE recv, VALUE klass,
+                          const void *cme, int mode, const VALUE *argv,
+                          VALUE (*lend)(void *), void *data)
+{
+    rb_execution_context_t *const ec = ec_ptr ? (rb_execution_context_t *)ec_ptr : GET_EC();
+    return rpyyarv_cross(ec, recv, klass, cme, mode >> 8, argv, mode, lend, data);
 }
 
 VALUE
 rb_rpyyarv_cross_block(VALUE recv, VALUE klass, const void *cme, int mode,
                        const VALUE *argv, VALUE (*lend)(void *), void *data)
 {
-    return rpyyarv_cross(recv, klass, cme, mode >> 8, argv, mode, lend, data);
+    return rpyyarv_cross(GET_EC(), recv, klass, cme, mode >> 8, argv, mode, lend, data);
 }
 
 int

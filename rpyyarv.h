@@ -26,7 +26,9 @@ const void *rb_rpyyarv_def_iseq(const void *def);
 void rb_rpyyarv_set_fiber_hooks(const rb_rpyyarv_fiber_hooks_t *hooks);
 void rb_rpyyarv_fiber_kill_rethrow(void);
 VALUE rb_rpyyarv_frame_owner(void);
+void *rb_rpyyarv_current_ec(void);
 VALUE rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate);
+VALUE rb_rpyyarv_protect_ec(void *ec, VALUE (*proc)(VALUE), VALUE data, int *pstate);
 const void *rb_rpyyarv_send_entry(VALUE klass, ID mid);
 int rb_rpyyarv_send_entry_why(VALUE klass, ID mid);
 const void *rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid,
@@ -46,6 +48,13 @@ VALUE rb_rpyyarv_cross_entry(VALUE recv, VALUE klass, const void *cme, int mode,
 VALUE rb_rpyyarv_cross_block(VALUE recv, VALUE klass, const void *cme,
                              int mode, const VALUE *argv,
                              VALUE (*lend)(void *), void *data);
+VALUE rb_rpyyarv_cross_entry_ec(void *ec, VALUE recv, VALUE klass,
+                                const void *cme, int mode,
+                                VALUE a0, VALUE a1, VALUE a2);
+VALUE rb_rpyyarv_cross_block_ec(void *ec, VALUE recv, VALUE klass,
+                                const void *cme, int mode,
+                                const VALUE *argv,
+                                VALUE (*lend)(void *), void *data);
 int rb_rpyyarv_cross_take_state(void);
 void rb_rpyyarv_set_alloc_hook(void (*fn)(void));
 void rb_rpyyarv_alloc_changed(void);

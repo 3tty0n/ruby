@@ -175,6 +175,7 @@ def _release_below(v):
 
 def push(frame):
     frame.f_backref = state.top
+    frame.gc_pushed = True
     ref = jit.virtual_ref(frame)
     state.top = ref
     return ref
@@ -183,6 +184,7 @@ def push(frame):
 def pop(frame, ref):
     state.top = frame.f_backref
     frame.f_backref = jit.vref_None
+    frame.gc_pushed = False
     jit.virtual_ref_finish(ref, frame)
     if frame.captured:
         frame.pc = frame.pc

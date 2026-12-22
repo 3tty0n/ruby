@@ -42,6 +42,85 @@ static _Thread_local VALUE block_exc;
 static _Thread_local int pending_tag;
 static _Thread_local int rpyyarv_ractor_callback_depth;
 
+#if defined(__GNUC__) && !defined(__APPLE__)
+static __thread void *rpyyarv_cached_ec __attribute__((tls_model("initial-exec")));
+extern void *rb_rpyyarv_current_ec(void) __attribute__((weak));
+extern VALUE rb_rpyyarv_protect_ec(void *ec, VALUE (*proc)(VALUE), VALUE data,
+                                   int *pstate) __attribute__((weak));
+extern VALUE rb_rpyyarv_cross_entry_ec(void *ec, VALUE recv, VALUE klass,
+                                       const void *cme, int mode,
+                                       VALUE a0, VALUE a1, VALUE a2)
+    __attribute__((weak));
+extern VALUE rb_rpyyarv_cross_block_ec(void *ec, VALUE recv, VALUE klass,
+                                       const void *cme, int mode,
+                                       const VALUE *argv,
+                                       VALUE (*lend)(void *), void *data)
+    __attribute__((weak));
+#else
+static _Thread_local void *rpyyarv_cached_ec;
+#endif
+
+void
+rpyyarv_refresh_ec(void)
+{
+#if defined(__GNUC__) && !defined(__APPLE__)
+    if (rb_rpyyarv_current_ec) {
+        rpyyarv_cached_ec = rb_rpyyarv_current_ec();
+    }
+#endif
+}
+
+static inline void *
+rpyyarv_ec_get(void)
+{
+    void *ec = rpyyarv_cached_ec;
+#if defined(__GNUC__) && !defined(__APPLE__)
+    if (UNLIKELY(!ec) && rb_rpyyarv_current_ec) {
+        ec = rb_rpyyarv_current_ec();
+        rpyyarv_cached_ec = ec;
+    }
+#endif
+    return ec;
+}
+
+static inline VALUE
+rpyyarv_protect_cached(VALUE (*proc)(VALUE), VALUE data, int *pstate)
+{
+#if defined(__GNUC__) && !defined(__APPLE__)
+    if (rb_rpyyarv_protect_ec) {
+        return rb_rpyyarv_protect_ec(rpyyarv_ec_get(), proc, data, pstate);
+    }
+#endif
+    return rb_rpyyarv_protect(proc, data, pstate);
+}
+
+static inline VALUE
+rpyyarv_cross_entry_cached(VALUE recv, VALUE klass, const void *cme, int mode,
+                           VALUE a0, VALUE a1, VALUE a2)
+{
+#if defined(__GNUC__) && !defined(__APPLE__)
+    if (rb_rpyyarv_cross_entry_ec) {
+        return rb_rpyyarv_cross_entry_ec(rpyyarv_ec_get(), recv, klass, cme,
+                                         mode, a0, a1, a2);
+    }
+#endif
+    return rb_rpyyarv_cross_entry(recv, klass, cme, mode, a0, a1, a2);
+}
+
+static inline VALUE
+rpyyarv_cross_block_cached(VALUE recv, VALUE klass, const void *cme, int mode,
+                           const VALUE *argv, VALUE (*lend)(void *), void *data)
+{
+#if defined(__GNUC__) && !defined(__APPLE__)
+    if (rb_rpyyarv_cross_block_ec) {
+        return rb_rpyyarv_cross_block_ec(rpyyarv_ec_get(), recv, klass, cme,
+                                         mode, argv, lend, data);
+    }
+#endif
+    return rb_rpyyarv_cross_block(recv, klass, cme, mode, argv, lend, data);
+}
+
+
 static void (*rpyyarv_thread_enter)(void);
 static void (*rpyyarv_thread_leave)(void);
 static void (*rpyyarv_gil_acquire)(void);
@@ -453,7 +532,7 @@ static VALUE
 protect_keeping_errinfo(VALUE (*body)(VALUE), VALUE arg, int *state)
 {
     VALUE saved = rb_errinfo();
-    VALUE r = rb_rpyyarv_protect(body, arg, state);
+    VALUE r = rpyyarv_protect_cached(body, arg, state);
     if (*state) rb_set_errinfo(saved);
     return r;
 }
@@ -529,6 +608,7 @@ rpyyarv_boot(int argc, char **argv, int *status_out)
     }
     ensure_enc_indices();
     perm_roots_init();
+    rpyyarv_refresh_ec();
     *status_out = 0;
     return n;
 }
@@ -573,7 +653,7 @@ rpyyarv_call0(uintptr_t recv, const char *mid, int *state)
     rpyyarv_maybe_flush_classes_gone();
     *state = 0;
     VALUE saved = rb_errinfo();
-    VALUE r = rb_rpyyarv_protect(call0_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_cached(call0_body, (VALUE)&a, state);
     absorb_unwind(state);
     rpyyarv_maybe_flush_classes_gone();
     if (*state == RPYYARV_PARKED_TAG) return (uintptr_t)Qnil;
@@ -605,9 +685,7 @@ uintptr_t
 rpyyarv_getspecial(int type, int *state)
 {
     *state = 0;
-    VALUE r = rb_rpyyarv_protect(getspecial_body, INT2FIX(type), state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
+    return (uintptr_t)getspecial_body(INT2FIX(type));
 }
 
 uintptr_t
@@ -662,7 +740,7 @@ rpyyarv_toregexp(int opt, int n, const uintptr_t *parts, int *state)
     a.n = n;
     a.parts = buf;
     *state = 0;
-    VALUE r = rb_rpyyarv_protect(toregexp_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_cached(toregexp_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -698,7 +776,7 @@ funcallv_buf(VALUE recv, ID mid, int argc, const VALUE *buf, int flags,
     rpyyarv_maybe_flush_classes_gone();
     if (flags & RPYYARV_CALL_BLOCKING) rpyyarv_gil_release();
     *state = 0;
-    r = rb_rpyyarv_protect(funcallv_body, (VALUE)&a, state);
+    r = rpyyarv_protect_cached(funcallv_body, (VALUE)&a, state);
     absorb_unwind(state);
     if (flags & RPYYARV_CALL_BLOCKING) {
         reacquire_rpython_gil();
@@ -754,7 +832,7 @@ rpyyarv_cross_entry3(uintptr_t recv, uintptr_t klass, uintptr_t cme, int mode,
 {
     VALUE r;
     rpyyarv_maybe_flush_classes_gone();
-    r = rb_rpyyarv_cross_entry((VALUE)recv, (VALUE)klass,
+    r = rpyyarv_cross_entry_cached((VALUE)recv, (VALUE)klass,
                                (const void *)cme, mode,
                                (VALUE)a0, (VALUE)a1, (VALUE)a2);
     rpyyarv_maybe_flush_classes_gone();
@@ -1506,7 +1584,7 @@ rpyyarv_call_super_method(uintptr_t m, uintptr_t recv, int argc,
     a.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
     a.proc = proc ? (VALUE)proc : Qnil;
     rpyyarv_maybe_flush_classes_gone();
-    VALUE r = rb_rpyyarv_protect(call_super_method_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_cached(call_super_method_body, (VALUE)&a, state);
     rpyyarv_maybe_flush_classes_gone();
     return (uintptr_t)r;
 }
@@ -1553,7 +1631,7 @@ rpyyarv_call_super_entry(uintptr_t recv, uintptr_t mid, uintptr_t klass,
     a.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
     a.proc = proc ? (VALUE)proc : Qnil;
     rpyyarv_maybe_flush_classes_gone();
-    VALUE r = rb_rpyyarv_protect(call_super_entry_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_cached(call_super_entry_body, (VALUE)&a, state);
     rpyyarv_maybe_flush_classes_gone();
     return (uintptr_t)r;
 }
@@ -1626,7 +1704,7 @@ rpyyarv_obj_alloc(uintptr_t klass, int *state)
     struct obj_args a;
     a.a = (VALUE)klass;
     *state = 0;
-    VALUE r = rb_rpyyarv_protect(obj_alloc_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_cached(obj_alloc_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -1761,7 +1839,7 @@ rpyyarv_ary_new_filled(long len, uintptr_t val, int *state)
     a.val = (VALUE)val;
     a.idx = len;
     *state = 0;
-    VALUE r = rb_rpyyarv_protect(ary_new_filled_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_cached(ary_new_filled_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -1802,7 +1880,11 @@ rpyyarv_ary_cat(uintptr_t ary, int n, const uintptr_t *elems, int *state)
     a.elems = buf;
     a.n = n;
     *state = 0;
-    rb_rpyyarv_protect(ary_cat_body, (VALUE)&a, state);
+    if (RB_TYPE_P(a.ary, T_ARRAY) && !OBJ_FROZEN(a.ary)) {
+        rb_ary_cat(a.ary, buf, n);
+        return;
+    }
+    rpyyarv_protect_cached(ary_cat_body, (VALUE)&a, state);
 }
 
 static rpyyarv_block_fn block_callback;
@@ -1843,6 +1925,7 @@ handle_owner_dfree(void *p)
 
 static rpyyarv_fiber_save_fn fiber_park_callback;
 static rpyyarv_fiber_arrive_fn fiber_unpark_callback;
+static rpyyarv_fiber_born_fn fiber_born_callback;
 static rpyyarv_fiber_key_fn fiber_died_callback;
 static long *foreign_dead_fibers;
 static int n_foreign_dead, cap_foreign_dead;
@@ -1852,6 +1935,7 @@ static void **fiber_ss_top;
 static void
 fiber_park(long key)
 {
+    rpyyarv_refresh_ec();
     char *buf = fiber_park_callback(key);
     char *base = (char *)*fiber_ss_base;
     long len = (char *)*fiber_ss_top - base;
@@ -1864,6 +1948,7 @@ fiber_park(long key)
 static void
 fiber_unpark(long key, long stack_base, long stack_size)
 {
+    rpyyarv_refresh_ec();
     char *buf = fiber_unpark_callback(key, stack_base, stack_size);
     char *base = (char *)*fiber_ss_base;
     long len;
@@ -1872,6 +1957,13 @@ fiber_unpark(long key, long stack_base, long stack_size)
     memcpy(base, buf + sizeof(long), (size_t)len);
     *fiber_ss_top = base + len;
     *(long *)buf = 0;
+}
+
+static void
+fiber_born(long key, long stack_base, long stack_size)
+{
+    rpyyarv_refresh_ec();
+    fiber_born_callback(key, stack_base, stack_size);
 }
 
 static void
@@ -1918,9 +2010,10 @@ rpyyarv_set_fiber_hooks(rpyyarv_fiber_save_fn park, rpyyarv_fiber_arrive_fn unpa
     fiber_unpark_callback = unpark;
     fiber_ss_base = base_slot;
     fiber_ss_top = top_slot;
+    fiber_born_callback = born;
     hooks.park = fiber_park;
     hooks.unpark = fiber_unpark;
-    hooks.born = born;
+    hooks.born = fiber_born;
     fiber_died_callback = died;
     hooks.died = fiber_died;
     hooks.mark = mark;
@@ -1998,10 +2091,13 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
     int i, n = argc;
     VALUE r, here;
     int acquired;
+    void *prev_ec;
 
     (void)yielded;
     (void)blockarg;
     if (!block_callback) return Qnil;
+    prev_ec = rpyyarv_cached_ec;
+    rpyyarv_refresh_ec();
     acquired = enter_rpython(
         FIXNUM_P(callback_arg) ? (long)FIX2LONG(callback_arg) :
         (long)(uintptr_t)RTYPEDDATA_DATA(callback_arg) - 1);
@@ -2037,6 +2133,7 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
         int how = block_unwind;
         block_unwind = 0;
         leave_rpython(acquired);
+        rpyyarv_cached_ec = prev_ec;
         if (how == 2) {
             int tag = pending_tag;
             pending_tag = 0;
@@ -2050,6 +2147,7 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
         rb_raise(unwind_class(), "rpyyarv: non-local exit from a block");
     }
     leave_rpython(acquired);
+    rpyyarv_cached_ec = prev_ec;
     return r;
 }
 
@@ -2161,7 +2259,7 @@ rpyyarv_call_with_proc(uintptr_t recv, uintptr_t mid, int argc,
 
     rpyyarv_maybe_flush_classes_gone();
     *state = 0;
-    VALUE r = rb_rpyyarv_protect(call_with_proc_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_cached(call_with_proc_body, (VALUE)&a, state);
     if (*state && *state != RUBY_TAG_RAISE) {
         pending_tag = *state;
         *state = RPYYARV_PARKED_TAG;
@@ -2210,7 +2308,7 @@ rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
     if (ractor_new && !native_iseq) prepare_ractor_block(handle);
     rpyyarv_maybe_flush_classes_gone();
     *state = 0;
-    VALUE r = rb_rpyyarv_protect(call_with_block_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_cached(call_with_block_body, (VALUE)&a, state);
     if (ractor_new && native_iseq && !*state) remember_native_ractor(r);
     if (ractor_new && !native_iseq && *state) cancel_ractor_block(handle);
     if (!ractor_new) settle_lent_proc(a.owner, a.proc);
@@ -2241,7 +2339,7 @@ rpyyarv_cross_block3(uintptr_t recv, uintptr_t klass, uintptr_t cme, int mode,
     const VALUE argv[3] = { (VALUE)a0, (VALUE)a1, (VALUE)a2 };
     struct cross_lend l = { handle, 0, 0 };
     rpyyarv_maybe_flush_classes_gone();
-    VALUE r = rb_rpyyarv_cross_block((VALUE)recv, (VALUE)klass,
+    VALUE r = rpyyarv_cross_block_cached((VALUE)recv, (VALUE)klass,
                                      (const void *)cme, mode, argv,
                                      cross_lend_proc, &l);
     settle_lent_proc(l.owner, l.proc);
@@ -2305,7 +2403,7 @@ rpyyarv_call_super_lent(uintptr_t recv, uintptr_t mid, uintptr_t klass,
     a.handle = handle;
     a.owner = 0;
     rpyyarv_maybe_flush_classes_gone();
-    r = rb_rpyyarv_protect(call_super_lent_body, (VALUE)&a, state);
+    r = rpyyarv_protect_cached(call_super_lent_body, (VALUE)&a, state);
     settle_lent_proc(a.owner, a.e.proc);
     absorb_unwind(state);
     rpyyarv_maybe_flush_classes_gone();
@@ -2347,7 +2445,7 @@ rpyyarv_yield_values(int argc, const uintptr_t *argv, int kw, int *state)
     a.kw = kw;
     *state = 0;
     VALUE saved = rb_errinfo();
-    r = rb_rpyyarv_protect(yield_body, (VALUE)&a, &st);
+    r = rpyyarv_protect_cached(yield_body, (VALUE)&a, &st);
     if (st == 0) return (uintptr_t)r;
     if (st == RUBY_TAG_RAISE) {
         *state = 2;
@@ -2388,6 +2486,8 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
     if (!tramp_callback) {
         rb_raise(rb_eRuntimeError, "rpyyarv: no trampoline callback");
     }
+    void *prev_ec = rpyyarv_cached_ec;
+    rpyyarv_refresh_ec();
     acquired = enter_rpython(-1);
     rpyyarv_maybe_flush_classes_gone();
     r = (VALUE)tramp_callback((uintptr_t)self, (uintptr_t)mid,
@@ -2395,6 +2495,7 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
                               (uintptr_t *)argv, (uintptr_t)blockproc, kw,
                               &status, (uintptr_t *)&err);
     leave_rpython(acquired);
+    rpyyarv_cached_ec = prev_ec;
     if (status == RPYYARV_TRAMP_RAISE) rb_exc_raise(err);
     if (status == RPYYARV_TRAMP_UNWIND) {
         rb_raise(unwind_class(), "rpyyarv: non-local exit from a method");
@@ -2460,7 +2561,7 @@ rpyyarv_define_method(uintptr_t klass, uintptr_t mid, int visibility,
     a.def = NULL;
     rpyyarv_maybe_flush_classes_gone();
     *state = 0;
-    rb_rpyyarv_protect(define_method_body, (VALUE)&a, state);
+    rpyyarv_protect_cached(define_method_body, (VALUE)&a, state);
     rpyyarv_maybe_flush_classes_gone();
     if (*state) return 0;
     return (uintptr_t)a.def;
@@ -2479,7 +2580,7 @@ uintptr_t
 rpyyarv_proc_new(long handle, int *state)
 {
     *state = 0;
-    VALUE r = rb_rpyyarv_protect(proc_new_body, LONG2FIX(handle), state);
+    VALUE r = rpyyarv_protect_cached(proc_new_body, LONG2FIX(handle), state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -2526,7 +2627,7 @@ rpyyarv_obj_is_kind_of(uintptr_t obj, uintptr_t klass, int *state)
     a.a = (VALUE)obj;
     a.b = (VALUE)klass;
     *state = 0;
-    VALUE r = rb_rpyyarv_protect(obj_is_kind_of_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_cached(obj_is_kind_of_body, (VALUE)&a, state);
     if (*state) return 0;
     return RTEST(r) ? 1 : 0;
 }
@@ -2592,7 +2693,7 @@ rpyyarv_str_gsub2(uintptr_t str, uintptr_t pat, uintptr_t rep, uintptr_t mid,
         return (uintptr_t)Qundef;
     a.recv = s; a.pat = p; a.rep = r; a.mid = (ID)mid;
     {
-        VALUE ret = rb_rpyyarv_protect(str_gsub2_body, (VALUE)&a, state);
+        VALUE ret = rpyyarv_protect_cached(str_gsub2_body, (VALUE)&a, state);
         if (*state) return (uintptr_t)Qnil;
         return (uintptr_t)ret;
     }
@@ -2691,7 +2792,7 @@ rpyyarv_splat_array(uintptr_t ary, int flag, int *state)
     a.ary = (VALUE)ary;
     a.flag = flag;
     *state = 0;
-    VALUE r = rb_rpyyarv_protect(splat_array_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_cached(splat_array_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -2728,7 +2829,7 @@ rpyyarv_concat_array(uintptr_t ary1, uintptr_t ary2, int to, int *state)
     a.ary2 = (VALUE)ary2;
     a.to = to;
     *state = 0;
-    VALUE r = rb_rpyyarv_protect(concat_array_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_cached(concat_array_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -2816,7 +2917,7 @@ rpyyarv_local_jump_error(const char *mesg, uintptr_t value, int reason,
     a.value = (VALUE)value;
     a.reason = reason;
     *state = 0;
-    VALUE r = rb_rpyyarv_protect(local_jump_error_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_cached(local_jump_error_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -2828,7 +2929,7 @@ rpyyarv_keyword_error(const char *kind, uintptr_t keys, int *state)
     a.kind = kind;
     a.keys = (VALUE)keys;
     *state = 0;
-    VALUE r = rb_rpyyarv_protect(keyword_error_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_cached(keyword_error_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -2841,7 +2942,7 @@ rpyyarv_arity_error(int given, int min, int max, int *state)
     a.min = min;
     a.max = max;
     *state = 0;
-    VALUE r = rb_rpyyarv_protect(arity_error_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_cached(arity_error_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -3244,7 +3345,7 @@ rpyyarv_require_resolve(uintptr_t fname, uintptr_t *path_out, int *state)
     a.path = Qnil;
     a.kind = RPYYARV_REQ_FOREIGN;
     *state = 0;
-    rb_rpyyarv_protect(require_resolve_body, (VALUE)&a, state);
+    rpyyarv_protect_cached(require_resolve_body, (VALUE)&a, state);
     if (*state) return RPYYARV_REQ_FOREIGN;
     *path_out = (uintptr_t)a.path;
     return a.kind;
@@ -3335,7 +3436,7 @@ rpyyarv_str_match_p(uintptr_t str, uintptr_t re, int *state)
         return (uintptr_t)Qundef;
     a.str = (VALUE)str;
     a.re = (VALUE)re;
-    r = rb_rpyyarv_protect(str_match_p_body, (VALUE)&a, state);
+    r = rpyyarv_protect_cached(str_match_p_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -3366,7 +3467,7 @@ rpyyarv_str_eq_tilde(uintptr_t a, uintptr_t b, int *state)
         return (uintptr_t)Qundef;
     }
     {
-        VALUE ret = rb_rpyyarv_protect(eq_tilde_body, (VALUE)&args, state);
+        VALUE ret = rpyyarv_protect_cached(eq_tilde_body, (VALUE)&args, state);
         if (*state) return (uintptr_t)Qnil;
         return (uintptr_t)ret;
     }
@@ -3381,7 +3482,7 @@ rpyyarv_reg_eqq(uintptr_t re, uintptr_t str, int *state)
     if (CLASS_OF((VALUE)re) != rb_cRegexp || !RB_TYPE_P((VALUE)str, T_STRING))
         return (uintptr_t)Qundef;
     args.str = (VALUE)str; args.re = (VALUE)re;
-    r = rb_rpyyarv_protect(eq_tilde_body, (VALUE)&args, state);
+    r = rpyyarv_protect_cached(eq_tilde_body, (VALUE)&args, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)(NIL_P(r) ? Qfalse : Qtrue);
 }
@@ -3406,7 +3507,7 @@ rpyyarv_str_match(uintptr_t str, uintptr_t re, int *state)
     if (!RB_TYPE_P((VALUE)str, T_STRING) || CLASS_OF((VALUE)re) != rb_cRegexp)
         return (uintptr_t)Qundef;
     args.str = (VALUE)str; args.re = (VALUE)re;
-    r = rb_rpyyarv_protect(str_match_body, (VALUE)&args, state);
+    r = rpyyarv_protect_cached(str_match_body, (VALUE)&args, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -3431,9 +3532,7 @@ uintptr_t
 rpyyarv_hash_keys_fast(uintptr_t hash, int *state)
 {
     *state = 0;
-    VALUE r = rb_rpyyarv_protect(hash_keys_fast_body, (VALUE)hash, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
+    return (uintptr_t)hash_keys_fast_body((VALUE)hash);
 }
 
 uintptr_t
@@ -3588,7 +3687,7 @@ rpyyarv_ss_skip(uintptr_t v, uintptr_t re, int *state)
     RB_OBJ_WRITE((VALUE)v, &p->regex, (VALUE)re);
     a.p = p;
     a.re = (VALUE)re;
-    r = rb_rpyyarv_protect(ss_skip_body, (VALUE)&a, state);
+    r = rpyyarv_protect_cached(ss_skip_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -3678,7 +3777,7 @@ rpyyarv_sprintf(int argc, const uintptr_t *argv, uintptr_t fmt, int *state)
     for (i = 0; i < argc; i++) buf[i] = (VALUE)argv[i];
     a.argc = argc; a.argv = buf; a.fmt = (VALUE)fmt;
     {
-        VALUE ret = rb_rpyyarv_protect(sprintf_body, (VALUE)&a, state);
+        VALUE ret = rpyyarv_protect_cached(sprintf_body, (VALUE)&a, state);
         if (*state) return (uintptr_t)Qnil;
         return (uintptr_t)ret;
     }
@@ -3846,7 +3945,7 @@ rpyyarv_scoped_call(uintptr_t self, uintptr_t recv, uintptr_t mid,
     a.flags = flags;
 
     *state = 0;
-    VALUE r = rb_rpyyarv_protect(scoped_call_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_cached(scoped_call_body, (VALUE)&a, state);
     if (*state && *state != RUBY_TAG_RAISE) {
         pending_tag = *state;
         *state = RPYYARV_PARKED_TAG;

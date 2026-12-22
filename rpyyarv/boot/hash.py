@@ -14,6 +14,9 @@ hash_aref = shim('hash_aref', 'VALUE hash_v, str key', 'VALUE', '''
 hash_new = shim('hash_new_capa', 'long capa', 'VALUE',
                 'rb_hash_new_capa(capa)', protect='Hash.new')
 
+hash_new_capa_fast = shim('hash_new_capa_fast', 'long capa', 'VALUE',
+                          'rb_hash_new_capa(capa)')
+
 hash_aset = shim('hash_aset', 'VALUE hash_v, VALUE key, VALUE val', 'void',
                  'rb_hash_aset(hash_v, key, val)', protect='Hash#[]=')
 

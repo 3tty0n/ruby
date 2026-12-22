@@ -99,11 +99,11 @@ def _emit_c(name, params, ret, body, protect, reenters=False):
                        for k, n in params)
         flush_s = '    rpyyarv_maybe_flush_classes_gone();\n' if reenters else ''
         tail = (flush_s
-                + '    rb_rpyyarv_protect(%s_body, (VALUE)&a, state);\n' % impl
+                + '    rpyyarv_protect_cached(%s_body, (VALUE)&a, state);\n' % impl
                 + flush_s
                 if ret == 'void' else
                 flush_s
-                + '    VALUE r = rb_rpyyarv_protect(%s_body, (VALUE)&a, state);\n' % impl
+                + '    VALUE r = rpyyarv_protect_cached(%s_body, (VALUE)&a, state);\n' % impl
                 + flush_s
                 + '    return *state ? (uintptr_t)Qnil : (uintptr_t)r;\n')
         _c_defs.append('%s\n{\n    struct %s_args a;\n%s    *state = 0;\n%s}\n'

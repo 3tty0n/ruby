@@ -512,3 +512,9 @@ test: test-tail-callback
 GCSCRIPTS += test/hash_default_proc.rb test/hash_default_proc_roots.rb
 
 GCSCRIPTS += test/define_method_visibility.rb
+
+test-frame-elision:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_frame_elision.py
+	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_frame_elision.py --jit
+
+test: test-frame-elision
