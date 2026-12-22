@@ -741,6 +741,7 @@ rpyyarv_toregexp(int opt, int n, const uintptr_t *parts, int *state)
     a.parts = buf;
     *state = 0;
     VALUE r = rpyyarv_protect_cached(toregexp_body, (VALUE)&a, state);
+    rpyyarv_maybe_flush_classes_gone();
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -2099,6 +2100,7 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
     acquired = enter_rpython(
         FIXNUM_P(callback_arg) ? (long)FIX2LONG(callback_arg) :
         (long)(uintptr_t)RTYPEDDATA_DATA(callback_arg) - 1);
+    rpyyarv_maybe_flush_classes_gone();
     if (n < 0) n = 0;
     if (n > RPYYARV_MAX_ARGC) n = RPYYARV_MAX_ARGC;
     if (n <= 2) {
@@ -2442,6 +2444,7 @@ rpyyarv_yield_values(int argc, const uintptr_t *argv, int kw, int *state)
     *state = 0;
     VALUE saved = rb_errinfo();
     r = rpyyarv_protect_cached(yield_body, (VALUE)&a, &st);
+    rpyyarv_maybe_flush_classes_gone();
     if (st == 0) return (uintptr_t)r;
     if (st == RUBY_TAG_RAISE) {
         *state = 2;
@@ -2787,6 +2790,7 @@ rpyyarv_splat_array(uintptr_t ary, int flag, int *state)
     a.flag = flag;
     *state = 0;
     VALUE r = rpyyarv_protect_cached(splat_array_body, (VALUE)&a, state);
+    rpyyarv_maybe_flush_classes_gone();
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -2824,6 +2828,7 @@ rpyyarv_concat_array(uintptr_t ary1, uintptr_t ary2, int to, int *state)
     a.to = to;
     *state = 0;
     VALUE r = rpyyarv_protect_cached(concat_array_body, (VALUE)&a, state);
+    rpyyarv_maybe_flush_classes_gone();
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -2924,6 +2929,7 @@ rpyyarv_keyword_error(const char *kind, uintptr_t keys, int *state)
     a.keys = (VALUE)keys;
     *state = 0;
     VALUE r = rpyyarv_protect_cached(keyword_error_body, (VALUE)&a, state);
+    rpyyarv_maybe_flush_classes_gone();
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -3772,6 +3778,7 @@ rpyyarv_sprintf(int argc, const uintptr_t *argv, uintptr_t fmt, int *state)
     a.argc = argc; a.argv = buf; a.fmt = (VALUE)fmt;
     {
         VALUE ret = rpyyarv_protect_cached(sprintf_body, (VALUE)&a, state);
+        rpyyarv_maybe_flush_classes_gone();
         if (*state) return (uintptr_t)Qnil;
         return (uintptr_t)ret;
     }
@@ -3940,6 +3947,7 @@ rpyyarv_scoped_call(uintptr_t self, uintptr_t recv, uintptr_t mid,
 
     *state = 0;
     VALUE r = rpyyarv_protect_cached(scoped_call_body, (VALUE)&a, state);
+    rpyyarv_maybe_flush_classes_gone();
     if (*state && *state != RUBY_TAG_RAISE) {
         pending_tag = *state;
         *state = RPYYARV_PARKED_TAG;

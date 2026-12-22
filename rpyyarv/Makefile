@@ -528,3 +528,5 @@ test-frame-elision:
 	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_frame_elision.py --jit
 
 test: test-frame-elision
+
+GCSCRIPTS += test/weak_class_yield.rb
