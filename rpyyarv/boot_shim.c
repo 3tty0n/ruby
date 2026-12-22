@@ -540,7 +540,7 @@ static VALUE
 protect_keeping_errinfo(VALUE (*body)(VALUE), VALUE arg, int *state)
 {
     VALUE saved = rb_errinfo();
-    VALUE r = rpyyarv_protect_cached(body, arg, state);
+    VALUE r = rpyyarv_protect_guest(body, arg, state);
     if (*state) rb_set_errinfo(saved);
     return r;
 }
@@ -1845,7 +1845,7 @@ rpyyarv_ary_new_filled(long len, uintptr_t val, int *state)
     a.val = (VALUE)val;
     a.idx = len;
     *state = 0;
-    VALUE r = rpyyarv_protect_cached(ary_new_filled_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_guest(ary_new_filled_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -1890,7 +1890,7 @@ rpyyarv_ary_cat(uintptr_t ary, int n, const uintptr_t *elems, int *state)
         rb_ary_cat(a.ary, buf, n);
         return;
     }
-    rpyyarv_protect_cached(ary_cat_body, (VALUE)&a, state);
+    rpyyarv_protect_guest(ary_cat_body, (VALUE)&a, state);
 }
 
 static rpyyarv_block_fn block_callback;
@@ -2574,7 +2574,7 @@ uintptr_t
 rpyyarv_proc_new(long handle, int *state)
 {
     *state = 0;
-    VALUE r = rpyyarv_protect_cached(proc_new_body, LONG2FIX(handle), state);
+    VALUE r = rpyyarv_protect_guest(proc_new_body, LONG2FIX(handle), state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -2621,7 +2621,7 @@ rpyyarv_obj_is_kind_of(uintptr_t obj, uintptr_t klass, int *state)
     a.a = (VALUE)obj;
     a.b = (VALUE)klass;
     *state = 0;
-    VALUE r = rpyyarv_protect_cached(obj_is_kind_of_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_guest(obj_is_kind_of_body, (VALUE)&a, state);
     if (*state) return 0;
     return RTEST(r) ? 1 : 0;
 }
@@ -2687,7 +2687,7 @@ rpyyarv_str_gsub2(uintptr_t str, uintptr_t pat, uintptr_t rep, uintptr_t mid,
         return (uintptr_t)Qundef;
     a.recv = s; a.pat = p; a.rep = r; a.mid = (ID)mid;
     {
-        VALUE ret = rpyyarv_protect_cached(str_gsub2_body, (VALUE)&a, state);
+        VALUE ret = rpyyarv_protect_guest(str_gsub2_body, (VALUE)&a, state);
         if (*state) return (uintptr_t)Qnil;
         return (uintptr_t)ret;
     }
@@ -2911,7 +2911,7 @@ rpyyarv_local_jump_error(const char *mesg, uintptr_t value, int reason,
     a.value = (VALUE)value;
     a.reason = reason;
     *state = 0;
-    VALUE r = rpyyarv_protect_cached(local_jump_error_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_guest(local_jump_error_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -2936,7 +2936,7 @@ rpyyarv_arity_error(int given, int min, int max, int *state)
     a.min = min;
     a.max = max;
     *state = 0;
-    VALUE r = rpyyarv_protect_cached(arity_error_body, (VALUE)&a, state);
+    VALUE r = rpyyarv_protect_guest(arity_error_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -3204,7 +3204,7 @@ rpyyarv_str_concat(int n, const uintptr_t *parts, int *state)
         buf[0] = p0;
         a.n = 1;
         a.parts = buf;
-        out = rb_rpyyarv_protect(str_concat_body, (VALUE)&a, state);
+        out = rpyyarv_protect_guest(str_concat_body, (VALUE)&a, state);
         if (*state) return (uintptr_t)Qnil;
         return (uintptr_t)out;
     }
@@ -3280,7 +3280,7 @@ rpyyarv_str_concat(int n, const uintptr_t *parts, int *state)
     }
     a.n = n;
     a.parts = buf;
-    out = rb_rpyyarv_protect(str_concat_body, (VALUE)&a, state);
+    out = rpyyarv_protect_guest(str_concat_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)out;
 }
@@ -3338,7 +3338,7 @@ rpyyarv_require_resolve(uintptr_t fname, uintptr_t *path_out, int *state)
     a.path = Qnil;
     a.kind = RPYYARV_REQ_FOREIGN;
     *state = 0;
-    rpyyarv_protect_cached(require_resolve_body, (VALUE)&a, state);
+    rpyyarv_protect_guest(require_resolve_body, (VALUE)&a, state);
     if (*state) return RPYYARV_REQ_FOREIGN;
     *path_out = (uintptr_t)a.path;
     return a.kind;
@@ -3429,7 +3429,7 @@ rpyyarv_str_match_p(uintptr_t str, uintptr_t re, int *state)
         return (uintptr_t)Qundef;
     a.str = (VALUE)str;
     a.re = (VALUE)re;
-    r = rpyyarv_protect_cached(str_match_p_body, (VALUE)&a, state);
+    r = rpyyarv_protect_guest(str_match_p_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -3460,7 +3460,7 @@ rpyyarv_str_eq_tilde(uintptr_t a, uintptr_t b, int *state)
         return (uintptr_t)Qundef;
     }
     {
-        VALUE ret = rpyyarv_protect_cached(eq_tilde_body, (VALUE)&args, state);
+        VALUE ret = rpyyarv_protect_guest(eq_tilde_body, (VALUE)&args, state);
         if (*state) return (uintptr_t)Qnil;
         return (uintptr_t)ret;
     }
@@ -3475,7 +3475,7 @@ rpyyarv_reg_eqq(uintptr_t re, uintptr_t str, int *state)
     if (CLASS_OF((VALUE)re) != rb_cRegexp || !RB_TYPE_P((VALUE)str, T_STRING))
         return (uintptr_t)Qundef;
     args.str = (VALUE)str; args.re = (VALUE)re;
-    r = rpyyarv_protect_cached(eq_tilde_body, (VALUE)&args, state);
+    r = rpyyarv_protect_guest(eq_tilde_body, (VALUE)&args, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)(NIL_P(r) ? Qfalse : Qtrue);
 }
@@ -3500,7 +3500,7 @@ rpyyarv_str_match(uintptr_t str, uintptr_t re, int *state)
     if (!RB_TYPE_P((VALUE)str, T_STRING) || CLASS_OF((VALUE)re) != rb_cRegexp)
         return (uintptr_t)Qundef;
     args.str = (VALUE)str; args.re = (VALUE)re;
-    r = rpyyarv_protect_cached(str_match_body, (VALUE)&args, state);
+    r = rpyyarv_protect_guest(str_match_body, (VALUE)&args, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
@@ -3680,7 +3680,7 @@ rpyyarv_ss_skip(uintptr_t v, uintptr_t re, int *state)
     RB_OBJ_WRITE((VALUE)v, &p->regex, (VALUE)re);
     a.p = p;
     a.re = (VALUE)re;
-    r = rpyyarv_protect_cached(ss_skip_body, (VALUE)&a, state);
+    r = rpyyarv_protect_guest(ss_skip_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
 }
