@@ -530,3 +530,5 @@ test-frame-elision:
 test: test-frame-elision
 
 GCSCRIPTS += test/weak_class_yield.rb
+
+GCSCRIPTS += test/strconcat_encodings.rb
