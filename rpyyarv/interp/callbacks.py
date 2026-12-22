@@ -16,8 +16,7 @@ from rpyyarv.entry_portal import make_entry_portal
 from rpyyarv.frame import Frame
 from rpyyarv.rlib import (StackOverflow, check_stack_overflow,
                           dont_look_inside, set_user_param,
-                          unchecked_stack_start, unchecked_stack_stop,
-                          unroll_safe)
+                          unchecked_stack_start, unchecked_stack_stop)
 
 from rpyyarv.interp.consts_ids import NEW
 from rpyyarv.interp.args import NO_KEYWORDS, _arity_error, _refuse_iseq, setup_params
@@ -29,31 +28,13 @@ def _sub_self(handle, cruby_self):
     return v
 
 
-class _EntryPortals(object):
-    def __init__(self):
-        self.enabled = True
-
-
-entry_portals = _EntryPortals()
-
-
-@unroll_safe
-def _lent_words(argv, argc):
-    words = [0] * argc
-    i = 0
-    while i < argc:
-        words[i] = boot.read_value_at(argv, i)
-        i += 1
-    return words
-
-
 def _activate_block(argc, b_iseq, self_val, argv, w_block):
-    return call_block(w_block, _lent_words(argv, argc), NO_KEYWORDS, False,
-                      self_val)
+    return call_block(w_block, boot.read_values(argv, argc), NO_KEYWORDS,
+                      False, self_val)
 
 
 def _activate_method(argc, entry, recv, argv, w_block):
-    return _from_cruby(recv, entry.mid, entry, argv, argc, w_block, False)
+    return _run_method(entry, recv, argv, argc, w_block, False)
 
 
 def _describe_block(b_iseq):
@@ -61,8 +42,6 @@ def _describe_block(b_iseq):
 
 
 def _describe_method(entry):
-    if entry.w_iseq is None:
-        return 'attr'
     return entry.w_iseq.name
 
 
@@ -77,15 +56,36 @@ def set_entry_params(spec):
     set_user_param(method_driver, spec)
 
 
-def block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
-    debug.count_yield()
+def _enter_callback():
     host_effects.witness.reentered()
     acquired = threading.enter_callback()
+    _enter_foreign_stack()
+    return acquired
+
+
+def _leave_callback(acquired):
+    _leave_foreign_stack()
+    threading.leave_callback(acquired)
+
+
+def _note_block_exit(how):
+    if debug.state.channels & debug.SUMMARY:
+        debug.note('Ractor block ' + how)
+
+
+def _park_jump(jump):
+    gcroots.hold(jump.value)
+    blocks.park().jump = jump
+
+
+def block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
+    debug.count_yield()
+    acquired = _enter_callback()
     try:
         return _block_callback(handle, argc, argv, cruby_self, bowner, bmid,
                                kw)
     finally:
-        threading.leave_callback(acquired)
+        _leave_callback(acquired)
 
 
 def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
@@ -100,25 +100,21 @@ def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
     kw_splat = boot.as_int(kw) != 0 and n > 0
     override = _bmethod_identity(boot.as_signed(bowner),
                                  boot.as_signed(bmid), w_block)
-    foreign = _enter_foreign_stack()
+    self_val = _sub_self(handle, cruby_self)
     try:
-        if entry_portals.enabled and override is None and not kw_splat \
+        if override is None and not kw_splat \
                 and w_block.kind == block_mod.KIND_ISEQ:
-            return boot.as_value(enter_block(
-                n, w_block.w_iseq, _sub_self(handle, cruby_self), argv,
-                w_block))
+            return boot.as_value(enter_block(n, w_block.w_iseq, self_val, argv,
+                                             w_block))
+        words = boot.read_values(argv, n)
         if override is not None and override.w_block is not None \
                 and override.w_block.is_lambda:
-            return boot.as_value(_run_bmethod(
-                override, _sub_self(handle, cruby_self),
-                boot.read_values(argv, n), NO_KEYWORDS, kw_splat))
-        return boot.as_value(call_block(w_block, boot.read_values(argv, n),
-                                        NO_KEYWORDS, kw_splat,
-                                        _sub_self(handle, cruby_self),
-                                        None, override))
+            return boot.as_value(_run_bmethod(override, self_val, words,
+                                              NO_KEYWORDS, kw_splat))
+        return boot.as_value(call_block(w_block, words, NO_KEYWORDS, kw_splat,
+                                        self_val, None, override))
     except RubyException, e:
-        if debug.state.channels & debug.SUMMARY:
-            debug.note('Ractor block raised RubyException')
+        _note_block_exit('raised RubyException')
         boot.rethrow_if_fiber_kill(e.value)
         gcroots.hold(e.value)
         blocks.park().exc.append(e.value)
@@ -126,26 +122,19 @@ def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
     except block_mod.ForeignTag:
         return _park_jumptag()
     except block_mod.BlockJump, e:
-        if debug.state.channels & debug.SUMMARY:
-            debug.note('Ractor block raised BlockJump')
-        gcroots.hold(e.value)
-        blocks.park().jump = e
+        _note_block_exit('raised BlockJump')
+        _park_jump(e)
         return _park_unwind()
     except RPyYarvError, e:
-        if debug.state.channels & debug.SUMMARY:
-            debug.note('Ractor block failed: %s' % e.msg)
+        _note_block_exit('failed: %s' % e.msg)
         blocks.park().error = e
         return _park_unwind()
     except StackOverflow:
-        if debug.state.channels & debug.SUMMARY:
-            debug.note('Ractor block hit StackOverflow')
+        _note_block_exit('hit StackOverflow')
         debug.dump_frames('block')
         check_stack_overflow()
         blocks.park().error = UnsupportedOperation(STACK_TOO_DEEP)
         return _park_unwind()
-    finally:
-        if foreign:
-            _leave_foreign_stack()
 
 
 STACK_TOO_DEEP = 'the call is nested too deeply for RPyYARV\'s stack'
@@ -170,17 +159,9 @@ def _park_unwind():
 
 
 TRAMP_OK = 0
-
-
 TRAMP_RAISE = 1
-
-
 TRAMP_UNSUPPORTED = 2
-
-
 TRAMP_UNWIND = 3
-
-
 TRAMP_JUMPTAG = 4
 
 
@@ -188,13 +169,12 @@ def trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
                         statusp, errp):
     debug.count_trampoline(boot.as_signed(self_v), boot.as_signed(rid))
     eagerness_tick()
-    host_effects.witness.reentered()
-    acquired = threading.enter_callback()
+    acquired = _enter_callback()
     try:
         return _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv,
                                     blockv, kw, statusp, errp)
     finally:
-        threading.leave_callback(acquired)
+        _leave_callback(acquired)
 
 
 def _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
@@ -210,16 +190,17 @@ def _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
     proc_v = boot.as_signed(blockv)
     if proc_v != value.Q_NIL:
         w_block = block_mod.from_proc(proc_v, boot.nesting_depth())
-    foreign = _enter_foreign_stack()
+    n = boot.as_int(argc)
+    kw_splat = boot.as_int(kw) != 0
     try:
-        if entry_portals.enabled and entry is not None \
-                and entry.kind == dispatch.KIND_ISEQ \
-                and mid == entry.mid and boot.as_int(kw) == 0:
-            return boot.as_value(enter_method(boot.as_int(argc), entry, recv,
-                                              argv, w_block))
-        return boot.as_value(_from_cruby(recv, mid, entry, argv,
-                                         boot.as_int(argc), w_block,
-                                         boot.as_int(kw) != 0))
+        _check_entry(mid, entry)
+        if entry.kind != dispatch.KIND_ISEQ:
+            return boot.as_value(_attr_from_cruby(entry, recv, argv, n,
+                                                  w_block))
+        if kw_splat:
+            return boot.as_value(_run_method(entry, recv, argv, n, w_block,
+                                             True))
+        return boot.as_value(enter_method(n, entry, recv, argv, w_block))
     except block_mod.BlockBreak, e:
         if e.w_block is not w_block:
             raise
@@ -231,8 +212,7 @@ def _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
         boot.store_int(statusp, TRAMP_RAISE)
         boot.store_value(errp, e.value)
     except block_mod.BlockJump, e:
-        gcroots.hold(e.value)
-        blocks.park().jump = e
+        _park_jump(e)
         boot.store_int(statusp, TRAMP_UNWIND)
     except block_mod.BlockNext:
         _tramp_failed(statusp, errp,
@@ -246,18 +226,7 @@ def _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
         debug.dump_frames('trampoline')
         check_stack_overflow()
         _tramp_failed(statusp, errp, STACK_TOO_DEEP)
-    finally:
-        if foreign:
-            _leave_foreign_stack()
     return boot.as_value(value.Q_NIL)
-
-
-class _Foreign(object):
-    def __init__(self):
-        self.depth = 0
-
-
-foreign_stack = _Foreign()
 
 
 @dont_look_inside
@@ -265,7 +234,6 @@ def _enter_foreign_stack():
     if boot.foreign_depth() == 0:
         unchecked_stack_start()
     boot.enter_foreign_depth()
-    return True
 
 
 @dont_look_inside
@@ -280,8 +248,7 @@ def _tramp_failed(statusp, errp, msg):
     boot.store_value(errp, boot.str_new('[rpyyarv] %s' % msg))
 
 
-@unroll_safe
-def _from_cruby(recv, mid, entry, argv, argc, w_block, kw_splat=False):
+def _check_entry(mid, entry):
     if mid == rubycall.NO_MID:
         raise UnsupportedOperation(
             'CRuby dispatched a method name RPyYARV never interned')
@@ -289,23 +256,15 @@ def _from_cruby(recv, mid, entry, argv, argc, w_block, kw_splat=False):
         raise UnsupportedOperation(
             "CRuby dispatched '%s' to RPyYARV, which no longer defines it"
             % symbols.name_of(mid))
-    if entry.kind != dispatch.KIND_ISEQ:
-        return _attr_from_cruby(entry, recv, argv, argc, w_block)
+
+
+def _run_method(entry, recv, argv, argc, w_block, kw_splat):
     callee_iseq = entry.w_iseq
     callee = Frame(callee_iseq, recv, None, entry)
     callee.block = w_block
-    pc = 0
-    if callee_iseq.simple_params and not kw_splat:
-        if argc != callee_iseq.nparams:
-            _arity_error(argc, callee_iseq.nparams, callee_iseq.nparams)
-        i = 0
-        while i < argc:
-            callee.local_set(i, boot.read_value_at(argv, i))
-            i += 1
-    else:
-        _refuse_iseq(callee_iseq, mid)
-        pc = setup_params(callee_iseq, callee, _lent_words(argv, argc),
-                          False, NO_KEYWORDS, kw_splat)
+    _refuse_iseq(callee_iseq, entry.mid)
+    pc = setup_params(callee_iseq, callee, boot.read_values(argv, argc), False,
+                      NO_KEYWORDS, kw_splat)
     debug.count_native()
     return execute(callee_iseq, callee, pc)
 

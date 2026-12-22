@@ -3,7 +3,7 @@ from __future__ import absolute_import
 from rpython.rtyper.lltypesystem import lltype, rffi
 
 from rpyyarv import symbols
-from rpyyarv.rlib import always_inline
+from rpyyarv.rlib import always_inline, unroll_safe
 from rpyyarv.value import Q_NIL
 from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
                                 BLOCK_HOOK, TRAMP_HOOK, _enter_status,
@@ -366,12 +366,12 @@ def store_value(p, v):
     p[0] = rffi.cast(VALUE, v)
 
 
+@unroll_safe
 def read_values(argv, argc):
-    n = rffi.cast(lltype.Signed, argc)
-    out = [0] * n
+    out = [0] * argc
     i = 0
-    while i < n:
-        out[i] = rffi.cast(lltype.Signed, argv[i])
+    while i < argc:
+        out[i] = read_value_at(argv, i)
         i += 1
     return out
 

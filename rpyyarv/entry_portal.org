@@ -14,8 +14,8 @@ can never be virtual.
 |-------+------|
 | =entry_portal.py= (imports only =rpyyarv.rlib=) | =make_entry_portal(name, activate, describe)=: a JitDriver with greens =(shape, target)= and reds =(recv, argv, context)=, whose body is one call to =activate=. =EntryTarget= holds the compiled entry's cell |
 | =interp/callbacks.py= (Ruby policy) | the two portals: =yield= (target: the block's ISEQ, context: the block) and =method= (target: the method entry, context: the passed block); which callbacks take them |
-| =call_block=, =_from_cruby=, =setup_params= | unchanged; the binding code of the interpreter is what gets traced |
-| =boot_shim.c= | unchanged |
+| =call_block=, =_run_method=, =setup_params= | the binding code of the interpreter; it is what gets traced |
+| =boot_shim.c= | =enter_guest=, =leave_guest=: the one prologue and epilogue of both callbacks. The prologue drops the caches of dead classes before the guest runs |
 
 =shape= is the number of lent words. The driver has no loop: the entry is
 compiled as a function after =function_threshold= entries. The body's own
@@ -23,7 +23,7 @@ portal is reached at depth 1, so it is inlined like any callee, and a loop
 in the body is still its own loop, called with =call_assembler=.
 
 =borrowed.py= (bind lent words without a list) is gone: the list built by
-=_lent_words= is virtual in the trace.
+=boot.read_values= is virtual in the trace.
 
 * Contract
 
@@ -38,7 +38,7 @@ in the body is still its own loop, called with =call_assembler=.
   cached on it is tagged with both. A mismatch falls back to the JIT's
   own lookup.
 - Exceptions leave the portal as RPython exceptions, exactly as they
-  left =call_block= and =_from_cruby=: the callback's handlers for a
+  left =call_block= and =_run_method=: the callback's handlers for a
   raise, break, next, return, throw and stack overflow are outside the
   portal and unchanged.
 - Roots: the Frame is reached through the virtual ref that
@@ -49,8 +49,6 @@ in the body is still its own loop, called with =call_assembler=.
   a =define_method= or =instance_exec= identity (its entry is rebuilt per
   block, so it is no stable target), =&:sym= and Proc blocks, attribute
   and =define_method= entries.
-
-=RPYYARV_ENTRY_PORTAL=0= calls =activate= from the old path (ablation).
 
 * Conditions for reuse
 
