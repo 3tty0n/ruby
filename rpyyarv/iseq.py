@@ -1,4 +1,5 @@
 from rpyyarv import symbols
+from rpyyarv.entry_portal import EntryTarget
 from rpyyarv.lexical_split import NO_LOCAL_MAP
 from rpyyarv.rlib import NULL_GCREF
 
@@ -24,7 +25,7 @@ class W_Catch(object):
 NO_READS = []
 
 
-class W_ISeq(object):
+class W_ISeq(EntryTarget):
     _immutable_fields_ = ['name', 'code[*]', 'consts[*]', 'iseqs[*]',
                           'callinfos[*]', 'nlocals', 'stack_max', 'nparams',
                           'simple_params', 'catches[*]', 'paths[*]',

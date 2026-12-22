@@ -6,7 +6,6 @@ except ImportError:
     def we_are_translated():
         return False
 
-from rpyyarv.borrowed import make_borrowed_entry
 from rpyyarv.call_pipeline import (Catch, Window, answer, enter, given,
                                    make_call_pipeline, make_ladder_policy,
                                    now, settle, sure, take)
@@ -704,16 +703,13 @@ def make_guest_a(make_calls):
         MISS, lambda code, key: key == code, None,
         lambda frame, at, i, key: frame.slots[at + i], _answered)
 
-    def open_block(block, ctx):
-        return Frame(block.code, block.self_val, None, block)
-
-    def run_block(block, frame):
+    def enter_block(block, argv, argc, flag, ctx):
+        frame = Frame(block.code, block.self_val, None, block)
+        i = 0
+        while i < argc and i < block.code.nparams:
+            frame.set_local(i, argv[i])
+            i += 1
         return run(block.code, frame)
-
-    def enter_list(block, args, flag, ctx):
-        frame = open_block(block, ctx)
-        frame.set_local(0, fix(len(args)))
-        return run_block(block, frame)
 
     G.bind_method = staticmethod(bind_method)
     G.natives = staticmethod(natives)
@@ -721,10 +717,7 @@ def make_guest_a(make_calls):
     G.generic_list = staticmethod(generic_list)
     G.entry = staticmethod(entry)
     G.try_entry = staticmethod(try_entry)
-    G.enter_block = staticmethod(make_borrowed_entry(
-        lambda argv, i: argv[i], lambda argv, argc: argv[:argc],
-        lambda block, argc, flag: block.code.nparams, open_block,
-        lambda frame, i, w: frame.set_local(i, w), run_block, enter_list))
+    G.enter_block = staticmethod(enter_block)
     run, callback = make_run(G, make_calls, True)
     return run
 

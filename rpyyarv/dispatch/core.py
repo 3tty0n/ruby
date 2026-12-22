@@ -5,6 +5,7 @@ from rpyyarv import gcroots
 from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv import rubycall
+from rpyyarv.entry_portal import EntryTarget
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.rlib import (elidable, dont_look_inside, isconstant, promote,
                           we_are_jitted)
@@ -125,7 +126,7 @@ KIND_ATTR_WRITER = 2
 KIND_BMETHOD = 3
 
 
-class MethodEntry(object):
+class MethodEntry(EntryTarget):
     _immutable_fields_ = ['w_iseq', 'private?', 'prot?', 'owner', 'mid',
                           'cref', 'kind', 'ivar', 'lexical', 'w_block',
                           'block_only', 'shown_by']

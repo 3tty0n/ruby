@@ -56,6 +56,8 @@ def configure_jitparams():
     spec = os.environ.get('RPYYARV_JITPARAM')
     eagerness.pinned = spec is not None
     set_user_param(jitdriver, spec if spec else EAGER_PARAMS)
+    set_entry_params(spec if spec else EAGER_PARAMS)
+    entry_portals.enabled = os.environ.get('RPYYARV_ENTRY_PORTAL') != '0'
     dispatch.set_invalidation_hook(global_invalidation)
 
 
@@ -69,6 +71,7 @@ def _reconsider(now):
     if lazy != st.lazy:
         st.lazy = lazy
         set_user_param(jitdriver, LAZY_PARAMS if lazy else EAGER_PARAMS)
+        set_entry_params(LAZY_PARAMS if lazy else EAGER_PARAMS)
 
 
 @dont_look_inside
@@ -92,6 +95,7 @@ def eagerness_tick():
 
 def disable_jit_for_ractor():
     set_user_param(jitdriver, 'off')
+    set_entry_params('off')
 
 
 TINY_CODE_MAX = 32
@@ -156,6 +160,9 @@ def _keep_hook_fields():
     if os.environ.get('RPYYARV_HOOK_SELFTEST') == '1':
         dummy = W_ISeq('', [], [], [], [], 0, 0)
         dummy.entry_jitcell = as_gcref(dummy)
+        shape = eagerness.count - 1
+        dummy.keep_entry(as_gcref(dummy), shape)
+        dispatch.MethodEntry(dummy, False).keep_entry(as_gcref(dummy), shape)
         if dummy.has_backedge or dummy.has_block_send or dummy.entry_jitcell:
             dummy.entry_jitcell = NULL_GCREF
 
@@ -883,7 +890,8 @@ from rpyyarv.interp.sends import _opt_send, _splat_invoke, invoke, method_classe
 from rpyyarv.interp.supers import invoke_super, invoke_super_block
 from rpyyarv.interp.defs import define_method
 from rpyyarv.interp.blocks import _outer_frame, _to_proc, blocks, invoke_block
-from rpyyarv.interp.callbacks import block_callback, trampoline_callback
+from rpyyarv.interp.callbacks import (block_callback, entry_portals,
+                                      set_entry_params, trampoline_callback)
 from rpyyarv.interp.throws import Throw, _throw, _unwind
 from rpyyarv.interp.stackops import _adjuststack, _concat, _drop, _dupn, _expand, _local_frame, _newhash, _pushtoarray, _reverse
 from rpyyarv.interp.consts import _cbase, _checkmatch, _const_base, _const_lexical, _const_path, _cvar_get, _cvar_set, _defineclass, _defined, _definesingletonclass, _opt_new_alloc, _run_once

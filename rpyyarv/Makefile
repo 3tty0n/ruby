@@ -90,7 +90,7 @@ GCENV ?=
 # Where gccheck finds rpyyarv and rpyyarv-jit.
 BIN       ?= .
 
-.PHONY: all test test-virtual test-host-callee test-host-effects test-scoped-dispatch test-borrowed test-fold test-settle test-continuation test-lexical-split microbench awfy bench bench-viz eval eval-test setup setup-gems
+.PHONY: all test test-virtual test-host-callee test-host-effects test-scoped-dispatch test-entry-portal test-fold test-settle test-continuation test-lexical-split microbench awfy bench bench-viz eval eval-test setup setup-gems
 .PHONY: bench-bootstrap bench-setup
 .PHONY: gccheck gcscripts compactcheck stresscompactcheck timercompactcheck
 .PHONY: ractorcheck purgecheck coveragecompactcheck
@@ -150,8 +150,9 @@ test-host-effects:
 test-scoped-dispatch:
 	PYTHONPATH=$(TOP) $(PYTHON) test/target_scoped_dispatch.py
 
-test-borrowed:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_borrowed.py
+test-entry-portal:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_entry_portal.py
+	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_entry_portal.py --jit
 
 test-fold:
 	PYTHONPATH=$(TOP) $(PYTHON) test/target_fold.py
@@ -169,7 +170,7 @@ test-lexical-split:
 	PYTHONPATH=$(TOP) $(PYTHON) test/target_lexical_split.py
 	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_lexical_split.py --jit
 
-test: $(SHIM) test-virtual test-host-callee test-host-effects test-scoped-dispatch test-borrowed test-fold test-settle test-continuation test-lexical-split
+test: $(SHIM) test-virtual test-host-callee test-host-effects test-scoped-dispatch test-entry-portal test-fold test-settle test-continuation test-lexical-split
 	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_boot_ctypes.py $(SCRIPT)
 	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_gc_ctypes.py
 
@@ -563,3 +564,4 @@ test: test-too-long-callee
 
 GCSCRIPTS += test/require_host.rb test/require_index.rb test/loader_children.rb
 GCSCRIPTS += test/require_thread.rb
+GCSCRIPTS += test/entry_portal.rb

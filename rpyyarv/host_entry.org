@@ -39,20 +39,18 @@ block. YJIT: 27-32 ns and 36-38 ns.
    those sets =OWNER_ESCAPED=. A Proc made by =proc_new_body= is a Ruby
    value from birth, so it is created escaped. Fixnum callback words (no
    handle Proc) still ask.
-2. The argument list (=borrowed.py=, =interp/blocks.py=
-   =call_block_words=). The words were read into an RPython list and
-   bound from it. A plain block now binds them straight from the
-   host's buffer. Other shapes (lambda, autosplat of one word, keyword
-   splat, optional/rest/post/keyword parameters, bmethod and
-   =instance_exec= overrides) copy once and take =call_block=.
+2. The argument list. A plain block bound its words straight from the
+   host's buffer. Since then the binding is compiled with the body
+   ([[file:entry_portal.org]]), which subsumed this cut and its
+   =borrowed.py=.
 
 * Division of responsibilities
 
 | Layer | Owns |
 |-------+------|
-| =borrowed.py= | =make_borrowed_entry=: bind lent words or copy and take the general entry. Imports nothing |
-| =interp/blocks.py= | Which block shapes are plain (=_plain_arity=), the frame, =BlockNext= |
-| =interp/callbacks.py= | Which callbacks may borrow (no bmethod, no override) |
+| =entry_portal.py= | The compiled entry: binding, frame and body in one trace |
+| =interp/blocks.py= | =call_block=: the frame, binding every shape, =BlockNext= |
+| =interp/callbacks.py= | Which callbacks take the compiled entry |
 | =interp/supers.py= | Which supers lend a block; where a written block's =break= lands |
 | =boot/_core.py= | =read_value_at=, =read_values= over the host's buffer |
 | =boot_shim.c= | =block_yielder=: argv kept on the machine stack, the escape test before the bmethod query. =lend_handle_proc=, =settle_lent_proc=: the pool, shared by sends and =super= |
@@ -64,9 +62,6 @@ block. YJIT: 27-32 ns and 36-38 ns.
   callback until it returns. CRuby's =block_yielder= copies them to its
   own stack frame, which the conservative scan marks. Nothing keeps
   argv after binding.
-- =plain_arity= does no guest-visible work. On a plain shape, binding
-  min(argc, arity) words leaves the frame as =call_block= would. Extra
-  words are dropped and missing ones stay nil.
 - Escape: a handle Proc whose owner lacks =OWNER_ESCAPED= is not a
   method body. Every path that can make one a method body runs the
   escape hook first.
@@ -187,22 +182,20 @@ A second host or guest has to supply:
 
 - a lender that keeps the vector and its words rooted for the whole
   callback;
-- a shape test with no side effects, and a general entry that binds a
-  plain shape the same way;
 - for the escape test, a hook on every path where a host value can
   become a method body;
 - for lending, host closures that can be re-pointed at another guest
   block, a hook on every path where the host keeps one, and a return
   path that runs on every exit of the lending call.
 
-Ruby and CRuby specific: which block shapes are plain, which sites lend
+Ruby and CRuby specific: which sites lend
 (sends and =super= with a block that has no Proc yet), =OWNER_ESCAPED=
 and the three escape points.
 
 * Reproduce
 
 #+begin_src sh
-make test-borrowed                       # libruby-free contract test
+make test-entry-portal                   # libruby-free contract test
 ./rpyyarv-jit test/host_block_entry.rb   # must match ../build/ruby --disable-gems
 ./rpyyarv-jit test/super_lent.rb
 #+end_src

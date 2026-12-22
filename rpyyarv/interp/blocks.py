@@ -2,7 +2,6 @@ from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
 from rpyyarv import boot
-from rpyyarv.borrowed import make_borrowed_entry
 from rpyyarv.host import objects
 from rpyyarv import debug
 from rpyyarv import dispatch
@@ -343,39 +342,6 @@ def _block_frame(w_block, b_iseq, self_val, cref, entry_override):
     callee.block = w_block.outer
     callee.own_block = w_block
     return callee
-
-
-def _plain_arity(w_block, argc, kw_splat):
-    if w_block.kind == block_mod.KIND_ISEQ and not w_block.is_lambda \
-            and not kw_splat:
-        b_iseq = promote(w_block.w_iseq)
-        if b_iseq.simple_params and not (b_iseq.autosplat and argc == 1):
-            return b_iseq.nparams
-    return -1
-
-
-def _open_plain(w_block, self_val):
-    return _block_frame(w_block, promote(w_block.w_iseq), self_val, None, None)
-
-
-def _bind_plain(callee, i, word):
-    callee.local_set(i, word)
-
-
-def _run_plain(w_block, callee):
-    try:
-        return execute(promote(w_block.w_iseq), callee, 0)
-    except block_mod.BlockNext, e:
-        return e.value
-
-
-def _call_block_list(w_block, words, kw_splat, self_val):
-    return call_block(w_block, words, NO_KEYWORDS, kw_splat, self_val)
-
-
-call_block_words = make_borrowed_entry(
-    boot.read_value_at, boot.read_values, _plain_arity, _open_plain,
-    _bind_plain, _run_plain, _call_block_list)
 
 
 @unroll_safe

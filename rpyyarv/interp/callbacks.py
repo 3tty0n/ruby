@@ -12,10 +12,12 @@ from rpyyarv import symbols
 from rpyyarv import threading
 from rpyyarv import value
 from rpyyarv.error import RPyYarvError, RubyException, UnsupportedOperation
+from rpyyarv.entry_portal import make_entry_portal
 from rpyyarv.frame import Frame
 from rpyyarv.rlib import (StackOverflow, check_stack_overflow,
-                          dont_look_inside, unchecked_stack_start,
-                          unchecked_stack_stop)
+                          dont_look_inside, set_user_param,
+                          unchecked_stack_start, unchecked_stack_stop,
+                          unroll_safe)
 
 from rpyyarv.interp.consts_ids import NEW
 from rpyyarv.interp.args import NO_KEYWORDS, _arity_error, _refuse_iseq, setup_params
@@ -25,6 +27,54 @@ def _sub_self(handle, cruby_self):
     if v == blocks.selves[handle]:
         return value.Q_UNDEF
     return v
+
+
+class _EntryPortals(object):
+    def __init__(self):
+        self.enabled = True
+
+
+entry_portals = _EntryPortals()
+
+
+@unroll_safe
+def _lent_words(argv, argc):
+    words = [0] * argc
+    i = 0
+    while i < argc:
+        words[i] = boot.read_value_at(argv, i)
+        i += 1
+    return words
+
+
+def _activate_block(argc, b_iseq, self_val, argv, w_block):
+    return call_block(w_block, _lent_words(argv, argc), NO_KEYWORDS, False,
+                      self_val)
+
+
+def _activate_method(argc, entry, recv, argv, w_block):
+    return _from_cruby(recv, entry.mid, entry, argv, argc, w_block, False)
+
+
+def _describe_block(b_iseq):
+    return b_iseq.name
+
+
+def _describe_method(entry):
+    if entry.w_iseq is None:
+        return 'attr'
+    return entry.w_iseq.name
+
+
+enter_block, block_driver = make_entry_portal(
+    'yield', _activate_block, _describe_block)
+enter_method, method_driver = make_entry_portal(
+    'method', _activate_method, _describe_method)
+
+
+def set_entry_params(spec):
+    set_user_param(block_driver, spec)
+    set_user_param(method_driver, spec)
 
 
 def block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
@@ -52,14 +102,16 @@ def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
                                  boot.as_signed(bmid), w_block)
     foreign = _enter_foreign_stack()
     try:
+        if entry_portals.enabled and override is None and not kw_splat \
+                and w_block.kind == block_mod.KIND_ISEQ:
+            return boot.as_value(enter_block(
+                n, w_block.w_iseq, _sub_self(handle, cruby_self), argv,
+                w_block))
         if override is not None and override.w_block is not None \
                 and override.w_block.is_lambda:
             return boot.as_value(_run_bmethod(
                 override, _sub_self(handle, cruby_self),
                 boot.read_values(argv, n), NO_KEYWORDS, kw_splat))
-        if override is None:
-            return boot.as_value(call_block_words(
-                w_block, argv, n, kw_splat, _sub_self(handle, cruby_self)))
         return boot.as_value(call_block(w_block, boot.read_values(argv, n),
                                         NO_KEYWORDS, kw_splat,
                                         _sub_self(handle, cruby_self),
@@ -160,6 +212,11 @@ def _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
         w_block = block_mod.from_proc(proc_v, boot.nesting_depth())
     foreign = _enter_foreign_stack()
     try:
+        if entry_portals.enabled and entry is not None \
+                and entry.kind == dispatch.KIND_ISEQ \
+                and mid == entry.mid and boot.as_int(kw) == 0:
+            return boot.as_value(enter_method(boot.as_int(argc), entry, recv,
+                                              argv, w_block))
         return boot.as_value(_from_cruby(recv, mid, entry, argv,
                                          boot.as_int(argc), w_block,
                                          boot.as_int(kw) != 0))
@@ -223,6 +280,7 @@ def _tramp_failed(statusp, errp, msg):
     boot.store_value(errp, boot.str_new('[rpyyarv] %s' % msg))
 
 
+@unroll_safe
 def _from_cruby(recv, mid, entry, argv, argc, w_block, kw_splat=False):
     if mid == rubycall.NO_MID:
         raise UnsupportedOperation(
@@ -246,7 +304,7 @@ def _from_cruby(recv, mid, entry, argv, argc, w_block, kw_splat=False):
             i += 1
     else:
         _refuse_iseq(callee_iseq, mid)
-        pc = setup_params(callee_iseq, callee, boot.read_values(argv, argc),
+        pc = setup_params(callee_iseq, callee, _lent_words(argv, argc),
                           False, NO_KEYWORDS, kw_splat)
     debug.count_native()
     return execute(callee_iseq, callee, pc)
@@ -343,5 +401,5 @@ def _raise_block_error(pending):
 
 from rpyyarv.interp.defs import _bmethod_identity
 from rpyyarv.interp.blocks import (_alloc_handle, _run_bmethod, blocks,
-                                   call_block, call_block_words)
+                                   call_block)
 from rpyyarv.interp.execute import eagerness_tick, execute
