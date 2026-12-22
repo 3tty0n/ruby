@@ -2851,7 +2851,8 @@ rb_method_definition_eq(const rb_method_definition_t *d1, const rb_method_defini
       case VM_METHOD_TYPE_CFUNC:
         return
           d1->body.cfunc.func == d2->body.cfunc.func &&
-          d1->body.cfunc.argc == d2->body.cfunc.argc;
+          d1->body.cfunc.argc == d2->body.cfunc.argc &&
+          rb_rpyyarv_def_iseq(d1) == rb_rpyyarv_def_iseq(d2);
       case VM_METHOD_TYPE_ATTRSET:
       case VM_METHOD_TYPE_IVAR:
         return d1->body.attr.id == d2->body.attr.id;
