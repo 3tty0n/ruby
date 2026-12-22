@@ -1601,10 +1601,10 @@ rb_rpyyarv_current_ec(void)
 VALUE
 rb_rpyyarv_protect_ec(void *ec_ptr, VALUE (*proc)(VALUE), VALUE data, int *pstate)
 {
-    rb_execution_context_t *const ec = ec_ptr ? (rb_execution_context_t *)ec_ptr : GET_EC();
-    rb_control_frame_t *const cfp = ec->cfp;
-    const VALUE saved = ec->errinfo;
-    VALUE result = Qnil;
+    rb_execution_context_t *volatile ec = ec_ptr ? (rb_execution_context_t *)ec_ptr : GET_EC();
+    rb_control_frame_t *volatile cfp = ec->cfp;
+    volatile VALUE saved = ec->errinfo;
+    volatile VALUE result = Qnil;
     enum ruby_tag_type state;
 
     EC_PUSH_TAG(ec);
