@@ -20,6 +20,7 @@ CRUBY_REQUIRE = symbols.intern('__rpyyarv_cruby_require__')
 
 OVERRIDE = """module Kernel
   alias_method :__rpyyarv_cruby_require__, :require
+  alias_method :__rpyyarv_require__, :require
   def require(feature)
     __rpyyarv_require__(feature)
   end

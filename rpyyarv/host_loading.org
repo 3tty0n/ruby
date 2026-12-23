@@ -34,6 +34,15 @@ What follows from using the host's operation:
 - a frozen =$LOADED_FEATURES= raises the host's error, after the file
   has run, as the host does.
 
+* Second threads
+
+The interpreter runs on the main thread, and other threads run native
+ISeqs. =Kernel#require= is redefined in Ruby and calls a primitive the
+interpreter answers, so on another thread that call reaches the host.
+The primitive's name is an alias of the host's =require= for this
+reason. The load lock is shared, so a load on either side makes the
+other side wait.
+
 * Cost
 
 An index rebuild visits every feature. Before this, each file loaded by
