@@ -13,6 +13,7 @@ from rpyyarv import optable
 from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
+from rpyyarv.handle_table import make_handle_table
 from rpyyarv.host import arrays
 from rpyyarv.packed import make_packed_binding
 from rpyyarv.rlib import always_inline, dont_look_inside, promote, specialize, unroll_safe
@@ -36,58 +37,19 @@ _bind_packed, _repack = make_packed_binding(
     _local_get, _local_set)
 
 
-class _Blocks(object):
-    def __init__(self):
-        self.table = []
-        self.selves = []
-        self.nfree = 0
-        self.cursor = 0
-
-
-blocks = _Blocks()
-
-
-def _alloc_handle(w_block):
-    gcroots.capture(w_block)
-    last = -1
-    while True:
-        h = boot.pop_dead_handle()
-        if h < 0:
-            break
-        if _release_handle(h):
-            last = h
-    here = boot.block_sentinel()
-    if last >= 0:
-        blocks.nfree -= 1
-        blocks.table[last] = w_block
-        blocks.selves[last] = here
-        return last
-    if blocks.nfree > 0:
-        n = len(blocks.table)
-        h = blocks.cursor
-        while blocks.table[h] is not None:
-            h = h + 1 if h + 1 < n else 0
-        blocks.cursor = h + 1 if h + 1 < n else 0
-        blocks.nfree -= 1
-        blocks.table[h] = w_block
-        blocks.selves[h] = here
-        return h
-    blocks.table.append(w_block)
-    blocks.selves.append(here)
-    return len(blocks.table) - 1
-
-
-def _release_handle(h):
-    w_block = blocks.table[h]
-    if w_block is None:
-        return False
+def _handle_dead(h, w_block):
     if w_block.proc_handle == h:
         w_block.proc_value = 0
         w_block.proc_handle = -1
-    blocks.table[h] = None
-    blocks.selves[h] = 0
-    blocks.nfree += 1
-    return True
+
+
+blocks = make_handle_table(boot.pop_dead_handle, _handle_dead)
+
+
+@dont_look_inside
+def _alloc_handle(w_block):
+    gcroots.capture(w_block)
+    return blocks.take(w_block, boot.block_sentinel())
 
 
 @dont_look_inside
@@ -107,10 +69,7 @@ def _proc_block_of(recv):
     if value.is_immediate(recv) or \
             value.heap_type(recv) != value.T_DATA:
         return None
-    h = boot.proc_handle(recv)
-    if h < 0 or h >= len(blocks.table):
-        return None
-    return blocks.table[h]
+    return blocks.get(boot.proc_handle(recv))
 
 
 def _is_proxy_call(mid):

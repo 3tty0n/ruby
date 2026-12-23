@@ -593,3 +593,8 @@ GCSCRIPTS += test/pattern_errors.rb
 GCSCRIPTS += test/eval_return.rb
 GCSCRIPTS += test/struct_accessor_moves.rb
 GCSCRIPTS += test/held_release.rb
+
+test-handle-table:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_handle_table.py
+
+test: test-handle-table

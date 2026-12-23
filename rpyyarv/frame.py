@@ -14,8 +14,7 @@ class SharedLocals(object):
 
 class Frame(object):
     _virtualizable_ = ['sp', 'pc', 'slots[*]']
-    _immutable_fields_ = ['shared', 'locals_at', 'w_iseq', 'self_val', 'entry',
-                          'const_base']
+    _immutable_fields_ = ['shared', 'w_iseq', 'self_val', 'entry', 'const_base']
 
     block_param_set = False
 
@@ -42,7 +41,6 @@ class Frame(object):
         self = hint(self, access_directly=True, fresh_virtualizable=True)
         self.w_iseq = iseq
         top = iseq.stack_max
-        self.locals_at = top
         if iseq.shared_count > 0:
             self.slots = [value.Q_NIL] * (top + iseq.private_count)
             self.shared = SharedLocals(iseq.shared_count)
@@ -73,93 +71,40 @@ class Frame(object):
             self.slots[i] = 0
             i += 1
 
+    def _place(self, iseq, idx):
+        local_map = iseq.local_map
+        if len(local_map) > 0:
+            return local_map[idx]
+        all_shared = iseq.shared_count > 0 if jit.isconstant(iseq) \
+            else self.shared is not None
+        return ~idx if all_shared else idx
+
     def local_get(self, idx):
-        m = self.w_iseq.local_map
-        if len(m) > 0:
-            at = m[idx]
-            if at >= 0:
-                pos = self.locals_at + at
-                assert pos >= 0
-                return self.slots[pos]
-            s = self.shared
-            assert s is not None
-            si = ~at
-            assert si >= 0
-            return s.values[si]
-        s = self.shared
-        if s is not None:
-            return s.values[idx]
-        at = self.locals_at + idx
-        assert at >= 0
-        return self.slots[at]
+        return self.local_get_iseq(self.w_iseq, idx)
 
     def local_set(self, idx, v):
-        m = self.w_iseq.local_map
-        if len(m) > 0:
-            at = m[idx]
-            if at >= 0:
-                pos = self.locals_at + at
-                assert pos >= 0
-                self.slots[pos] = v
-                return
-            s = self.shared
-            assert s is not None
-            si = ~at
-            assert si >= 0
-            s.values[si] = v
-            return
-        s = self.shared
-        if s is not None:
-            s.values[idx] = v
-        else:
-            at = self.locals_at + idx
-            assert at >= 0
-            self.slots[at] = v
+        self.local_set_iseq(self.w_iseq, idx, v)
 
     def local_get_iseq(self, iseq, idx):
-        m = iseq.local_map
-        if len(m) > 0:
-            at = m[idx]
-            if at >= 0:
-                pos = iseq.stack_max + at
-                assert pos >= 0
-                return self.slots[pos]
-            s = self.shared
-            assert s is not None
-            si = ~at
-            assert si >= 0
-            return s.values[si]
-        if iseq.shared_count > 0:
-            s = self.shared
-            assert s is not None
-            return s.values[idx]
-        at = iseq.stack_max + idx
+        at = self._place(iseq, idx)
+        if at >= 0:
+            at += iseq.stack_max
+            assert at >= 0
+            return self.slots[at]
+        at = ~at
         assert at >= 0
-        return self.slots[at]
+        return self.shared.values[at]
 
     def local_set_iseq(self, iseq, idx, v):
-        m = iseq.local_map
-        if len(m) > 0:
-            at = m[idx]
-            if at >= 0:
-                pos = iseq.stack_max + at
-                assert pos >= 0
-                self.slots[pos] = v
-                return
-            s = self.shared
-            assert s is not None
-            si = ~at
-            assert si >= 0
-            s.values[si] = v
-            return
-        if iseq.shared_count > 0:
-            s = self.shared
-            assert s is not None
-            s.values[idx] = v
-        else:
-            at = iseq.stack_max + idx
+        at = self._place(iseq, idx)
+        if at >= 0:
+            at += iseq.stack_max
             assert at >= 0
             self.slots[at] = v
+        else:
+            at = ~at
+            assert at >= 0
+            self.shared.values[at] = v
 
     def push(self, v):
         sp = self.sp

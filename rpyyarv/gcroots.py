@@ -299,11 +299,9 @@ def mark_handle(h):
 
 def _mark_handle(h):
     b = state.blocks
-    if b is None or h < 0 or h >= len(b.table):
-        return
-    w_block = b.table[h]
+    w_block = b.get(h) if b is not None else None
     if w_block is not None:
-        _mark(b.selves[h], 'handle-self')
+        _mark(b.word(h), 'handle-self')
         _mark_block_deep(w_block)
 
 

@@ -1,6 +1,6 @@
 from __future__ import print_function
 
-from rpyyarv.lexical_split import NO_LOCAL_MAP, compute_split, is_private, slot_index
+from rpyyarv.lexical_split import NO_LOCAL_MAP, compute_split
 from rpyyarv.rlib import JitDriver, hint, promote
 
 
@@ -27,12 +27,11 @@ class Shared(object):
 
 class SplitFrame(object):
     _virtualizable_ = ['slots[*]']
-    _immutable_fields_ = ['iseq', 'locals_at', 'shared']
+    _immutable_fields_ = ['iseq', 'shared']
 
     def __init__(self, iseq):
         self = hint(self, access_directly=True, fresh_virtualizable=True)
         self.iseq = iseq
-        self.locals_at = iseq.stack_max
         if iseq.shared_count > 0:
             self.slots = [0] * (iseq.stack_max + iseq.private_count)
             self.shared = Shared(iseq.shared_count)
@@ -40,48 +39,32 @@ class SplitFrame(object):
             self.slots = [0] * (iseq.stack_max + iseq.nlocals)
             self.shared = None
 
+    def _place(self, idx):
+        local_map = self.iseq.local_map
+        if len(local_map) > 0:
+            return local_map[idx]
+        return idx if self.shared is None else ~idx
+
     def local_get(self, idx):
-        m = self.iseq.local_map
-        if len(m) > 0:
-            at = m[idx]
-            if at >= 0:
-                pos = self.locals_at + at
-                assert pos >= 0
-                return self.slots[pos]
-            s = self.shared
-            assert s is not None
-            si = ~at
-            assert si >= 0
-            return s.values[si]
-        s = self.shared
-        if s is not None:
-            return s.values[idx]
-        at = self.locals_at + idx
+        at = self._place(idx)
+        if at >= 0:
+            at += self.iseq.stack_max
+            assert at >= 0
+            return self.slots[at]
+        at = ~at
         assert at >= 0
-        return self.slots[at]
+        return self.shared.values[at]
 
     def local_set(self, idx, v):
-        m = self.iseq.local_map
-        if len(m) > 0:
-            at = m[idx]
-            if at >= 0:
-                pos = self.locals_at + at
-                assert pos >= 0
-                self.slots[pos] = v
-                return
-            s = self.shared
-            assert s is not None
-            si = ~at
-            assert si >= 0
-            s.values[si] = v
-            return
-        s = self.shared
-        if s is not None:
-            s.values[idx] = v
-            return
-        at = self.locals_at + idx
-        assert at >= 0
-        self.slots[at] = v
+        at = self._place(idx)
+        if at >= 0:
+            at += self.iseq.stack_max
+            assert at >= 0
+            self.slots[at] = v
+        else:
+            at = ~at
+            assert at >= 0
+            self.shared.values[at] = v
 
 
 def check_contract():
@@ -96,11 +79,7 @@ def check_contract():
 
     shares, sc, pc, lmap = compute_split(5, [1, 3, 1], False)
     assert shares and sc == 2 and pc == 3 and len(lmap) == 5
-    assert is_private(lmap[0]) and slot_index(lmap[0]) == 0
-    assert not is_private(lmap[1]) and slot_index(lmap[1]) == 0
-    assert is_private(lmap[2]) and slot_index(lmap[2]) == 1
-    assert not is_private(lmap[3]) and slot_index(lmap[3]) == 1
-    assert is_private(lmap[4]) and slot_index(lmap[4]) == 2
+    assert lmap == [0, ~0, 1, ~1, 2]
 
     shares, sc, pc, lmap = compute_split(3, [0, 1, 2], False)
     assert shares and sc == 3 and pc == 0 and len(lmap) == 0

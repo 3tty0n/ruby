@@ -75,7 +75,7 @@ The contract is written in RPython: declarations on external functions, hooks th
 |-+--------------+-------------+----------|
 | a | host contract: effects, roots, exits, change signals, lifetimes | all five in use on CRuby; each entry's effect is declared to RPython, checked at translation and witnessed at run time | [proposal] named events |
 | b | the RPython extension that keeps optimizations across the boundary | stages 1 to 3, as commits of the fork on upstream RPython | [proposal] a visible body; [open] ownership for a counting host |
-| c | an interpreter design that uses it: mechanisms kept apart from Ruby policy | 24 modules, each with a host-free target | [open] use by a second real guest |
+| c | an interpreter design that uses it: mechanisms kept apart from Ruby policy | 25 modules, each with a host-free target | [open] use by a second real guest |
 | d | evidence at Rails scale, and what each contract item buys | performance runs; roots ablated, signals coarsened | [open] the other items, and the cost of adding a second host |
 
 *** Performance, 2026-12-24
@@ -172,7 +172,7 @@ The layers sort the code of this tree by what it knows. They are not a stack to 
 | 3 calls | resolve, specialize, bind, enter, return | mechanism modules, composed by hand in =interp/= and =dispatch/= | the composition |
 | 4 guest definition | operator rows, call shapes, lookup rules, value semantics | =interp/= and =dispatch/=, about 9,300 lines | everything |
 
-[fact] The mechanism library (24 modules, about 2,100 lines) serves
+[fact] The mechanism library (25 modules, about 2,100 lines) serves
 layers 2 and 3. The interpreter composes it by hand: the call protocol "is Ruby
 policy, not portable as is" (=interp_definition.org=).
 
@@ -253,7 +253,7 @@ would let it record =int_eq= and =guard_true= instead. The extension does
 not add one: a branch on the open case is enough, so this stays a rule for
 the interpreter's author.
 
-** Layers 2 and 3: the 24 mechanism modules
+** Layers 2 and 3: the 25 mechanism modules
 
 | Module | Layer | Role |
 |--------+-------+------|
@@ -261,6 +261,7 @@ the interpreter's author.
 | =host_crossing= | 2 | in-band non-local exit |
 | =cursor_iteration= | 2 | guest loop over a locked host container |
 | =settle= | 2 | force a frame that outlives its call |
+| =handle_table= | 2 | guest objects a host object names by number; dead handles are taken back before one is given out |
 | =settled_walk= | 2 | which guest roots a minor host GC has to visit again |
 | =site_resolution=, =host_callee= | 3 resolve | typed Target under epochs |
 | =scoped_dispatch= | 3 resolve | lexically scoped answers |
@@ -281,7 +282,7 @@ the interpreter's author.
 
 ** Leaked assumptions
 
-[fact] They import nothing of the project but =rpyyarv.rlib=, apart from =host_callee.py=, which imports =site_resolution=, and =operators.py=, which imports =host_effects=. That does not make them independent.
+[fact] They import nothing of the project but =rpyyarv.rlib=, apart from =operators.py=, which imports =host_effects=. That does not make them independent.
 Leaks found by reading:
 
 | Where | Assumption | Consequence elsewhere |

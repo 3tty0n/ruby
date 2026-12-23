@@ -18,12 +18,12 @@ from rpyyarv.rlib import (StackOverflow, check_stack_overflow,
                           unchecked_stack_start, unchecked_stack_stop)
 
 from rpyyarv.interp.consts_ids import NEW
-from rpyyarv.interp.jumps import jump_tag, jumps
+from rpyyarv.interp.jumps import jump_tag, park
 from rpyyarv.interp.args import NO_KEYWORDS, _arity_error, _refuse_iseq, setup_params
 
 def _sub_self(handle, cruby_self):
     v = boot.as_signed(cruby_self)
-    if v == blocks.selves[handle]:
+    if v == blocks.word(handle):
         return value.Q_UNDEF
     return v
 
@@ -91,7 +91,7 @@ def _passed_block(blockv):
 
 
 def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, blockv, kw):
-    w_block = blocks.table[handle]
+    w_block = blocks.get(handle)
     if w_block is None:
         return _block_failed('a block was called after its handle was '
                              'released')
@@ -120,7 +120,7 @@ def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, blockv, kw):
         return _leave_block(TRAMP_JUMP + e.tag, e.value)
     except block_mod.BlockJump, e:
         _note_block_exit('raised BlockJump')
-        return _leave_block(jump_status(e), jumps.park(e))
+        return _leave_block(jump_status(e), park(e))
     except RPyYarvError, e:
         return _block_failed(e.msg)
     except StackOverflow:
@@ -234,7 +234,7 @@ def _leave_foreign_stack():
 @dont_look_inside
 def _tramp_jump(statusp, errp, jump):
     boot.store_int(statusp, jump_status(jump))
-    boot.store_value(errp, jumps.park(jump))
+    boot.store_value(errp, park(jump))
 
 
 @dont_look_inside

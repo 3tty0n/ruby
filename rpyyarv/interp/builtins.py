@@ -197,12 +197,6 @@ def _dir_of(frame):
 
 @dont_look_inside
 def _r1_stats():
-    live_handles = 0
-    i = 0
-    while i < len(block_table.table):
-        if block_table.table[i] is not None:
-            live_handles += 1
-        i += 1
     live_fibers = 0
     registry = gcroots.state.fibers
     if registry is not None:
@@ -211,8 +205,8 @@ def _r1_stats():
                 live_fibers += 1
     ary = arrays.new([])
     with gcroots.held(ary):
-        arrays.store(ary, 0, value.int2fix(live_handles))
-        arrays.store(ary, 1, value.int2fix(len(block_table.table)))
+        arrays.store(ary, 0, value.int2fix(block_table.live()))
+        arrays.store(ary, 1, value.int2fix(block_table.size()))
         arrays.store(ary, 2, value.int2fix(boot.dead_handle_count()))
         arrays.store(ary, 3, value.int2fix(live_fibers))
         arrays.store(ary, 4, value.int2fix(rpython_heap_bytes()))

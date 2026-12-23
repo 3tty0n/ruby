@@ -3,16 +3,6 @@ from __future__ import absolute_import
 NO_LOCAL_MAP = []
 
 
-def is_private(encoded):
-    return encoded >= 0
-
-
-def slot_index(encoded):
-    if encoded >= 0:
-        return encoded
-    return ~encoded
-
-
 def compute_split(nlocals, captured, force_all=False):
     if nlocals <= 0:
         return False, 0, 0, NO_LOCAL_MAP
