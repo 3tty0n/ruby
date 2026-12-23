@@ -520,7 +520,7 @@ index 97831f8a37..0873e4e000 100644
  rb_require_internal_silent(VALUE fname)
  {
 diff --git a/proc.c b/proc.c
-index b1417a4729..9e7f4c2af5 100644
+index b1417a4729..5fb10ac855 100644
 --- a/proc.c
 +++ b/proc.c
 @@ -24,6 +24,7 @@
@@ -599,7 +599,7 @@ index b1417a4729..9e7f4c2af5 100644
        case VM_METHOD_TYPE_ATTRSET:
        case VM_METHOD_TYPE_IVAR:
        case VM_METHOD_TYPE_ZSUPER:
-@@ -3550,6 +3575,61 @@ rb_proc_new(
+@@ -3550,6 +3575,58 @@ rb_proc_new(
      return procval;
  }
  
@@ -645,23 +645,20 @@ index b1417a4729..9e7f4c2af5 100644
 +           !UNDEF_P(rb_rpyyarv_ifunc_data(procval, rpyyarv_block_func));
 +}
 +
++VALUE rb_rpyyarv_handle_proc_new(struct vm_ifunc *ifunc, VALUE self_v);
++
 +VALUE
 +rb_rpyyarv_proc_new(rb_block_call_func_t func, VALUE data, VALUE self_v)
 +{
-+    rb_control_frame_t *cfp = GET_EC()->cfp;
-+    VALUE procval = rb_proc_new(func, data);
-+    cfp->block_code = NULL;
 +    rpyyarv_block_func = func;
-+    rb_proc_t *proc;
-+    GetProcPtr(procval, proc);
-+    RB_OBJ_WRITE(procval, &proc->block.as.captured.self, self_v);
-+    return procval;
++    return rb_rpyyarv_handle_proc_new(
++        rb_vm_ifunc_new(func, (void *)data, 0, UNLIMITED_ARGUMENTS), self_v);
 +}
 +
  /*
   *  call-seq:
   *     meth.to_proc    -> proc
-@@ -3614,6 +3694,17 @@ method_super_method(VALUE method)
+@@ -3614,6 +3691,17 @@ method_super_method(VALUE method)
      return mnew_internal(me, me->owner, iclass, data->recv, mid, rb_obj_class(method), FALSE, FALSE);
  }
  
@@ -954,7 +951,7 @@ index 4397ae339b..566bb8dda9 100644
  rb_cvar_get(VALUE klass, ID id)
  {
 diff --git a/vm.c b/vm.c
-index b4ad304429..0bd2d13185 100644
+index b4ad304429..b2389541db 100644
 --- a/vm.c
 +++ b/vm.c
 @@ -45,6 +45,7 @@
@@ -991,7 +988,7 @@ index b4ad304429..0bd2d13185 100644
        default:
          procval = proc_create(rb_obj_class(self), &src->block, src->is_from_method, src->is_lambda);
          break;
-@@ -1566,6 +1572,196 @@ rb_proc_isolate(VALUE self)
+@@ -1566,6 +1572,221 @@ rb_proc_isolate(VALUE self)
      return dst;
  }
  
@@ -1020,33 +1017,58 @@ index b4ad304429..0bd2d13185 100644
 +        rb_vm_make_proc(GET_EC(), &captured, rb_cProc), Qundef);
 +}
 +
-+void
-+rb_rpyyarv_proc_rebind(VALUE procval)
++static const VALUE *
++rpyyarv_handle_ep(void)
++{
++    static const VALUE *handle_ep;
++    if (!handle_ep) {
++        VALUE *env_body = ZALLOC_N(VALUE, VM_ENV_DATA_SIZE + 1);
++        VALUE *ep = &env_body[VM_ENV_DATA_SIZE - 1];
++        const rb_env_t *env = vm_env_new(ep, env_body, VM_ENV_DATA_SIZE + 1, NULL);
++        ep[VM_ENV_DATA_INDEX_SPECVAL] = VM_BLOCK_HANDLER_NONE;
++        ep[VM_ENV_DATA_INDEX_FLAGS] = VM_FRAME_MAGIC_DUMMY | VM_FRAME_FLAG_CFRAME |
++                                      VM_ENV_FLAG_LOCAL | VM_ENV_FLAG_ESCAPED |
++                                      VM_ENV_FLAG_WB_REQUIRED;
++        RB_OBJ_SET_SHAREABLE((VALUE)env);
++        rb_gc_register_mark_object((VALUE)env);
++        handle_ep = ep;
++    }
++    return handle_ep;
++}
++
++static void
++rpyyarv_bind_svar(struct vm_ifunc *ifunc)
 +{
 +    const rb_execution_context_t *ec = GET_EC();
 +    rb_control_frame_t *cfp = ec->cfp;
++    VALUE *lep;
++
++    if (VM_FRAME_RUBYFRAME_P(cfp) && !VM_ENV_ESCAPED_P(cfp->ep))
++        vm_make_env_object(ec, cfp);
++    lep = rb_vm_svar_lep(ec, cfp);
++    if (lep && !VM_ENV_ESCAPED_P(lep)) lep = NULL;
++    ifunc->svar_lep = lep;
++    if (lep) RB_OBJ_WRITTEN((VALUE)ifunc, Qundef, VM_ENV_ENVVAL(lep));
++}
++
++VALUE
++rb_rpyyarv_handle_proc_new(struct vm_ifunc *ifunc, VALUE self_v)
++{
++    struct rb_captured_block captured;
++    captured.self = self_v;
++    captured.ep = rpyyarv_handle_ep();
++    captured.code.ifunc = ifunc;
++    rpyyarv_bind_svar(ifunc);
++    return vm_proc_create_from_captured(rb_cProc, &captured, block_type_ifunc,
++                                        FALSE, FALSE);
++}
++
++void
++rb_rpyyarv_proc_rebind(VALUE procval)
++{
 +    rb_proc_t *proc;
 +    GetProcPtr(procval, proc);
-+    struct rb_captured_block *captured =
-+        (struct rb_captured_block *)&proc->block.as.captured;
-+    struct vm_ifunc *ifunc = (struct vm_ifunc *)captured->code.ifunc;
-+
-+    ifunc->svar_lep = rb_vm_svar_lep(ec, cfp);
-+    if (!VM_ENV_ESCAPED_P(cfp->ep)) vm_make_env_object(ec, cfp);
-+    captured->ep = cfp->ep;
-+    RB_OBJ_WRITTEN(procval, Qundef, VM_ENV_ENVVAL(cfp->ep));
-+    if (ifunc->svar_lep) {
-+        VALUE ep0 = ifunc->svar_lep[0];
-+        if (RB_TYPE_P(ep0, T_IMEMO) && imemo_type_p(ep0, imemo_env)) {
-+            ifunc->svar_lep = (VALUE *)((const rb_env_t *)ep0)->ep;
-+        }
-+        else if (!(ep0 & VM_ENV_FLAG_ESCAPED)) {
-+            ifunc->svar_lep = NULL;
-+        }
-+    }
-+    if (ifunc->svar_lep) {
-+        RB_OBJ_WRITTEN((VALUE)ifunc, Qundef, VM_ENV_ENVVAL(ifunc->svar_lep));
-+    }
++    rpyyarv_bind_svar((struct vm_ifunc *)proc->block.as.captured.code.ifunc);
 +}
 +
 +void *
@@ -1188,7 +1210,7 @@ index b4ad304429..0bd2d13185 100644
  VALUE
  rb_proc_ractor_make_shareable(VALUE self, VALUE replace_self)
  {
-@@ -1596,7 +1792,7 @@ rb_proc_ractor_make_shareable(VALUE self, VALUE replace_self)
+@@ -1596,7 +1817,7 @@ rb_proc_ractor_make_shareable(VALUE self, VALUE replace_self)
          proc_isolate_env(self, proc, read_only_variables);
          proc->is_isolated = TRUE;
      }

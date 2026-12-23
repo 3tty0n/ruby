@@ -1597,33 +1597,58 @@ rb_rpyyarv_proc_from_iseq(const void *iseq_ptr, const void *cref_ptr)
         rb_vm_make_proc(GET_EC(), &captured, rb_cProc), Qundef);
 }
 
-void
-rb_rpyyarv_proc_rebind(VALUE procval)
+static const VALUE *
+rpyyarv_handle_ep(void)
+{
+    static const VALUE *handle_ep;
+    if (!handle_ep) {
+        VALUE *env_body = ZALLOC_N(VALUE, VM_ENV_DATA_SIZE + 1);
+        VALUE *ep = &env_body[VM_ENV_DATA_SIZE - 1];
+        const rb_env_t *env = vm_env_new(ep, env_body, VM_ENV_DATA_SIZE + 1, NULL);
+        ep[VM_ENV_DATA_INDEX_SPECVAL] = VM_BLOCK_HANDLER_NONE;
+        ep[VM_ENV_DATA_INDEX_FLAGS] = VM_FRAME_MAGIC_DUMMY | VM_FRAME_FLAG_CFRAME |
+                                      VM_ENV_FLAG_LOCAL | VM_ENV_FLAG_ESCAPED |
+                                      VM_ENV_FLAG_WB_REQUIRED;
+        RB_OBJ_SET_SHAREABLE((VALUE)env);
+        rb_gc_register_mark_object((VALUE)env);
+        handle_ep = ep;
+    }
+    return handle_ep;
+}
+
+static void
+rpyyarv_bind_svar(struct vm_ifunc *ifunc)
 {
     const rb_execution_context_t *ec = GET_EC();
     rb_control_frame_t *cfp = ec->cfp;
+    VALUE *lep;
+
+    if (VM_FRAME_RUBYFRAME_P(cfp) && !VM_ENV_ESCAPED_P(cfp->ep))
+        vm_make_env_object(ec, cfp);
+    lep = rb_vm_svar_lep(ec, cfp);
+    if (lep && !VM_ENV_ESCAPED_P(lep)) lep = NULL;
+    ifunc->svar_lep = lep;
+    if (lep) RB_OBJ_WRITTEN((VALUE)ifunc, Qundef, VM_ENV_ENVVAL(lep));
+}
+
+VALUE
+rb_rpyyarv_handle_proc_new(struct vm_ifunc *ifunc, VALUE self_v)
+{
+    struct rb_captured_block captured;
+    captured.self = self_v;
+    captured.ep = rpyyarv_handle_ep();
+    captured.code.ifunc = ifunc;
+    rpyyarv_bind_svar(ifunc);
+    return vm_proc_create_from_captured(rb_cProc, &captured, block_type_ifunc,
+                                        FALSE, FALSE);
+}
+
+void
+rb_rpyyarv_proc_rebind(VALUE procval)
+{
     rb_proc_t *proc;
     GetProcPtr(procval, proc);
-    struct rb_captured_block *captured =
-        (struct rb_captured_block *)&proc->block.as.captured;
-    struct vm_ifunc *ifunc = (struct vm_ifunc *)captured->code.ifunc;
-
-    ifunc->svar_lep = rb_vm_svar_lep(ec, cfp);
-    if (!VM_ENV_ESCAPED_P(cfp->ep)) vm_make_env_object(ec, cfp);
-    captured->ep = cfp->ep;
-    RB_OBJ_WRITTEN(procval, Qundef, VM_ENV_ENVVAL(cfp->ep));
-    if (ifunc->svar_lep) {
-        VALUE ep0 = ifunc->svar_lep[0];
-        if (RB_TYPE_P(ep0, T_IMEMO) && imemo_type_p(ep0, imemo_env)) {
-            ifunc->svar_lep = (VALUE *)((const rb_env_t *)ep0)->ep;
-        }
-        else if (!(ep0 & VM_ENV_FLAG_ESCAPED)) {
-            ifunc->svar_lep = NULL;
-        }
-    }
-    if (ifunc->svar_lep) {
-        RB_OBJ_WRITTEN((VALUE)ifunc, Qundef, VM_ENV_ENVVAL(ifunc->svar_lep));
-    }
+    rpyyarv_bind_svar((struct vm_ifunc *)proc->block.as.captured.code.ifunc);
 }
 
 void *

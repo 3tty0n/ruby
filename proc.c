@@ -3617,17 +3617,14 @@ rb_rpyyarv_handle_proc_p(VALUE procval)
            !UNDEF_P(rb_rpyyarv_ifunc_data(procval, rpyyarv_block_func));
 }
 
+VALUE rb_rpyyarv_handle_proc_new(struct vm_ifunc *ifunc, VALUE self_v);
+
 VALUE
 rb_rpyyarv_proc_new(rb_block_call_func_t func, VALUE data, VALUE self_v)
 {
-    rb_control_frame_t *cfp = GET_EC()->cfp;
-    VALUE procval = rb_proc_new(func, data);
-    cfp->block_code = NULL;
     rpyyarv_block_func = func;
-    rb_proc_t *proc;
-    GetProcPtr(procval, proc);
-    RB_OBJ_WRITE(procval, &proc->block.as.captured.self, self_v);
-    return procval;
+    return rb_rpyyarv_handle_proc_new(
+        rb_vm_ifunc_new(func, (void *)data, 0, UNLIMITED_ARGUMENTS), self_v);
 }
 
 /*
