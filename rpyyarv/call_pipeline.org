@@ -2,18 +2,16 @@
 
 * Status
 
-Design note at 546972c213, layer 3 of [[file:framework.org]]. [fact] is
-read in this tree, [proposal] is not built, [open] has no evidence.
+Layer 3 of [[file:framework.org]]. [fact] is read in this tree at c110da4cc6, [open] has no evidence.
 
-Step 0 of the migration is done: =call_pipeline.py= exists and two toy
-guests run on it (=test/target_call_pipeline.py=). The real interpreter
-does not use it; steps 1 to 8 are not started. Where [[*Results of step 0]]
-and an earlier section disagree, the results are right.
+This note asked whether the call paths of the interpreter should become one factory. A prototype was built and measured, called step 0 below: =call_pipeline.py= and two toy guests (=test/target_call_pipeline.py=). The interpreter does not use it, and moving the interpreter onto it is not the plan: the traces are the same as by hand, and the source got longer. The design is an extension of RPython, with no pipeline layer above it.
+
+What stays useful is the order of stages, the miss contract, the constraints on trace shape and the measurements. Where [[*Results of step 0]] and an earlier section disagree, the results are right.
 
 * What the trace can remove
 
-Nothing new. The gate is that of [[file:interp_definition.org]]: the same
-residual operations per loop and bridge before and after. What it removes
+Nothing new. The gate was that of [[file:interp_definition.org]]: the same
+residual operations per loop and bridge before and after. What it was meant to remove
 is source: the order of steps, now written out in =invoke=,
 =_splat_invoke=, =_opt_send= and =invoke_super=, and again for calls that
 arrive from the host.
@@ -39,7 +37,7 @@ return", both forced by the code:
 
 - [fact] Specialization is not a stage after resolution. At =BY_CLASS= the
   ladder promotes the class before lookup; at =BY_TARGET= it looks up with
-  a red class and promotes the result (=dispatch/caches.py:376-394=). It
+  a red class and promotes the result (=dispatch/caches.py:381-395=). It
   wraps resolve as =select(key)= and =select(target)=.
 - [fact] There is not one resolve. =site_resolution.org= lists eight
   producers in a fixed order, and some answer without a target.
@@ -101,7 +99,7 @@ def make_call_pipeline(shape_of, window, key_of, select, producers,
   producers, which catch policy, where arguments live. Each entry point
   is one =spec=. No branch on =spec= exists at run time.
 - =args= is an int or a list, specialized by type, as =_count=, =_arg= and
-  =_arg_list= are (=interp/sends.py:948-973=).
+  =_arg_list= are (=interp/sends.py:993-1009=).
 - =select= has two operations, =key(site, k)= and =target(site, t)=. Three
   policies exist:
 
@@ -136,10 +134,10 @@ hand-written code does.
 
 | Path | Args | Select | Producers in order | Catch | Fits |
 |------+------+--------+--------------------+-------+------|
-| =invoke= (=sends.py:141=) | slots | LADDER | scoped, guest, resident, natives, host attr, cases, missing, host entry, generic | written block | yes |
-| =_splat_invoke= (=sends.py:1269=) | list | LADDER, then LATE | scoped, guest, resident, proxy call, generic | written block | yes, once its send unwrapping is a pre-step |
-| =_opt_send= (=sends.py:1602=) | slots | NOW | scoped, guest, resident, binary natives, comparable, host attr, host entry, generic | none | yes |
-| =invoke_super= (=supers.py:132=) | slots or list | NOW, with a qualifier | guest super, resident super, missing, host super | in its wrapper =invoke_super_block= | yes, as its own spec |
+| =invoke= (=sends.py:143=) | slots | LADDER | scoped, guest, resident, natives, host attr, cases, missing, host entry, generic | written block | yes |
+| =_splat_invoke= (=sends.py:1305=) | list | LADDER, then LATE | scoped, guest, resident, proxy call, generic | written block | yes, once its send unwrapping is a pre-step |
+| =_opt_send= (=sends.py:1582=) | slots | NOW | scoped, guest, resident, binary natives, comparable, host attr, host entry, generic | none | yes |
+| =invoke_super= (=supers.py:129=) | slots or list | NOW, with a qualifier | guest super, resident super, missing, host super | in its wrapper =invoke_super_block= | yes, as its own spec |
 | =_method_missing= (=sends.py:693=) | list with the name first | given | guest only | written block | a producer that rewrites the window |
 | host callee (=_host_callee=, =_callee_send=) | slots | given | - | host exit | a producer |
 | leaf callee (=sends.py:1380=) | slots | given | - | none | an enter variant that never commits early |
@@ -163,10 +161,10 @@ bmethod and an attribute accessor bind untraced.
 
 | Reason given | Answer |
 |--------------+--------|
-| =invoke=, =_splat_invoke= and =_opt_send= promote at different points; "one definition would move a promote or a guard" | True for one body. The position becomes part of =spec= (LADDER, NOW, LATE), so each instance keeps its own. If an instance cannot reproduce its guard order, it stays by hand. The note is out of date on one point: =_splat_invoke= now goes through =site_lookup= first (=sends.py:1300=) |
+| =invoke=, =_splat_invoke= and =_opt_send= promote at different points; "one definition would move a promote or a guard" | True for one body. The position becomes part of =spec= (LADDER, NOW, LATE), so each instance keeps its own. If an instance cannot reproduce its guard order, it stays by hand. |
 | =_simple_fallback= and =_kw_fallback= have different natives | Different producer lists, not different code |
 | producers have different return types | They return words |
-| producers consume the stack before computing (about half of =_native_send=) | The real work. A row that drops first must be shown =sure=, or drop after answering. See migration step 3 |
+| producers consume the stack before computing (about half of =_native_send=) | The real work. A row that drops first must be shown =sure=, or drop after answering |
 | super has no written-block break to catch there | =catch= is =NONE= or =WRITTEN= in the spec |
 | keyword Hash builders differ in names and position | Not folded. They are =bind= policy, and one builder would add a branch to each |
 
@@ -185,7 +183,7 @@ bmethod and an attribute accessor bind untraced.
 
 * Constraints on trace shape
 
-A migration step is wrong if it changes any of these:
+A change to how calls are composed is wrong if it changes any of these:
 
 1. Guards. No new guard, none moved across another. Moving a =promote=
    changes which guard fails first, and so which bridge is compiled.
@@ -207,37 +205,7 @@ A migration step is wrong if it changes any of these:
 
 Item 3 is the reason not to build a =Call= object with fields for each
 stage. It would be virtual, but it would sit in every snapshot. Step 0
-refutes this when every stage is inlined, see [[*Results of step 0]].
-
-* Migration
-
-[proposal] Each step is one commit, reverted if its gate fails.
-
-Gate for every step: =make test= and =make gccheck=; then, with
-=PYPYLOG=jit-log-opt=, =setarch -R= and
-=RPYYARV_JITPARAM=function_threshold=100,trace_eagerness=25=, equal loops,
-bridges and operations per loop and bridge for the fixed program set of
-=interp_definition.org=, Result. =megamorphic_send= is checked per
-instruction, as that note does, because its trace order follows the shape
-of the jitcode.
-
-| Step | Change | Extra gate |
-|------+--------+------------|
-| 0 (done) | Pipeline on a toy guest and host, =test/target_call_pipeline.py=, no libruby. A hand-written toy is the reference | =--jit=: same loop operations as the hand-written toy |
-| 1 | =_opt_send= as a spec; =_call_entry= is its enter. No site, block or keywords | - |
-| 2 | =_method_missing=, resident, host attr and host callee as producers used by =_opt_send= and =invoke= | order equals =site_resolution.org= |
-| 3 | =_native_send=: each remaining row classed =ANSWER=, =TAKE= or =sure=; early drops moved after the answer or proved | a run with every =ANSWER= row forced to miss gives the host's output |
-| 4 | =invoke= as a spec with LADDER | rubocop's climbs and rungs unchanged |
-| 5 | =_splat_invoke=, LATE policy | - |
-| 6 | =invoke_super= with the qualifier | - |
-| 7 | the two host callbacks, after the entry portal lands | re-entry counts unchanged |
-| 8 | parameterize three short words and three epochs | identical binary behaviour for Ruby |
-
-Stop rules. If step 0 needs an operation the hand-written toy does not,
-the design is wrong. If steps 1 to 4 do not make =interp/sends.py= shorter
-by more than the pipeline module adds, keep the producers and drop the
-factory. A timing run belongs after 4 and after 7, on the large
-applications. Until then the expected change is zero.
+refutes this when every stage is inlined, see [[*Claims refuted or changed]].
 
 * Results of step 0
 
@@ -417,13 +385,9 @@ handle 0 as none, and =make_stack_call= has three short words.
 - Time, warmup and code size. Snapshot sizes in the translated binary.
 - Anything in =interp/=.
 
-** For step 1
+** What follows
 
-Do step 1, =_opt_send=, as an experiment that may be reverted. The traces
-give no reason against it; the size gives no reason for it. Judge it by
-its line count and its guards, and judge the factory at the existing stop
-rule after step 4. Write =enter= rows with their decision in =when= or
-=find=, not as producers that may miss.
+The traces give no reason against the factory, and the size gives no reason for it. The interpreter keeps its calls composed by hand. A row list built for another purpose, as in =site_cases.py=, should put the decision to enter in =when= or =find=, not in a producer that may miss.
 
 * A CPython call, worked
 
@@ -492,7 +456,7 @@ we know of.
 
 | Layer | Owns |
 |-------+------|
-| =call_pipeline.py= (imports only =rpyyarv.rlib=) | stage order, commit, select policies, catch |
+| =call_pipeline.py= (imports only =rpyyarv.rlib=; toy guests) | stage order, commit, select policies, catch |
 | =site_resolution.py=, =memo.py=, =scoped_dispatch.py=, =residency.py= | answers under epochs |
 | =specialization.py= | what =select= promotes |
 | =arg_window.py=, =packed.py= | bind variants |
