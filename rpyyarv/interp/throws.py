@@ -68,7 +68,7 @@ def _throw(frame, throw_state, v):
         w_block = frame.own_block
         if w_block is None:
             raise UnsupportedOperation('break outside a block')
-        if not w_block.is_lambda and (
+        if not _owns_return(frame) and (
                 w_block.closed or not _here(w_block)):
             raise _local_jump_error('break from proc-closure', v,
                                     optable.TAG_BREAK)
