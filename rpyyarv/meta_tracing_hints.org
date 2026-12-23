@@ -366,7 +366,7 @@ The store writes only the shape half. The age and mark bits beside it are no lon
 
 ** Effect
 
-Per iteration, base 8e472727c9 against this change:
+Per iteration, base 330530e62a against this change:
 
 |                                          | hexapdf | railsbench |
 |------------------------------------------+---------+------------|

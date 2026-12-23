@@ -506,7 +506,7 @@ neutral: it replaces three entries by one but does not make them cheaper.
 
 * Not done: marked calls without the force protocol
 
-A marked call still pays for the possibility that the host forces the frame. Three throwaway binaries on c94624cc36 bound what dropping that could give. In the first, marked calls are plain calls. The second still publishes the frame chain and flushes the stores that the mark hooks read. The third also pays what a sound design cannot avoid: every register saved, and two stores in place of the one that names the resume data. All three are unsound; the host collector was off, with one =GC.start= between iterations, for the base too. User cycles per iteration against the base, median of 3 alternated rounds, with the range:
+A marked call still pays for the possibility that the host forces the frame. Three throwaway binaries on a021da5621 bound what dropping that could give. In the first, marked calls are plain calls. The second still publishes the frame chain and flushes the stores that the mark hooks read. The third also pays what a sound design cannot avoid: every register saved, and two stores in place of the one that names the resume data. All three are unsound; the host collector was off, with one =GC.start= between iterations, for the base too. User cycles per iteration against the base, median of 3 alternated rounds, with the range:
 
 | app | plain call | chain still published | design cost included |
 |-----+------------+-----------------------+----------------------|
@@ -534,7 +534,7 @@ An assumption to know about: the virtualizable path of patch 0002 hands the toke
 
 The conditions hold for 92% of the appends on erubi-rails, 98% on hexapdf and 71% on railsbench. The rest is mostly a string that has to grow, or an empty right side.
 
-Median of 5 alternated rounds on 5df1380813, paired difference with the range:
+Median of 5 alternated rounds on 7df2c542b2, paired difference with the range:
 
 | app | user cycles | wall time |
 |-----+-------------+-----------|
@@ -544,7 +544,7 @@ Median of 5 alternated rounds on 5df1380813, paired difference with the range:
 
 It was dropped. The gain on erubi-rails is not separable from zero and the other two lean the wrong way.
 
-Marked and reentrant calls per iteration in compiled code on 5df1380813, after the quiet Hash probe became a leaf:
+Marked and reentrant calls per iteration in compiled code on 7df2c542b2, after the quiet Hash probe became a leaf:
 
 | app | marked | reentrant | largest marked entries |
 |-----+--------+-----------+------------------------|
