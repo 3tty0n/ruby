@@ -558,6 +558,19 @@ index b638cba42c..a0e1e295c6 100644
          }
  
          break;
+diff --git a/insns.def b/insns.def
+index 0e24e60fb8..ff34ef8e7b 100644
+--- a/insns.def
++++ b/insns.def
+@@ -162,7 +162,7 @@ getblockparamproxy
+                 val = rb_sym_to_proc(VM_BH_TO_SYMBOL(block_handler));
+                 goto INSN_LABEL(set);
+               case block_handler_type_proc:
+-                val = VM_BH_TO_PROC(block_handler);
++                val = rb_vm_bh_to_procval(ec, block_handler);
+                 goto INSN_LABEL(set);
+               default:
+                 VM_UNREACHABLE(getblockparamproxy);
 diff --git a/load.c b/load.c
 index 97831f8a37..0873e4e000 100644
 --- a/load.c

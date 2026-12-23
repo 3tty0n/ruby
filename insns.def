@@ -162,7 +162,7 @@ getblockparamproxy
                 val = rb_sym_to_proc(VM_BH_TO_SYMBOL(block_handler));
                 goto INSN_LABEL(set);
               case block_handler_type_proc:
-                val = VM_BH_TO_PROC(block_handler);
+                val = rb_vm_bh_to_procval(ec, block_handler);
                 goto INSN_LABEL(set);
               default:
                 VM_UNREACHABLE(getblockparamproxy);
