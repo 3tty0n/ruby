@@ -184,20 +184,27 @@ CRuby-specific and not portable.
 dispatch =eql?=, and a call-cache miss allocates. That is why
 =hash_lookup_fast= stays reentrant.
 
-=hash_lookup_sym=, =hash_has_sym= and =hash_store_sym= are leaves. They
+=hash_scan_sym= and =hash_store_sym= are leaves. They
 scan an ar table in index order and compare keys by identity. If they
 meet a key that is neither the needle nor a Symbol, they return
 "unknown". Ahead of the match every key is then a Symbol, so
 =rb_any_cmp= would take its =SYMBOL_P= identity arm. An ar table finds
 its entry through =objhash=, and a static Symbol's hint comes from its
 ID. An st table is recognized from the flags word first and never
-scanned. A miss among Symbols only is definite. =opt_aref= then calls the
-protected =rb_hash_aref= at once for the default, skipping the
-reentrant =rb_hash_lookup2=. The default itself is not answered
-inline. =rb_hash_default_value= consults =ruby_vm_redefined_flag=,
-which libruby does not export. The remaining RPyYARV operator bits are
-full, and the projection mask is refreshed only at class bodies,
-alias and undef. The store requires an existing key, an unfrozen hash
+scanned. A miss among Symbols only is definite: =hash_scan_sym= answers
+=Qundef= for it and =DECLINED= for "unknown", so one call serves =[]= and
+=key?=. =value.answered= separates both from a found value with one test.
+Comparing the result with the two sentinels in a row would be merged into
+a =switch=, which the tracer records as =guard_value= when a case matches.
+Its failures are counted per value, so a site that first traced a miss and
+then finds fresh objects never reaches the threshold and leaves through
+the blackhole every time (railsbench: 1,100 such exits per iteration).
+=helpers.hash_miss= then answers the default from raw reads and
+=dispatch.core_intact=, whose fill is a leaf, so a miss under =opt_aref=
+cannot collect. The C bodies of =Array#dup= and =Hash#dup= rely on
+=initialize_copy= and =initialize_dup= through the same fact.
+
+The store requires an existing key, an unfrozen hash
 and, under a modular GC, an immediate value. It then runs only
 =RB_OBJ_WRITE=. An st table, a mixed table or a new key falls back to
 the reentrant path. This is Ruby and CRuby policy and not portable.
@@ -219,9 +226,8 @@ The portable part is the classification above.
 
 * Host surface
 
-New C entries: =rpyyarv_hash_lookup_sym=, =rpyyarv_hash_has_sym=,
-=rpyyarv_hash_store_sym= (leaf) and =rpyyarv_str_layout= (leaf, boot
-check). =rpyyarv_str_append= now also accepts a 7-bit argument on a
+New C entries: =rpyyarv_hash_scan_sym=, =rpyyarv_hash_store_sym= (leaf)
+and =rpyyarv_str_layout= (leaf, boot check). =rpyyarv_str_append= now also accepts a 7-bit argument on a
 UTF-8, US-ASCII or binary receiver, as CRuby's =str_enc_fastpath=
 does. Its class is unchanged (reentrant). =host/hostconsts.c= emits
 T_HASH, T_SYMBOL, STR_NOEMBED, STR_LEN_WORD, STR_HEAP_PTR_WORD,

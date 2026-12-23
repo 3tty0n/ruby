@@ -1,9 +1,10 @@
 from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
-from rpyyarv import boot
 from rpyyarv import debug
+from rpyyarv import helpers
 from rpyyarv import value
+from rpyyarv.interp.stackops import _drop
 from rpyyarv.tail_callback import make_tail_callback
 
 
@@ -13,7 +14,7 @@ def _simple_key(key):
 
 
 def _guest_default_proc(h):
-    proc = boot.hash_default_proc(h)
+    proc = helpers.hash_default_proc(h)
     if proc == value.Q_NIL:
         return None
     w_block = _proc_block_of(proc)
@@ -35,6 +36,11 @@ def aref_tail(frame, at, h, key, probed):
     if probed != value.Q_UNDEF or not value.is_hash(h) \
             or not _simple_key(key):
         return probed
+    v = helpers.hash_miss(h)
+    if v != value.Q_UNDEF:
+        _drop(frame, at)
+        debug.count_native()
+        return v
     return _finish(frame, at, h, key, probed)
 
 

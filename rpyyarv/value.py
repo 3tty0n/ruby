@@ -8,6 +8,7 @@ from rpyyarv.hostconsts import (
     T_MASK, T_OBJECT, T_CLASS, T_MODULE, T_STRING, T_ARRAY, T_STRUCT, T_DATA,
     T_HASH, T_SYMBOL, STR_NOEMBED, STR_LEN_WORD, STR_HEAP_PTR_WORD,
     STR_EMBED_BYTE, HASH_PASS_AS_KEYWORDS, HASH_ST_TABLE, HASH_LEV_MASK,
+    HASH_PROC_DEFAULT, HASH_IFNONE_WORD,
     FL_FREEZE, FL_SINGLETON, FL_SHAREABLE, FL_TYPED_DATA,
     SHAPE_SHIFT, SHAPE_ID_BITS, SHAPE_ID_IN_FLAGS, FIELDS_WORD,
     IV_HEAP_MASK, IV_HEAP_BITS, IV_HEAP_BASE, IV_HEAP_IS_OBJECT,
@@ -22,11 +23,18 @@ FLONUM_ZERO = -0x7ffffffffffffffe
 FLONUM_RESERVED = 0x3000000000000000
 FLONUM_ROT = 3
 
+DECLINED_BIT = 0x10
+DECLINED = Q_UNDEF | DECLINED_BIT
+
 SHAPE_MASK = (1 << SHAPE_ID_BITS) - 1
 SHAPE_FLAG_MASK = SHAPE_MASK
 
 IV_HEADER_MASK = -(1 << SHAPE_SHIFT) | IV_HEAP_MASK | T_MASK
 IV_SET_HEADER_MASK = IV_HEADER_MASK | FL_FREEZE
+
+
+def answered(v):
+    return v & ~DECLINED_BIT != Q_UNDEF
 
 
 def struct_len(v):
@@ -221,6 +229,14 @@ def is_kw_hash(v):
 
 def hash_ar_table(v):
     return header_word(v, FLAGS_WORD) & HASH_ST_TABLE == 0
+
+
+def hash_proc_default(v):
+    return header_word(v, FLAGS_WORD) & HASH_PROC_DEFAULT != 0
+
+
+def hash_ifnone(v):
+    return raw_word(v, HASH_IFNONE_WORD)
 
 
 def hash_writable(v):

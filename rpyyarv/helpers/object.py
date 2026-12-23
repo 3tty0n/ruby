@@ -334,6 +334,21 @@ def nil_p(recv):
     return value.Q_FALSE
 
 
+def container_dup(recv):
+    if value.is_plain_array(recv):
+        klass = value.core_class(value.C_ARRAY)
+    elif value.is_plain_hash(recv):
+        klass = value.core_class(value.C_HASH)
+    else:
+        return value.Q_UNDEF
+    if bops.disabled or dispatch.lookup(klass, DUP) is not None \
+            or dispatch.owner_of(klass, DUP) != modules.kernel \
+            or not dispatch.core_intact(klass, INITIALIZE_COPY) \
+            or not dispatch.core_intact(klass, INITIALIZE_DUP):
+        return value.Q_UNDEF
+    return boot.container_dup(recv)
+
+
 def opt_not(recv):
     if bops.disabled:
         return value.Q_UNDEF
@@ -370,6 +385,7 @@ ZERO_ARG_CASES = [
     _zero(UPCASE, str_case, True),
     _zero(UPCASE_BANG, str_case, True),
     _zero(DUP, str_dup),
+    _zero(DUP, container_dup),
     _zero(LENGTH, ary_sub_length, True),
     _zero(LENGTH, _measure, True),
     _zero(SIZE, ary_sub_length, True),

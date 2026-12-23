@@ -1,9 +1,11 @@
 from __future__ import absolute_import
 
 from rpyyarv import boot
+from rpyyarv import dispatch
 from rpyyarv import value
 from rpyyarv.helpers.core import *
 from rpyyarv.helpers.core import _core_op, _owned_by_core
+from rpyyarv.rlib import promote
 
 
 def hash_measure(recv, mid):
@@ -19,6 +21,22 @@ def _hash_key_cannot_reenter(key):
     return value.is_immediate(key) or value.is_plain_string(key)
 
 
+def _default_is_basic(recv):
+    return dispatch.core_intact(promote(value.class_of(recv)), DEFAULT)
+
+
+def hash_miss(recv):
+    if value.hash_proc_default(recv) or not _default_is_basic(recv):
+        return value.Q_UNDEF
+    return value.hash_ifnone(recv)
+
+
+def hash_default_proc(recv):
+    if value.hash_proc_default(recv) and _default_is_basic(recv):
+        return value.hash_ifnone(recv)
+    return value.Q_NIL
+
+
 def hash_aref(recv, key):
     if not value.is_plain_hash(recv):
         return value.Q_UNDEF
@@ -26,16 +44,16 @@ def hash_aref(recv, key):
         return value.Q_UNDEF
     if (key & value.SYMBOL_MASK) == value.SYMBOL_FLAG \
             and value.hash_ar_table(recv):
-        v = boot.hash_lookup_sym(recv, key)
-        if v != value.Q_UNDEF:
+        v = boot.hash_scan_sym(recv, key)
+        if value.answered(v):
             return v
-        if boot.hash_has_sym(recv, key) == 0:
-            return boot.hash_miss_value(recv)
+        if v == value.Q_UNDEF:
+            return hash_miss(recv)
     if _hash_key_cannot_reenter(key):
         v = boot.hash_lookup_fast(recv, key)
         if v != value.Q_UNDEF:
             return v
-        return boot.hash_miss_value(recv)
+        return hash_miss(recv)
     return boot.hash_aref_value(recv, key)
 
 

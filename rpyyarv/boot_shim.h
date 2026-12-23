@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#define RPYYARV_DECLINED ((uintptr_t)Qundef | 0x10)
+
 #ifdef __cplusplus
 extern "C" {
 #endif

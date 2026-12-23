@@ -37,13 +37,13 @@ hash_aref_value = shim('hash_aref_v', 'VALUE hash_v, VALUE key', 'VALUE',
 hash_lookup_fast = shim('hash_lookup_fast', 'VALUE hash_v, VALUE key',
                         'VALUE', 'rb_hash_lookup2(hash_v, key, Qundef)')
 
-hash_lookup_sym = shim('hash_lookup_sym', 'VALUE hash_v, VALUE key', 'VALUE',
-                       '''
+hash_scan_sym = shim('hash_scan_sym', 'VALUE hash_v, VALUE key', 'VALUE',
+                     '''
     const ar_table *tab;
     unsigned i, bound;
     if (!STATIC_SYM_P(key) || !RB_TYPE_P(hash_v, T_HASH) ||
         !RHASH_AR_TABLE_P(hash_v))
-        return Qundef;
+        return RPYYARV_DECLINED;
     tab = RHASH_AR_TABLE(hash_v);
     bound = (unsigned)((RBASIC(hash_v)->flags >> RHASH_AR_TABLE_BOUND_SHIFT)
                        & (RHASH_AR_TABLE_BOUND_MASK >>
@@ -51,26 +51,14 @@ hash_lookup_sym = shim('hash_lookup_sym', 'VALUE hash_v, VALUE key', 'VALUE',
     for (i = 0; i < bound && i < RHASH_AR_TABLE_MAX_SIZE; i++) {
         VALUE k = tab->pairs[i].key;
         if (k == key) return tab->pairs[i].val;
-        if (!UNDEF_P(k) && !SYMBOL_P(k)) return Qundef;
+        if (!UNDEF_P(k) && !SYMBOL_P(k)) return RPYYARV_DECLINED;
     }
     return Qundef;''', reenters=False, gc=False)
 
-hash_has_sym = shim('hash_has_sym', 'VALUE hash_v, VALUE key', 'long', '''
-    const ar_table *tab;
-    unsigned i, bound;
-    if (!STATIC_SYM_P(key) || !RB_TYPE_P(hash_v, T_HASH) ||
-        !RHASH_AR_TABLE_P(hash_v))
-        return -1;
-    tab = RHASH_AR_TABLE(hash_v);
-    bound = (unsigned)((RBASIC(hash_v)->flags >> RHASH_AR_TABLE_BOUND_SHIFT)
-                       & (RHASH_AR_TABLE_BOUND_MASK >>
-                          RHASH_AR_TABLE_BOUND_SHIFT));
-    for (i = 0; i < bound && i < RHASH_AR_TABLE_MAX_SIZE; i++) {
-        VALUE k = tab->pairs[i].key;
-        if (k == key) return 1;
-        if (!UNDEF_P(k) && !SYMBOL_P(k)) return -1;
-    }
-    return 0;''', reenters=False, gc=False)
+container_dup = shim('container_dup', 'VALUE v', 'VALUE', '''
+    if (rb_ivar_count(v) != 0) return Qundef;
+    return RB_TYPE_P(v, T_ARRAY) ? rb_ary_dup(v) : rb_hash_dup(v);''',
+                     reenters=False)
 
 hash_store_sym = shim('hash_store_sym', 'VALUE hash_v, VALUE key, VALUE val',
                       'long', '''
@@ -216,19 +204,3 @@ def hash_keys_fast(hash_v):
     if failed:
         _failed('Hash#keys')
     return ret
-
-_DEFAULT_ID = '''
-    static ID id_default;
-    if (!id_default) id_default = rb_intern("default");'''
-
-hash_miss_value = shim('hash_miss_value', 'VALUE hash_v', 'VALUE', _DEFAULT_ID + '''
-    if (FL_TEST_RAW(hash_v, RHASH_PROC_DEFAULT) ||
-        !rb_method_basic_definition_p(CLASS_OF(hash_v), id_default))
-        return Qundef;
-    return RHASH_IFNONE(hash_v);''', reenters=False)
-
-hash_default_proc = shim('hash_default_proc', 'VALUE hash_v', 'VALUE', _DEFAULT_ID + '''
-    if (!RB_TYPE_P(hash_v, T_HASH) || !FL_TEST_RAW(hash_v, RHASH_PROC_DEFAULT) ||
-        !rb_method_basic_definition_p(CLASS_OF(hash_v), id_default))
-        return Qnil;
-    return RHASH_IFNONE(hash_v);''', reenters=False)

@@ -35,10 +35,12 @@ through =Hash#[]= and its protected alias =_get=; LBR attributed about
   and from a =super= or an alias of =[]= (=supers.py=, the native index
   of the callee entry); =helpers.hash_aref= (the =opt_aref= fast path for
   a plain Hash) answers a miss with =ifnone= itself and otherwise falls
-  back to the send, which reaches the native.
-- ABI: two leaf shims, =hash_miss_value= and =hash_default_proc=, both
-  =reenters=False= (they read the flags and =ifnone= and check
-  =rb_method_basic_definition_p=, which never runs Ruby).
+  back to the send, which reaches the native. =helpers.hash_miss= owns
+  the answer for both.
+- ABI: none. =ifnone= and the proc flag are raw reads of the Hash
+  (=value.hash_ifnone=, =value.hash_proc_default=). Whether =default= is
+  basic is the versioned fact =dispatch.core_intact=
+  ([[file:residency.org]]).
 
 * Contract
 

@@ -6,9 +6,9 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 from rpyyarv.boot import _shim
 from rpyyarv.boot._core import _ext, VALUE
 from rpyyarv.boot._shim import shim
-from rpyyarv.boot.hash import hash_has_sym, hash_lookup_sym, hash_store_sym
-from rpyyarv.value import (Q_FALSE, Q_TRUE, Q_UNDEF, SYMBOL_FLAG, SYMBOL_MASK,
-                           hash_ar_table, is_hash)
+from rpyyarv.boot.hash import hash_scan_sym, hash_store_sym
+from rpyyarv.value import (DECLINED, Q_FALSE, Q_TRUE, Q_UNDEF, SYMBOL_FLAG,
+                           SYMBOL_MASK, answered, hash_ar_table, is_hash)
 
 _MAX = 64
 _entries = []
@@ -159,21 +159,23 @@ _WRITABLE = ('!OBJ_FROZEN(recv) && ((RBASIC(recv)->flags >> RHASH_LEV_SHIFT)'
 
 
 
-def _hash_aref_sym(recv, a0):
+def _scan_sym(recv, a0):
     if (a0 & SYMBOL_MASK) != SYMBOL_FLAG or not is_hash(recv) \
             or not hash_ar_table(recv):
-        return Q_UNDEF
-    return hash_lookup_sym(recv, a0)
+        return DECLINED
+    return hash_scan_sym(recv, a0)
+
+
+def _hash_aref_sym(recv, a0):
+    v = _scan_sym(recv, a0)
+    return v if answered(v) else Q_UNDEF
 
 
 def _hash_key_p_sym(recv, a0):
-    if (a0 & SYMBOL_MASK) != SYMBOL_FLAG or not is_hash(recv) \
-            or not hash_ar_table(recv):
-        return Q_UNDEF
-    found = hash_has_sym(recv, a0)
-    if found < 0:
-        return Q_UNDEF
-    return Q_TRUE if found else Q_FALSE
+    v = _scan_sym(recv, a0)
+    if answered(v):
+        return Q_TRUE
+    return Q_FALSE if v == Q_UNDEF else Q_UNDEF
 
 
 def _hash_aset_sym(recv, a0, a1):
@@ -185,16 +187,8 @@ def _hash_aset_sym(recv, a0, a1):
     return Q_UNDEF
 
 
-HASH_AREF = native('rb_cHash', '[]', 1, '''
-    static ID id_default;
-    VALUE v = rb_hash_lookup2(recv, a0, Qundef);
-    if (!UNDEF_P(v)) return v;
-    if (!id_default) id_default = rb_intern("default");
-    if (FL_TEST_RAW(recv, RHASH_PROC_DEFAULT) ||
-        !rb_method_basic_definition_p(CLASS_OF(recv), id_default))
-        return Qundef;
-    return RHASH_IFNONE(recv);''', guard=_KEY, reenters=True,
-                   fast=_hash_aref_sym)
+HASH_AREF = native('rb_cHash', '[]', 1, 'rb_hash_lookup2(recv, a0, Qundef)',
+                   guard=_KEY, reenters=True, fast=_hash_aref_sym)
 native('rb_cHash', '[]=', 2, '''
     rb_hash_aset(recv, a0, a1);
     return a1;''', guard=_KEY + ' && ' + _WRITABLE, reenters=True,
@@ -205,20 +199,6 @@ native('rb_cHash', 'key?', 1,
        'rb_hash_lookup2(recv, a0, Qundef) == Qundef ? Qfalse : Qtrue',
        guard=_KEY, reenters=True, fast=_hash_key_p_sym)
 native('rb_cHash', 'empty?', 0, gc=False)
-native('rb_mKernel', 'dup', 0, '''
-    VALUE k = RBASIC_CLASS(recv);
-    static ID init_copy, init_dup;
-    if (!init_copy) {
-        init_copy = rb_intern("initialize_copy");
-        init_dup = rb_intern("initialize_dup");
-    }
-    if ((k != rb_cArray && k != rb_cHash) ||
-        rb_ivar_count(recv) != 0 ||
-        !rb_method_basic_definition_p(k, init_copy) ||
-        !rb_method_basic_definition_p(k, init_dup))
-        return Qundef;
-    return k == rb_cArray ? rb_ary_dup(recv) : rb_hash_dup(recv);''',
-       guard='!SPECIAL_CONST_P(recv)')
 native('rb_cString', 'b', 0)
 native('rb_cString', '+@', 0)
 native('rb_cString', 'valid_encoding?', 0, gc=False)

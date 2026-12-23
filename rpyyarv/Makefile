@@ -527,6 +527,7 @@ test-tail-callback:
 test: test-tail-callback
 
 GCSCRIPTS += test/hash_default_proc.rb test/hash_default_proc_roots.rb
+GCSCRIPTS += test/basic_definition.rb
 
 GCSCRIPTS += test/define_method_visibility.rb
 
