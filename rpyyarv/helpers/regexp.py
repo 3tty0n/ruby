@@ -5,6 +5,32 @@ from rpyyarv import rubycall
 from rpyyarv import value
 from rpyyarv.helpers.core import *
 from rpyyarv.helpers.core import _owned_by_core
+from rpyyarv.rlib import dont_look_inside
+
+
+class _Deadline(object):
+    _immutable_fields_ = ['applies?']
+
+    def __init__(self):
+        self.applies = False
+
+
+deadline = _Deadline()
+
+
+@dont_look_inside
+def _note_deadline():
+    deadline.applies = True
+
+
+def _matches(s, re):
+    if not deadline.applies:
+        v = boot.str_match_p_fast(s, re)
+        if value.answered(v):
+            return v
+        if v == value.DECLINED:
+            _note_deadline()
+    return boot.str_match_p(s, re)
 
 
 def str_match_p(recv, arg):
@@ -13,20 +39,14 @@ def str_match_p(recv, arg):
         return value.Q_UNDEF
     if not _owned_by_core(recv, value.C_STRING, MATCH_P):
         return value.Q_UNDEF
-    v = boot.str_match_p_fast(recv, arg)
-    if v != value.Q_UNDEF:
-        return v
-    return boot.str_match_p(recv, arg)
+    return _matches(recv, arg)
 
 
 def reg_match_p(recv, arg, regexp):
     if bops.disabled or not value.is_plain_string(arg) \
             or dispatch.owner_of(regexp, MATCH_P) != regexp:
         return value.Q_UNDEF
-    v = boot.str_match_p_fast(arg, recv)
-    if v != value.Q_UNDEF:
-        return v
-    return boot.str_match_p(arg, recv)
+    return _matches(arg, recv)
 
 
 def str_gsub2(recv, pat, rep, mid):

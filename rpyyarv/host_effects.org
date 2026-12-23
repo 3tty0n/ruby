@@ -210,6 +210,18 @@ and, under a modular GC, an immediate value. It then runs only
 the reentrant path. This is Ruby and CRuby policy and not portable.
 The portable part is the classification above.
 
+* A leaf entry that a process-wide setting turns off
+
+=str_match_p_fast= runs the regexp engine without the protected entry. It
+must decline when a match has a deadline, because expiry raises. Rails 8
+sets =Regexp.timeout=, so there every =match?= paid for the leaf entry and
+then for the ordinary one. The leaf now tells a process-wide deadline
+(=DECLINED=) from the reasons that hold for one match (=Qundef=), and =helpers/regexp.py=
+records it in a quasi-immutable field. Traces that tried the leaf are
+invalidated once and the leaf disappears from new ones. The field is never
+reset: after =Regexp.timeout = nil= the ordinary entry is still correct.
+A timeout given to one Regexp does not set it.
+
 * Conditions for reuse
 
 - Supply =make_entry_binder= with the host's guards for marked and

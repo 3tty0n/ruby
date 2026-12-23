@@ -3801,7 +3801,7 @@ rpyyarv_str_match_p_fast(uintptr_t str, uintptr_t re)
         return (uintptr_t)Qundef;
     rb_reg_timeout_p(reg, &end_time);
     if (end_time != RB_HRTIME_MAX)
-        return (uintptr_t)Qundef;
+        return (uintptr_t)(reg->timelimit ? Qundef : RPYYARV_DECLINED);
     return matchp_search(reg, s, NULL, NULL) == ONIG_MISMATCH
            ? (uintptr_t)Qfalse : (uintptr_t)Qtrue;
 }
