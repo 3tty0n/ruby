@@ -590,4 +590,4 @@ GCSCRIPTS += test/visibility_refined.rb
 
 GCSCRIPTS += test/exit_array_size.rb test/exit_break_through.rb test/exit_chilled_string.rb \
   test/exit_defined.rb test/exit_hash_keys.rb test/exit_jumps.rb \
-  test/exit_fiber_kill.rb
+  test/exit_fiber_kill.rb test/exit_match_signal.rb

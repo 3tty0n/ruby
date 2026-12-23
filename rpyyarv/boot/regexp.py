@@ -73,8 +73,6 @@ rb_ss_skip = _ext('rpyyarv_ss_skip', [VALUE, VALUE, INTP], VALUE,
                   reenters=True)
 
 
-rb_str_match_p_fast = _ext('rpyyarv_str_match_p_fast', [VALUE, VALUE], VALUE,
-                           reenters=False)
 
 
 def getspecial(type):
@@ -159,10 +157,6 @@ def str_match_p(s, re):
     if failed:
         _failed('match?')
     return ret
-
-
-def str_match_p_fast(s, re):
-    return rffi.cast(lltype.Signed, rb_str_match_p_fast(_v(s), _v(re)))
 
 
 def ss_pos(v):

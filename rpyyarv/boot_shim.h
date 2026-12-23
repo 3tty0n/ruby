@@ -126,7 +126,6 @@ uintptr_t rpyyarv_str_upcase(uintptr_t s);
 uintptr_t rpyyarv_str_upcase_bang(uintptr_t s);
 uintptr_t rpyyarv_str_tr1(uintptr_t str, uintptr_t from, uintptr_t to);
 uintptr_t rpyyarv_str_index_of(uintptr_t str, uintptr_t needle);
-uintptr_t rpyyarv_str_match_p_fast(uintptr_t str, uintptr_t re);
 uintptr_t rpyyarv_str_match_p(uintptr_t str, uintptr_t re, int *state);
 uintptr_t rpyyarv_str_eq_tilde(uintptr_t a, uintptr_t b, int *state);
 uintptr_t rpyyarv_reg_eqq(uintptr_t re, uintptr_t str, int *state);

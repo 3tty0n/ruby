@@ -246,17 +246,23 @@ from =eql?=, =hash=, =respond_to_missing?=, =to_path=, =Warning.warn= and trap
 handlers through unprotected entries, and =throw= or =return= through
 protected ones, which only the call entries understood.
 
-* A leaf entry that a process-wide setting turns off
+** A match must stay interruptible
 
-=str_match_p_fast= runs the regexp engine without the protected entry. It
-must decline when a match has a deadline, because expiry raises. Rails 8
-sets =Regexp.timeout=, so there every =match?= paid for the leaf entry and
-then for the ordinary one. The leaf now tells a process-wide deadline
-(=DECLINED=) from the reasons that hold for one match (=Qundef=), and =helpers/regexp.py=
-records it in a quasi-immutable field. Traces that tried the leaf are
-invalidated once and the leaf disappears from new ones. The field is never
-reset: after =Regexp.timeout = nil= the ordinary entry is still correct.
-A timeout given to one Regexp does not set it.
+=String#match?= and =Regexp#match?= had a leaf entry. The regexp engine
+checks for interrupts every 128 backward steps, and a trap handler or
+=Timeout= may raise there, so the class was wrong. Costs per call (ns, best
+of 5, six short patterns):
+
+| Design | json | anchored | word | miss | alternatives | star | A long match can be interrupted |
+|--------+------+----------+------+------+--------------+------+----------------------------------|
+| leaf (wrong) | 70.5 | 65.9 | 113.4 | 47.2 | 128.8 | 144.9 | crashes |
+| leaf, interrupts deferred | 71.0 | 66.9 | 114.0 | 46.9 | 130.3 | 144.8 | no |
+| leaf behind a pattern test (cost of the test only) | 70.1 | 65.7 | 113.8 | 46.6 | 129.9 | 145.1 | if the test finds every loop |
+| protected only | 74.2 | 70.0 | 116.9 | 52.2 | 133.8 | 145.3 | yes |
+
+The protected entry is used alone. The filter would need a scan of each
+compiled pattern for backward jumps, to save at most 6 ns. The process-wide
+deadline flag that chose between two entries is gone too.
 
 * Conditions for reuse
 

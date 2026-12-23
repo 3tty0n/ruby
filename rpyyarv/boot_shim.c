@@ -3723,30 +3723,6 @@ rpyyarv_cgi_escape_html(uintptr_t str)
 
 
 
-extern bool rb_reg_timeout_p(regex_t *reg, void *end_time);
-
-uintptr_t
-rpyyarv_str_match_p_fast(uintptr_t str, uintptr_t re)
-{
-    VALUE s = (VALUE)str, r = (VALUE)re;
-    regex_t *reg;
-    rb_hrtime_t end_time = 0;
-    if (!RB_TYPE_P(s, T_STRING) || !RB_TYPE_P(r, T_REGEXP))
-        return (uintptr_t)Qundef;
-    if (rb_enc_str_coderange(s) == ENC_CODERANGE_BROKEN)
-        return (uintptr_t)Qundef;
-    reg = RREGEXP_PTR(r);
-    if (!reg) return (uintptr_t)Qundef;
-    if (reg->enc != rb_enc_get(s) && !(reg->enc == rb_usascii_encoding() &&
-            rb_enc_str_coderange(s) == ENC_CODERANGE_7BIT))
-        return (uintptr_t)Qundef;
-    rb_reg_timeout_p(reg, &end_time);
-    if (end_time != RB_HRTIME_MAX)
-        return (uintptr_t)(reg->timelimit ? Qundef : RPYYARV_DECLINED);
-    return matchp_search(reg, s, NULL, NULL) == ONIG_MISMATCH
-           ? (uintptr_t)Qfalse : (uintptr_t)Qtrue;
-}
-
 static void
 refinement_names_of(VALUE names, VALUE iclass)
 {
