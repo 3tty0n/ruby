@@ -137,6 +137,75 @@ stores =&blk= would otherwise keep a Proc that goes back to the pool.
 Why hexapdf's =perform_validation= supers still materialize was not
 traced.
 
+* The environment of a handle Proc
+
+A handle Proc has nothing to say about the host frame it was made in:
+its locals are in guest frames, which the handle owner marks. Until now
+it was made with =rb_proc_new=, so it captured an =env= of the current
+host frame, and a pooled Proc captured a new one at every lend. That
+kept the frame's outer environments, and all they refer to, alive as
+long as the Proc.
+
+All handle Procs now share one =env= (=rpyyarv_handle_ep=, =vm.c=): a
+real =imemo_env= with no locals and no block, local, shareable,
+registered for good. =rb_rpyyarv_handle_proc_new= is the one place that
+builds such a Proc, for the materialized, the lent and the
+=block_call= ones. A lend changes only the ifunc's =svar_lep=.
+
+Contract:
+
+- The shared =env= is never written. It has no locals, no block handler
+  and =VM_ENV_FLAG_LOCAL=, so no path climbs out of it or stores into it.
+- It owns itself (=VM_ENV_ENVVAL= is an =env=, not =Qundef=). An =env=
+  made of the frame that runs the block can therefore outlive the Proc.
+- =svar_lep= is either an escaped environment, which the ifunc keeps
+  alive, or NULL. It never points into the VM stack.
+- The frame type is =VM_FRAME_MAGIC_DUMMY=, because
+  =current_box_on_cfp= rejects a local =env= of the IFUNC type under
+  =RUBY_BOX=1=.
+
+An earlier attempt used =cfunc_proc_new=, which embeds the environment
+in the Proc, and crashed in GC marking on railsbench. The cause: a lend
+makes an =env= of the current host frame. If that frame runs the block
+of a handle Proc, the new =env= has a raw pointer to the environment
+embedded in that Proc, and marks only =VM_ENV_ENVVAL= of it, which is
+=Qundef=. Nothing keeps the Proc. Once it is freed, the next mark of
+the =env= reads freed memory (=rb_vm_env_prev_env=). Reproduced with
+that version: 7 of 7 railsbench runs crash in GC marking. With only the mark of
+an outer =env= without a valid owner left out, 3 of 3 finish.
+
+That version also left =svar_lep= pointing into the VM stack. No crash
+was traced to that.
+
+=test/handle_proc_retention.rb= fails on the old construction (20 of 20
+large objects stay alive). =test/handle_proc.rb= and
+=test/handle_proc_refined.rb= hold the visible behaviour; they pass on
+the old construction too. They also pass on the crashing one, so they
+do not guard against that crash; railsbench does.
+
+Measured (same interpreter binary, libruby before and after, 5 rounds
+in alternating order; medians, with the median of the paired
+differences):
+
+| app                       | before ms | after ms | difference | rounds from / to |
+|---------------------------+-----------+----------+------------+------------------|
+| railsbench, first 30 of 80 |      1735 |     1746 |       +0.7 | -7.6 / +11.9     |
+| railsbench, last 20 of 80  |      1503 |     1507 |        -21 | -58 / +66        |
+| lobsters, last 20 of 40    |       857 |      855 |       +3.7 | -10 / +34        |
+| erubi-rails, last 20 of 40 |       694 |      679 |       +7.3 | -24 / +15        |
+| hexapdf, last 20 of 30     |      1433 |     1428 |       -5.1 | -63 / +30        |
+
+No time difference is visible. The earlier estimate of 20 ms per
+railsbench iteration does not hold: creating a kept Proc went from 255
+to 182 ns, which over about 48 000 Procs is 3.5 ms, below the noise. A
+lent block costs the same as before (227 against 224 ns). Marking in
+minor GCs is unchanged too (railsbench 12.5 against 12.4 ms per
+iteration).
+
+The gain is memory on lobsters: after a full GC 875 019 live objects
+become 420 443, and 2 097 heap pages become 1 346. The other three keep
+what they had (within 0.3% of live objects).
+
 * Not done, with the data
 
 - A prepared portal entry (each =W_ISeq= keeps its JIT cell, so a host
@@ -150,14 +219,6 @@ traced.
   its arrays). A finished jitframe can still hold the frame's
   =vable_token=. An =Enumerator#next= fiber also suspends a block frame
   out of LIFO order, so reuse needs an in-use mark on every frame.
-- Building a handle Proc in place (=cfunc_proc_new= with an ifunc, as
-  =rb_func_lambda_new= does) instead of =rb_proc_new='s
-  =FrozenCore#proc= call. =micro/procs.rb=: 287 -> 183 ns per
-  materialized Proc. It was not sound as written. railsbench crashed
-  in GC marking (under =gsub!= and =instance_exec=) with only this
-  change, and ran clean without it. The cause was not found, so the
-  change was dropped. It would save about 20 ms per railsbench
-  iteration, which makes it about 33 000 Procs at about 0.9 us each.
 - Proc values the guest keeps. The other materializations on railsbench
   are real escapes under the current value representation:
   =-> { user_callback.call target, value }= in ActiveSupport's
