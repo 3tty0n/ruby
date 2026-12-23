@@ -25,7 +25,7 @@ def _guest_default_proc(h):
 
 def _call_default(w_block, frame, at, h, key):
     debug.count_native()
-    return call_proc(w_block, [h, key], frame, at)
+    return call_block(w_block, [h, key], caller=frame, caller_sp=at)
 
 
 _finish = make_tail_callback(_guest_default_proc, _call_default,
@@ -44,4 +44,4 @@ def aref_tail(frame, at, h, key, probed):
     return _finish(frame, at, h, key, probed)
 
 
-from rpyyarv.interp.blocks import _proc_block_of, call_proc
+from rpyyarv.interp.blocks import _proc_block_of, call_block

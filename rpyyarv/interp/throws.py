@@ -2,6 +2,7 @@ from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
 from rpyyarv import boot
+from rpyyarv import gcroots
 from rpyyarv import optable
 from rpyyarv import rubycall
 from rpyyarv import value
@@ -49,17 +50,25 @@ def _owns_return(f):
         and entry.w_block is w_block
 
 
+def _here(w_block):
+    return w_block.stack == gcroots.state.stack
+
+
 def _return_target(frame):
     f = frame
+    here = True
     n = 0
-    while n < MAX_SCOPES:
-        if _owns_return(f):
-            return f
-        if f.defining_frame is None:
-            return f
-        f = f.defining_frame
+    while n < MAX_SCOPES and not _owns_return(f):
+        outer = f.defining_frame
+        if outer is None:
+            break
+        w_block = f.own_block
+        if w_block is not None and w_block.frame is outer \
+                and not _here(w_block):
+            here = False
+        f = outer
         n += 1
-    return f
+    return f, here and f.gc_pushed
 
 
 @dont_look_inside
@@ -68,8 +77,8 @@ def _local_jump_error(mesg, v, reason):
 
 
 def _return(frame, v):
-    target = _return_target(frame)
-    if target.dead or not (target.w_iseq.catches_return
+    target, active = _return_target(frame)
+    if not active or not (target.w_iseq.catches_return
                            or _owns_return(target)):
         raise _local_jump_error('unexpected return', v, optable.TAG_RETURN)
     raise block_mod.BlockReturn(target, v)
@@ -83,6 +92,10 @@ def _throw(frame, throw_state, v):
         w_block = frame.own_block
         if w_block is None:
             raise UnsupportedOperation('break outside a block')
+        if not w_block.is_lambda and (
+                w_block.closed or not _here(w_block)):
+            raise _local_jump_error('break from proc-closure', v,
+                                    optable.TAG_BREAK)
         raise block_mod.BlockBreak(w_block, v)
     if tag == optable.TAG_RETURN:
         _return(frame, v)

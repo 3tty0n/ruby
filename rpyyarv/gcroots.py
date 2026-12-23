@@ -14,6 +14,8 @@ from rpyyarv.settled_walk import WalkClock, make_settled_walk
 class Registry(object):
     def __init__(self):
         self.top = jit.vref_None
+        self.stack = 0
+        self.last_stack = 0
         self.literal_slots = []
         self.consts = []
         self.pinned = []
@@ -171,6 +173,11 @@ def _captured(frame):
 
 
 settle_returning = make_settle_returning(_captured)
+
+
+def open_stack():
+    state.last_stack += 1
+    state.stack = state.last_stack
 
 
 def frames():

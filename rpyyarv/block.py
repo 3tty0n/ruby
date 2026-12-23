@@ -9,12 +9,13 @@ KIND_SYM = 2
 
 class W_Block(object):
     _immutable_fields_ = ['kind', 'w_iseq', 'frame', 'outer', 'mid',
-                          'is_lambda', 'at_depth', 'refs']
+                          'is_lambda', 'at_depth', 'refs', 'stack']
 
     refs = None
+    closed = False
 
     def __init__(self, w_iseq, frame, outer, kind=KIND_ISEQ, proc_value=0,
-                 mid=0, is_lambda=False, at_depth=-1):
+                 mid=0, is_lambda=False, at_depth=-1, stack=0):
         self.kind = kind
         self.w_iseq = w_iseq
         self.frame = frame
@@ -24,6 +25,11 @@ class W_Block(object):
         self.mid = mid
         self.is_lambda = is_lambda
         self.at_depth = at_depth
+        self.stack = stack
+
+
+def lent(w_iseq, frame, stack):
+    return W_Block(w_iseq, frame, frame.block, stack=stack)
 
 
 def from_proc(v, at_depth=-1):

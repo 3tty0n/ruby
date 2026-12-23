@@ -32,8 +32,6 @@ class Frame(object):
     visibility_pragma = visibility.PUBLIC
     block_only_pragma = 0
 
-    dead = False
-
     marked_gen = 0
 
     captured = False

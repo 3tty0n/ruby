@@ -265,6 +265,22 @@ parked, and the host unwinds in its place. The rule:
 Each Fiber has its own host stack, so exits on different Fibers cannot meet.
 Entering a callback costs nothing for this.
 
+** A jump whose target is gone
+
+A jump is checked where it starts, before any ensure body runs. It is legal if
+its target is still active on the same stack:
+
+- =break= needs the call that made the block to be still in progress. The
+  =send= that creates a =W_Block= sets =closed= when it ends.
+- =return= needs its method frame, or the lambda, to be active (=gc_pushed=).
+- Every host stack has a number, new for each Fiber (=gcroots.open_stack=). A
+  =W_Block= records the one it was made on, and the jump compares it.
+
+Otherwise the jump raises =LocalJumpError= there. A =break= in a lambda or a
+method made by =define_method= is always legal. One difference from CRuby
+remains: CRuby finds the target of =break= by call site, so a stored block may
+leave a later call from the same place in the same frame; here it may not.
+
 ** Declarations
 
 A declaration cannot be silent about raising. =check_exits= refuses a

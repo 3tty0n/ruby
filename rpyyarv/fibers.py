@@ -48,6 +48,7 @@ class FiberState(object):
         self.cap = 0
         self.dead = False
         self.top = jit.vref_None
+        self.stack = 0
         self.status_depth = boot.SHIM_DEPTH
         self.argv_depth = boot.SHIM_DEPTH
         self.foreign_depth = 0
@@ -86,6 +87,7 @@ def _state_for(key):
 
 def _save(st):
     st.top = gcroots.state.top
+    st.stack = gcroots.state.stack
     st.status_depth, st.argv_depth = boot.nesting_depths()
     st.foreign_depth = boot.foreign_depth()
     st.files = requires.files.stack
@@ -94,6 +96,7 @@ def _save(st):
 
 def _restore(st):
     gcroots.state.top = st.top
+    gcroots.state.stack = st.stack
     st.top = jit.vref_None
     boot.set_nesting_depths(st.status_depth, st.argv_depth)
     boot.set_foreign_depth(st.foreign_depth)
@@ -149,6 +152,7 @@ def born(key, stack_base, stack_size):
     st.files = []
     st.relative = ''
     _restore(st)
+    gcroots.open_stack()
     llop.gc_modified_shadowstack(lltype.Void)
 
 

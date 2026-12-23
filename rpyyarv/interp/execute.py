@@ -325,20 +325,17 @@ def execute(iseq, frame, pc=0):
 
 def _execute_returnable(iseq, frame, pc):
     try:
-        try:
-            if len(iseq.catches) == 0:
-                ref = gcroots.push(frame)
-                try:
-                    return _execute(iseq, frame, pc)
-                finally:
-                    gcroots.pop(frame, ref)
-            return _execute_guarded(iseq, frame, pc)
-        except block_mod.BlockReturn, e:
-            if e.frame is not frame:
-                raise
-            return e.value
-    finally:
-        frame.dead = True
+        if len(iseq.catches) == 0:
+            ref = gcroots.push(frame)
+            try:
+                return _execute(iseq, frame, pc)
+            finally:
+                gcroots.pop(frame, ref)
+        return _execute_guarded(iseq, frame, pc)
+    except block_mod.BlockReturn, e:
+        if e.frame is not frame:
+            raise
+        return e.value
 
 
 def _execute_guarded(iseq, frame, pc):
@@ -637,11 +634,16 @@ def _execute(iseq, frame, pc):
             block = code[pc + 1]
             pc += 2
             w_ci = iseq.callinfos[idx]
-            w_block = None
             if block != NO_BLOCK_ISEQ:
-                w_block = block_mod.W_Block(iseq.iseqs[block], frame,
-                                            frame.block)
-            frame.push(invoke(frame, w_ci, w_block))
+                w_block = block_mod.lent(iseq.iseqs[block], frame,
+                                        gcroots.state.stack)
+                try:
+                    ret = invoke(frame, w_ci, w_block)
+                finally:
+                    w_block.closed = True
+            else:
+                ret = invoke(frame, w_ci, None)
+            frame.push(ret)
         elif opcode == insns.INVOKEBLOCK:
             idx = code[pc]
             pc += 1
@@ -663,10 +665,14 @@ def _execute(iseq, frame, pc):
             block = code[pc + 1]
             pc += 2
             if block != NO_BLOCK_ISEQ:
-                w_blk = block_mod.W_Block(iseq.iseqs[block], frame,
-                                          frame.block)
-                frame.push(invoke_super_block(frame, iseq.callinfos[idx],
-                                              w_blk))
+                w_blk = block_mod.lent(iseq.iseqs[block], frame,
+                                      gcroots.state.stack)
+                try:
+                    ret = invoke_super_block(frame, iseq.callinfos[idx],
+                                             w_blk)
+                finally:
+                    w_blk.closed = True
+                frame.push(ret)
             else:
                 frame.push(invoke_super(frame, iseq.callinfos[idx]))
         elif opcode == insns.JUMP:
