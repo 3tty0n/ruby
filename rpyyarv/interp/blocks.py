@@ -65,6 +65,14 @@ def _to_proc(w_block):
     return v
 
 
+@dont_look_inside
+def _proc_beside(w_block, args):
+    if w_block is None:
+        return value.Q_NIL
+    with gcroots.held_all(args):
+        return _to_proc(w_block)
+
+
 def _proc_block_of(recv):
     if value.is_immediate(recv) or \
             value.heap_type(recv) != value.T_DATA:
@@ -148,7 +156,7 @@ def _block_send_args(mid, w_block, args, kw_names=NO_KEYWORDS,
             return value.newbool(w_block.is_lambda)
     if len(kw_names) > 0:
         args = _kw_to_positional(args, kw_names)
-    proc = _to_proc(w_block)
+    proc = _proc_beside(w_block, args)
     _drop_caller(caller, caller_sp)
     if len(kw_names) > 0 or kw_splat:
         return rubycall.call(proc, mid, args, True)
