@@ -1647,12 +1647,6 @@ rpyyarv_dir_of(uintptr_t path)
     return (uintptr_t)r;
 }
 
-uintptr_t
-rpyyarv_current_receiver(void)
-{
-    return (uintptr_t)rb_current_receiver();
-}
-
 int
 rpyyarv_responds(uintptr_t klass, uintptr_t sym)
 {
@@ -1681,24 +1675,6 @@ struct obj_args {
     VALUE c;
     ID    id;
 };
-
-static VALUE
-obj_alloc_body(VALUE argp)
-{
-    struct obj_args *p = (struct obj_args *)argp;
-    return rb_obj_alloc(p->a);
-}
-
-uintptr_t
-rpyyarv_obj_alloc(uintptr_t klass, int *state)
-{
-    struct obj_args a;
-    a.a = (VALUE)klass;
-    *state = 0;
-    VALUE r = rpyyarv_protect_guest(obj_alloc_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
 
 #define RPYYARV_SHAPE_MAX_DEPTH 256
 

@@ -38,7 +38,6 @@ class W_ISeq(EntryTarget):
                           'kw_start', 'kw_bits', 'kwrest', 'path',
                           'line_pcs[*]', 'line_nums[*]', 'shares_locals',
                           'shared_count', 'private_count', 'local_map[*]',
-                          'has_backedge?', 'has_block_send?',
                           'local_names[*]', 'read_plans[*]', 'block_start', 'native', 'r2k?',
                           'iterates', 'forwards', 'key_table',
                           'packs_values', 'forward_base', 'forward_width',
@@ -57,8 +56,6 @@ class W_ISeq(EntryTarget):
     forward_width = 0
     leaf_kind = 0
     leaf_operand = 0
-    has_backedge = False
-    has_block_send = False
     entry_jitcell = NULL_GCREF
     no_gc_frame = 0
 
@@ -72,8 +69,7 @@ class W_ISeq(EntryTarget):
                  case_tables=None, line_pcs=None, line_nums=None,
                  shares_locals=False, local_names=None,
                  block_start=-1, native=0, read_plans=None,
-                 shared_count=-1, private_count=-1, local_map=None,
-                 has_backedge=False, has_block_send=False):
+                 shared_count=-1, private_count=-1, local_map=None):
         self.read_plans = read_plans if read_plans is not None else NO_READS
         self.native = native
         self.block_start = block_start
@@ -86,8 +82,6 @@ class W_ISeq(EntryTarget):
         self.shared_count = shared_count
         self.private_count = private_count
         self.local_map = local_map if local_map is not None else NO_LOCAL_MAP
-        self.has_backedge = has_backedge
-        self.has_block_send = has_block_send
         self.entry_jitcell = NULL_GCREF
         self.line_pcs = line_pcs if line_pcs is not None else []
         self.line_nums = line_nums if line_nums is not None else []

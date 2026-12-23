@@ -118,10 +118,6 @@ rb_set_block_exit = _ext('rpyyarv_set_block_exit', [rffi.INT, VALUE],
 rb_bop_mask = _ext('rpyyarv_bop_mask', [INTP], VALUE, reenters=True)
 
 
-rb_current_receiver = _ext('rpyyarv_current_receiver', [], VALUE,
-                           reenters=True, raises=False)
-
-
 def top_self():
     return rffi.cast(lltype.Signed, rb_top_self())
 
@@ -156,10 +152,6 @@ def native_cref(cref):
         native = rb_cref_refined(native, _v(refs.hash))
     cref.native = rffi.cast(lltype.Signed, native)
     return cref.native
-
-
-def current_receiver():
-    return rffi.cast(lltype.Signed, rb_current_receiver())
 
 
 def set_block_exit(status, v):

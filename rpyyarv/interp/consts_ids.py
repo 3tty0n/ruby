@@ -1,26 +1,6 @@
 from __future__ import absolute_import
 
-import os
-
-from rpyyarv import block as block_mod
-from rpyyarv import boot
-from rpyyarv import debug
-from rpyyarv import dispatch
-from rpyyarv import gcroots
-from rpyyarv import helpers
-from rpyyarv import insns
-from rpyyarv import optable
-from rpyyarv import rubycall
 from rpyyarv import symbols
-from rpyyarv import value
-from rpyyarv.error import RPyYarvError, RubyException, UnsupportedOperation
-from rpyyarv.frame import (Frame, PENDING_BREAK, PENDING_NEXT, PENDING_NONE,
-                   PENDING_RAISE, PENDING_RETRY, PENDING_RETURN)
-from rpyyarv.iseq import (CATCH_ENSURE, CATCH_RESCUE, CATCH_RETRY,
-                          NO_BLOCK_ISEQ, W_CallInfo)
-from rpyyarv.rlib import (JitDriver, StackOverflow, always_inline, check_stack_overflow,
-                  dont_look_inside, on_foreign_stack, promote, set_user_param,
-                  unchecked_stack_start, unchecked_stack_stop, unroll_safe)
 
 TO_S = symbols.intern('to_s')
 
@@ -296,7 +276,6 @@ USING = symbols.intern('using')
 REFINE = symbols.intern('refine')
 METHOD_M = symbols.intern('method')
 PUBLIC_METHOD = symbols.intern('public_method')
-SINGLETON_METHOD = symbols.intern('singleton_method')
 INSTANCE_METHOD = symbols.intern('instance_method')
 PUBLIC_INSTANCE_METHOD = symbols.intern('public_instance_method')
 RESPOND_TO = symbols.intern('respond_to?')

@@ -339,8 +339,6 @@ def _core_op(klass_i, bit, mid):
 INSTANCE_OF_P = symbols.intern('instance_of?')
 CLASS_MID = symbols.intern('class')
 FROZEN_P = symbols.intern('frozen?')
-KEY_P = symbols.intern('key?')
-HAS_KEY_P = symbols.intern('has_key?')
 INCLUDE_P = symbols.intern('include?')
 START_WITH_P = symbols.intern('start_with?')
 

@@ -4,7 +4,6 @@ from rpyyarv import block as block_mod
 from rpyyarv import boot
 from rpyyarv import gcroots
 from rpyyarv import optable
-from rpyyarv import rubycall
 from rpyyarv import value
 from rpyyarv.dispatch.core import KIND_BMETHOD
 from rpyyarv.error import RubyException, UnsupportedOperation, errinfos

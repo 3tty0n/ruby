@@ -440,7 +440,7 @@ def owns_identity(klass, mid):
 
 from rpyyarv.dispatch.caches import (LOOKUP_MISS, LOOKUP_PENDING, keep_resolved,
                                      resolved, core_resolved, keep_core,
-                                     invalidate_for, heirless, invalidate_owners, answer_of, owner_of, owners, core_intact,
+                                     invalidate_for, heirless, answer_of, owners, core_intact,
                                      _fill_answer, _fill_untraced, OWNER_UNKNOWN,
                                      memo_lookup, entry_memo_lookup, memo_known, forget_memos,
                                      settle_memos)

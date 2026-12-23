@@ -14,7 +14,6 @@ from rpyyarv import host_effects
 from rpyyarv import symbols
 from rpyyarv.error import RubyException
 from rpyyarv.rlib import always_inline
-from rpyyarv.value import Q_NIL
 
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

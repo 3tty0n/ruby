@@ -8,7 +8,6 @@ from rpyyarv import dispatch
 from rpyyarv import gcroots
 from rpyyarv import helpers
 from rpyyarv import rubycall
-from rpyyarv import symbols
 from rpyyarv import optable
 from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation

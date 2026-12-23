@@ -8,7 +8,6 @@ from rpython.rtyper.lltypesystem.lloperation import llop
 
 from rpyyarv import boot
 from rpyyarv import gcroots
-from rpyyarv import interp
 from rpyyarv import requires
 from rpyyarv import rubycall
 from rpyyarv import threading

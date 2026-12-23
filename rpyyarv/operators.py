@@ -43,24 +43,3 @@ def make_operator_dispatch(rows, steps_aside, send, miss):
         return False
 
     return run
-
-
-def make_name_table(rows, miss):
-    last = []
-    for i in range(len(rows)):
-        later = [r for r in rows[i + 1:] if r[0] == rows[i][0]]
-        last.append(rows[i] + (len(later) == 0,))
-    table = unrolling_iterable(last)
-
-    def answer(recv, arg, name):
-        for row_name, primitive, takes_name, final in table:
-            if name == row_name:
-                if takes_name:
-                    v = primitive(recv, arg, name)
-                else:
-                    v = primitive(recv, arg)
-                if final or v != miss:
-                    return v
-        return miss
-
-    return answer

@@ -8,21 +8,6 @@ from rpyyarv.dispatch.consts import *
 from rpyyarv.dispatch.caches import *
 from rpyyarv.dispatch.refine import *
 
-from rpyyarv.dispatch.core import (_table_for, _lookup,
-    _own_lookup, _lookup_core, _is_known_class, _is_known_module)
-from rpyyarv.dispatch.trampoline import (_Trampoline, _install_trampoline,
-    _record_ancestry, _TC_SIZE, _TC_MASK, _tc_rids, _tc_klasses, _tc_mids,
-    _tc_entries, _bmethod_idents)
-from rpyyarv.dispatch.consts import (_Consts, _const_cached,
-    _const_at_cached, _const_at_fill, _const_fill,
-    _const_from_cached, _const_from_fill)
-from rpyyarv.dispatch.caches import (_Owners, _answer_of, _fill_answer,
-    _responds, _fill_responds, _SymNames, _sym_name, _fill_sym_name,
-    _kind_of, _fill_kind_of, _struct_index, _fill_struct_index,
-    _super_owner, _fill_super_owner,
-    _struct_arity, _fill_struct_arity)
-from rpyyarv.dispatch.refine import _refine_query, _refine_stamp
-
 
 def install():
     boot.set_const_hook(invalidate_consts)

@@ -1,7 +1,7 @@
 from __future__ import print_function
 
 from rpyyarv.rlib import JitDriver, unroll_safe
-from rpyyarv.operators import make_operator_dispatch, make_name_table
+from rpyyarv.operators import make_operator_dispatch
 
 MISS = -7
 ADD, SUB, NEG, PUT3, ALWAYS, LOAD, JUMPNZ, HALT = range(8)
@@ -224,38 +224,8 @@ def check_jit():
         assert factored and factored == by_hand, (factored, by_hand)
 
 
-def first_positive(a, b):
-    if a > 0:
-        return a
-    return MISS
-
-
-def scaled(a, b, name):
-    if b == 0:
-        return MISS
-    return a * name
-
-
-answer = make_name_table([(NAME_ADD, first_positive, False),
-                          (NAME_ADD, add, False),
-                          (NAME_SUB, scaled, True),
-                          (NAME_NEG, first_positive, False)], MISS)
-
-
-def check_names():
-    assert answer(4, 9, NAME_ADD) == 4
-    assert answer(0, 9, NAME_ADD) == 9
-    assert answer(-4, -9, NAME_ADD) == MISS
-    assert answer(2, 1, NAME_SUB) == 2 * NAME_SUB
-    assert answer(2, 0, NAME_SUB) == MISS
-    assert answer(-2, 0, NAME_NEG) == MISS
-    assert answer(2, 0, NAME_PUT3) == MISS
-    print('name table: first answer in row order, last row, unknown name ok')
-
-
 def entry_point(argv):
     check_table()
-    check_names()
     want = interp_by_hand(40, 2, 3)
     if interp_factored(40, 2, 3) != want \
             or interp_factored(40, -1, 3) != interp_by_hand(40, -1, 3):

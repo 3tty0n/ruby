@@ -70,11 +70,6 @@ row is guarded and steps_aside(frame, name), push its answer, or push
 the operands back in their order and push send(frame, name, arity - 1).
 A row whose primitive is None always sends (opt_regexpmatch2).
 
-make_name_table(rows, miss) is the same idea for a send that already
-has a receiver and one argument: rows (name, primitive, takes_name) are
-tried in order for the green name; the first answer that is not miss
-wins. _native_binop is that table over 39 rows.
-
 ** Contract
 
 - A primitive answers miss having done no guest-visible work: no
@@ -221,7 +216,7 @@ on the base binaries.
 
 | layer       | owns                                                              |
 |-------------+-------------------------------------------------------------------|
-| mechanism   | operators.py: make_operator_dispatch, make_name_table (rlib only) |
+| mechanism   | operators.py: make_operator_dispatch (rlib only)                  |
 | Ruby policy | execute.py OPERATORS, sends.py BINARY_NATIVES, _refined_op, _opt_send, the call protocol in sends.py |
 | CRuby ABI   | unchanged (helpers/*, boot/*)                                     |
 

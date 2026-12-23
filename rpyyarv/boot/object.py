@@ -31,11 +31,6 @@ is_true = shim('is_true', 'VALUE v', 'bool', 'v == Qtrue',
 is_false = shim('is_false', 'VALUE v', 'bool', 'v == Qfalse',
                 reenters=False, gc=False)
 
-_c_is_class = shim('is_class', 'VALUE v', 'bool', '''
-    if (SPECIAL_CONST_P(v)) return 0;
-    return RB_TYPE_P(v, T_CLASS) || RB_TYPE_P(v, T_MODULE);''',
-                reenters=False, gc=False)
-
 from rpyyarv.value import is_array, is_symbol, is_string, is_hash
 from rpyyarv.value import is_class_or_module as is_class
 
@@ -99,10 +94,6 @@ reenters=False, gc=False)
 
 rb_core_classes = _ext('rpyyarv_core_classes', [VALUEP], lltype.Void,
                        reenters=False, gc=False)
-
-
-rb_obj_alloc = _ext('rpyyarv_obj_alloc', [VALUE, INTP], VALUE,
-                    reenters=False)
 
 
 
@@ -188,16 +179,6 @@ def range_part(v, which):
 
 def struct_arity(klass):
     return rffi.cast(lltype.Signed, rb_struct_arity(_v(klass)))
-
-
-def obj_alloc(klass):
-    state = _enter_status()
-    v = rb_obj_alloc(_v(klass), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('allocate')
-    return ret
 
 
 STRUCT_LAYOUT_N = 6

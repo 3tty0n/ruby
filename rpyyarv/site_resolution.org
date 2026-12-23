@@ -66,9 +66,7 @@ method answers.
 
 What each previous cache became:
 
-- =host_callee.make_callee_cache=: an adapter over one kind of
-  =make_site_resolver=, kept for =test/target_host_callee.py=; RPyYARV
-  binds =make_host_entry= over =dispatch.sites= directly.
+- =host_callee=: RPyYARV binds =make_host_entry= over =dispatch.sites= directly.
 - =owners.stab= (=super_owner=) stays the policy answer (which owner
   super lands on; it decides between an RPyYARV method and a host one).
   Both ask one host function, =rb_rpyyarv_super_body=, so they agree.

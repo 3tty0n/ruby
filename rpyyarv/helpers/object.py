@@ -8,7 +8,7 @@ from rpyyarv.rlib import always_inline, promote, specialize
 from rpyyarv.site_cases import ANY, TAKE, Case, Group, make_case_table
 from rpyyarv.helpers.core import *
 from rpyyarv.helpers.core import (_ary_op, _core_op, _cruby_owns, _dbl,
-                                  _fix2, _flt2, _int_op, _owned_by_core)
+                                  _fix2, _flt2, _int_op)
 from rpyyarv.helpers.array import (_ary_eq_false, ary_flatten_bang,
                                    ary_hash_freeze, ary_pop, ary_shift,
                                    ary_sub_length)

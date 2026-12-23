@@ -187,8 +187,6 @@ int rpyyarv_class_le(uintptr_t klass, uintptr_t target);
 
 int rpyyarv_responds(uintptr_t klass, uintptr_t sym);
 
-uintptr_t rpyyarv_current_receiver(void);
-
 uintptr_t rpyyarv_dir_of(uintptr_t path);
 
 uintptr_t rpyyarv_str_append(uintptr_t str, uintptr_t other);
@@ -199,7 +197,6 @@ uintptr_t rpyyarv_call_super_method(uintptr_t m, uintptr_t recv, int argc,
 
 void rpyyarv_float_layout(int *out);
 
-uintptr_t rpyyarv_obj_alloc(uintptr_t klass, int *state);
 int rpyyarv_wb_direct(void);
 
 #define RPYYARV_LAYOUT_N 12

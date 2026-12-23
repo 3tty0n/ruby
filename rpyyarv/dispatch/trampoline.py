@@ -128,11 +128,6 @@ def bmethod_identity(owner, mid, w_block):
 
 
 @dont_look_inside
-def lookup_from_def(key):
-    return registry.defs.lookup(key)
-
-
-@dont_look_inside
 def trampoline_entry(rid, owner, def_key, recv_klass):
     entry = registry.defs.lookup(def_key)
     if entry is not None:

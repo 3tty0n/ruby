@@ -93,11 +93,6 @@ str_length = shim('str_length', 'VALUE v', 'VALUE', '''
     if (!RB_TYPE_P(v, T_STRING)) return Qundef;
     return LONG2FIX(rb_str_strlen(v));''', reenters=False, gc=False)
 
-_c_str_empty_p = shim('str_empty_p', 'VALUE v', 'VALUE', '''
-    if (!RB_TYPE_P(v, T_STRING)) return Qundef;
-    return RSTRING_LEN(v) == 0 ? Qtrue : Qfalse;''',
-                   reenters=False, gc=False)
-
 
 def str_empty_p(v):
     if not _value.is_string(v):

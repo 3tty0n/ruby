@@ -1,7 +1,8 @@
 from __future__ import print_function
 
 from rpyyarv.rlib import JitDriver, dont_look_inside, elidable, promote
-from rpyyarv.host_callee import make_callee_cache
+from rpyyarv.host_callee import make_host_entry
+from rpyyarv.site_resolution import make_site_resolver
 from rpyyarv.virtual import make_stack_call
 
 
@@ -56,13 +57,13 @@ def class_of(recv):
 
 
 @dont_look_inside
-def resolve(key, name):
+def resolve(kind, key, name, qual):
     host.resolves += 1
     body = host.methods.get((key, name), -1)
     return body + 1 if body >= 0 else 0
 
 
-def retain(handle):
+def retain(kind, handle):
     host.retained.append(handle)
 
 
@@ -107,9 +108,14 @@ def call_code(recv, key, name, handle, code, a, b, c, count, mode):
     return host.run(code.body, recv, a, b, c, count)
 
 
-Callees = make_callee_cache(resolve, call_words, call_vector, retain)
-Coded = make_callee_cache(resolve, call_words, call_vector, retain, code_of,
-                          call_code)
+Callees = make_site_resolver(resolve, retain)
+Coded = make_site_resolver(resolve, retain, None, code_of)
+plain_entry = make_host_entry(call_words, call_vector)
+coded_entry = make_host_entry(call_words, call_vector, call_code)
+
+
+def find(sites, klass, name):
+    return sites.find(0, klass, name, 0, host.epoch, host.epoch, host.epoch)
 
 
 class Frame(object):
@@ -122,10 +128,11 @@ def drop(frame, base):
         frame.slots[i] = 0
 
 
-enter = make_stack_call(drop, Callees.call_vector, Callees.call_words)
+enter = make_stack_call(drop, plain_entry.call_vector, plain_entry.call_words)
 
 
-enter_code = make_stack_call(drop, Coded.call_vector, Coded.call_words)
+enter_code = make_stack_call(drop, coded_entry.call_vector,
+                             coded_entry.call_words)
 
 
 def generic_send(frame, recv, base, name, count):
@@ -138,7 +145,7 @@ def generic_send(frame, recv, base, name, count):
 def send(frame, base, name, count):
     recv = frame.slots[base]
     klass = promote(class_of(recv))
-    callee = Callees.find(klass, name, host.epoch, host.epoch, host.epoch)
+    callee = find(Callees, klass, name)
     if callee is None:
         return generic_send(frame, recv, base, name, count)
     return enter(frame, recv, base, callee, count, 0)
@@ -159,7 +166,7 @@ def coded_send(recv, name, count, mode, swap):
     klass = promote(class_of(recv))
     frame = Frame([recv, 0, 0, 0])
     frame.slots[1] = argument(klass, name, swap)
-    callee = Coded.find(klass, name, host.epoch, host.epoch, host.epoch)
+    callee = find(Coded, klass, name)
     assert callee is not None
     return enter_code(frame, recv, 0, callee, count, mode)
 
@@ -218,7 +225,7 @@ def check_contract():
     host.define(1, 11, RAISE)
     frame = Frame([5, 1, 2])
     lookups = host.lookups
-    assert Callees.find(1, 99, host.epoch, host.epoch, host.epoch) is None
+    assert find(Callees, 1, 99) is None
     assert host.lookups == lookups and host.direct == 0
     assert send(frame, 0, 99, 2) == -1000 - 99
     assert host.lookups == lookups + 1 and frame.slots == [0, 0, 0]
@@ -239,7 +246,7 @@ def check_contract():
     frame = Frame([5, 2])
     assert send(frame, 0, 10, 1) == 15
     assert host.resolves == resolves + 1 and host.lookups == lookups
-    stale = Callees.find(1, 10, host.epoch, host.epoch, host.epoch)
+    stale = find(Callees, 1, 10)
     host.define(1, 10, ADD)
     assert enter(Frame([5, 2]), 5, 0, stale, 1, 0) == 5 + 2 + 1
     assert host.lookups == lookups + 1
@@ -261,9 +268,9 @@ def check_contract():
     assert host.resolves == resolves and Callees.size() == size
     assert send(Frame([-5, 1]), 0, 10, 1) == -1000 - 10
     Callees.forget_keys({1: None})
-    assert Callees.find(2, 10, host.epoch, host.epoch, host.epoch) is None
+    assert find(Callees, 2, 10) is None
     resolves = host.resolves
-    assert Callees.find(1, 10, host.epoch, host.epoch, host.epoch) is not None
+    assert find(Callees, 1, 10) is not None
     assert host.resolves == resolves + 1
 
 
@@ -285,7 +292,7 @@ def _direct_known(key, name, epoch):
 
 @dont_look_inside
 def _direct_fill(key, name):
-    handle = resolve(key, name)
+    handle = resolve(0, key, name, 0)
     direct.tab[(key, name)] = handle
     return handle
 

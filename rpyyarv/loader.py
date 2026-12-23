@@ -262,7 +262,6 @@ class Loader(object):
 
         catches = self.catches(raw, labels, parents)
         returns = self.throws_return(opcodes, operands, raw, pool, catches)
-        has_backedge, has_block_send = self.scan_control(code)
         force_all = raw in self.dynamic_scope
         for entry in catches:
             if entry.w_iseq is not None:
@@ -291,8 +290,7 @@ class Loader(object):
                         shares, [n for n in raw.local_names],
                         raw.block_start, raw.native,
                         projections.analyze(raw, simple, shares, pool, code, starts),
-                        shared_count, private_count, local_map,
-                        has_backedge, has_block_send)
+                        shared_count, private_count, local_map)
         if raw.forwardable:
             w_iseq.r2k = True
         if window > 0:
@@ -781,23 +779,6 @@ class Loader(object):
 
     DYNAMIC_SCOPE_CALLS = ['eval', 'binding', 'module_eval',
                            'class_eval', 'instance_eval']
-    BACKEDGE_OPS = [insns.JUMP, insns.BRANCHIF,
-                    insns.BRANCHUNLESS, insns.BRANCHNIL]
-
-    def scan_control(self, code):
-        has_backedge = False
-        has_block_send = False
-        pc = 0
-        n = len(code)
-        while pc < n:
-            op = code[pc]
-            if op == insns.INVOKEBLOCK:
-                has_block_send = True
-            elif op in self.BACKEDGE_OPS and code[pc + 1] <= pc:
-                has_backedge = True
-            pc += 1 + optable.NUM_OPERANDS[op]
-        return has_backedge, has_block_send
-
     USING_SCOPES = ['class', 'top', 'main']
 
     def check_refinement_call(self, operand, op, raw):
