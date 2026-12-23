@@ -877,11 +877,13 @@ def _static_sym_fill(v):
 
 @dont_look_inside
 def _dynamic_name_mid(v):
-    if boot.is_symbol(v):
-        return symbols.intern(boot.sym_of(v))
-    if not value.is_immediate(v) and boot.is_string(v):
-        return symbols.intern(boot.str_of(v))
-    return rubycall.NO_MID
+    r = boot.name_id(v)
+    if r == 0:
+        return rubycall.NO_MID
+    mid = rubycall.mid_of_rid(r)
+    if mid == rubycall.NO_MID:
+        return rubycall.intern_rid(r)
+    return mid
 
 
 @unroll_safe

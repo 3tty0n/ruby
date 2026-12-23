@@ -27,6 +27,13 @@ sym_name = shim('sym_name', 'VALUE sym', 'VALUE', '''
     if (!RB_STATIC_SYM_P(sym)) return Qundef;
     return rb_sym2str(sym);''', raises=False)
 
+name_id = shim('name_id', 'VALUE v', 'long', '''
+    volatile VALUE name = v;
+    if (SYMBOL_P(v)) return (long)SYM2ID(v);
+    if (!RB_TYPE_P(v, T_STRING) ||
+        rb_enc_str_coderange(v) == ENC_CODERANGE_BROKEN) return 0;
+    return (long)rb_check_id(&name);''', reenters=False)
+
 id_name = shim('id_name', 'ID r', 'cstr', 'rb_id2name(r)', raises=False)
 
 
