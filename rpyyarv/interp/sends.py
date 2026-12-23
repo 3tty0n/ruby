@@ -20,7 +20,7 @@ from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, spe
 
 from rpyyarv.interp.consts_ids import (ARRAY_ENTRY_PRIM, ARRAY_LENGTH_PRIM,
                                        BSEARCH_SIGN_PRIM)
-from rpyyarv.interp.consts_ids import ABS, ALIAS_METHOD, ARITY, ATTR_ACCESSOR, ATTR_READER, ATTR_WRITER, BACKTRACE_PRIM, BINDING, BLOCK_EACH_ONLY_PRIM, BLOCK_GIVEN, BLOCK_ONLY_PRIM, BUFFER, CALLEE_UNDERSCORE, CGI_CONST, CLASS_EVAL, CORE_ALIAS, CORE_GVAR_ALIAS, CORE_LAMBDA, CORE_UNDEF, DEFINE, DEFINE_METHOD, DEFINE_SINGLETON_METHOD, DIR_UNDERSCORE, EACH_SLICE, EACH_WITH_INDEX, ENC_FIND, EVAL, FIRST, HASH_COERCE, HASH_MERGE_BANG_KWD, HASH_MERGE_BANG_PTR, HASH_MERGE_KWD, HASH_MERGE_PTR, INDEX, INITIALIZE, INSTANCE_EVAL, INSTANCE_EXEC, ITSELF, KERNEL_PROC, LAMBDA_P, LAST, MATCH, METHOD_MISSING, METHOD_UNDERSCORE, MODULE_EVAL, MODULE_FUNCTION, NEGATIVE_P, NEW, OFFSET, ORD, OWNER, PAIR_YIELD_PRIM, PARAMETERS, PRIVATE, PRIVATE_CLASS_METHOD, PROTECTED, PUBLIC, PUBLIC_SEND, R1_COLLECT_PRIM, R1_STATS_PRIM, REQUIRE_PRIM, REVERSE_EACH, RUBY2_KEYWORDS, SEND, SEND2, SLICE, SOURCE_LOCATION, STEP, TO_A, TO_I, TO_INT, TO_SYM, UNPACK1
+from rpyyarv.interp.consts_ids import ABS, ALIAS_METHOD, ARITY, ATTR_ACCESSOR, ATTR_READER, ATTR_WRITER, BACKTRACE_PRIM, BINDING, BLOCK_EACH_ONLY_PRIM, BLOCK_GIVEN, BLOCK_ONLY_PRIM, BUFFER, CALLEE_UNDERSCORE, CGI_CONST, CLASS_EVAL, CLASS_EXEC, CORE_ALIAS, CORE_GVAR_ALIAS, CORE_LAMBDA, CORE_UNDEF, DEFINE, DEFINE_METHOD, DEFINE_SINGLETON_METHOD, DIR_UNDERSCORE, EACH_SLICE, EACH_WITH_INDEX, ENC_FIND, EVAL, FIRST, HASH_COERCE, HASH_MERGE_BANG_KWD, HASH_MERGE_BANG_PTR, HASH_MERGE_KWD, HASH_MERGE_PTR, INDEX, INITIALIZE, INSTANCE_EVAL, INSTANCE_EXEC, ITSELF, KERNEL_PROC, LAMBDA_P, LAST, MATCH, METHOD_MISSING, METHOD_UNDERSCORE, MODULE_EVAL, MODULE_EXEC, MODULE_FUNCTION, NEGATIVE_P, NEW, OFFSET, ORD, OWNER, PAIR_YIELD_PRIM, PARAMETERS, PRIVATE, PRIVATE_CLASS_METHOD, PROTECTED, PUBLIC, PUBLIC_SEND, R1_COLLECT_PRIM, R1_STATS_PRIM, REQUIRE_PRIM, REVERSE_EACH, RUBY2_KEYWORDS, SEND, SEND2, SLICE, SOURCE_LOCATION, STEP, TO_A, TO_I, TO_INT, TO_SYM, UNPACK1
 from rpyyarv.interp.args import NO_KEYWORDS, _arity_error, _kw_to_positional, _refuse_iseq, setup_params, spread_window, window_holds
 from rpyyarv.interp.consts_ids import USING, REFINE, METHOD_M, PUBLIC_METHOD, INSTANCE_METHOD, PUBLIC_INSTANCE_METHOD, RESPOND_TO, RESPOND_TO_MISSING, USED_MODULES, USED_REFINEMENTS
 from rpyyarv.interp.cref import _cref_of, _is_toplevel, _push_cref, _using_cref
@@ -384,6 +384,12 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         v = _eval_rpy(frame, klass, recv, frame.slots[recv_at + 1])
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
+    if entry is None and mid == EVAL and fcall and argc >= 1 \
+            and (argc == 1 or frame.slots[recv_at + 2] == value.Q_NIL) \
+            and dispatch.owner_of(klass, EVAL) == send_owners.eval \
+            and not _is_toplevel(_cref_of(frame)):
+        return _scoped_invoke(frame, recv, recv_at, argc, mid, fcall, w_block,
+                              w_ci.blockarg)
     if entry is None and (mid == CLASS_EVAL or mid == MODULE_EVAL) and \
             w_block is None and argc >= 1 and argc <= 3 and \
             _eval_receiver(recv):
@@ -400,24 +406,25 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
                      and recv == value.core_class(value.C_MODULE))) \
             and dispatch.owner_of(klass, NEW) == \
             value.core_class(value.C_CLASS):
-        return _class_new_block(frame, recv, recv_at, argc, w_block)
+        return _class_new_block(frame, recv, recv_at, argc, w_block,
+                                w_ci.blockarg)
     if mid == NEW and w_block is not None and entry is None \
             and w_block.kind == block_mod.KIND_ISEQ \
             and send_owners.struct_class != 0 \
             and recv == send_owners.struct_class:
-        return _class_new_block(frame, recv, recv_at, argc, w_block)
+        return _class_new_block(frame, recv, recv_at, argc, w_block,
+                                w_ci.blockarg)
     if mid == DEFINE and w_block is not None and entry is None \
             and w_block.kind == block_mod.KIND_ISEQ \
             and send_owners.data_class != 0 \
             and recv == send_owners.data_class:
-        return _class_new_block(frame, recv, recv_at, argc, w_block, DEFINE)
-    if w_block is not None and entry is None and argc == 0 \
-            and (mid == CLASS_EVAL or mid == MODULE_EVAL) \
-            and w_block.kind == block_mod.KIND_ISEQ \
-            and dispatch.owner_of(klass, mid) == \
-            value.core_class(value.C_MODULE) \
-            and _eval_receiver(recv):
-        return _module_eval_block(frame, recv, recv_at, w_block)
+        return _class_new_block(frame, recv, recv_at, argc, w_block,
+                                w_ci.blockarg, DEFINE)
+    if w_block is not None and entry is None:
+        v = _eval_block(frame, klass, mid, recv, recv_at, argc, w_block,
+                        w_ci.blockarg)
+        if v != value.Q_UNDEF:
+            return v
     if _is_attr_mid(mid) and argc > 0 and not value.is_immediate(recv) \
             and (dispatch.is_known_class(recv)
                  or dispatch.is_known_module(recv)):
@@ -595,14 +602,6 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         if w_own is not None:
             return _block_send(frame, mid, recv_at, argc, w_own,
                                passed=w_block)
-    if w_block is not None and entry is None \
-            and (mid == INSTANCE_EVAL or mid == INSTANCE_EXEC) \
-            and w_block.kind == block_mod.KIND_ISEQ \
-            and (mid == INSTANCE_EXEC or argc == 0) \
-            and helpers.instance_eval_pristine(mid) \
-            and dispatch.owner_of(klass, mid) \
-            == value.core_class(value.C_BASIC_OBJECT):
-        return _instance_eval(frame, mid, recv, recv_at, argc, w_block)
     if w_block is not None and entry is None and fcall and argc == 0 \
             and not w_ci.blockarg \
             and (mid == CORE_LAMBDA or mid == KERNEL_PROC) \
@@ -713,6 +712,41 @@ def _protected_ok(frame, entry, fcall):
 @elidable
 def _is_setter(mid):
     return symbols.name_of(mid).endswith('=')
+
+
+def _evals_with_args(mid):
+    return mid == INSTANCE_EXEC or mid == CLASS_EXEC or mid == MODULE_EXEC
+
+
+def _evals_with_self(mid):
+    return mid == INSTANCE_EVAL or mid == CLASS_EVAL or mid == MODULE_EVAL
+
+
+def _eval_owner(mid):
+    if mid == INSTANCE_EVAL or mid == INSTANCE_EXEC:
+        return value.core_class(value.C_BASIC_OBJECT)
+    return value.core_class(value.C_MODULE)
+
+
+@specialize.argtype(5)
+def _eval_block(frame, klass, mid, recv, recv_at, args, w_block, blockarg):
+    if _evals_with_args(mid):
+        given = _arg_list(frame, args, recv_at)
+    elif _evals_with_self(mid) and _count(args) == 0:
+        given = [recv]
+    else:
+        return value.Q_UNDEF
+    owner = _eval_owner(mid)
+    if w_block.kind != block_mod.KIND_ISEQ \
+            or dispatch.owner_of(klass, mid) != owner:
+        return value.Q_UNDEF
+    if owner == value.core_class(value.C_MODULE):
+        if not _eval_receiver(recv):
+            return value.Q_UNDEF
+    elif not helpers.instance_eval_pristine(mid):
+        return value.Q_UNDEF
+    return _exec_as(frame, recv, recv_at, given,
+                    _eval_cref(mid, recv, w_block), w_block, blockarg)
 
 
 def _is_attr_mid(mid):
@@ -1176,7 +1210,7 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
             made = rubycall.call_kw(recv, mid, args)
         else:
             made = rubycall.call(recv, mid, args)
-        return _exec_on_made(frame, made, w_block)
+        return _exec_on_made(frame, made, w_block, False)
     if w_ci.blockarg:
         return _call_with_block(recv, mid, args, w_block, pass_kw, target)
     try:
@@ -1324,6 +1358,11 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
             return _block_send_args(mid, w_proc, args, kw_names, kw_splat,
                                     w_block, frame, recv_at)
     pass_kw = kw_splat or nkw > 0
+    if w_block is not None and entry is None and not pass_kw:
+        v = _eval_block(frame, klass, mid, recv, recv_at, args, w_block,
+                        w_ci.blockarg)
+        if v != value.Q_UNDEF:
+            return v
     if debug.coverage.enabled:
         reason = 'splat block' if w_block is not None else 'splat'
         if _host_callee(klass, mid, entry) is None:
@@ -1679,7 +1718,7 @@ def _block_callee(klass, mid, entry, w_block):
 
 from rpyyarv.interp.builtins import _iseq_parameters, _array_each_slice, _array_each_with_index, _integer_step, _array_new, _array_new_block, _backtrace, _comparable_op, _dir_of, _encoding_find, _r1_collect, _r1_stats, _running_method, encodings, proxy, regexp_class, vm_core
 from rpyyarv.interp.supers import _ruby2_keywords
-from rpyyarv.interp.defs import _class_new_block, _exec_on_made, _alias_method, _attr_name, _is_class_or_module, _core_method, _define_attrs, _define_bmethod, _define_bmethod_modfunc, _define_singleton_bmethod, _in_body_of, _instance_eval, _module_eval_block, _module_function, _private_class_method, _visibility_names, _visibility_pragma
+from rpyyarv.interp.defs import _class_new_block, _exec_on_made, _alias_method, _attr_name, _is_class_or_module, _core_method, _define_attrs, _define_bmethod, _define_bmethod_modfunc, _define_singleton_bmethod, _eval_cref, _exec_as, _in_body_of, _module_function, _private_class_method, _visibility_names, _visibility_pragma
 from rpyyarv.interp.evalsrc import _binding_rpy, _eval_receiver, _eval_rpy, _module_eval_rpy
 from rpyyarv.interp.blocks import _blockarg, _block_send, _block_send_args, _is_proxy_call, _proc_block_of, _run_bmethod, _to_proc, call_block
 from rpyyarv.interp.callbacks import _call_with_block, _check_block_error

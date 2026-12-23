@@ -11,16 +11,22 @@ from rpyyarv.error import UnsupportedOperation
 from rpyyarv.rlib import dont_look_inside, unroll_safe
 from rpyyarv.virtual import copy_slots
 
-from rpyyarv.interp.consts_ids import ALIAS_METHOD, NEW, PROTECTED, ATTR_READER, ATTR_WRITER, CORE_ALIAS, CORE_UNDEF, INSTANCE_EXEC, MODULE_FUNCTION, PRIVATE, PRIVATE_CLASS_METHOD
+from rpyyarv.interp.consts_ids import ALIAS_METHOD, NEW, PROTECTED, ATTR_READER, ATTR_WRITER, CORE_ALIAS, CORE_UNDEF, INSTANCE_EVAL, INSTANCE_EXEC, MODULE_FUNCTION, PRIVATE, PRIVATE_CLASS_METHOD
 from rpyyarv.interp.cref import (_cref_of, _is_toplevel, _materialize,
                                  _push_cref, _push_self_cref)
 from rpyyarv.interp.args import NO_KEYWORDS
 
+
+def _in_method_body(frame):
+    entry = frame.entry
+    return entry is not None and entry.kind != dispatch.KIND_BMETHOD
+
+
 def define_method(frame, mid, w_iseq):
-    node = frame.cref
+    node = _cref_of(frame)
     if _is_toplevel(node):
-        dispatch.define(value.core_class(value.C_OBJECT), mid, w_iseq, True,
-                        0, _cref_of(frame))
+        dispatch.define(value.core_class(value.C_OBJECT), mid, w_iseq,
+                        not _in_method_body(frame), 0, node)
     elif frame.module_func:
         node = _materialize(node)
         dispatch.define(node.klass, mid, w_iseq, True, node.klass, node)
@@ -146,40 +152,45 @@ def _define_bmethod_modfunc(frame, mid, recv, recv_at, w_block):
     return ret
 
 
-@unroll_safe
-def _instance_eval(frame, mid, recv, recv_at, argc, w_block):
-    if mid == INSTANCE_EXEC:
-        args = copy_slots(frame, recv_at + 1, argc)
-    else:
-        args = [recv]
-    cref = None
-    if not value.is_immediate(recv):
-        cref = _push_self_cref(_cref_of(w_block.frame), recv)
-    return call_block(w_block, args, NO_KEYWORDS, False, recv, cref,
-                      caller=frame, caller_sp=recv_at)
+def _eval_cref(mid, recv, w_block):
+    outer = _cref_of(w_block.frame)
+    if mid == INSTANCE_EVAL or mid == INSTANCE_EXEC:
+        return None if value.is_immediate(recv) \
+            else _push_self_cref(outer, recv)
+    return _push_cref(outer, recv, True)
+
+
+def _broken(e, w_block, blockarg):
+    if blockarg or e.w_block is not w_block:
+        raise e
+    return e.value
+
+
+def _exec_as(frame, recv, recv_at, args, cref, w_block, blockarg):
+    try:
+        return call_block(w_block, args, NO_KEYWORDS, False, recv, cref,
+                          caller=frame, caller_sp=recv_at)
+    except block_mod.BlockBreak, e:
+        return _broken(e, w_block, blockarg)
 
 
 @unroll_safe
-def _module_eval_block(frame, recv, recv_at, w_block):
-    args = [recv]
-    cref = _push_cref(_cref_of(w_block.frame), recv, True)
-    return call_block(w_block, args, NO_KEYWORDS, False, recv, cref,
-                      caller=frame, caller_sp=recv_at)
-
-
-@unroll_safe
-def _class_new_block(frame, recv, recv_at, argc, w_block, mid=NEW):
+def _class_new_block(frame, recv, recv_at, argc, w_block, blockarg, mid=NEW):
     args = copy_slots(frame, recv_at + 1, argc)
     made = rubycall.call(recv, mid, args)
     _drop(frame, recv_at)
-    return _exec_on_made(frame, made, w_block)
+    return _exec_on_made(frame, made, w_block, blockarg)
 
 
-def _exec_on_made(frame, made, w_block):
+def _exec_on_made(frame, made, w_block, blockarg):
     frame.push(made)
     dispatch.adopt(made)
     cref = _push_cref(_cref_of(w_block.frame), made, True)
-    call_block(w_block, [made], NO_KEYWORDS, False, made, cref)
+    try:
+        call_block(w_block, [made], NO_KEYWORDS, False, made, cref)
+    except block_mod.BlockBreak, e:
+        frame.pop()
+        return _broken(e, w_block, blockarg)
     return frame.pop()
 
 

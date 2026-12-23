@@ -238,8 +238,12 @@ INSTANCE_EXEC = symbols.intern('instance_exec')
 
 CLASS_EVAL = symbols.intern('class_eval')
 
+CLASS_EXEC = symbols.intern('class_exec')
+
 
 MODULE_EVAL = symbols.intern('module_eval')
+
+MODULE_EXEC = symbols.intern('module_exec')
 
 
 CORE_LAMBDA = symbols.intern('lambda')

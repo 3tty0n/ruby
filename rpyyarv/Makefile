@@ -575,3 +575,5 @@ GCSCRIPTS += test/require_thread.rb
 GCSCRIPTS += test/entry_portal.rb
 
 GCSCRIPTS += test/iseq_roots.rb
+
+GCSCRIPTS += test/definition_homes.rb

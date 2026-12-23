@@ -954,7 +954,7 @@ index 4397ae339b..566bb8dda9 100644
  rb_cvar_get(VALUE klass, ID id)
  {
 diff --git a/vm.c b/vm.c
-index b4ad304429..56bf3dc517 100644
+index b4ad304429..0bd2d13185 100644
 --- a/vm.c
 +++ b/vm.c
 @@ -45,6 +45,7 @@
@@ -991,7 +991,7 @@ index b4ad304429..56bf3dc517 100644
        default:
          procval = proc_create(rb_obj_class(self), &src->block, src->is_from_method, src->is_lambda);
          break;
-@@ -1566,6 +1572,197 @@ rb_proc_isolate(VALUE self)
+@@ -1566,6 +1572,196 @@ rb_proc_isolate(VALUE self)
      return dst;
  }
  
@@ -1160,16 +1160,15 @@ index b4ad304429..56bf3dc517 100644
 +                           int argc, const VALUE *argv, VALUE block, int kw,
 +                           int fcall)
 +{
-+    static const rb_iseq_t *scope_iseq;
 +    rb_execution_context_t *ec = GET_EC();
 +    VALUE result;
 +
-+    if (!scope_iseq) {
-+        scope_iseq = rb_iseq_alloc_with_dummy_path(
++    if (!rpyyarv_scope_iseq) {
++        rpyyarv_scope_iseq = rb_iseq_alloc_with_dummy_path(
 +            rb_fstring_lit("<rpyyarv scope>"));
-+        rb_gc_register_mark_object((VALUE)scope_iseq);
++        rb_gc_register_mark_object((VALUE)rpyyarv_scope_iseq);
 +    }
-+    vm_push_frame(ec, scope_iseq,
++    vm_push_frame(ec, rpyyarv_scope_iseq,
 +                  VM_FRAME_MAGIC_DUMMY | VM_ENV_FLAG_LOCAL |
 +                  VM_FRAME_FLAG_FINISH,
 +                  self, VM_BLOCK_HANDLER_NONE, (VALUE)cref, NULL,
@@ -1189,7 +1188,7 @@ index b4ad304429..56bf3dc517 100644
  VALUE
  rb_proc_ractor_make_shareable(VALUE self, VALUE replace_self)
  {
-@@ -1596,7 +1793,7 @@ rb_proc_ractor_make_shareable(VALUE self, VALUE replace_self)
+@@ -1596,7 +1792,7 @@ rb_proc_ractor_make_shareable(VALUE self, VALUE replace_self)
          proc_isolate_env(self, proc, read_only_variables);
          proc->is_isolated = TRUE;
      }
@@ -1199,7 +1198,7 @@ index b4ad304429..56bf3dc517 100644
          if (block->type != block_type_symbol) rb_raise(rb_eRuntimeError, "not supported yet");
  
 diff --git a/vm_eval.c b/vm_eval.c
-index 34560d704a..d23a401d23 100644
+index 34560d704a..b1b7116445 100644
 --- a/vm_eval.c
 +++ b/vm_eval.c
 @@ -29,7 +29,7 @@ static VALUE rb_eUncaughtThrow;
@@ -1714,6 +1713,32 @@ index 34560d704a..d23a401d23 100644
  VALUE
  rb_block_call_kw(VALUE obj, ID mid, int argc, const VALUE * argv,
                rb_block_call_func_t bl_proc, VALUE data2, int kw_splat)
+@@ -1980,6 +2440,8 @@ eval_make_iseq(VALUE src, VALUE fname, int line,
+     return iseq;
+ }
+ 
++static const rb_iseq_t *rpyyarv_scope_iseq;
++
+ static VALUE
+ eval_string_with_cref(VALUE self, VALUE src, rb_cref_t *cref, VALUE file, int line)
+ {
+@@ -1987,6 +2449,16 @@ eval_string_with_cref(VALUE self, VALUE src, rb_cref_t *cref, VALUE file, int li
+     struct rb_block block;
+     const rb_iseq_t *iseq;
+     rb_control_frame_t *cfp = rb_vm_get_ruby_level_next_cfp(ec, ec->cfp);
++    if (cfp && rpyyarv_scope_iseq && cfp->iseq == rpyyarv_scope_iseq) {
++        if (!cref) cref = vm_cref_dup(vm_get_cref(cfp->ep));
++        cfp = rb_vm_get_ruby_level_next_cfp(
++            ec, RUBY_VM_PREVIOUS_CONTROL_FRAME(cfp));
++        if (cfp && UNDEF_P(file)) {
++            file = rb_sprintf("("EVAL_LOCATION_MARK"%"PRIsVALUE":%d)",
++                              rb_iseq_path(cfp->iseq),
++                              rb_vm_get_sourceline(cfp));
++        }
++    }
+     if (!cfp) {
+         rb_raise(rb_eRuntimeError, "Can't eval on top of Fiber or Thread");
+     }
 diff --git a/vm_insnhelper.c b/vm_insnhelper.c
 index 25f635d55b..88baca9a74 100644
 --- a/vm_insnhelper.c

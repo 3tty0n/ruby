@@ -1737,16 +1737,15 @@ rb_rpyyarv_call_under_cref(const void *cref, VALUE self, VALUE recv, ID mid,
                            int argc, const VALUE *argv, VALUE block, int kw,
                            int fcall)
 {
-    static const rb_iseq_t *scope_iseq;
     rb_execution_context_t *ec = GET_EC();
     VALUE result;
 
-    if (!scope_iseq) {
-        scope_iseq = rb_iseq_alloc_with_dummy_path(
+    if (!rpyyarv_scope_iseq) {
+        rpyyarv_scope_iseq = rb_iseq_alloc_with_dummy_path(
             rb_fstring_lit("<rpyyarv scope>"));
-        rb_gc_register_mark_object((VALUE)scope_iseq);
+        rb_gc_register_mark_object((VALUE)rpyyarv_scope_iseq);
     }
-    vm_push_frame(ec, scope_iseq,
+    vm_push_frame(ec, rpyyarv_scope_iseq,
                   VM_FRAME_MAGIC_DUMMY | VM_ENV_FLAG_LOCAL |
                   VM_FRAME_FLAG_FINISH,
                   self, VM_BLOCK_HANDLER_NONE, (VALUE)cref, NULL,

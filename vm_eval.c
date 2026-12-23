@@ -2440,6 +2440,8 @@ eval_make_iseq(VALUE src, VALUE fname, int line,
     return iseq;
 }
 
+static const rb_iseq_t *rpyyarv_scope_iseq;
+
 static VALUE
 eval_string_with_cref(VALUE self, VALUE src, rb_cref_t *cref, VALUE file, int line)
 {
@@ -2447,6 +2449,16 @@ eval_string_with_cref(VALUE self, VALUE src, rb_cref_t *cref, VALUE file, int li
     struct rb_block block;
     const rb_iseq_t *iseq;
     rb_control_frame_t *cfp = rb_vm_get_ruby_level_next_cfp(ec, ec->cfp);
+    if (cfp && rpyyarv_scope_iseq && cfp->iseq == rpyyarv_scope_iseq) {
+        if (!cref) cref = vm_cref_dup(vm_get_cref(cfp->ep));
+        cfp = rb_vm_get_ruby_level_next_cfp(
+            ec, RUBY_VM_PREVIOUS_CONTROL_FRAME(cfp));
+        if (cfp && UNDEF_P(file)) {
+            file = rb_sprintf("("EVAL_LOCATION_MARK"%"PRIsVALUE":%d)",
+                              rb_iseq_path(cfp->iseq),
+                              rb_vm_get_sourceline(cfp));
+        }
+    }
     if (!cfp) {
         rb_raise(rb_eRuntimeError, "Can't eval on top of Fiber or Thread");
     }
