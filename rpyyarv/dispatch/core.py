@@ -8,6 +8,7 @@ from rpyyarv import visibility
 from rpyyarv import rubycall
 from rpyyarv.entry_portal import EntryTarget
 from rpyyarv.error import UnsupportedOperation
+from rpyyarv.host_answers import AnswerDomain, Signal, Signals
 from rpyyarv.rlib import (always_inline, elidable, dont_look_inside, isconstant,
                           promote, we_are_jitted)
 
@@ -15,60 +16,14 @@ from rpyyarv.rlib import (always_inline, elidable, dont_look_inside, isconstant,
 MAX_ANCESTORS = 64
 
 
-class Version(object):
-    pass
-
-
-NAME_BUCKETS = 4096
-
-
-class _NameCell(object):
-    _immutable_fields_ = ['version?']
-
-    def __init__(self):
-        self.version = Version()
-
-
-class _NameVersions(object):
-    _immutable_fields_ = ['cells[*]']
-
-    def __init__(self):
-        self.cells = [_NameCell() for _ in range(NAME_BUCKETS)]
-
-
-names = _NameVersions()
+names = Signals(4096)
 
 
 def name_version(mid):
-    return names.cells[mid & (NAME_BUCKETS - 1)].version
+    return names.of(mid).epoch
 
 
-def bump_name(mid):
-    names.cells[mid & (NAME_BUCKETS - 1)].version = Version()
-
-
-CLASS_BUCKETS = 4096
-
-
-class _ClassCell(object):
-    _immutable_fields_ = ['version?']
-
-    def __init__(self):
-        self.version = Version()
-
-
-class _ClassVersions(object):
-    _immutable_fields_ = ['cells[*]']
-
-    def __init__(self):
-        self.cells = [_ClassCell() for _ in range(CLASS_BUCKETS)]
-
-
-klasses = _ClassVersions()
-
-
-def _class_bucket(klass):
-    return ((klass >> 3) ^ (klass >> 13)) & (CLASS_BUCKETS - 1)
+klasses = Signals(4096)
 
 
 class _SingletonCells(object):
@@ -88,7 +43,7 @@ def _is_weak(klass):
 def _singleton_cell(klass):
     cell = singleton_cells.tab.get(klass, None)
     if cell is None:
-        cell = _ClassCell()
+        cell = Signal()
         singleton_cells.tab[klass] = cell
         gcroots.register_class(klass)
     return cell
@@ -97,28 +52,24 @@ def _singleton_cell(klass):
 def class_cell(klass):
     if _is_weak(klass):
         return _singleton_cell(klass)
-    return klasses.cells[_class_bucket(klass)]
+    return klasses.of(klass)
 
 
 def class_version(klass):
     if we_are_jitted() and not isconstant(klass):
         return _class_version_opaque(klass)
-    return class_cell(klass).version
+    return class_cell(klass).epoch
 
 
 @dont_look_inside
 def _class_version_opaque(klass):
-    return class_cell(klass).version
-
-
-def bump_class(klass):
-    class_cell(klass).version = Version()
+    return class_cell(klass).epoch
 
 
 def bump_singleton(klass):
     cell = singleton_cells.tab.get(klass, None)
     if cell is not None:
-        cell.version = Version()
+        cell.fire()
 
 
 KIND_ISEQ = 0
@@ -196,18 +147,30 @@ class _Definitions(object):
 
 
 class Registry(object):
-    _immutable_fields_ = ['version?', 'module_owned?']
+    _immutable_fields_ = ['recorded', 'everything', 'module_owned?']
 
     def __init__(self):
         self.methods = {}
         self.defs = _Definitions()
         self.supers = {}
         self.modules = {}
-        self.version = Version()
+        self.recorded = Signal()
+        self.everything = Signal()
         self.module_owned = False
 
 
 registry = Registry()
+answers = AnswerDomain(gcroots.register_class)
+
+
+@always_inline
+def class_signals(klass):
+    return registry.everything, class_cell(klass)
+
+
+@always_inline
+def method_signals(klass, mid):
+    return registry.everything, names.of(mid), class_cell(klass)
 
 
 def _table_for(klass):
@@ -290,7 +253,7 @@ def own_lookup(klass, mid):
 
 def record_class(klass, superklass):
     registry.supers[klass] = superklass
-    registry.version = Version()
+    registry.recorded.fire()
     forget_memos()
     flush_trampoline_cache()
     gcroots.register_class(klass)
@@ -304,7 +267,7 @@ def _is_known_class(klass, version, cversion):
 def is_known_class(klass):
     if we_are_jitted() and not isconstant(klass):
         return memo_known(klass)
-    return _is_known_class(klass, registry.version, class_version(klass))
+    return _is_known_class(klass, registry.recorded.epoch, class_version(klass))
 
 
 @elidable
@@ -313,7 +276,7 @@ def _is_known_module(mod, version):
 
 
 def is_known_module(mod):
-    return _is_known_module(mod, registry.version)
+    return _is_known_module(mod, registry.recorded.epoch)
 
 
 def _recorded_row(klass, mid):
@@ -357,18 +320,18 @@ def lookup(klass, mid):
             entry = lookup_opaque(klass, mid)
         return entry
     if not jitted:
-        got = resolved(klass, mid, registry.version, name_version(mid))
+        got = resolved(klass, mid, registry.recorded.epoch, name_version(mid))
         if got is not LOOKUP_PENDING:
             return None if got is LOOKUP_MISS else got
-    entry = _lookup(klass, mid, registry.version, name_version(mid),
+    entry = _lookup(klass, mid, registry.recorded.epoch, name_version(mid),
                     class_version(klass))
     if entry is OWNER_PENDING:
         _fill_untraced(klass, mid)
-        entry = _lookup(klass, mid, registry.version, name_version(mid),
+        entry = _lookup(klass, mid, registry.recorded.epoch, name_version(mid),
                         class_version(klass))
     if entry is OWNER_PENDING:
         _fill_answer(klass, mid)
-        entry = _lookup(klass, mid, registry.version, name_version(mid),
+        entry = _lookup(klass, mid, registry.recorded.epoch, name_version(mid),
                         class_version(klass))
         if entry is OWNER_PENDING:
             return None
@@ -392,7 +355,7 @@ def _own_lookup(klass, mid, version, nversion, cversion):
 
 
 def lookup_owned(klass, mid):
-    return _own_lookup(klass, mid, registry.version, name_version(mid),
+    return _own_lookup(klass, mid, registry.recorded.epoch, name_version(mid),
                        class_version(klass))
 
 
@@ -402,7 +365,7 @@ def _lookup_core(klass, mid, version, nversion, cversion):
 
 
 def _replacement(klass, mid):
-    entry = _lookup_core(klass, mid, registry.version, name_version(mid),
+    entry = _lookup_core(klass, mid, registry.recorded.epoch, name_version(mid),
                          class_version(klass))
     if entry is None and not core_intact(klass, mid):
         return HOST_REPLACED

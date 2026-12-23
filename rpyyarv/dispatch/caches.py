@@ -7,6 +7,7 @@ from rpyyarv.boot import native
 from rpyyarv import debug
 from rpyyarv import host_effects
 from rpyyarv import gcroots
+from rpyyarv.host_answers import Signal
 from rpyyarv.host_callee import make_host_entry
 from rpyyarv.memo import make_memo, make_partitioned_memo
 from rpyyarv.residency import make_residency
@@ -21,10 +22,11 @@ from rpyyarv.rlib import (always_inline, dont_look_inside, elidable,
                           isconstant, not_in_trace, promote, specialize,
                           we_are_jitted)
 from rpyyarv.dispatch.refine import note_refined_name, bump_refinements
-from rpyyarv.dispatch.core import (lookup, lookup_opaque, own_lookup, registry, MethodEntry, Version,
-                                   bump_name, name_version,
-                                   bump_class, bump_singleton, class_version, class_cell,
-                                   singleton_cells, _class_bucket, _put_row)
+from rpyyarv.dispatch.core import (lookup, lookup_opaque, own_lookup, registry, MethodEntry,
+                                   names, name_version,
+                                   bump_singleton, class_version, class_cell, answers,
+                                   class_signals, method_signals,
+                                   singleton_cells, _put_row)
 
 
 class _Owners(object):
@@ -36,16 +38,9 @@ class _Owners(object):
     def reset(self):
         self.tab = {}
         self.shown = {}
-        self.intact = {}
-        self.stab = {}
-        self.smtab = {}
         self.atab = {}
         self.rtab = {}
-        self.ktab = {}
-        self.members = {}
-        self.arities = {}
         self.by_mid = {}
-        self.by_sup = {}
         self.by_sym = {}
         self.res = {}
         self.res_by_mid = {}
@@ -53,10 +48,7 @@ class _Owners(object):
 
     def empty(self):
         return self.cres is None and len(self.tab) == 0 \
-            and len(self.stab) == 0 and len(self.intact) == 0 \
-            and len(self.smtab) == 0 and len(self.atab) == 0 \
-            and len(self.rtab) == 0 and len(self.ktab) == 0 \
-            and len(self.members) == 0 and len(self.arities) == 0 \
+            and len(self.atab) == 0 and len(self.rtab) == 0 \
             and len(self.res) == 0
 
 
@@ -213,7 +205,7 @@ def forget_memos():
 
 @dont_look_inside
 def _miss_entry_memo(memo, klass, mid):
-    got = resolved(klass, mid, registry.version, name_version(mid))
+    got = resolved(klass, mid, registry.recorded.epoch, name_version(mid))
     if got is LOOKUP_PENDING:
         entry = lookup_opaque(klass, mid)
     else:
@@ -243,7 +235,7 @@ def memo_lookup(klass, mid):
     e = target_memo.find(klass, mid, _HAVE_ENTRY)
     if e >= 0:
         return target_memo.ref_at(e)
-    got = resolved(klass, mid, registry.version, name_version(mid))
+    got = resolved(klass, mid, registry.recorded.epoch, name_version(mid))
     if got is LOOKUP_PENDING:
         return got
     entry = None if got is LOOKUP_MISS else got
@@ -270,7 +262,7 @@ class _Receiver(object):
         self.klass = klass
         self.entry = entry
         self.cell = class_cell(klass)
-        self.version = self.cell.version
+        self.version = self.cell.epoch
 
 
 _CORE_NAMES = 256
@@ -285,14 +277,14 @@ class _CoreSite(object):
 
 @always_inline
 def _receiver(table, klass):
-    slot = table[_class_bucket(klass) & (_RECEIVERS - 1)]
-    if slot is not None and slot.klass == klass and slot.version is slot.cell.version:
+    slot = table[((klass >> 3) ^ (klass >> 13)) & (_RECEIVERS - 1)]
+    if slot is not None and slot.klass == klass and slot.version is slot.cell.epoch:
         return slot.entry
     return LOOKUP_PENDING
 
 
 def _remember(table, klass, entry):
-    index = _class_bucket(klass) & (_RECEIVERS - 1)
+    index = ((klass >> 3) ^ (klass >> 13)) & (_RECEIVERS - 1)
     slot = table[index]
     if slot is None:
         table[index] = _Receiver(klass, entry)
@@ -348,13 +340,13 @@ def _specialization(site):
         choice = _BY_CLASS
         table = site.ic_more
         if (table is not None and site.ic_entry is not None and
-                site.ic_version is registry.version and
+                site.ic_version is registry.recorded.epoch and
                 site.ic_name is name_version(site.mid) and
-                site.ic_cls is site.ic_cell.version and
+                site.ic_cls is site.ic_cell.epoch and
                 not boot.weak_class_p(site.ic_klass)):
             other = None
             for slot in table:
-                if slot is None or slot.version is not slot.cell.version:
+                if slot is None or slot.version is not slot.cell.epoch:
                     continue
                 if other is not None or slot.entry is not site.ic_entry:
                     other = None
@@ -410,10 +402,10 @@ def site_lookup(site, klass, mid):
 
 @always_inline
 def _cached_lookup(site, klass, mid):
-    if site.ic_version is registry.version and site.ic_name is name_version(mid):
+    if site.ic_version is registry.recorded.epoch and site.ic_name is name_version(mid):
         if site.ic_klass != klass:
             return _other_receiver(site, klass)
-        if site.ic_cls is site.ic_cell.version:
+        if site.ic_cls is site.ic_cell.epoch:
             return site.ic_entry
 
     return _fill_site(site, klass)
@@ -425,10 +417,10 @@ def _fill_site(site, klass):
     site.ic_more = None
     site.ic_entry = entry
     site.ic_klass = klass
-    site.ic_version = registry.version
+    site.ic_version = registry.recorded.epoch
     site.ic_name = name_version(mid)
     site.ic_cell = class_cell(klass)
-    site.ic_cls = site.ic_cell.version
+    site.ic_cls = site.ic_cell.epoch
     return entry
 
 
@@ -482,20 +474,9 @@ def invalidate_for(mid, only=0):
             key = (klass, mid)
             _drop_key(owners.tab, key)
             _drop_key(owners.shown, key)
-            _drop_key(owners.intact, key)
             _drop_key(owners.atab, key)
-            _drop_key(owners.members, key)
         if only == 0:
             del owners.by_mid[mid]
-    pairs = owners.by_sup.get(mid, None)
-    if pairs is not None:
-        for klass, owner in pairs:
-            if only != 0 and klass != only:
-                continue
-            _drop_key(owners.stab, (klass, owner, mid))
-            _drop_key(owners.smtab, (klass, owner, mid))
-        if only == 0:
-            del owners.by_sup[mid]
     sym = rubycall.sym_value(mid)
     syms = owners.by_sym.get(sym, None)
     if syms is not None:
@@ -504,11 +485,11 @@ def invalidate_for(mid, only=0):
                 _drop_key(owners.rtab, (klass, sym))
         if only == 0:
             del owners.by_sym[sym]
-            registry.version = Version()
+            registry.recorded.fire()
     if only != 0:
         bump_singleton(only)
     else:
-        bump_name(mid)
+        names.of(mid).fire()
     flush_trampoline_cache()
 
 
@@ -533,7 +514,7 @@ def invalidate_class(klass):
     if not gcroots.seen_class(klass):
         owners.skipped += 1
         return
-    bump_class(klass)
+    class_cell(klass).fire()
     if _purge_tables():
         owners.invalidations += 1
         if invalidations.hook is not None:
@@ -548,7 +529,8 @@ def invalidate_owners():
     debug.note_invalidation(owners.invalidations)
     if invalidations.hook is not None:
         invalidations.hook()
-    registry.version = Version()
+    registry.everything.fire()
+    registry.recorded.fire()
     flush_trampoline_cache()
 
 
@@ -604,34 +586,12 @@ def alias_source(klass, mid):
                      entry.owner)
 
 
-CORE_UNKNOWN = -1
+def _ask_core_intact(klass, mid):
+    return boot.basic_method_p(klass, rubycall.rid(mid))
 
 
-@elidable
-def _core_intact(klass, mid, version, nversion, cversion):
-    return owners.intact.get((klass, mid), CORE_UNKNOWN)
-
-
-def _fill_core_intact(klass, mid):
-    gcroots.register_class(klass)
-    owners.intact[(klass, mid)] = 1 if boot.basic_method_p(
-        klass, rubycall.rid(mid)) else 0
-    _note_key(owners.by_mid, mid, klass)
-
-
-@not_in_trace
-def _fill_core_untraced(klass, mid):
-    _fill_core_intact(klass, mid)
-
-
-def core_intact(klass, mid):
-    got = _core_intact(klass, mid, registry.version, name_version(mid),
-                       class_version(klass))
-    if got == CORE_UNKNOWN:
-        _fill_core_untraced(klass, mid)
-        got = _core_intact(klass, mid, registry.version, name_version(mid),
-                           class_version(klass))
-    return got == 1
+core_intact = answers.table('core intact', _ask_core_intact, method_signals,
+                            [0]).find
 
 
 @not_in_trace
@@ -683,7 +643,7 @@ def answer_of(klass, mid):
         if got == OWNER_UNKNOWN:
             got = _fill_answer(klass, mid)
         return got
-    got = _answer_of(klass, mid, registry.version, name_version(mid),
+    got = _answer_of(klass, mid, registry.recorded.epoch, name_version(mid),
                      class_version(klass))
     if got == OWNER_UNKNOWN:
         got = _fill_answer(klass, mid)
@@ -700,14 +660,7 @@ RESPOND_PROTOCOL = [symbols.intern('respond_to?'),
                     symbols.intern('respond_to_missing?')]
 
 
-class _RespondState(object):
-    _immutable_fields_ = ['version?']
-
-    def __init__(self):
-        self.version = Version()
-
-
-respond_state = _RespondState()
+respond_protocol = Signal()
 
 
 def _respond_protocol_changed(mid):
@@ -715,7 +668,7 @@ def _respond_protocol_changed(mid):
         if m == mid:
             owners.rtab = {}
             owners.by_sym = {}
-            respond_state.version = Version()
+            respond_protocol.fire()
 
 
 @elidable
@@ -739,8 +692,8 @@ def _fill_responds(klass, sym):
 
 
 def responds(klass, sym):
-    got = _responds(klass, sym, registry.version, class_version(klass),
-                    respond_state.version)
+    got = _responds(klass, sym, registry.recorded.epoch, class_version(klass),
+                    respond_protocol.epoch)
     if got == RESPONDS_UNKNOWN:
         got = _fill_responds(klass, sym)
     return got
@@ -790,27 +743,17 @@ def sym_name(sym):
         if got == 0:
             got = _fill_sym_name(sym)
         return got
-    got = _sym_name(sym, registry.version)
+    got = _sym_name(sym, registry.recorded.epoch)
     if got == 0:
         got = _fill_sym_name(sym)
     return got
 
 
-@elidable
-def _kind_of(klass, target, version, cversion):
-    return owners.ktab.get((klass, target), RESPONDS_UNKNOWN)
+def _kind_signals(klass, target):
+    return class_signals(klass)
 
 
-@dont_look_inside
-def _fill_kind_of(klass, target):
-    got = owners.ktab.get((klass, target), RESPONDS_UNKNOWN)
-    if got != RESPONDS_UNKNOWN:
-        return got
-    got = boot.class_le(klass, target)
-    gcroots.register_class(klass)
-    gcroots.register_class(target)
-    owners.ktab[(klass, target)] = got
-    return got
+kind_of = answers.table('kind of', boot.class_le, _kind_signals, [0, 1]).find
 
 
 @dont_look_inside
@@ -823,14 +766,6 @@ def memo_known(klass):
     return got
 
 
-def kind_of(klass, target):
-    got = _kind_of(klass, target, registry.version,
-                   class_version(klass))
-    if got == RESPONDS_UNKNOWN:
-        got = _fill_kind_of(klass, target)
-    return got
-
-
 @always_inline
 def _is_kin(caller, owner):
     return kind_of(promote(value.class_of(caller)), owner) == 1
@@ -839,21 +774,12 @@ def _is_kin(caller, owner):
 refusal = visibility.make_refusal(_is_kin)
 
 
-@elidable
-def _struct_index(klass, mid, version, nversion, cversion):
-    return owners.members.get((klass, mid), IV_UNKNOWN)
+def _ask_struct_index(klass, mid):
+    return boot.struct_accessor(klass, rubycall.rid(mid))
 
 
-@dont_look_inside
-def _fill_struct_index(klass, mid):
-    got = owners.members.get((klass, mid), IV_UNKNOWN)
-    if got != IV_UNKNOWN:
-        return got
-    got = boot.struct_accessor(klass, rubycall.rid(mid))
-    gcroots.register_class(klass)
-    owners.members[(klass, mid)] = got
-    _note_key(owners.by_mid, mid, klass)
-    return got
+struct_member_index = answers.table('struct index', _ask_struct_index,
+                                    method_signals, [0]).find
 
 
 def is_struct(v, klass):
@@ -861,14 +787,6 @@ def is_struct(v, klass):
             kind_of(klass, value.core_class(value.C_STRUCT)) != 1:
         return False
     return value.heap_type(v) == value.T_STRUCT
-
-
-def struct_member_index(klass, mid):
-    got = _struct_index(klass, mid, registry.version, name_version(mid),
-                        class_version(klass))
-    if got == IV_UNKNOWN:
-        got = _fill_struct_index(klass, mid)
-    return got
 
 
 ATTR_NONE = -1
@@ -929,7 +847,7 @@ def attr_memo_lookup(klass, mid):
 def cruby_attr(klass, mid):
     if we_are_jitted() and isconstant(mid) and not isconstant(klass):
         return attr_memo_lookup(klass, mid)
-    got = _cruby_attr(klass, mid, registry.version, name_version(mid),
+    got = _cruby_attr(klass, mid, registry.recorded.epoch, name_version(mid),
                       class_version(klass))
     if got == ATTR_UNKNOWN:
         got = _fill_cruby_attr(klass, mid)
@@ -1006,7 +924,7 @@ callees = make_host_entry(rubycall.call_entry_words,
 
 @dont_look_inside
 def _miss_site_memo(memo, klass, mid):
-    got = sites.find(SEND_ENTRY, klass, mid, 0, registry.version,
+    got = sites.find(SEND_ENTRY, klass, mid, 0, registry.recorded.epoch,
                      name_version(mid), class_version(klass))
     if klass != 0:
         memo.keep_ref(klass, got)
@@ -1029,12 +947,12 @@ def site_memo_lookup(klass, mid):
 def host_callee(klass, mid):
     if we_are_jitted() and isconstant(mid) and not isconstant(klass):
         return site_memo_lookup(klass, mid)
-    return sites.find(SEND_ENTRY, klass, mid, 0, registry.version,
+    return sites.find(SEND_ENTRY, klass, mid, 0, registry.recorded.epoch,
                       name_version(mid), class_version(klass))
 
 
 def super_callee(klass, owner, mid):
-    return sites.find(SUPER_ENTRY, klass, mid, owner, registry.version,
+    return sites.find(SUPER_ENTRY, klass, mid, owner, registry.recorded.epoch,
                       name_version(mid), class_version(klass))
 
 
@@ -1062,14 +980,7 @@ def resident_super(klass, owner, mid, has_block):
     return entry
 
 
-class _CvarState(object):
-    _immutable_fields_ = ['version?']
-
-    def __init__(self):
-        self.version = Version()
-
-
-cvar_state = _CvarState()
+cvar_signal = Signal()
 CVAR_HOLDER = 0
 
 
@@ -1088,101 +999,42 @@ cvar_sites = make_site_resolver(_resolve_cvar_site, _retain_cvar_site)
 
 
 def cvar_holder(base, mid):
-    return cvar_sites.find(CVAR_HOLDER, base, mid, 0, cvar_state.version,
-                           cvar_state.version, class_version(base))
+    return cvar_sites.find(CVAR_HOLDER, base, mid, 0, cvar_signal.epoch,
+                           cvar_signal.epoch, class_version(base))
 
 
 def cvar_state_changed():
     host_effects.witness.note(host_effects.INVALIDATIONS)
-    cvar_state.version = Version()
+    cvar_signal.fire()
     cvar_sites.clear()
 
 
-@elidable
-def _super_owner(klass, owner, mid, version, nversion, cversion):
-    return owners.stab.get((klass, owner, mid), OWNER_UNKNOWN)
+def _super_signals(klass, owner, mid):
+    return method_signals(klass, mid)
 
 
-@dont_look_inside
-def _fill_super_owner(klass, owner, mid):
-    got = owners.stab.get((klass, owner, mid), OWNER_UNKNOWN)
-    if got != OWNER_UNKNOWN:
-        return got
+def _ask_super_owner(klass, owner, mid):
     found = boot.super_owner(klass, owner, rubycall.rid(mid))
-    gcroots.register_class(klass)
-    gcroots.register_class(owner)
     gcroots.register_class(found)
-    owners.stab[(klass, owner, mid)] = found
-    if mid in owners.by_sup:
-        owners.by_sup[mid].append((klass, owner))
-    else:
-        owners.by_sup[mid] = [(klass, owner)]
     return found
 
 
-def super_owner(klass, owner, mid):
-    got = _super_owner(klass, owner, mid, registry.version,
-                       name_version(mid), class_version(klass))
-    if got == OWNER_UNKNOWN:
-        got = _fill_super_owner(klass, owner, mid)
-    return got
+super_owner = answers.table('super owner', _ask_super_owner, _super_signals,
+                            [0, 1]).find
 
 
-@elidable
-def _super_method(klass, owner, mid, version, nversion, cversion):
-    return owners.smtab.get((klass, owner, mid), 0)
-
-
-@dont_look_inside
-def _fill_super_method(klass, owner, mid):
-    m = owners.smtab.get((klass, owner, mid), 0)
-    if m != 0:
-        return m
+def _ask_super_method(klass, owner, mid):
     m = boot.super_method(klass, owner, rubycall.rid(mid))
     gcroots.pin_forever(m)
-    owners.smtab[(klass, owner, mid)] = m
-    if mid in owners.by_sup:
-        owners.by_sup[mid].append((klass, owner))
-    else:
-        owners.by_sup[mid] = [(klass, owner)]
     return m
 
 
-def super_method(klass, owner, mid):
-    m = _super_method(klass, owner, mid, registry.version,
-                      name_version(mid), class_version(klass))
-    if m == 0:
-        m = _fill_super_method(klass, owner, mid)
-    return m
+super_method = answers.table('super method', _ask_super_method,
+                             _super_signals, [0, 1]).find
 
 
-STRUCT_UNKNOWN = -2
-
-
-@elidable
-def _struct_arity(klass, version, cversion):
-    return owners.arities.get(klass, STRUCT_UNKNOWN)
-
-
-@dont_look_inside
-def _fill_struct_arity(klass):
-    got = owners.arities.get(klass, STRUCT_UNKNOWN)
-    if got != STRUCT_UNKNOWN:
-        return got
-    got = boot.struct_arity(klass)
-    gcroots.register_class(klass)
-    owners.arities[klass] = got
-    return got
-
-
-def struct_arity(klass):
-    got = _struct_arity(klass, registry.version, class_version(klass))
-    if got == STRUCT_UNKNOWN:
-        got = _fill_struct_arity(klass)
-    return got
-
-
-IV_UNKNOWN = -3
+struct_arity = answers.table('struct arity', boot.struct_arity, class_signals,
+                             [0]).find
 
 
 @dont_look_inside
@@ -1232,7 +1084,7 @@ def _forget_classes(n):
         cell = singleton_cells.tab.get(k, None)
         if cell is not None:
             del singleton_cells.tab[k]
-            cell.version = Version()
+            cell.fire()
         table = registry.methods.get(k, None)
         if table is not None:
             del registry.methods[k]
@@ -1242,33 +1094,21 @@ def _forget_classes(n):
             del registry.supers[k]
         if k in owners.res:
             del owners.res[k]
-        if k in owners.arities:
-            del owners.arities[k]
         forget_const_base(k)
         i += 1
     if len(dropped) > 0:
         registry.defs.discard(dropped)
     _drop_pairs(owners.tab, dead)
     _drop_pairs(owners.shown, dead)
-    _drop_pairs(owners.intact, dead)
     _drop_pairs(owners.rtab, dead)
-    _drop_pairs(owners.ktab, dead)
-    _drop_pairs(owners.members, dead)
     _drop_pairs(owners.atab, dead)
     _drop_pairs(_bmethod_idents, dead)
+    answers.forget_words(dead)
     sites.forget_keys(dead)
     cvar_sites.forget_keys(dead)
-    _drop_pairs(owners.stab, dead)
-    _drop_pairs(owners.smtab, dead)
     _drop_listed(owners.by_mid, dead)
     _drop_listed(owners.by_sym, dead)
     _drop_listed(owners.res_by_mid, dead)
-    mids = []
-    for mid in owners.by_sup:
-        mids.append(mid)
-    for mid in mids:
-        owners.by_sup[mid] = [p for p in owners.by_sup[mid]
-                              if p[0] not in dead and p[1] not in dead]
     i = 0
     while i < _TC_SIZE:
         if _tc_klasses[i] in dead:

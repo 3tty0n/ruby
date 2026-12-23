@@ -9,7 +9,7 @@ from rpyyarv.visibility import PUBLIC
 from rpyyarv.rlib import dont_look_inside, elidable, intmask
 from rpyyarv.dispatch.core import (registry, record_class, own_lookup,
                                    MAX_ANCESTORS, MethodEntry, KIND_BMETHOD,
-                                   bump_name, name_version, _put_row)
+                                   names, name_version, _put_row)
 
 
 class _Trampoline(object):
@@ -46,7 +46,7 @@ def _install_trampoline(klass, mid, visibility, entry, before):
         registry.defs.install(key, entry)
         if mid not in guest_names.tab:
             guest_names.tab[mid] = None
-            bump_name(mid)
+            names.of(mid).fire()
 
 
 class _GuestNames(object):

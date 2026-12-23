@@ -39,7 +39,7 @@ def _refine_query(klass, mid, hash):
 
 
 def _refine_stamp(klass, mid):
-    return registry.version, name_version(mid), class_version(klass)
+    return registry.recorded.epoch, name_version(mid), class_version(klass)
 
 
 refined = make_scoped_resolver(_refine_query, _refine_stamp)

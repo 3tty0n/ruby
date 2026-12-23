@@ -5,7 +5,7 @@ from rpyyarv import gcroots
 from rpyyarv import rubycall
 from rpyyarv import value
 from rpyyarv.rlib import dont_look_inside
-from rpyyarv.dispatch.core import registry, record_class, Version
+from rpyyarv.dispatch.core import registry, record_class
 from rpyyarv.dispatch.trampoline import _record_ancestry, flush_trampoline_cache
 
 
@@ -29,7 +29,7 @@ def adopt(mod):
     elif kind == value.T_MODULE:
         registry.module_owned = True
         registry.modules[mod] = True
-        registry.version = Version()
+        registry.recorded.fire()
         flush_trampoline_cache()
         boot.gc_register(mod)
         gcroots.register_class(mod)

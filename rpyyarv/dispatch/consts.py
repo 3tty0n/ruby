@@ -5,7 +5,7 @@ from rpyyarv import gcroots
 from rpyyarv import host_effects
 from rpyyarv import rubycall
 from rpyyarv.rlib import elidable, dont_look_inside
-from rpyyarv.dispatch.core import Version
+from rpyyarv.host_answers import Signals
 
 
 class CachedValue(object):
@@ -82,28 +82,11 @@ def _prune_entries():
     consts.dead = 0
 
 
-CONST_BUCKETS = 1024
-
-
-class _ConstCell(object):
-    _immutable_fields_ = ['version?']
-
-    def __init__(self):
-        self.version = Version()
-
-
-class _ConstNames(object):
-    _immutable_fields_ = ['cells[*]']
-
-    def __init__(self):
-        self.cells = [_ConstCell() for _ in range(CONST_BUCKETS)]
-
-
-const_names = _ConstNames()
+const_names = Signals(1024)
 
 
 def const_name_version(mid):
-    return const_names.cells[mid & (CONST_BUCKETS - 1)].version
+    return const_names.of(mid).epoch
 
 
 def new_const_site(path):
@@ -155,10 +138,7 @@ def _invalidate_all_consts():
                 sites[i].entry = None
             i += 1
     _prune_entries()
-    i = 0
-    while i < CONST_BUCKETS:
-        const_names.cells[i].version = Version()
-        i += 1
+    const_names.fire_all()
     const_invalidations.count += 1
 
 
@@ -194,7 +174,7 @@ def invalidate_consts(rid):
                 _retire(sites[i].entry)
                 sites[i].entry = None
             i += 1
-    const_names.cells[mid & (CONST_BUCKETS - 1)].version = Version()
+    const_names.of(mid).fire()
     _prune_entries()
     const_invalidations.count += 1
 
@@ -229,7 +209,7 @@ def _drop_base(tab, base):
     for key in dead:
         _retire(tab[key])
         del tab[key]
-        const_names.cells[key[1] & (CONST_BUCKETS - 1)].version = Version()
+        const_names.of(key[1]).fire()
 
 
 def forget_const_base(base):
