@@ -6,7 +6,7 @@ _N = insns.INSTRUCTION_COUNT
 IMPLEMENTED = [False] * _N
 
 EMIT_POSITIONS = []
-NUM_OPERANDS = [0] * _N
+WIDTH = [1] * _N
 for _i in range(_N):
     EMIT_POSITIONS.append([])
 
@@ -15,7 +15,7 @@ for _name in yarv_map.EMIT:
     _pos = yarv_map.EMIT[_name]
     IMPLEMENTED[_op] = True
     EMIT_POSITIONS[_op] = _pos[:]
-    NUM_OPERANDS[_op] = len(_pos)
+    WIDTH[_op] = 1 + len(_pos)
 
 SUPPORTED_TYPES = [False] * len(insns.TYPE_NAMES)
 DISCARDED_TYPES = [False] * len(insns.TYPE_NAMES)

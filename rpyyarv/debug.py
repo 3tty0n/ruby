@@ -659,7 +659,7 @@ def _disasm_into(w_iseq, lines):
     pc = 0
     while pc < len(code):
         lines.append('%s  %s\n' % (_pad(str(pc), 4), insn_at(w_iseq, pc)))
-        pc += 1 + optable.NUM_OPERANDS[code[pc]]
+        pc += optable.WIDTH[code[pc]]
     for w_nested in w_iseq.iseqs:
         _disasm_into(w_nested, lines)
 

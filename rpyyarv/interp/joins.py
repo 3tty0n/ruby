@@ -51,7 +51,7 @@ def _compute(iseq):
             target = code[pc + 1]
             if 0 <= target <= pc:
                 headers[target] = True
-        pc += 1 + optable.NUM_OPERANDS[op]
+        pc += optable.WIDTH[op]
     n = len(starts)
     i = 0
     while i + 1 < n:

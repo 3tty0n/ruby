@@ -498,7 +498,7 @@ The other two leads are not the cause:
   and recurses. It is in =GCSCRIPTS=; =make gccheck= passes.
 - =test/target_continuation.py= under Python 2 parses =_execute= and
   checks that the variable passed as =key== is assigned only from
-  =key_of= and =at_backedge= (5 sites). On bf27e6992c it fails at the
+  =key_of= and =at_backedge= (2 sites). On bf27e6992c it fails at the
   =getspecial= assignment.
 
 ** Not measured

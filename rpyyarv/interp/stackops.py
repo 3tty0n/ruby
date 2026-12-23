@@ -16,6 +16,23 @@ def _local_frame(frame, packed):
     return _outer_frame(frame, packed >> optable.LOCAL_LEVEL_SHIFT)
 
 
+def _get_local(frame, iseq, packed):
+    idx = packed & optable.LOCAL_SLOT_MASK
+    assert idx >= 0
+    if packed == idx:
+        return frame.local_get_iseq(iseq, idx)
+    return _local_frame(frame, packed).local_get(idx)
+
+
+def _set_local(frame, iseq, packed, v):
+    idx = packed & optable.LOCAL_SLOT_MASK
+    assert idx >= 0
+    if packed == idx:
+        frame.local_set_iseq(iseq, idx, v)
+    else:
+        _local_frame(frame, packed).local_set(idx, v)
+
+
 @unroll_safe
 def _drop(frame, sp):
     while frame.sp > sp:

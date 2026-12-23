@@ -13,7 +13,7 @@ class FrameElisionOps(object):
                  adjuststack, opt_reverse, jump, branchif, branchunless,
                  branchnil, leave, checkkeyword, getivar, definedivar,
                  opt_nil_p, opt_not, opt_eq, opt_neq, opt_lt, opt_le,
-                 opt_gt, opt_ge, operand_counts):
+                 opt_gt, opt_ge, widths):
         self.nop = nop
         self.putnil = putnil
         self.putself = putself
@@ -38,12 +38,12 @@ class FrameElisionOps(object):
         self.host_reads = [getivar, definedivar]
         self.guarded_operators = [opt_nil_p, opt_not, opt_eq, opt_neq,
                                   opt_lt, opt_le, opt_gt, opt_ge]
-        self.operand_counts = operand_counts
+        self.widths = widths
 
 
 def make_frame_elision_classifier(ops):
-    counts = ops.operand_counts
-    max_op = len(counts)
+    widths = ops.widths
+    max_op = len(widths)
     pure = [False] * max_op
     guarded = [False] * max_op
     for op in [ops.nop, ops.putnil, ops.putself, ops.putobject,
@@ -80,7 +80,7 @@ def make_frame_elision_classifier(ops):
                     kind = FRAME_GUARDED_PURE
             else:
                 return FRAME_NORMAL
-            pc += 1 + counts[op]
+            pc += widths[op]
         return kind
 
     return classify

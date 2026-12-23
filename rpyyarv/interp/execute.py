@@ -228,7 +228,7 @@ def _poll():
 
 
 def _epc(iseq, pc):
-    return pc + 1 + optable.NUM_OPERANDS[iseq.code[pc]]
+    return pc + optable.WIDTH[iseq.code[pc]]
 
 
 def _frame_elision_ready():
@@ -323,7 +323,7 @@ def _execute(iseq, frame, pc):
         opcode = code[pc]
         if debug.state.enabled:
             debug.trace_insn(iseq, pc, frame)
-        pc += 1
+        next_pc = pc + optable.WIDTH[opcode]
 
         if opcode == insns.NOP:
             pass
@@ -332,70 +332,35 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.PUTSELF:
             frame.push(frame.self_val)
         elif opcode == insns.PUTOBJECT:
-            idx = code[pc]
-            pc += 1
-            frame.push(iseq.consts[idx])
+            frame.push(iseq.consts[code[pc + 1]])
         elif opcode == insns.PUTSTRING or opcode == insns.PUTCHILLEDSTRING:
-            pc = literals.put_string(frame, iseq, pc, opcode)
+            next_pc = literals.put_string(
+                frame, iseq, next_pc, iseq.consts[code[pc + 1]],
+                int(opcode == insns.PUTCHILLEDSTRING))
         elif opcode == insns.GETLOCAL:
-            packed = code[pc]
-            pc += 1
-            idx = packed & optable.LOCAL_SLOT_MASK
-            assert idx >= 0
-            if packed == idx:
-                frame.push(frame.local_get_iseq(iseq, idx))
-            else:
-                level = packed >> optable.LOCAL_LEVEL_SHIFT
-                frame.push(_outer_frame(frame, level).local_get(idx))
+            frame.push(_get_local(frame, iseq, code[pc + 1]))
         elif opcode == insns.SETLOCAL:
-            packed = code[pc]
-            pc += 1
-            idx = packed & optable.LOCAL_SLOT_MASK
-            assert idx >= 0
-            if packed == idx:
-                frame.local_set_iseq(iseq, idx, frame.pop())
-            else:
-                level = packed >> optable.LOCAL_LEVEL_SHIFT
-                _outer_frame(frame, level).local_set(idx, frame.pop())
+            _set_local(frame, iseq, code[pc + 1], frame.pop())
         elif opcode == insns.GETBLOCKPARAMPROXY:
-            packed = code[pc]
-            pc += 1
-            idx = packed & optable.LOCAL_SLOT_MASK
-            assert idx >= 0
+            packed = code[pc + 1]
             f = _local_frame(frame, packed)
             if f.block_param_set:
-                frame.push(frame.local_get_iseq(iseq, idx) if packed == idx
-                           else f.local_get(idx))
+                frame.push(_get_local(frame, iseq, packed))
             elif f.block is None:
                 frame.push(value.Q_NIL)
             else:
                 frame.push(proxy.value)
         elif opcode == insns.GETBLOCKPARAM:
-            packed = code[pc]
-            pc += 1
-            idx = packed & optable.LOCAL_SLOT_MASK
-            assert idx >= 0
+            packed = code[pc + 1]
             f = _local_frame(frame, packed)
             if not f.block_param_set:
-                proc = _to_proc(f.block)
-                if packed == idx:
-                    frame.local_set_iseq(iseq, idx, proc)
-                else:
-                    f.local_set(idx, proc)
+                _set_local(frame, iseq, packed, _to_proc(f.block))
                 f.block_param_set = True
-            frame.push(frame.local_get_iseq(iseq, idx) if packed == idx
-                       else f.local_get(idx))
+            frame.push(_get_local(frame, iseq, packed))
         elif opcode == insns.SETBLOCKPARAM:
-            packed = code[pc]
-            pc += 1
-            idx = packed & optable.LOCAL_SLOT_MASK
-            assert idx >= 0
-            f = _local_frame(frame, packed)
-            if packed == idx:
-                frame.local_set_iseq(iseq, idx, frame.pop())
-            else:
-                f.local_set(idx, frame.pop())
-            f.block_param_set = True
+            packed = code[pc + 1]
+            _set_local(frame, iseq, packed, frame.pop())
+            _local_frame(frame, packed).block_param_set = True
         elif opcode == insns.DUP:
             v = frame.pop()
             frame.push(v)
@@ -408,10 +373,7 @@ def _execute(iseq, frame, pc):
             frame.push(a)
             frame.push(b)
         elif opcode == insns.EXPANDARRAY:
-            n = code[pc]
-            flag = code[pc + 1]
-            pc += 2
-            _expand(frame, frame.pop(), n, flag)
+            _expand(frame, frame.pop(), code[pc + 1], code[pc + 2])
         elif opcode == insns.OBJTOSTRING:
             v = frame.pop()
             frame.push(v if value.is_string(v) else _unop(frame, v, TO_S))
@@ -423,8 +385,7 @@ def _execute(iseq, frame, pc):
                                            % value.repr_of(v_val))
             frame.push(v_str)
         elif opcode == insns.CONCATSTRINGS:
-            n = code[pc]
-            pc += 1
+            n = code[pc + 1]
             at = frame.sp - n
             assert at >= 0
             parts = [0] * n
@@ -436,9 +397,7 @@ def _execute(iseq, frame, pc):
             _drop(frame, at)
             frame.push(v_str)
         elif opcode == insns.TOREGEXP:
-            opt = code[pc]
-            n = code[pc + 1]
-            pc += 2
+            n = code[pc + 2]
             at = frame.sp - n
             if at < 0:
                 raise UnsupportedOperation(
@@ -448,51 +407,38 @@ def _execute(iseq, frame, pc):
             while i < n:
                 parts[i] = frame.slots[at + i]
                 i += 1
-            regexp = boot.toregexp(opt, parts)
+            regexp = boot.toregexp(code[pc + 1], parts)
             _drop(frame, at)
             frame.push(regexp)
         elif opcode == insns.INTERN:
             frame.push(boot.str_intern(frame.pop()))
         elif opcode == insns.GETINSTANCEVARIABLE:
-            mid = code[pc]
-            pc += 1
-            frame.push(_read_ivar(frame, mid, False))
+            frame.push(_read_ivar(frame, code[pc + 1], False))
         elif opcode == insns.SETINSTANCEVARIABLE:
-            mid = code[pc]
-            pc += 1
-            objects.ivar_set(frame.self_val, mid, frame.pop())
+            objects.ivar_set(frame.self_val, code[pc + 1], frame.pop())
         elif opcode == insns.ONCE:
-            idx = code[pc]
-            pc += 1
+            idx = code[pc + 1]
             v = iseq.once_cache[idx]
             if v == value.Q_UNDEF:
                 v = _run_once(frame, iseq, idx)
             frame.push(v)
         elif opcode == insns.GETCLASSVARIABLE:
-            mid = code[pc]
-            pc += 1
-            frame.push(_cvar_get(_cref_of(frame), mid))
+            frame.push(_cvar_get(_cref_of(frame), code[pc + 1]))
         elif opcode == insns.SETCLASSVARIABLE:
-            mid = code[pc]
-            pc += 1
-            _cvar_set(_cref_of(frame), mid, frame.pop())
+            _cvar_set(_cref_of(frame), code[pc + 1], frame.pop())
         elif opcode == insns.DEFINED:
-            kind = code[pc]
-            obj = iseq.consts[code[pc + 1]]
-            pushval = iseq.consts[code[pc + 2]]
-            pc += 3
+            obj = iseq.consts[code[pc + 2]]
+            pushval = iseq.consts[code[pc + 3]]
             recv = frame.pop()
-            frame.push(pushval if _defined(frame, kind, obj, recv)
+            frame.push(pushval if _defined(frame, code[pc + 1], obj, recv)
                        else value.Q_NIL)
         elif opcode == insns.DEFINEDIVAR:
-            mid = code[pc]
-            pushval = iseq.consts[code[pc + 1]]
-            pc += 2
+            mid = code[pc + 1]
+            pushval = iseq.consts[code[pc + 2]]
             frame.push(pushval if _read_ivar(frame, mid, True) == value.Q_TRUE
                        else value.Q_NIL)
         elif opcode == insns.GETCONSTANT:
-            mid = code[pc]
-            pc += 1
+            mid = code[pc + 1]
             allow_nil = frame.pop()
             cbase = frame.pop()
             if allow_nil == value.Q_TRUE and cbase == value.Q_NIL:
@@ -500,8 +446,7 @@ def _execute(iseq, frame, pc):
             else:
                 frame.push(dispatch.const_get_from(cbase, mid))
         elif opcode == insns.PUTSPECIALOBJECT:
-            kind = code[pc]
-            pc += 1
+            kind = code[pc + 1]
             if kind == optable.SPECIAL_OBJECT_VMCORE:
                 frame.push(_vm_core())
             elif kind == optable.SPECIAL_OBJECT_CBASE:
@@ -509,19 +454,13 @@ def _execute(iseq, frame, pc):
             else:
                 frame.push(_const_base(frame))
         elif opcode == insns.OPT_GETCONSTANT_PATH:
-            idx = code[pc]
-            pc += 1
-            frame.push(_const_path(frame, iseq, idx))
+            frame.push(_const_path(frame, iseq, code[pc + 1]))
         elif opcode == insns.SETCONSTANT:
-            mid = code[pc]
-            pc += 1
             cbase = frame.pop()
-            dispatch.const_set(cbase, mid, frame.pop())
+            dispatch.const_set(cbase, code[pc + 1], frame.pop())
         elif opcode == insns.DEFINECLASS:
-            mid = code[pc]
-            w_body = iseq.iseqs[code[pc + 1]]
-            flags = code[pc + 2]
-            pc += 3
+            w_body = iseq.iseqs[code[pc + 2]]
+            flags = code[pc + 3]
             super_v = frame.pop()
             cbase = frame.pop()
             if flags & optable.DEFINECLASS_TYPE_MASK == \
@@ -529,11 +468,9 @@ def _execute(iseq, frame, pc):
                 frame.push(_definesingletonclass(frame, w_body, cbase))
             else:
                 frame.push(_defineclass(
-                    frame, mid, w_body, cbase, super_v, flags))
+                    frame, code[pc + 1], w_body, cbase, super_v, flags))
         elif opcode == insns.OPT_NEW:
-            w_ci = iseq.callinfos[code[pc]]
-            target = code[pc + 1]
-            pc += 2
+            w_ci = iseq.callinfos[code[pc + 1]]
             at = frame.sp - w_ci.argc - 1
             below = at - 1
             if below < 0:
@@ -544,30 +481,22 @@ def _execute(iseq, frame, pc):
             assert below >= 0
             obj = 0 if _refined_op(frame, NEW) else _opt_new_alloc(frame.slots[at], w_ci)
             if obj == 0:
-                pc = target
+                next_pc = code[pc + 2]
             else:
                 frame.slots[at] = obj
                 frame.slots[below] = obj
         elif opcode == insns.DEFINEMETHOD:
-            mid = code[pc]
-            w_body = iseq.iseqs[code[pc + 1]]
-            pc += 2
-            define_method(frame, mid, w_body)
+            w_body = iseq.iseqs[code[pc + 2]]
+            define_method(frame, code[pc + 1], w_body)
         elif opcode == insns.DEFINESMETHOD:
-            mid = code[pc]
-            w_body = iseq.iseqs[code[pc + 1]]
-            pc += 2
-            dispatch.define_singleton(frame.pop(), mid, w_body,
+            w_body = iseq.iseqs[code[pc + 2]]
+            dispatch.define_singleton(frame.pop(), code[pc + 1], w_body,
                                       _const_base(frame), _cref_of(frame))
         elif opcode == insns.OPT_SEND_WITHOUT_BLOCK:
-            idx = code[pc]
-            pc += 1
-            frame.push(invoke(frame, iseq.callinfos[idx]))
+            frame.push(invoke(frame, iseq.callinfos[code[pc + 1]]))
         elif opcode == insns.SEND:
-            idx = code[pc]
-            block = code[pc + 1]
-            pc += 2
-            w_ci = iseq.callinfos[idx]
+            block = code[pc + 2]
+            w_ci = iseq.callinfos[code[pc + 1]]
             if block != NO_BLOCK_ISEQ:
                 ret = block_mod.lending(iseq.iseqs[block], frame,
                                         gcroots.state.stack, invoke, w_ci)
@@ -575,25 +504,18 @@ def _execute(iseq, frame, pc):
                 ret = invoke(frame, w_ci, None)
             frame.push(ret)
         elif opcode == insns.INVOKEBLOCK:
-            idx = code[pc]
-            pc += 1
-            frame.push(invoke_block(frame, iseq.callinfos[idx]))
+            frame.push(invoke_block(frame, iseq.callinfos[code[pc + 1]]))
         elif opcode == insns.SENDFORWARD:
-            idx = code[pc]
-            pc += 2
-            w_ci = iseq.callinfos[idx]
+            w_ci = iseq.callinfos[code[pc + 1]]
             at = frame.sp - 1 - w_ci.argc
             assert at >= 0
             frame.push(_splat_invoke(frame, w_ci, at, w_ci.argc, frame.block,
                                      w_ci.mid))
         elif opcode == insns.INVOKESUPERFORWARD:
-            idx = code[pc]
-            pc += 2
-            frame.push(invoke_super(frame, iseq.callinfos[idx]))
+            frame.push(invoke_super(frame, iseq.callinfos[code[pc + 1]]))
         elif opcode == insns.INVOKESUPER:
-            idx = code[pc]
-            block = code[pc + 1]
-            pc += 2
+            idx = code[pc + 1]
+            block = code[pc + 2]
             if block != NO_BLOCK_ISEQ:
                 frame.push(block_mod.lending(
                     iseq.iseqs[block], frame, gcroots.state.stack,
@@ -601,77 +523,41 @@ def _execute(iseq, frame, pc):
             else:
                 frame.push(invoke_super(frame, iseq.callinfos[idx]))
         elif opcode == insns.JUMP:
-            target = code[pc]
-            pc += 1
-            backward = target < pc
-            pc = target
-            if backward:
-                _poll()
-                iter_key = iteration.at_backedge(iseq, frame, iter_key)
-                jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=iter_key, frame=frame)
+            next_pc = code[pc + 1]
         elif opcode == insns.BRANCHIF:
-            target = code[pc]
-            pc += 1
             if value.is_true(frame.pop()):
-                backward = target < pc
-                pc = target
-                if backward:
-                    _poll()
-                    iter_key = iteration.at_backedge(iseq, frame, iter_key)
-                    jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=iter_key, frame=frame)
+                next_pc = code[pc + 1]
         elif opcode == insns.BRANCHUNLESS:
-            target = code[pc]
-            pc += 1
             if not value.is_true(frame.pop()):
-                backward = target < pc
-                pc = target
-                if backward:
-                    _poll()
-                    iter_key = iteration.at_backedge(iseq, frame, iter_key)
-                    jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=iter_key, frame=frame)
+                next_pc = code[pc + 1]
         elif opcode == insns.BRANCHNIL:
-            target = code[pc]
-            pc += 1
             if frame.pop() == value.Q_NIL:
-                backward = target < pc
-                pc = target
-                if backward:
-                    _poll()
-                    iter_key = iteration.at_backedge(iseq, frame, iter_key)
-                    jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=iter_key, frame=frame)
+                next_pc = code[pc + 1]
         elif opcode == insns.CHECKMATCH:
-            flag = code[pc]
-            pc += 1
             pattern = frame.pop()
             target = frame.pop()
             refs = None
             if dispatch.refined_names.active:
                 refs = promote(_cref_of(frame).refinements)
-            frame.push(_checkmatch(target, pattern, flag, refs))
+            frame.push(_checkmatch(target, pattern, code[pc + 1], refs))
         elif opcode == insns.CHECKKEYWORD:
-            idx = code[pc]
-            bit = code[pc + 1]
-            pc += 2
+            idx = code[pc + 1]
+            bit = code[pc + 2]
             assert idx >= 0
             frame.push(value.newbool(
                 (value.fix2int(frame.local_get_iseq(iseq, idx)) & (1 << bit)) == 0))
         elif opcode == insns.CHECKTYPE:
-            kind = code[pc]
-            pc += 1
             v = frame.pop()
             frame.push(value.newbool(value.is_heap_obj(v)
-                                     and value.heap_type(v) == kind))
+                                     and value.heap_type(v) == code[pc + 1]))
         elif opcode == insns.THROW:
-            throw_state = code[pc]
-            pc += 1
-            _throw(frame, throw_state, frame.pop())
+            _throw(frame, code[pc + 1], frame.pop())
         elif opcode == insns.LEAVE:
             v = frame.pop()
             gcroots.settle_returning(frame)
             return v
         elif opcode == insns.SETN:
-            n = code[pc]
-            pc += 1
+            n = code[pc + 1]
             at = frame.sp - 1 - n
             top = frame.sp - 1
             if at < 0:
@@ -679,68 +565,47 @@ def _execute(iseq, frame, pc):
             assert top >= 0
             frame.slots[at] = frame.slots[top]
         elif opcode == insns.TOPN:
-            n = code[pc]
-            pc += 1
+            n = code[pc + 1]
             at = frame.sp - 1 - n
             if at < 0:
                 raise UnsupportedOperation('topn %d underflows the stack' % n)
             frame.push(frame.slots[at])
         elif opcode == insns.DUPN:
-            n = code[pc]
-            pc += 1
-            _dupn(frame, n)
+            _dupn(frame, code[pc + 1])
         elif opcode == insns.ADJUSTSTACK:
-            n = code[pc]
-            pc += 1
-            _adjuststack(frame, n)
+            _adjuststack(frame, code[pc + 1])
         elif opcode == insns.OPT_REVERSE:
-            n = code[pc]
-            pc += 1
-            _reverse(frame, n)
+            _reverse(frame, code[pc + 1])
         elif opcode == insns.NEWARRAY:
-            pc = literals.new_array(frame, iseq, pc)
+            next_pc = literals.new_array(frame, iseq, next_pc, code[pc + 1])
         elif opcode == insns.DUPARRAY:
-            pc = literals.dup_array(frame, iseq, pc)
+            next_pc = literals.dup_array(frame, iseq, next_pc,
+                                         iseq.consts[code[pc + 1]])
         elif opcode == insns.NEWHASH:
-            n = code[pc]
-            pc += 1
+            n = code[pc + 1]
             if n == 0:
-                pc = literals.put_hash(frame, iseq, pc, 0)
+                next_pc = literals.put_hash(frame, iseq, next_pc, 0)
             else:
                 frame.push(_newhash(frame, n))
         elif opcode == insns.DUPHASH:
-            idx = code[pc]
-            pc += 1
-            pc = literals.put_hash(frame, iseq, pc, iseq.consts[idx])
+            next_pc = literals.put_hash(frame, iseq, next_pc,
+                                        iseq.consts[code[pc + 1]])
         elif opcode == insns.SPLATARRAY:
-            idx = code[pc]
-            pc += 1
-            flag = value.is_true(iseq.consts[idx])
+            flag = value.is_true(iseq.consts[code[pc + 1]])
             frame.push(rubycall.splat_array(frame.pop(), flag))
         elif opcode == insns.NEWRANGE:
-            flag = code[pc]
-            pc += 1
             high = frame.pop()
             low = frame.pop()
-            frame.push(rubycall.range_new(low, high, flag))
+            frame.push(rubycall.range_new(low, high, code[pc + 1]))
         elif opcode == insns.GETGLOBAL:
-            mid = code[pc]
-            pc += 1
-            frame.push(rubycall.gvar_get(mid))
+            frame.push(rubycall.gvar_get(code[pc + 1]))
         elif opcode == insns.SETGLOBAL:
-            mid = code[pc]
-            pc += 1
-            rubycall.gvar_set(mid, frame.pop())
+            rubycall.gvar_set(code[pc + 1], frame.pop())
         elif opcode == insns.GETSPECIAL:
-            key = code[pc]
-            type = code[pc + 1]
-            pc += 2
-            assert key == 1
-            frame.push(boot.getspecial(type))
+            assert code[pc + 1] == 1
+            frame.push(boot.getspecial(code[pc + 2]))
         elif opcode == insns.OPT_STR_FREEZE:
-            idx = code[pc]
-            pc += 1
-            v_str = iseq.consts[idx]
+            v_str = iseq.consts[code[pc + 1]]
             if helpers.str_freeze_pristine() and \
                     not _refined_op(frame, helpers.FREEZE):
                 frame.push(v_str)
@@ -748,9 +613,7 @@ def _execute(iseq, frame, pc):
                 frame.push(_unop(frame, rubycall.call0(v_str, DUP),
                                  helpers.FREEZE))
         elif opcode == insns.OPT_STR_UMINUS:
-            idx = code[pc]
-            pc += 1
-            v_str = iseq.consts[idx]
+            v_str = iseq.consts[code[pc + 1]]
             v = value.Q_UNDEF if _refined_op(frame, helpers.UMINUS) else \
                 helpers.str_uminus(v_str)
             if v != value.Q_UNDEF:
@@ -759,28 +622,20 @@ def _execute(iseq, frame, pc):
                 frame.push(_unop(frame, v_str, helpers.UMINUS))
         elif opcode == insns.OPT_ARY_FREEZE or \
                 opcode == insns.OPT_HASH_FREEZE:
-            idx = code[pc]
-            pc += 1
+            idx = code[pc + 1]
             frame.push(_unop(frame, rubycall.call0(iseq.consts[idx], DUP),
                              helpers.FREEZE))
         elif opcode == insns.OPT_CASE_DISPATCH:
-            table = code[pc]
-            else_pc = code[pc + 1]
-            pc += 2
+            table = iseq.case_tables[code[pc + 1]]
             key = frame.pop()
             if value.is_fixnum(key) and helpers.int_eqq_pristine() and \
                     not _refined_op(frame, helpers.EQQ):
-                target = iseq.case_tables[table].get(value.fix2int(key), -1)
-                pc = else_pc if target < 0 else target
+                next_pc = table.get(value.fix2int(key), code[pc + 2])
         elif opcode == insns.OPT_NEWARRAY_SEND:
-            n = code[pc]
-            meth = code[pc + 1]
-            pc += 2
-            frame.push(literals.new_array_send(frame, n, meth))
+            n = code[pc + 1]
+            frame.push(literals.new_array_send(frame, n, code[pc + 2]))
         elif opcode == insns.PUSHTOARRAY:
-            n = code[pc]
-            pc += 1
-            _pushtoarray(frame, n)
+            _pushtoarray(frame, code[pc + 1])
         elif opcode == insns.CONCATARRAY or opcode == insns.CONCATTOARRAY:
             b = frame.pop()
             a = frame.pop()
@@ -793,9 +648,8 @@ def _execute(iseq, frame, pc):
                        else rubycall.to_hash_type(hash_v))
             frame.push(block_v)
         elif opcode == insns.OPT_DUPARRAY_SEND:
-            idx = code[pc]
-            mid = code[pc + 1]
-            pc += 3
+            idx = code[pc + 1]
+            mid = code[pc + 2]
             if _refined_op(frame, mid):
                 arg = frame.pop()
                 v_ary = arrays.resurrect(iseq.consts[idx])
@@ -807,6 +661,12 @@ def _execute(iseq, frame, pc):
             raise UnsupportedOperation(
                 'unknown opcode %d in %s (%s) at pc %d'
                 % (opcode, iseq.name, iseq.path, pc))
+
+        if next_pc <= pc:
+            _poll()
+            iter_key = iteration.at_backedge(iseq, frame, iter_key)
+            jitdriver.can_enter_jit(iseq=iseq, pc=next_pc, key=iter_key, frame=frame)
+        pc = next_pc
 
 
 def run(iseq):
@@ -824,11 +684,13 @@ from rpyyarv.interp.builtins import _vm_core, encodings, proxy, regexp_class
 from rpyyarv.interp.sends import _opt_send, _splat_invoke, invoke, method_classes, send_owners
 from rpyyarv.interp.supers import invoke_super, invoke_super_block
 from rpyyarv.interp.defs import define_method
-from rpyyarv.interp.blocks import _outer_frame, _to_proc, blocks, invoke_block
+from rpyyarv.interp.blocks import _to_proc, blocks, invoke_block
 from rpyyarv.interp.callbacks import (install_run_block, install_run_method,
                                       set_entry_params)
 from rpyyarv.interp.throws import _throw, _unwind
-from rpyyarv.interp.stackops import _adjuststack, _concat, _drop, _dupn, _expand, _local_frame, _newhash, _pushtoarray, _reverse
+from rpyyarv.interp.stackops import (_adjuststack, _concat, _drop, _dupn, _expand,
+                                      _get_local, _local_frame, _newhash,
+                                      _pushtoarray, _reverse, _set_local)
 from rpyyarv.interp.consts import _cbase, _checkmatch, _const_base, _const_lexical, _const_path, _cvar_get, _cvar_set, _defineclass, _defined, _definesingletonclass, _opt_new_alloc, _run_once
 
 from rpyyarv.interp import literals

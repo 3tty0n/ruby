@@ -215,7 +215,7 @@ class Loader(object):
             opcodes.append(op)
             operands.append(self.operands_of(insn, op, raw))
             starts.append(pc)
-            pc += 1 + optable.NUM_OPERANDS[op]
+            pc += optable.WIDTH[op]
 
         self.check_host_receivers(opcodes, operands, raw)
 
@@ -827,12 +827,12 @@ class Loader(object):
         return operand.strval
 
 
-_LEAF_WIDTHS = [(insns.PUTNIL, 0), (insns.PUTSELF, 0), (insns.DUP, 0),
-                (insns.LEAVE, 0), (insns.PUTOBJECT, 1), (insns.GETLOCAL, 1),
-                (insns.GETINSTANCEVARIABLE, 1),
-                (insns.SETINSTANCEVARIABLE, 1), (insns.BRANCHIF, 1)]
+_LEAF_WIDTHS = [(insns.PUTNIL, 1), (insns.PUTSELF, 1), (insns.DUP, 1),
+                (insns.LEAVE, 1), (insns.PUTOBJECT, 2), (insns.GETLOCAL, 2),
+                (insns.GETINSTANCEVARIABLE, 2),
+                (insns.SETINSTANCEVARIABLE, 2), (insns.BRANCHIF, 2)]
 for _op, _width in _LEAF_WIDTHS:
-    assert optable.NUM_OPERANDS[_op] == _width
+    assert optable.WIDTH[_op] == _width
 leaf_classify = make_leaf_classifier(LeafOps(
     insns.PUTNIL, insns.PUTOBJECT, insns.PUTSELF, insns.GETLOCAL,
     insns.GETINSTANCEVARIABLE, insns.SETINSTANCEVARIABLE, insns.DUP,
@@ -846,7 +846,7 @@ frame_elision_ops = FrameElisionOps(
     insns.LEAVE, insns.CHECKKEYWORD, insns.GETINSTANCEVARIABLE,
     insns.DEFINEDIVAR, insns.OPT_NIL_P, insns.OPT_NOT,
     insns.OPT_EQ, insns.OPT_NEQ, insns.OPT_LT, insns.OPT_LE,
-    insns.OPT_GT, insns.OPT_GE, optable.NUM_OPERANDS)
+    insns.OPT_GT, insns.OPT_GE, optable.WIDTH)
 frame_elision_classify = make_frame_elision_classifier(frame_elision_ops)
 
 

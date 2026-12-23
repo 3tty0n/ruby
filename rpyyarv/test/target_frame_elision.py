@@ -13,8 +13,8 @@ from rpyyarv.rlib import JitDriver, hint, promote, unroll_safe
  BRANCHNIL, LEAVE, CHECKKEYWORD, GETIVAR, DEFINEDIVAR, OPT_NIL_P, OPT_NOT,
  OPT_EQ, OPT_NEQ, OPT_LT, OPT_LE, OPT_GT, OPT_GE, SEND, SETIVAR) = range(32)
 
-WIDTH = [0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 2, 1, 2,
-         0, 0, 0, 0, 0, 0, 0, 0, 1, 1]
+WIDTH = [1, 1, 1, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 3, 2, 3,
+         1, 1, 1, 1, 1, 1, 1, 1, 2, 2]
 
 LOCAL_SLOT_MASK = (1 << 20) - 1
 
@@ -137,7 +137,7 @@ def run_body(m, frame):
             s1 = frame.sp - 1
             assert s1 >= 0
             return frame.slots[s1]
-        pc += 1 + WIDTH[op]
+        pc += WIDTH[op]
 
 
 def execute(m, frame, allow_elide):

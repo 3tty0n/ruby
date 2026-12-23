@@ -93,10 +93,7 @@ def put_hash(frame, iseq, pc, template):
     return pc
 
 
-def put_string(frame, iseq, pc, opcode):
-    literal = iseq.consts[iseq.code[pc]]
-    pc += 1
-    chilled = int(opcode == insns.PUTCHILLEDSTRING)
+def put_string(frame, iseq, pc, literal, chilled):
     if _can_fuse():
         if _borrow_string(frame, iseq.code[pc], literal):
             return pc + 1
@@ -128,25 +125,23 @@ def _borrow_string(frame, op, literal):
     return True
 
 
-def new_array(frame, iseq, pc):
-    n = iseq.code[pc]
+def new_array(frame, iseq, pc, n):
     at = frame.sp - n
     if at < 0 or n < 0:
         raise UnsupportedOperation('newarray %d underflows the stack' % n)
     if _can_fuse() and n <= MAX_VIRTUAL_ITEMS:
-        return _consume_array(frame, iseq, pc + 1, ArrayProxy.from_stack(at, n))
+        return _consume_array(frame, iseq, pc, ArrayProxy.from_stack(at, n))
     result = ArrayProxy.allocate(frame, at, n)
     _drop(frame, at)
     frame.push(result)
-    return pc + 1
+    return pc
 
 
-def dup_array(frame, iseq, pc):
-    template = iseq.consts[iseq.code[pc]]
+def dup_array(frame, iseq, pc, template):
     if _can_fuse():
-        return _consume_array(frame, iseq, pc + 1, ArrayProxy.from_template(template))
+        return _consume_array(frame, iseq, pc, ArrayProxy.from_template(template))
     frame.push(arrays.resurrect(template))
-    return pc + 1
+    return pc
 
 
 def _consume_array(frame, iseq, pc, proxy):

@@ -33,7 +33,7 @@ def _scan(code):
             yields = True
         elif op in _BRANCHES and code[pc + 1] <= pc:
             loops = True
-        pc += 1 + optable.NUM_OPERANDS[op]
+        pc += optable.WIDTH[op]
     return yields, loops
 
 
