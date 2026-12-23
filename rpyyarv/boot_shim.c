@@ -6,7 +6,9 @@
 #include <locale.h>
 #include <pthread.h>
 #ifdef __linux__
+#include <sys/mman.h>
 #include <sys/prctl.h>
+#include <unistd.h>
 #endif
 #include <ruby.h>
 #include <ruby/debug.h>
@@ -610,6 +612,28 @@ keep_advised_huge_pages(void)
 #endif
 }
 
+#if defined(__linux__) && defined(MADV_HUGEPAGE) && defined(MADV_COLLAPSE)
+#define HUGE_PAGE ((uintptr_t)2 << 20)
+
+static uintptr_t advised_break;
+
+static void
+advise_grown_heap(void)
+{
+    uintptr_t end = (uintptr_t)sbrk(0) & ~(HUGE_PAGE - 1);
+    if (advised_break != 0 && end > advised_break) {
+        void *start = (void *)advised_break;
+        size_t size = end - advised_break;
+        if (madvise(start, size, MADV_HUGEPAGE) == 0) {
+            madvise(start, size, MADV_COLLAPSE);
+        }
+    }
+    advised_break = end;
+}
+#else
+static void advise_grown_heap(void) {}
+#endif
+
 void *
 rpyyarv_boot(int argc, char **argv, int *status_out)
 {
@@ -621,6 +645,7 @@ rpyyarv_boot(int argc, char **argv, int *status_out)
     ruby_init_stack(&variable_in_this_stack_frame);
     ruby_init();
     keep_advised_huge_pages();
+    advise_grown_heap();
     rpyyarv_main_thread = pthread_self();
     rpyyarv_main_thread_known = 1;
 
@@ -1308,6 +1333,7 @@ gc_hook_dmark(void *unused)
 {
     long i;
     (void)unused;
+    advise_grown_heap();
     if (gc_mark_hook) gc_mark_hook();
     weak_classes_mark();
     for (i = 0; i < load_len; i++) rb_gc_mark(load_pins[i]);

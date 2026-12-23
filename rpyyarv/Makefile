@@ -297,6 +297,7 @@ GCSCRIPTS = benchmark/*.rb test/exceptions.rb test/coverage.rb \
             test/procdup.rb test/procdupcref.rb test/cfunc_direct.rb \
             test/settledframes.rb test/blockargroots.rb \
             test/strconcat.rb test/floatsum.rb test/newarray_minmax.rb \
+            test/heap_growth_fork.rb \
             $(HOST_SRC)/benchmark/app_*.rb $(HOST_SRC)/benchmark/so_*.rb
 
 gcscripts:
