@@ -2,10 +2,9 @@
 
 * Status
 
-Design note at 546972c213, layer 2 of [[file:framework.org]]. [fact] is
-read in this tree or in a cited source, [proposal] is not built, [open]
-has no evidence. The CPython column was checked against the CPython
-3.14.0 documentation and source, and nothing in it has been run.
+Checked against c110da4cc6; layer 2 of [[file:framework.org]]. [fact] is read in this tree or in a cited source, [proposal] is not built, [open] has no evidence. The CPython column was checked against the CPython 3.14.0 documentation and source, and nothing in it has been run.
+
+This note asked whether one declaration module per host should replace what is written by hand. The module was not built and is not the plan: the design is an extension of RPython ([[file:framework.org]], Direction), where an effect is an argument of =llexternal= and the other items need no new form. What the exercise found is the list of obligations a borrowed host puts on an interpreter. That list is kept here.
 
 * What exists
 
@@ -13,38 +12,29 @@ has no evidence. The CPython column was checked against the CPython
 (=shim=) takes a signature, a C body and flags, and generates the C
 wrapper, its prototype, the RPython extern and the caller. =boot/_core.py=
 (=_ext=) declares an extern whose C is written by hand. Both map their
-flags to an effect class in =host_effects.py=. The rest is spread out:
+flags to an effect class in =host_effects.py= and declare it to RPython. The rest is spread out:
 
 | Item | Where it lives |
 |------+----------------|
 | value word, immediates, header layout | =value.py=, =host/hostconsts.c=, a boot check |
-| roots | =gcroots.py=, =boot/gc.py=, the mark hook and =perm_roots= in =boot_shim.c= |
+| roots | =gcroots.py=, =settled_walk.py=, =boot/gc.py=, the mark hook and =perm_root_add= in =boot_shim.c= |
 | effects | the =reenters= and =gc= flags of each entry |
 | non-local exit | =protect=, =_failed=, =host_crossing.py=, =ForeignJump= |
 | signals | =rb_rpyyarv_*_changed= in =host.patch=, =dispatch/caches.py=, =dispatch/consts.py= |
 | handle lifetime | =retain= in the resolvers, =weak_classes= and =classes_gone= in =boot_shim.c= |
-| callback envelope | hand-written in =rpyyarv_trampoline= and =block_yielder= |
+| callback envelope | =enter_guest= and =leave_guest= in =boot_shim.c=, shared by =rpyyarv_trampoline= and =block_yielder= |
 
-** Why a declaration, given host_stub.org
+** What a list is for
 
-=host_stub.org= rejected a descriptor per host function because generated
-stubs save less than the noise. That decision stands. The case here is
-correctness and reuse, not speed:
+=host_stub.org= rejected a descriptor per host function because generated stubs save less than the noise. A list of obligations serves correctness and reuse, not speed:
 
-- [fact] The flush of dead classes is emitted by =_emit_c= for each
-  generated re-entrant entry but copied by hand into the others. Of the
-  two callback entries, =rpyyarv_trampoline= flushes
-  (=boot_shim.c:2487=) and =block_yielder= (=boot_shim.c:2088=) does not.
-  Whether that can go wrong is being audited. Either way, the rule is
-  written nowhere a tool can read.
-- [fact] The witness found one wrong class in 261 entries
-  (=host_effects.org=).
+- [fact] The flush of dead classes is emitted by =_emit_c= for each generated re-entrant entry but copied by hand into the others. When this note was first written, one of the two callback entries flushed and the other did not. Both now enter through =enter_guest=, which flushes, so one shared C function closed that gap without a generator.
+- [fact] The witness found one wrong class when the tree declared 261 entries (0975843a44). It declares 320 now.
 - A second host needs the list of obligations, not our C file.
 
-* The declaration
+* The obligations
 
-[proposal] One Python module per host, evaluated before translation, in
-the style of =shim=. Six forms.
+Six kinds. The Python forms are notation for what has to be known about each; no code reads them, and =effect=, =declines=, =args=, =result=, =exit=, =signal=, =handle= and =callback= do not exist in the tree.
 
 ** Value word
 
@@ -61,28 +51,27 @@ compared at boot.
 
 ** Entries
 
-These are existing entries. The arguments =shim= does not take today are
-=effect=, =declines=, =args=, =result= and =exit=.
+These are existing entries.
 
 #+begin_src python
 entry('hash_store_sym', 'VALUE hash_v, VALUE key, VALUE val', 'long', BODY,
-      effect=LEAF, declines='0')                         # boot/hash.py:75
+      effect=LEAF, declines='0')                         # boot/hash.py:45
 
 entry('str_dup', 'VALUE v', 'VALUE', BODY,
-      effect=MARKED, declines='Qundef', result=FRESH)    # boot/string.py:77
+      effect=MARKED, declines='Qundef', result=FRESH)    # boot/string.py:82
 
 entry('hash_aref_v', 'VALUE hash_v, VALUE key', 'VALUE',
       'rb_hash_aref(hash_v, key)',
-      effect=REENTRANT, exit=STATUS('Hash#[]'))          # boot/hash.py:32
+      effect=REENTRANT, exit=STATUS('Hash#[]'))          # boot/hash.py:29
 
 extern('rpyyarv_cross_entry3',
        'VALUE recv, VALUE klass, HANDLE cme, int mode,'
        ' VALUE a0, VALUE a1, VALUE a2', 'VALUE',
        effect=REENTRANT, exit=INBAND('Qundef', 'rpyyarv_cross_fault'),
-       args=HOST_HELD)                                   # boot/proc.py:50
+       args=HOST_HELD)                                   # boot/proc.py:48
 #+end_src
 
-- =entry= generates the C; =extern= names C that stays handwritten.
+- =entry= stands for C that =shim= generates, =extern= for handwritten C.
 - =declines= is the word that means "not my case, nothing done".
 - =result= is =FRESH= (a new object), =OWNED=, =BORROWED= or =PLAIN=.
 - =args= is =HOST_HELD= (the callee's C frame roots them), =CALLER_HELD= or
@@ -93,12 +82,12 @@ extern('rpyyarv_cross_entry3',
 The three classes are a chain: leaf, marked, reentrant. The
 chain is a property of CRuby. There a raise unwinds with =longjmp= and
 records a backtrace, so whatever can raise is declared reentrant, and
-=shim= asserts it (=boot/_shim.py:156=). A host that returns errors by
+=shim= asserts it for a protected entry (=boot/_shim.py:161=). A host that returns errors by
 value separates the two.
 
-[proposal] Declare bits, and compute the extern flags from them:
+The classes combine six separate facts:
 
-| Bit | Meaning | What the trace must do |
+| Fact | Meaning | What the trace must do |
 |-----+---------+------------------------|
 | =GUEST= | may run guest code | commit the frame, forget heap facts, re-check epochs |
 | =SIGNALS= | may change folded state | re-check epochs |
@@ -107,30 +96,29 @@ value separates the two.
 | =FAILS= | returns an error word | one guard on the result |
 | =WRITES= | writes host memory the trace may hold as a fact | forget those facts |
 
-- LEAF is no bit, or =WRITES=. MARKED adds =COLLECTS=. REENTRANT is all.
-- On CRuby the bits collapse to the present classes. No entry changes its
-  flags, which is the gate for introducing them.
+- LEAF is none, or =WRITES=. MARKED adds =COLLECTS=. REENTRANT is all.
+- On CRuby the facts collapse to the three classes, which RPython sees as =host_collects= and =random_effects_on_gcobjs=. A finer scale has no consumer there.
 - =COLLECTS= and "allocates" differ. CRuby may collect at an allocation.
-- An omitted effect means every bit, as an omitted flag does today.
+- An omitted effect means all of them.
 
 ** Roots and ownership
 
 [fact] CRuby needs four kinds of root: the frame's live words, read by
 the mark hook in place (patches 0002, 0005, 0006); permanent slots
-behind a write barrier (=rpyyarv_perm_root_add=, =boot_shim.c:1307-1342=);
+behind a write barrier (=rpyyarv_perm_root_add=, =boot_shim.c:1388=);
 values held for a time (=gcroots.hold=); and the C stack, scanned
 conservatively.
 
 #+begin_src python
 roots(model=MARKING, conservative_c_stack=True, moves=ONLY_UNPINNED,
       frame='rpyyarv_gc_set_mark_hook',
-      permanent=Slots('rpyyarv_perm_root_add', 'rpyyarv_perm_root_set'))
+      permanent=Slots('rpyyarv_perm_root_add', 'rpyyarv_perm_root_clear'))
 
 roots(model=COUNTING, incref='Py_IncRef', decref='Py_DecRef',
       decref_effect=REENTRANT, conservative_c_stack=False)
 #+end_src
 
-=model= selects the primitive the pipeline uses at three places:
+=model= decides what happens at three places of a call. The second column is a separate design that has not been made ([[file:framework.org]], What a counting host changes):
 
 | Place | MARKING | COUNTING |
 |-------+---------+----------|
@@ -139,12 +127,11 @@ roots(model=COUNTING, incref='Py_IncRef', decref='Py_DecRef',
 | a guard fails with virtual frames | the frame is rebuilt, then marked | each owned word in the rebuilt frame takes a count |
 
 =virtual.make_stack_call= drops the operands before the host call
-(=virtual.py:31-32=, =34-35=). That is right only for the first column with
+(=virtual.py:31=, =34=). That is right only for the first column with
 a conservative stack. It is the clearest place where a CRuby fact is
 built into a mechanism.
 
-Generational guest roots are being worked on separately. That work
-changes the cost of =permanent= and =hold=, not this interface.
+Guest roots by age ([[file:settled_walk.org]]) changed the cost of =permanent= and =hold=, not the obligation.
 
 ** Non-local exit
 
@@ -217,27 +204,12 @@ callback('block', c='block_yielder',
          leave=['detach_thread', 'raise_parked'])
 #+end_src
 
-A signal with =before=[RUN_GUEST]= adds its =drain= to every callback and
-every =GUEST= entry. Nobody types it, so the difference between the two
-callbacks above could not arise.
+A signal with =before=[RUN_GUEST]= requires its =drain= in every callback and
+every =GUEST= entry. For the two callbacks =enter_guest= and =leave_guest= do this.
 
-* What is generated
+* What is generated today
 
-| Artifact | From | Now |
-|----------+------+-----|
-| C wrapper, prototype, extern, caller | =entry= | yes, =shim= |
-| extern flags | effect bits | yes, from the class |
-| witness registration | effect bits | yes, =make_entry_binder= |
-| status or in-band exit path | =exit= | =INBAND= yes, =STATUS= by hand |
-| drains around =GUEST= entries | =signal.before= | generated entries only |
-| callback prologue and epilogue | =callback= | no |
-| holding and counting code | =roots=, =args=, =result= | no |
-| hook installation | =signal= | no |
-| a table of obligations for review | all forms | no |
-
-Stays handwritten: C bodies that read host structures; the catch points
-in =vm_eval.c=; the choice of what a signal kills; every proof that a
-class is right. =host.patch= stays handwritten too.
+=shim= generates the C wrapper, prototype, extern and caller, the drains around its reentrant entries, and the =protect= path. The flags follow from the class, and =bind_entry= registers the entry with the witness. Everything else is written by hand: status exits of handwritten C, hook installation, holding values, C bodies that read host structures, the catch points in =vm_eval.c=, the choice of what a signal kills, =host.patch=, and every proof that a class is right.
 
 * What catches a violation
 
@@ -245,6 +217,7 @@ class is right. =host.patch= stays handwritten too.
 |-----------+-----------------------+------------|
 | leaf or marked entry runs guest code | witness (=RPYYARV_CHECK_HOST_EFFECTS=1=) | paths not taken |
 | leaf entry collects | witness | a collection that marks no guest root |
+| entry that may collect reached from an unrooted frame | translation (=rgc.no_host_collect=) | a wrong declaration; what =_execute= does inline |
 | non-reentrant entry fires a signal | witness | a change with no hook |
 | unprotected raise | =check_exits= refuses a reentrant declaration without a protect unless it says =raises=False=; a crash in any run | a wrong =raises=False= or a wrong class, on paths not taken |
 | missing root | =gccheck=, =purgecheck= | words still on the C stack |
@@ -253,12 +226,8 @@ class is right. =host.patch= stays handwritten too.
 | missing signal | output differs from the host | only if a test changes that state |
 | wrong layout constant | boot check, for the layouts it covers | the others |
 | wrong =declines= | =test/target_*.py=, output comparison | work the test does not observe |
-| two callbacks with different envelopes | none | generation removes it |
 
-[proposal] Two additions. A derived bound from LLVM IR
-(=framework.org=, What we take from yk) covers untaken paths. A =poison=
-mode that reallocates a dead class's address at once would make the reuse
-row testable. Neither exists.
+[fact] =evaluation/host_effects/survey.sh= derives candidates from LLVM IR for the paths no test takes; it is a list for reading, not a check ([[file:host_effects.org]]). [proposal] A =poison= mode that reallocates a dead class's address at once would make the reuse row testable.
 
 * CPython, worked
 
@@ -324,30 +293,12 @@ free-threaded builds, which are out of scope.
 
 | Layer | Owns |
 |-------+------|
-| contract module (one per host) | every declaration above |
-| generator (=boot/_shim.py=, extended) | C, externs, envelopes, hook installation |
-| =host_effects.py=, =host_crossing.py= | bits to flags, witness, in-band exit; no host names |
+| =boot/= | the class of each entry, wrappers, externs |
+| =host_effects.py=, =host_crossing.py= | classes, witness, in-band exit; no host names |
+| RPython | what a declared effect means for the trace, and the translation check |
 | host C (=boot_shim.c=, =host.patch=) | bodies, catch points, signal sources |
 | guest policy (=dispatch/=) | what each signal kills |
-| pipeline ([[file:call_pipeline.org]]) | when to hold, drop, decline and re-check |
-
-* Order of work
-
-[proposal] Each step leaves =boot_gen.inc=, the extern flags and the
-traces of a fixed program set unchanged, except where stated.
-
-1. Effect bits behind the four class names. Gate: identical flags for all
-   entries.
-2. Move =_ext= declarations to =extern= with named signatures and =exit=.
-   Gate: identical prototypes.
-3. =callback= for the two entries. Gate: the generated prologue equals the
-   audited one. The entry-portal work is changing these functions, so
-   this waits for it.
-4. =signal= and =handle=, first as checked documentation, then generating
-   the installation.
-5. =roots(COUNTING)= on a toy host only.
-
-Steps 1 to 4 add no speed. If they also remove no handwritten rule, stop.
+| calls (=interp/=) | when to hold, drop, decline and re-check |
 
 * Conditions for reuse
 

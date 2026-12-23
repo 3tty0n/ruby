@@ -24,7 +24,7 @@ block frame creates and publishes its vref. The next marked call
 header facts. It would need a proof that the C code writes no header
 word, and a way to tell the heap pass. This is not implemented.
 
-The CRuby build declares 318 entries: 143 reentrant, 68 marked
+The CRuby build declares 320 entries: 145 reentrant, 68 marked
 and 107 leaf. None currently releases the runtime lock
 through =_ext=. Such an entry would be called raw, outside this scheme.
 
