@@ -119,9 +119,7 @@ def method_state_changed(klass, rid):
 
 
 def _refinement_changed(rid):
-    mid = rubycall.mid_of_rid(rid)
-    if mid == rubycall.NO_MID:
-        mid = rubycall.intern_rid(rid)
+    mid = rubycall.intern_rid(rid)
     if mid != rubycall.NO_MID:
         note_refined_name(mid)
     bump_refinements()
@@ -632,8 +630,7 @@ def core_intact(klass, mid):
 
 @not_in_trace
 def _fill_untraced(klass, mid):
-    if rubycall.rid_known(mid):
-        _fill_answer(klass, mid)
+    _fill_answer(klass, mid)
 
 
 @dont_look_inside
@@ -727,7 +724,7 @@ def _fill_responds(klass, sym):
     if got != RESPONDS_UNKNOWN:
         return got
     if (sym & value.SYMBOL_MASK) == value.SYMBOL_FLAG:
-        rubycall.rid(symbols.intern(boot.sym_of(sym)))
+        rubycall.mid_of_name(sym)
     got = boot.responds(klass, sym)
     gcroots.register_class(klass)
     gcroots.register_class(sym)

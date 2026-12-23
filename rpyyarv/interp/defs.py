@@ -5,7 +5,6 @@ from rpyyarv import boot
 from rpyyarv import dispatch
 from rpyyarv import helpers
 from rpyyarv import rubycall
-from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv import visibility
 from rpyyarv.error import UnsupportedOperation
@@ -64,9 +63,9 @@ def _attr_method_names(mid, args):
         if name == '':
             continue
         if mid != ATTR_WRITER:
-            names.append(rubycall.sym_value(symbols.intern(name)))
+            names.append(rubycall.sym_value(rubycall.intern(name)))
         if mid != ATTR_READER:
-            names.append(rubycall.sym_value(symbols.intern(name + '=')))
+            names.append(rubycall.sym_value(rubycall.intern(name + '=')))
     return names
 
 
@@ -76,12 +75,12 @@ def _install_attrs(klass, mid, args, shown):
         name = _attr_name(args[i])
         if name == '':
             continue
-        ivar = symbols.intern('@' + name)
+        ivar = rubycall.intern('@' + name)
         if mid != ATTR_WRITER:
-            dispatch.define_attr(klass, symbols.intern(name), ivar,
+            dispatch.define_attr(klass, rubycall.intern(name), ivar,
                                  dispatch.KIND_ATTR_READER, shown)
         if mid != ATTR_READER:
-            dispatch.define_attr(klass, symbols.intern(name + '='), ivar,
+            dispatch.define_attr(klass, rubycall.intern(name + '='), ivar,
                                  dispatch.KIND_ATTR_WRITER, shown)
 
 
@@ -114,7 +113,7 @@ def _define_bmethod(frame, mid, recv, recv_at, w_block):
     ret = _call_with_block(recv, mid, [name_v], w_block)
     if not boot.is_symbol(ret):
         return ret
-    returned_mid = symbols.intern(boot.sym_of(ret))
+    returned_mid = rubycall.mid_of_name(ret)
     search = recv if _is_class_or_module(recv) else value.class_of(recv)
     if value.is_immediate(search):
         return ret
@@ -136,7 +135,7 @@ def _define_singleton_bmethod(frame, mid, recv, recv_at, w_block):
     ret = _call_with_block(recv, mid, [name_v], w_block)
     if not boot.is_symbol(ret):
         return ret
-    returned_mid = symbols.intern(boot.sym_of(ret))
+    returned_mid = rubycall.mid_of_name(ret)
     dispatch.define_singleton_bmethod(recv, returned_mid, _as_lambda(w_block))
     return ret
 
@@ -149,7 +148,7 @@ def _define_bmethod_modfunc(frame, mid, recv, recv_at, w_block):
     if not boot.is_symbol(ret):
         return ret
     rubycall.call(recv, MODULE_FUNCTION, [ret])
-    returned_mid = symbols.intern(boot.sym_of(ret))
+    returned_mid = rubycall.mid_of_name(ret)
     lambda_block = _as_lambda(w_block)
     dispatch.define_bmethod(recv, returned_mid, lambda_block,
                             visibility.PRIVATE)
@@ -262,7 +261,7 @@ def _mark_visibility(klass, args, entries, shown):
     while i < len(args):
         entry = entries[i]
         if entry is not None:
-            dispatch.set_visibility(klass, symbols.intern(_attr_name(args[i])),
+            dispatch.set_visibility(klass, rubycall.intern(_attr_name(args[i])),
                                     entry, shown)
         i += 1
 
@@ -283,7 +282,7 @@ def _own_entries(klass, args):
             entries.append(None)
         else:
             entries.append(dispatch.own_lookup(klass,
-                                               symbols.intern(_attr_name(v))))
+                                               rubycall.intern(_attr_name(v))))
     return entries
 
 
@@ -295,7 +294,7 @@ def _hide_on_singleton(klass, args, entries):
         entry = entries[i]
         if entry is None or entry.kind != dispatch.KIND_ISEQ:
             continue
-        mid = symbols.intern(_attr_name(args[i]))
+        mid = rubycall.intern(_attr_name(args[i]))
         dispatch.define(klass, mid, entry.w_iseq, visibility.PRIVATE,
                         entry.cref, entry.lexical)
 
@@ -306,7 +305,7 @@ def _copy_to_singleton(klass, args, entries):
         entry = entries[i]
         if entry is None or entry.kind != dispatch.KIND_ISEQ:
             continue
-        mid = symbols.intern(_attr_name(args[i]))
+        mid = rubycall.intern(_attr_name(args[i]))
         dispatch.define(klass, mid, entry.w_iseq, visibility.PRIVATE,
                         entry.cref, entry.lexical)
         dispatch.define_singleton(klass, mid, entry.w_iseq, entry.cref,
@@ -366,8 +365,8 @@ def _alias_method(frame, recv, recv_at):
     name = 0
     entry = None
     if boot.is_symbol(new_v) and boot.is_symbol(old_v):
-        name = symbols.intern(boot.sym_of(new_v))
-        old = symbols.intern(boot.sym_of(old_v))
+        name = rubycall.mid_of_name(new_v)
+        old = rubycall.mid_of_name(old_v)
         entry = dispatch.alias_source(recv, old)
         if entry is not None and entry.kind == dispatch.KIND_ISEQ \
                 and (not entry.block_only or frame.block_only_pragma):
@@ -389,15 +388,13 @@ def _sym_mid(v):
     if not boot.is_symbol(v):
         raise UnsupportedOperation('alias or undef names something '
                                    'that is not a Symbol')
-    return symbols.intern(boot.sym_of(v))
+    return rubycall.mid_of_name(v)
 
 
 def _bmethod_identity(owner, rid, w_block):
     if owner == 0 or owner == value.Q_NIL:
         return None
-    mid = rubycall.mid_of_rid(rid)
-    if mid == rubycall.NO_MID:
-        mid = rubycall.intern_rid(rid)
+    mid = rubycall.intern_rid(rid)
     if mid == rubycall.NO_MID:
         return None
     entry = dispatch.lookup_owned(owner, mid)

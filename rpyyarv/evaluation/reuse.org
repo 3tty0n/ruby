@@ -7,13 +7,13 @@ Symbols both before and after allocating the hash. The earlier code
 looked up the same Symbol twice through an opaque helper. Only
 method_missing had a separate way to fold that lookup.
 
-For a constant internal name, =rubycall._pinned_name= exposes an
-already resolved host ID or a pinned Symbol to RPython. An empty slot
+For a constant internal name, =rubycall._pinned_symbol= exposes a
+pinned Symbol to RPython. An empty slot
 raises KeyError inside the elidable helper. RPython treats exceptional
 calls as ordinary calls, so a cold miss cannot become a constant zero.
 Resolution stays on the original path while the frame roots the values.
 A dynamic name still goes through the live table. No additional table
-is needed. =ensure_rid= only proves the availability of an ID. The
+is needed. Every name gets its host ID when it is created. The
 host invocation still dispatches the method and can raise or reenter.
 
 This relies on a runtime-wide name table and stable handles. A host
@@ -50,7 +50,7 @@ The two funcall columns are subsets counting shim self time only.
 Run [[file:host_calls.rb]] separately with PYPYLOG=jit-log-opt:/tmp/calls.log.
 In the first loop (probe@18), the two copies of the keyword path
 together lose four sym_value calls and two rid calls. Neither helper
-is replaced by a residual _pinned_name call. The number of
+is replaced by a residual _pinned_symbol call. The number of
 guard_not_forced operations falls from 12 to 8 and total operations
 from 307 to 283. Both call_kw_words sites remain. These are static
 counts in one trace.

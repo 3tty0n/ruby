@@ -1,6 +1,8 @@
 from rpyyarv import boot
 from rpyyarv import insns
 from rpyyarv import rawiseq
+from rpyyarv import rubycall
+from rpyyarv import symbols
 from rpyyarv import to_a_layout
 from rpyyarv.error import LoadError
 from rpyyarv.to_a_layout import (I_BODY, I_CATCH, I_LABEL, I_LOCALS, I_MAGIC, I_MISC,
@@ -168,20 +170,26 @@ def _insn(e, children):
     i = 1
     while i < n:
         v = boot.ary_entry(e, i)
-        if boot.is_array(v) and _takes_iseq(op, i - 1):
+        if boot.is_array(v) and _takes(op, i - 1, insns.T_ISEQ):
             operands.append(rawiseq.RawOperand(rawiseq.OP_ISEQ,
                                                children.take(v)))
+        elif _takes(op, i - 1, insns.T_OFFSET):
+            operands.append(rawiseq.RawOperand(rawiseq.OP_SYM, 0, _label(v)))
         else:
             operands.append(_operand(v))
         i += 1
     return rawiseq.RawInsn(name, operands)
 
 
-def _takes_iseq(op, pos):
+def _takes(op, pos, kind):
     if op < 0:
         return False
     types = insns.OPERAND_TYPES[op]
-    return pos < len(types) and types[pos] == insns.T_ISEQ
+    return pos < len(types) and types[pos] == kind
+
+
+def _name(v):
+    return symbols.name_of(rubycall.mid_of_name(v))
 
 
 def _operand(v):
@@ -194,7 +202,7 @@ def _operand(v):
     if boot.is_false(v):
         return rawiseq.RawOperand(rawiseq.OP_FALSE)
     if boot.is_symbol(v):
-        return rawiseq.RawOperand(rawiseq.OP_SYM, 0, boot.sym_of(v))
+        return rawiseq.RawOperand(rawiseq.OP_SYM, 0, _name(v))
     if boot.is_string(v):
         return rawiseq.RawOperand(rawiseq.OP_VALUE, v, boot.str_of(v))
     if boot.is_array(v):
@@ -211,7 +219,7 @@ def _operand(v):
         if not boot.is_nil(argc):
             name = ''
             if boot.is_symbol(mid):
-                name = boot.sym_of(mid)
+                name = _name(mid)
             kw_names = _kw_arg_names(v)
             return rawiseq.RawOperand(
                 rawiseq.OP_CALL, boot.num2long(argc), name,
@@ -294,7 +302,7 @@ def _keywords(params):
             if optional_seen:
                 raise LoadError('a required keyword follows an optional one: '
                                 '%s' % _MOVED)
-            names.append(boot.sym_of(e))
+            names.append(_name(e))
             defaults.append(None)
             required += 1
             continue
@@ -303,7 +311,7 @@ def _keywords(params):
             raise LoadError('a keyword parameter entry is neither a Symbol '
                             'nor a 1-or-2 element Array: %s' % _MOVED)
         optional_seen = True
-        names.append(boot.sym_of(boot.ary_entry(e, 0)))
+        names.append(_name(boot.ary_entry(e, 0)))
         if boot.ary_len(e) == 2:
             defaults.append(_operand(boot.ary_entry(e, 1)))
         else:
@@ -325,7 +333,7 @@ def _kw_arg_names(v):
         e = boot.ary_entry(kw, i)
         if not boot.is_symbol(e):
             raise LoadError('a call site keyword is not a Symbol: %s' % _MOVED)
-        names.append(boot.sym_of(e))
+        names.append(_name(e))
         i += 1
     return names
 

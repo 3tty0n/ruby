@@ -154,7 +154,7 @@ translation-time copies of one definition and the isinstance tests fold.
 - supers.py keeps its own attr-or-ISeq step: a super has no written-block
   break to catch there, and supers.py is not part of this work.
 - The keyword Hash builders differ in where the names come from
-  (ensure_rid, rid, none) and whether the Hash is the last argument or
+  (rid, none) and whether the Hash is the last argument or
   a positional one; one builder would add a branch to each.
 
 * Result (eb0564ddc0 -> HEAD)

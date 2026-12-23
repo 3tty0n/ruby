@@ -6,7 +6,6 @@ from rpyyarv import iseqdump
 from rpyyarv import optable
 from rpyyarv import rawiseq
 from rpyyarv import rubycall
-from rpyyarv import symbols
 from rpyyarv import value, projections
 from rpyyarv.error import LoadError, UnsupportedOperation
 from rpyyarv.frame_elision import FrameElisionOps, make_frame_elision_classifier
@@ -464,7 +463,7 @@ class Loader(object):
         table = []
         defaults = []
         for name in raw.kw_names:
-            table.append(symbols.intern(name))
+            table.append(rubycall.intern(name))
         for operand in raw.kw_defaults:
             if operand is None:
                 defaults.append(value.Q_UNDEF)
@@ -607,11 +606,7 @@ class Loader(object):
         if t == insns.T_OFFSET:
             return self.label(operand, op, raw, labels)
         if t == insns.T_ID:
-            mid = symbols.intern(self.sym_of(operand, op, raw))
-            if op == insns.GETINSTANCEVARIABLE or \
-                    op == insns.SETINSTANCEVARIABLE:
-                rubycall.rid(mid)
-            return mid
+            return rubycall.intern(self.sym_of(operand, op, raw))
         if t == insns.T_IC:
             return self.const_path(operand, op, raw, pool)
         if t == insns.T_CDHASH:
@@ -659,7 +654,7 @@ class Loader(object):
         ids = []
         for item in operand.items:
             name = self.sym_of(item, op, raw)
-            ids.append(symbols.intern(name))
+            ids.append(rubycall.intern(name))
         return pool.add_path(ids)
 
     def literal(self, operand, op, raw, pool):
@@ -667,7 +662,7 @@ class Loader(object):
             return pool.add_fixnum(operand.intval)
         v = self.literal_value(operand, op, raw)
         if op == insns.OPT_STR_FREEZE:
-            v = rubycall.call0(v, symbols.intern('freeze'))
+            v = rubycall.call0(v, rubycall.intern('freeze'))
         return pool.add(v)
 
     def literal_value(self, operand, op, raw):
@@ -690,7 +685,7 @@ class Loader(object):
         if kind == rawiseq.OP_STR:
             return boot.str_new(operand.strval)
         if kind == rawiseq.OP_SYM:
-            return boot.sym_new(operand.strval)
+            return rubycall.sym_value(rubycall.intern(operand.strval))
         if kind == rawiseq.OP_VALUE:
             return operand.intval
         if kind == rawiseq.OP_ARRAY:
@@ -775,8 +770,8 @@ class Loader(object):
                     "the call to '%s' passes %s, which RPyYARV does not "
                     "support" % (operand.strval, self.call_flag_name(operand)))
             for name in operand.kw_names:
-                kw_names.append(symbols.intern(name))
-        return W_CallInfo(symbols.intern(operand.strval),
+                kw_names.append(rubycall.intern(name))
+        return W_CallInfo(rubycall.intern(operand.strval),
                           operand.intval + len(kw_names) + argc_extra,
                           simple, self.on_self(flags),
                           (flags & optable.CALL_FLAG_SUPER) != 0, blockarg,

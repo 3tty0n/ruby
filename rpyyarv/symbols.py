@@ -20,6 +20,10 @@ def intern(name):
     return mid
 
 
+def count():
+    return _next.mid
+
+
 def name_of(mid):
     if mid in _names:
         return _names[mid]

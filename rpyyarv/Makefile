@@ -544,6 +544,7 @@ GCSCRIPTS += test/hash_key_probe.rb
 GCSCRIPTS += test/bmethod_host_block.rb
 GCSCRIPTS += test/eval_locals.rb
 GCSCRIPTS += test/dynamic_names.rb
+GCSCRIPTS += test/unrooted_names.rb
 
 test-frame-elision:
 	PYTHONPATH=$(TOP) $(PYTHON) test/target_frame_elision.py

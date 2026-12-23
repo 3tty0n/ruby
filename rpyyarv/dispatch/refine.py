@@ -3,7 +3,6 @@ from __future__ import absolute_import
 from rpyyarv import boot
 from rpyyarv import gcroots
 from rpyyarv import rubycall
-from rpyyarv import symbols
 from rpyyarv.rlib import dont_look_inside
 from rpyyarv.scoped_dispatch import Scope, make_scoped_resolver
 from rpyyarv.dispatch.core import (registry, name_version, class_version,
@@ -65,7 +64,7 @@ def note_refinement_names(refs):
     i = 0
     while i < n:
         sym = boot.ary_entry(names, i)
-        note_refined_name(symbols.intern(boot.sym_of(sym)))
+        note_refined_name(rubycall.mid_of_name(sym))
         i += 1
 
 

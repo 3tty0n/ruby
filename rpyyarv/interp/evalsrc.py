@@ -2,7 +2,6 @@ from rpyyarv import boot
 from rpyyarv import dispatch
 from rpyyarv import gcroots
 from rpyyarv import rubycall
-from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv.error import RPyYarvError, RubyException
 from rpyyarv.frame import Frame
@@ -35,7 +34,7 @@ def _eval_rpy(frame, recv, source, file_v, line_v):
                 frame.w_iseq.path, frame.w_iseq.line_for(frame.pc)))
         return _eval_with_locals(frame, recv, _cref_of(frame), source, file_v,
                                  line_v)
-    return _const_lexical(_cref_of(frame), symbols.intern(name))
+    return _const_lexical(_cref_of(frame), rubycall.intern(name))
 
 
 def _is_word(name):
@@ -143,7 +142,7 @@ def _binding_rpy(frame):
                 if _is_local_name(name) and name not in seen:
                     seen[name] = True
                     rubycall.call2(b, LOCAL_VARIABLE_SET,
-                                   rubycall.sym_value(symbols.intern(name)),
+                                   rubycall.sym_value(rubycall.intern(name)),
                                    f.local_get(i))
                 i += 1
             f = f.defining_frame

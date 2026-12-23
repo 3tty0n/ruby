@@ -69,50 +69,48 @@ hooks = _Hooks()
 
 @dont_look_inside
 def rid(mid):
-    if mid < len(state.rids):
-        r = state.rids[mid]
-        if r != 0:
-            return r
-    return _resolve_rid(mid)
-
-
-def rid_known(mid):
-    return mid < len(state.rids) and state.rids[mid] != 0
-
-
-def _resolve_rid(mid):
-    r = boot.intern(symbols.name_of(mid))
-    while len(state.rids) <= mid:
-        state.rids.append(0)
-    state.rids[mid] = r
-    state.mids[r] = mid
+    r = state.rids[mid]
+    assert r != 0
     return r
 
 
+def _has_rid(mid):
+    return mid < len(state.rids) and state.rids[mid] != 0
+
+
+def _bind(mid, r):
+    if not _has_rid(mid):
+        while len(state.rids) <= mid:
+            state.rids.append(0)
+        state.rids[mid] = r
+    state.mids[r] = mid
+
+
+def intern(name):
+    mid = symbols.intern(name)
+    if not _has_rid(mid):
+        _bind(mid, boot.intern(name))
+    return mid
+
+
+def install_names():
+    for mid in range(symbols.count()):
+        intern(symbols.name_of(mid))
+
+
 @elidable
-def _pinned_name(mid, as_symbol):
-    table = state.syms if as_symbol else state.rids
-    if mid < len(table):
-        v = table[mid]
+def _pinned_symbol(mid):
+    if mid < len(state.syms):
+        v = state.syms[mid]
         if v != 0:
             return v
     raise KeyError
 
 
-def ensure_rid(mid):
-    if we_are_jitted() and isconstant(mid):
-        try:
-            _pinned_name(mid, False)
-            return
-        except KeyError:
-            pass
-    rid(mid)
-
-
 def sym_value(mid):
     if we_are_jitted() and isconstant(mid):
         try:
-            return _pinned_name(mid, True)
+            return _pinned_symbol(mid)
         except KeyError:
             pass
     return _resolve_symbol(mid)
@@ -124,7 +122,7 @@ def _resolve_symbol(mid):
         v = state.syms[mid]
         if v != 0:
             return v
-    v = boot.sym_new(symbols.name_of(mid))
+    v = boot.id_symbol(rid(mid))
     while len(state.syms) <= mid:
         state.syms.append(0)
     state.syms[mid] = v
@@ -140,15 +138,20 @@ def mid_of_rid(r):
 
 
 def intern_rid(r):
-    name = boot.id_name(r)
-    if name == '':
+    mid = mid_of_rid(r)
+    if mid != NO_MID:
+        return mid
+    name = boot.id_string(r)
+    if name == 0:
         return NO_MID
-    mid = symbols.intern(name)
-    while len(state.rids) <= mid:
-        state.rids.append(0)
-    state.rids[mid] = r
-    state.mids[r] = mid
+    mid = symbols.intern(boot.str_of(name))
+    _bind(mid, r)
     return mid
+
+
+@dont_look_inside
+def mid_of_name(v):
+    return intern_rid(boot.name_id(v))
 
 
 def _publish_errinfo_now():

@@ -852,7 +852,7 @@ def _name_mid(v):
         if mid == rubycall.NO_MID:
             mid = _static_sym_fill(v)
         return promote(mid)
-    return _dynamic_name_mid(v)
+    return rubycall.mid_of_name(v)
 
 
 class _StaticSyms(object):
@@ -870,19 +870,8 @@ def _static_sym_cached(v):
 
 @dont_look_inside
 def _static_sym_fill(v):
-    mid = symbols.intern(boot.sym_of(v))
+    mid = rubycall.mid_of_name(v)
     static_syms.tab[v] = mid
-    return mid
-
-
-@dont_look_inside
-def _dynamic_name_mid(v):
-    r = boot.name_id(v)
-    if r == 0:
-        return rubycall.NO_MID
-    mid = rubycall.mid_of_rid(r)
-    if mid == rubycall.NO_MID:
-        return rubycall.intern_rid(r)
     return mid
 
 
@@ -1088,7 +1077,7 @@ def _parameters_of(recv):
     if value.is_immediate(owner) \
             or value.class_of(sym) != value.core_class(value.C_SYMBOL):
         return value.Q_UNDEF
-    entry = dispatch.lookup_owned(owner, symbols.intern(boot.sym_of(sym)))
+    entry = dispatch.lookup_owned(owner, rubycall.mid_of_name(sym))
     if entry is None:
         return value.Q_UNDEF
     if entry.kind == dispatch.KIND_BMETHOD and entry.w_block is not None:
@@ -1195,7 +1184,6 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
     assert n >= 0
     pass_kw = kw_splat or nkw > 0
     if nkw > 0:
-        rubycall.ensure_rid(mid)
         i = 0
         while i < nkw:
             rubycall.sym_value(kw_names[i])
@@ -1373,7 +1361,6 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid):
             reason += ' (unresolvable)'
         debug.count_decline(reason, mid, recv)
     if nkw > 0:
-        rubycall.ensure_rid(mid)
         args = _kw_to_positional(args, kw_names)
     _drop(frame, recv_at)
     if w_block is not None:

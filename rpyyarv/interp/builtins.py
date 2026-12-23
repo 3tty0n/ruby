@@ -90,7 +90,7 @@ def _param(out, kind, name):
     else:
         boot.ary_push1(out, arrays.new(
             [rubycall.sym_value(kind),
-             rubycall.sym_value(symbols.intern(name))]))
+             rubycall.sym_value(rubycall.intern(name))]))
 
 
 def _iseq_parameters(w_iseq, is_proc):

@@ -136,10 +136,7 @@ def lookup_from_def(key):
 def trampoline_entry(rid, owner, def_key, recv_klass):
     entry = registry.defs.lookup(def_key)
     if entry is not None:
-        mid = rubycall.mid_of_rid(rid)
-        if mid == rubycall.NO_MID:
-            mid = rubycall.intern_rid(rid)
-        return mid, entry
+        return rubycall.intern_rid(rid), entry
     if owner == value.Q_NIL or owner == 0:
         owner = recv_klass
     mid, entry = lookup_from_trampoline(rid, owner)

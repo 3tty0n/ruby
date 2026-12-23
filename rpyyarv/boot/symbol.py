@@ -10,11 +10,11 @@ rb_sym_cstr = shim('sym_cstr', 'VALUE sym', 'cstr', '''
     if (!SYMBOL_P(sym)) return NULL;
     return rb_id2name(SYM2ID(sym));''', raw=True, raises=False)
 
-rb_intern_ = shim('intern', 'str name', 'VALUE', 'rb_intern(name)',
+rb_intern_ = shim('intern', 'str name', 'VALUE', '''
+    return rb_intern3(name, strlen(name), rb_utf8_encoding());''',
                   reenters=False, marks=False, raw=True)
 
-sym_new = shim('sym_new', 'str name', 'VALUE', 'ID2SYM(rb_intern(name))',
-               raises=False)
+id_symbol = shim('id_symbol', 'ID r', 'VALUE', 'ID2SYM(r)', raises=False)
 
 str_intern = shim('str_intern', 'VALUE v', 'VALUE', 'rb_str_intern(v)',
                   protect='intern')
@@ -35,6 +35,8 @@ name_id = shim('name_id', 'VALUE v', 'long', '''
     return (long)rb_check_id(&name);''', reenters=False)
 
 id_name = shim('id_name', 'ID r', 'cstr', 'rb_id2name(r)', raises=False)
+
+id_string = shim('id_string', 'ID r', 'VALUE', 'rb_id2str(r)', raises=False)
 
 
 def sym_of(v):

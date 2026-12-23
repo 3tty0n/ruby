@@ -177,7 +177,7 @@ def install():
     boot.install_block_callback(block_callback)
     boot.install_trampoline_callback(trampoline_callback)
     gcroots.register_blocks(blocks)
-    proxy.value = boot.sym_new(PROXY_NAME)
+    proxy.value = rubycall.sym_value(rubycall.intern(PROXY_NAME))
     send_owners.kernel = dispatch.owner_of(
         value.core_class(value.C_OBJECT), SEND)
     helpers.modules.kernel = send_owners.kernel
@@ -194,23 +194,23 @@ def install():
     send_owners.integer_step = dispatch.owner_of(
         value.core_class(value.C_INTEGER), STEP)
     send_owners.struct_class = dispatch.const_get(
-        value.core_class(value.C_OBJECT), symbols.intern('Struct'))
+        value.core_class(value.C_OBJECT), rubycall.intern('Struct'))
     send_owners.data_class = dispatch.const_get(
-        value.core_class(value.C_OBJECT), symbols.intern('Data'))
+        value.core_class(value.C_OBJECT), rubycall.intern('Data'))
     method_classes.method = dispatch.const_get(
-        value.core_class(value.C_OBJECT), symbols.intern('Method'))
+        value.core_class(value.C_OBJECT), rubycall.intern('Method'))
     method_classes.unbound = dispatch.const_get(
-        value.core_class(value.C_OBJECT), symbols.intern('UnboundMethod'))
+        value.core_class(value.C_OBJECT), rubycall.intern('UnboundMethod'))
     send_owners.string_unpack1 = dispatch.owner_of(
         value.core_class(value.C_STRING), UNPACK1)
     send_owners.array_pack = dispatch.owner_of(
         value.core_class(value.C_ARRAY), helpers.PACK)
     send_owners.comparable = dispatch.const_get(
-        value.core_class(value.C_OBJECT), symbols.intern('Comparable'))
+        value.core_class(value.C_OBJECT), rubycall.intern('Comparable'))
     encodings.value = dispatch.const_get(
-        value.core_class(value.C_OBJECT), symbols.intern('Encoding'))
+        value.core_class(value.C_OBJECT), rubycall.intern('Encoding'))
     regexp_class.value = dispatch.const_get(
-        value.core_class(value.C_OBJECT), symbols.intern('Regexp'))
+        value.core_class(value.C_OBJECT), rubycall.intern('Regexp'))
 
 
 @always_inline

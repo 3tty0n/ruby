@@ -76,6 +76,7 @@ def _entry_point(argv):
     if not _check_special_consts():
         return 1
 
+    rubycall.install_names()
     threading.install()
 
     if not objects.check_object_layout():
