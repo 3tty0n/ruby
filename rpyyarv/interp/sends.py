@@ -85,7 +85,7 @@ def _itself(recv):
 
 @always_inline
 def _negative_p(recv):
-    return value.newbool(value.fix2int(recv) < 0)
+    return value.newbool(recv < 0)
 
 
 @always_inline

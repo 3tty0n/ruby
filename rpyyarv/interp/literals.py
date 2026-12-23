@@ -49,18 +49,18 @@ def _scalar(iseq, pc, a, b):
     op = iseq.code[pc]
     if op == insns.PUTOBJECT:
         return iseq.consts[iseq.code[pc + 1]]
-    if op == insns.OPT_PLUS and helpers._fix2(a, b, helpers.B_INT_PLUS):
-        n = value.fix2int(a) + value.fix2int(b)
-    elif op == insns.OPT_MINUS and helpers._fix2(a, b, helpers.B_INT_MINUS):
-        n = value.fix2int(a) - value.fix2int(b)
-    elif op == insns.OPT_MULT and helpers._fix2(a, b, helpers.B_INT_MULT):
-        try:
+    try:
+        if op == insns.OPT_PLUS and helpers._fix2(a, b, helpers.B_INT_PLUS):
+            return value.fix_add(a, b)
+        if op == insns.OPT_MINUS and helpers._fix2(a, b, helpers.B_INT_MINUS):
+            return value.fix_sub(a, b)
+        if op == insns.OPT_MULT and helpers._fix2(a, b, helpers.B_INT_MULT):
             n = ovfcheck(value.fix2int(a) * value.fix2int(b))
-        except OverflowError:
-            return value.Q_UNDEF
-    else:
-        return value.Q_UNDEF
-    return value.int2fix(n) if value.fixable(n) else value.Q_UNDEF
+            if value.fixable(n):
+                return value.int2fix(n)
+    except OverflowError:
+        pass
+    return value.Q_UNDEF
 
 
 def _template_reader(measure, restore):

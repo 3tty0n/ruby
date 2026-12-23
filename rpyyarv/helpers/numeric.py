@@ -5,6 +5,7 @@ import math
 from rpyyarv import boot
 from rpyyarv.host import arrays
 from rpyyarv import dispatch
+from rpyyarv import rubycall
 from rpyyarv import value
 from rpyyarv.rlib import INFINITY, LONG_BIT, NAN, ovfcheck
 from rpyyarv.helpers.core import *
@@ -17,7 +18,10 @@ from rpyyarv.helpers.string import str_concat
 
 def add(a, b):
     if _fix2(a, b, B_INT_PLUS):
-        return _from_int(value.fix2int(a) + value.fix2int(b))
+        try:
+            return value.fix_add(a, b)
+        except OverflowError:
+            return rubycall.to_bignum(value.fix2int(a) + value.fix2int(b))
     if _flt2(a, b, B_FLT_PLUS):
         return _from_dbl(_dbl(a) + _dbl(b))
     return value.Q_UNDEF
@@ -25,7 +29,10 @@ def add(a, b):
 
 def sub(a, b):
     if _fix2(a, b, B_INT_MINUS):
-        return _from_int(value.fix2int(a) - value.fix2int(b))
+        try:
+            return value.fix_sub(a, b)
+        except OverflowError:
+            return rubycall.to_bignum(value.fix2int(a) - value.fix2int(b))
     if _flt2(a, b, B_FLT_MINUS):
         return _from_dbl(_dbl(a) - _dbl(b))
     return value.Q_UNDEF
@@ -44,7 +51,7 @@ def mul(a, b):
 
 def lt(a, b):
     if _fix2(a, b, B_INT_LT):
-        return value.newbool(value.fix2int(a) < value.fix2int(b))
+        return value.newbool(a < b)
     if _flt2(a, b, B_FLT_LT, True):
         return value.newbool(_dbl(a) < _dbl(b))
     return value.Q_UNDEF
@@ -52,7 +59,7 @@ def lt(a, b):
 
 def gt(a, b):
     if _fix2(a, b, B_INT_GT):
-        return value.newbool(value.fix2int(a) > value.fix2int(b))
+        return value.newbool(a > b)
     if _flt2(a, b, B_FLT_GT, True):
         return value.newbool(_dbl(a) > _dbl(b))
     return value.Q_UNDEF
@@ -60,7 +67,7 @@ def gt(a, b):
 
 def le(a, b):
     if _fix2(a, b, B_INT_LE):
-        return value.newbool(value.fix2int(a) <= value.fix2int(b))
+        return value.newbool(a <= b)
     if _flt2(a, b, B_FLT_LE, True):
         return value.newbool(_dbl(a) <= _dbl(b))
     return value.Q_UNDEF
@@ -68,7 +75,7 @@ def le(a, b):
 
 def ge(a, b):
     if _fix2(a, b, B_INT_GE):
-        return value.newbool(value.fix2int(a) >= value.fix2int(b))
+        return value.newbool(a >= b)
     if _flt2(a, b, B_FLT_GE, True):
         return value.newbool(_dbl(a) >= _dbl(b))
     return value.Q_UNDEF
@@ -178,9 +185,7 @@ def spaceship(recv, arg):
     if value.is_fixnum(recv) and value.is_fixnum(arg):
         if not _owned_by_core(recv, value.C_INTEGER, SPACESHIP):
             return value.Q_UNDEF
-        a = value.fix2int(recv)
-        b = value.fix2int(arg)
-        return value.int2fix(-1 if a < b else (1 if a > b else 0))
+        return value.int2fix(-1 if recv < arg else (1 if recv > arg else 0))
     if not value.is_immediate(recv) and not value.is_immediate(arg) \
             and boot.is_string(recv):
         if not _owned_by_core(recv, value.C_STRING, SPACESHIP):
@@ -321,7 +326,7 @@ def num_zero_p(recv):
     if value.is_fixnum(recv):
         if not _int_owns(ZERO_P):
             return value.Q_UNDEF
-        return value.newbool(value.fix2int(recv) == 0)
+        return value.newbool(recv == value.int2fix(0))
     if value.is_float(recv):
         if not _flt_owns(ZERO_P):
             return value.Q_UNDEF

@@ -1,6 +1,6 @@
 from rpyyarv.rlib import (LONG_BIT, bits2float, elidable, float2bits, intmask,
-                  r_uint, header_half, header_word, raw_word,
-                  set_raw_half, set_raw_word)
+                  r_uint, header_half, header_word, ovfcheck,
+                  raw_word, set_raw_half, set_raw_word)
 
 from rpyyarv.hostconsts import (
     Q_FALSE, Q_NIL, Q_TRUE, Q_UNDEF, FIXNUM_FLAG, IMMEDIATE_MASK,
@@ -97,6 +97,22 @@ def fixable(n):
 
 def int2fix(n):
     return (n << 1) | FIXNUM_FLAG
+
+
+def fix_add(a, b):
+    twice = b - FIXNUM_FLAG
+    try:
+        return ovfcheck(a + twice)
+    except OverflowError:
+        raise OverflowError
+
+
+def fix_sub(a, b):
+    try:
+        twice = ovfcheck(a - b)
+    except OverflowError:
+        raise OverflowError
+    return twice + FIXNUM_FLAG
 
 
 assert Q_FALSE == 0 and Q_NIL == 4
