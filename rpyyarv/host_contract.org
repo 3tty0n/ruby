@@ -106,7 +106,7 @@ The classes combine six separate facts:
 [fact] CRuby needs four kinds of root: the frame's live words, read by
 the mark hook in place (patches 0002, 0005, 0006); permanent slots
 behind a write barrier (=rpyyarv_perm_root_add=, =boot_shim.c:1388=);
-values held for a time (=gcroots.hold=); and the C stack, scanned
+values held for a time (=with gcroots.held(v)=, released on every path); and the C stack, scanned
 conservatively.
 
 #+begin_src python

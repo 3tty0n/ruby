@@ -592,3 +592,4 @@ GCSCRIPTS += test/shape_changes.rb test/fixnum_limits.rb test/known_kinds.rb
 GCSCRIPTS += test/pattern_errors.rb
 GCSCRIPTS += test/eval_return.rb
 GCSCRIPTS += test/struct_accessor_moves.rb
+GCSCRIPTS += test/held_release.rb

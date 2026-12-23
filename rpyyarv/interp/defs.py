@@ -1,6 +1,7 @@
 from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
+from rpyyarv.block import with_own_break
 from rpyyarv import boot
 from rpyyarv import dispatch
 from rpyyarv import helpers
@@ -164,18 +165,10 @@ def _eval_cref(mid, recv, w_block):
     return _push_cref(outer, recv, True)
 
 
-def _broken(e, w_block, blockarg):
-    if blockarg or e.w_block is not w_block:
-        raise e
-    return e.value
-
-
 def _exec_as(frame, recv, recv_at, args, cref, w_block, blockarg):
-    try:
-        return call_block(w_block, args, NO_KEYWORDS, False, recv, cref,
-                          caller=frame, caller_sp=recv_at)
-    except block_mod.BlockBreak, e:
-        return _broken(e, w_block, blockarg)
+    return with_own_break(None if blockarg else w_block, call_block, w_block,
+                          args, NO_KEYWORDS, False, recv, cref, None, None,
+                          frame, recv_at)
 
 
 @unroll_safe
@@ -189,13 +182,16 @@ def _class_new_block(frame, recv, recv_at, argc, w_block, blockarg, mid=NEW):
 def _exec_on_made(frame, made, w_block, blockarg):
     frame.push(made)
     dispatch.adopt(made)
-    cref = _push_cref(_cref_of(w_block.frame), made, True)
-    try:
-        call_block(w_block, [made], NO_KEYWORDS, False, made, cref)
-    except block_mod.BlockBreak, e:
-        frame.pop()
-        return _broken(e, w_block, blockarg)
-    return frame.pop()
+    ret = with_own_break(None if blockarg else w_block, _run_body, made,
+                         w_block)
+    frame.pop()
+    return ret
+
+
+def _run_body(made, w_block):
+    call_block(w_block, [made], NO_KEYWORDS, False, made,
+               _push_cref(_cref_of(w_block.frame), made, True))
+    return made
 
 
 def _in_body_of(frame, recv):

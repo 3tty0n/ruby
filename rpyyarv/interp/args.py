@@ -46,8 +46,8 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
                  kw_splat=False):
     nkw = len(kw_names)
     takes_kw = len(w_iseq.kw_table) > 0 or w_iseq.kwrest >= 0
-    held_flagged = 0
-    held_ary = 0
+    kw_hash = 0
+    ary = 0
     splat_hash = 0
     if kw_splat:
         splat_hash = args[len(args) - 1]
@@ -62,11 +62,9 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
         if w_iseq.r2k and not takes_kw and not empty:
             end = len(args) - 1
             assert end >= 0
-            flagged = boot.kw_hash_dup(args[end])
-            gcroots.hold(flagged)
-            held_flagged = flagged
+            kw_hash = boot.kw_hash_dup(args[end])
             args = args[:end]
-            args.append(flagged)
+            args.append(kw_hash)
     fold = nkw > 0 and not takes_kw
     lead = w_iseq.nparams
     opt_num = len(w_iseq.opt_table) - 1
@@ -90,7 +88,6 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
             _arity_error(n, min_argc, max_argc)
         n = max_argc
 
-    kw_hash = 0
     if fold:
         args = _kw_to_positional(args, kw_names)
         end = len(args) - 1
@@ -98,7 +95,6 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
         if w_iseq.r2k:
             args[end] = boot.kw_hash_dup(args[end])
         kw_hash = args[end]
-        gcroots.hold(kw_hash)
         kw_names = NO_KEYWORDS
         nkw = 0
 
@@ -130,9 +126,8 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
         while i < count:
             values[i] = args[lead + filled + i]
             i += 1
-        ary = arrays.new(values)
-        gcroots.hold(ary)
-        held_ary = ary
+        with gcroots.held(kw_hash):
+            ary = arrays.new(values)
         assert rest >= 0
         callee.local_set(rest, ary)
 
@@ -147,17 +142,10 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
                 callee.local_set(post_start + i, value.Q_NIL)
             i += 1
 
-    if kw_hash != 0:
-        gcroots.release(kw_hash)
-
     if takes_kw:
-        _setup_keywords(w_iseq, callee, args, len(args) - nkw, kw_names,
-                        splat_hash)
-
-    if held_ary != 0:
-        gcroots.release(held_ary)
-    if held_flagged != 0:
-        gcroots.release(held_flagged)
+        with gcroots.held(ary):
+            _setup_keywords(w_iseq, callee, args, len(args) - nkw, kw_names,
+                            splat_hash)
     if opt_num > 0:
         return w_iseq.opt_table[filled]
     return 0

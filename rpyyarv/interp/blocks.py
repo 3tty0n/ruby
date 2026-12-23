@@ -1,6 +1,7 @@
 from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
+from rpyyarv.block import with_own_break
 from rpyyarv import boot
 from rpyyarv.host import objects
 from rpyyarv import debug
@@ -202,15 +203,9 @@ def _drop_caller(caller, sp):
 
 @unroll_safe
 def _bind_params(b_iseq, callee, args, is_block, kw_names, kw_splat, bound):
-    if value.is_immediate(bound):
+    with gcroots.held(bound):
         return setup_params(b_iseq, callee, args, is_block, kw_names,
                             kw_splat)
-    gcroots.hold(bound)
-    try:
-        return setup_params(b_iseq, callee, args, is_block, kw_names,
-                            kw_splat)
-    finally:
-        gcroots.release(bound)
 
 
 @specialize.argtype(0)
@@ -256,7 +251,7 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
         return _call_foreign_block(w_block, arg_list)
     b_iseq = promote(w_block.w_iseq)
     callee = _block_frame(w_block, b_iseq, self_val, cref, entry_override)
-    bound = value.Q_NIL
+    bound = 0
     if passed is not None and b_iseq.block_start >= 0:
         bound = _to_proc(passed)
         callee.local_set(b_iseq.block_start, bound)
@@ -330,15 +325,11 @@ def _block_frame(w_block, b_iseq, self_val, cref, entry_override):
 @unroll_safe
 def _run_lambda(w_block, b_iseq, callee, pc):
     try:
-        return execute(b_iseq, callee, pc)
+        return with_own_break(w_block, execute, b_iseq, callee, pc)
     except block_mod.BlockNext, e:
         return e.value
     except block_mod.BlockReturn, e:
         if e.frame is not callee:
-            raise
-        return e.value
-    except block_mod.BlockBreak, e:
-        if e.w_block is not w_block:
             raise
         return e.value
 
@@ -356,7 +347,7 @@ def _run_bmethod(entry, recv, args, kw_names=NO_KEYWORDS, kw_splat=False,
     callee.defining_frame = outer
     callee.own_block = w_block
     callee.block = w_block.outer
-    bound = value.Q_NIL
+    bound = 0
     if passed is not None and b_iseq.block_start >= 0:
         bound = _to_proc(passed)
         callee.local_set(b_iseq.block_start, bound)

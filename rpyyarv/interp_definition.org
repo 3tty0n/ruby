@@ -109,9 +109,13 @@ translation-time copies of one definition and the isinstance tests fold.
   super, method_missing and Class#new's initialize.
 - _attr_send(...): one accessor and bmethod entry, same arguments.
 - _call_entry(...): a resolved entry: an accessor or bmethod goes to
-  _attr_send, an ISeq to _enter, and a block written at the site (not a
-  &arg) catches its own break. invoke, _splat_invoke, _refined_invoke,
+  _attr_send, an ISeq to _enter. invoke, _splat_invoke, _refined_invoke,
   _method_missing and _opt_send call it.
+- with_own_break(block, call, ...) (block.py): the one place that catches
+  the break of a block written at the site and lets every other break
+  pass. A caller hands None for a &arg, whose break is not its own.
+- lending(...) (block.py): the one place that makes the block of a send
+  and closes it when the send ends.
 
 ** Contract
 
@@ -122,8 +126,9 @@ translation-time copies of one definition and the isinstance tests fold.
 - _arg_list copies slots out only where the callee needs a list (complex
   parameters, a bmethod); the simple-parameter path reads the slots one by
   one, as before.
-- _call_entry and _arg_list are always_inline: the jitcode keeps the
-  frames the hand-written paths had (invoke -> _enter).
+- _call_entry and _arg_list are always_inline. The jitcode has one frame
+  more than the hand-written paths where a block is given (invoke ->
+  with_own_break -> _enter); the operations of the traces are the same.
 
 * Left as they are
 

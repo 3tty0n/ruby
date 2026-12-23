@@ -576,12 +576,8 @@ def _execute(iseq, frame, pc):
             pc += 2
             w_ci = iseq.callinfos[idx]
             if block != NO_BLOCK_ISEQ:
-                w_block = block_mod.lent(iseq.iseqs[block], frame,
-                                        gcroots.state.stack)
-                try:
-                    ret = invoke(frame, w_ci, w_block)
-                finally:
-                    w_block.closed = True
+                ret = block_mod.lending(iseq.iseqs[block], frame,
+                                        gcroots.state.stack, invoke, w_ci)
             else:
                 ret = invoke(frame, w_ci, None)
             frame.push(ret)
@@ -606,14 +602,9 @@ def _execute(iseq, frame, pc):
             block = code[pc + 1]
             pc += 2
             if block != NO_BLOCK_ISEQ:
-                w_blk = block_mod.lent(iseq.iseqs[block], frame,
-                                      gcroots.state.stack)
-                try:
-                    ret = invoke_super_block(frame, iseq.callinfos[idx],
-                                             w_blk)
-                finally:
-                    w_blk.closed = True
-                frame.push(ret)
+                frame.push(block_mod.lending(
+                    iseq.iseqs[block], frame, gcroots.state.stack,
+                    invoke_super_block, iseq.callinfos[idx]))
             else:
                 frame.push(invoke_super(frame, iseq.callinfos[idx]))
         elif opcode == insns.JUMP:

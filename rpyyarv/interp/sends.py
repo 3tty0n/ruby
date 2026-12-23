@@ -1,6 +1,7 @@
 from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
+from rpyyarv.block import with_own_break
 from rpyyarv import boot
 from rpyyarv.host import objects
 from rpyyarv import debug
@@ -272,14 +273,9 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
     args = copy_slots(frame, recv_at + 1, argc)
     _drop(frame, recv_at)
     if w_block is not None:
-        if w_ci.blockarg:
-            return _call_with_block(recv, mid, args, w_block, False, target)
-        try:
-            return _call_with_block(recv, mid, args, w_block, False, target)
-        except block_mod.BlockBreak, e:
-            if e.w_block is not w_block:
-                raise
-            return e.value
+        return with_own_break(None if w_ci.blockarg else w_block,
+                              _call_with_block, recv, mid, args, w_block,
+                              False, target)
     debug.trace_enter(mid, args)
     ret = rubycall.call(recv, mid, args)
     debug.trace_leave(mid, ret)
@@ -539,12 +535,8 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall):
         size = frame.slots[recv_at + 1]
         if value.is_fixnum(size) and value.fix2int(size) > 0:
             _drop(frame, recv_at)
-            try:
-                return _array_each_slice(recv, value.fix2int(size), w_block)
-            except block_mod.BlockBreak, e:
-                if e.w_block is not w_block:
-                    raise
-                return e.value
+            return with_own_break(w_block, _array_each_slice, recv,
+                                  value.fix2int(size), w_block)
     if mid == PARAMETERS and argc == 0 and w_block is None:
         v = _parameters_of(recv)
         if v != value.Q_UNDEF:
@@ -566,23 +558,14 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall):
         if value.is_fixnum(limit) and value.is_fixnum(step) \
                 and value.fix2int(step) != 0:
             _drop(frame, recv_at)
-            try:
-                return _integer_step(recv, limit, step, w_block)
-            except block_mod.BlockBreak, e:
-                if e.w_block is not w_block:
-                    raise
-                return e.value
+            return with_own_break(w_block, _integer_step, recv, limit, step,
+                                  w_block)
     if w_block is not None and mid == EACH_WITH_INDEX and argc == 0 and \
             value.is_plain_array(recv) and \
             dispatch.owner_of(klass, EACH_WITH_INDEX) == \
             send_owners.array_each_with_index:
         _drop(frame, recv_at)
-        try:
-            return _array_each_with_index(recv, w_block)
-        except block_mod.BlockBreak, e:
-            if e.w_block is not w_block:
-                raise
-            return e.value
+        return with_own_break(w_block, _array_each_with_index, recv, w_block)
     if w_block is None and not value.is_immediate(recv) \
             and dispatch.is_struct(recv, klass):
         writer = _is_setter(mid)
@@ -717,14 +700,8 @@ def _refused(frame, klass, recv, recv_at, given, mid, refusal, w_block,
     args = _host_args(frame, given, recv_at, kw_names)
     _drop(frame, recv_at)
     kw = kw_splat or len(kw_names) > 0
-    if w_block is None or blockarg:
-        return refuse_now(recv, mid, args, refusal, w_block, kw)
-    try:
-        return refuse_now(recv, mid, args, refusal, w_block, kw)
-    except block_mod.BlockBreak, e:
-        if e.w_block is not w_block:
-            raise
-        return e.value
+    return with_own_break(None if blockarg else w_block, refuse_now, recv,
+                          mid, args, refusal, w_block, kw)
 
 
 @dont_look_inside
@@ -1027,13 +1004,8 @@ def _call_entry(frame, entry, recv, recv_at, args, mid, w_block, blockarg,
     if w_block is None or blockarg:
         return _enter(frame, entry, recv, recv_at, args, mid, w_block,
                       kw_names, kw_splat)
-    try:
-        return _enter(frame, entry, recv, recv_at, args, mid, w_block,
-                      kw_names, kw_splat)
-    except block_mod.BlockBreak, e:
-        if e.w_block is not w_block:
-            raise
-        return e.value
+    return with_own_break(w_block, _enter, frame, entry, recv, recv_at, args,
+                          mid, w_block, kw_names, kw_splat)
 
 
 @specialize.argtype(4)
@@ -1217,14 +1189,9 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
             and _makes_class(recv, mid):
         made = rubycall.call(recv, mid, args, pass_kw)
         return _exec_on_made(frame, made, w_block, False)
-    if w_ci.blockarg:
-        return _call_with_block(recv, mid, args, w_block, pass_kw, target)
-    try:
-        return _call_with_block(recv, mid, args, w_block, pass_kw, target)
-    except block_mod.BlockBreak, e:
-        if e.w_block is not w_block:
-            raise
-        return e.value
+    return with_own_break(None if w_ci.blockarg else w_block,
+                          _call_with_block, recv, mid, args, w_block, pass_kw,
+                          target)
 
 
 @dont_look_inside
@@ -1365,14 +1332,9 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid):
         args = _kw_to_positional(args, kw_names)
     _drop(frame, recv_at)
     if w_block is not None:
-        if w_ci.blockarg:
-            return _call_with_block(recv, mid, args, w_block, pass_kw)
-        try:
-            return _call_with_block(recv, mid, args, w_block, pass_kw)
-        except block_mod.BlockBreak, e:
-            if e.w_block is not w_block:
-                raise
-            return e.value
+        return with_own_break(None if w_ci.blockarg else w_block,
+                              _call_with_block, recv, mid, args, w_block,
+                              pass_kw)
     return rubycall.call(recv, mid, args, pass_kw)
 
 
@@ -1504,16 +1466,9 @@ def _scoped_invoke(frame, recv, recv_at, argc, mid, fcall, w_block, blockarg):
 
 def _scoped_call(caller, recv, mid, args, w_block, blockarg, refs_hash, cref,
                  flags):
-    if w_block is None or blockarg:
-        return _scoped_call_now(caller, recv, mid, args, w_block,
-                                refs_hash, cref, flags)
-    try:
-        return _scoped_call_now(caller, recv, mid, args, w_block,
-                                refs_hash, cref, flags)
-    except block_mod.BlockBreak, e:
-        if e.w_block is not w_block:
-            raise
-        return e.value
+    return with_own_break(None if blockarg else w_block, _scoped_call_now,
+                          caller, recv, mid, args, w_block, refs_hash, cref,
+                          flags)
 
 
 @dont_look_inside
@@ -1568,11 +1523,8 @@ def _refine(frame, recv, recv_at, w_block):
     frame.slots[recv_at + 1] = refinement
     cref = _using_cref(_push_cref(_cref_of(w_block.frame), refinement, True),
                        refs)
-    try:
-        call_block(w_block, [], NO_KEYWORDS, False, refinement, cref)
-    except block_mod.BlockBreak, e:
-        if e.w_block is not w_block:
-            raise
+    with_own_break(w_block, call_block, w_block, [], NO_KEYWORDS, False,
+                   refinement, cref)
     helpers.refresh()
     _drop(frame, recv_at)
     return refinement

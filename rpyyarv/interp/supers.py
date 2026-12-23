@@ -1,6 +1,5 @@
 from __future__ import absolute_import
 
-from rpyyarv import block as block_mod
 from rpyyarv import boot
 from rpyyarv import debug
 from rpyyarv import dispatch
@@ -9,6 +8,7 @@ from rpyyarv import helpers
 from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import value
+from rpyyarv.block import with_own_break
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.rlib import promote, unroll_safe
 
@@ -117,12 +117,7 @@ def _super_missing_args(frame, mid, recv_at, args, kw_splat, kw_names,
 
 
 def invoke_super_block(frame, w_ci, w_block):
-    try:
-        return invoke_super(frame, w_ci, w_block, True)
-    except block_mod.BlockBreak, e:
-        if e.w_block is not w_block:
-            raise
-        return e.value
+    return with_own_break(w_block, invoke_super, frame, w_ci, w_block, True)
 
 
 @unroll_safe

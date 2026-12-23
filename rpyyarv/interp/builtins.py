@@ -96,8 +96,7 @@ def _param(out, kind, name):
 def _iseq_parameters(w_iseq, is_proc):
     lead = P_OPT if is_proc else P_REQ
     out = arrays.new([])
-    gcroots.hold(out)
-    try:
+    with gcroots.held(out):
         i = 0
         while i < w_iseq.nparams:
             _param(out, lead, _local_name(w_iseq, i))
@@ -122,8 +121,6 @@ def _iseq_parameters(w_iseq, is_proc):
             _param(out, P_KEYREST, _local_name(w_iseq, w_iseq.kwrest))
         if w_iseq.block_start >= 0:
             _param(out, P_BLOCK, _local_name(w_iseq, w_iseq.block_start))
-    finally:
-        gcroots.release(out)
     return out
 
 
@@ -171,8 +168,7 @@ def _running_method(frame):
 @dont_look_inside
 def _backtrace():
     ary = arrays.new([])
-    gcroots.hold(ary)
-    try:
+    with gcroots.held(ary):
         n = 0
         at = 0
         for f in gcroots.frames():
@@ -188,8 +184,6 @@ def _backtrace():
                          value.int2fix(w_iseq.line_for(f.pc)))
             arrays.store(ary, at + 2, boot.str_new(w_iseq.name))
             at += 3
-    finally:
-        gcroots.release(ary)
     return ary
 
 
@@ -216,15 +210,12 @@ def _r1_stats():
             if not st.dead:
                 live_fibers += 1
     ary = arrays.new([])
-    gcroots.hold(ary)
-    try:
+    with gcroots.held(ary):
         arrays.store(ary, 0, value.int2fix(live_handles))
         arrays.store(ary, 1, value.int2fix(len(block_table.table)))
         arrays.store(ary, 2, value.int2fix(boot.dead_handle_count()))
         arrays.store(ary, 3, value.int2fix(live_fibers))
         arrays.store(ary, 4, value.int2fix(rpython_heap_bytes()))
-    finally:
-        gcroots.release(ary)
     return ary
 
 
@@ -284,13 +275,8 @@ def _comparable_op(frame, mid, recv_at):
         if mid == helpers.GT:
             return value.newbool(c > 0)
         return value.newbool(c >= 0)
-    gcroots.hold(recv)
-    gcroots.hold(arg)
-    try:
+    with gcroots.held(recv), gcroots.held(arg):
         return rubycall.call(recv, mid, [arg])
-    finally:
-        gcroots.release(arg)
-        gcroots.release(recv)
 
 
 def _encoding_find(frame, recv, recv_at):

@@ -1,6 +1,7 @@
 from __future__ import absolute_import
 
 from rpyyarv.error import GuestExit
+from rpyyarv.rlib import specialize
 from rpyyarv.value import Q_NIL
 
 KIND_ISEQ = 0
@@ -29,8 +30,23 @@ class W_Block(object):
         self.stack = stack
 
 
-def lent(w_iseq, frame, stack):
-    return W_Block(w_iseq, frame, frame.block, stack=stack)
+@specialize.arg(3)
+def lending(w_iseq, frame, stack, call, w_ci):
+    w_block = W_Block(w_iseq, frame, frame.block, stack=stack)
+    try:
+        return call(frame, w_ci, w_block)
+    finally:
+        w_block.closed = True
+
+
+@specialize.call_location()
+def with_own_break(w_block, call, *args):
+    try:
+        return call(*args)
+    except BlockBreak, e:
+        if e.w_block is not w_block:
+            raise
+        return e.value
 
 
 def from_proc(v, at_depth=-1):

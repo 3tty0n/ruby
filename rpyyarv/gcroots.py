@@ -126,8 +126,17 @@ def release_load_temporaries():
     boot.unpin_load_trees()
 
 
-def hold(v):
-    state.held.append(v)
+class held(object):
+    def __init__(self, v):
+        self.v = v
+
+    def __enter__(self):
+        if self.v != 0:
+            state.held.append(self.v)
+
+    def __exit__(self, *args):
+        if self.v != 0:
+            _release(self.v)
 
 
 def pin_forever(v):
@@ -135,10 +144,10 @@ def pin_forever(v):
     add_const_root(v)
 
 
-def release(v):
-    held = state.held
-    if len(held) > 0 and held[-1] == v:
-        held.pop()
+def _release(v):
+    words = state.held
+    if len(words) > 0 and words[-1] == v:
+        words.pop()
         return
     _release_below(v)
 
