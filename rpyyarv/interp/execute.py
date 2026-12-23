@@ -299,14 +299,28 @@ def _frame_elision_ready():
 can_elide_frame = make_frame_elision_guard(_frame_elision_ready)
 
 
-def _send_rooted(frame, mid, argc):
-    if frame.gc_pushed:
-        return _opt_send(frame, mid, argc)
-    ref = gcroots.push(frame)
+def _rooted(call):
+    def rooted(frame, mid, extra):
+        if frame.gc_pushed:
+            return call(frame, mid, extra)
+        ref = gcroots.push(frame)
+        try:
+            return call(frame, mid, extra)
+        finally:
+            gcroots.pop(frame, ref)
+    return rooted
+
+
+@_rooted
+def _ask_ivar(frame, mid, defined):
+    return objects.ask_ivar(frame.self_val, mid, defined)
+
+
+def _read_ivar(frame, mid, defined):
     try:
-        return _opt_send(frame, mid, argc)
-    finally:
-        gcroots.pop(frame, ref)
+        return objects.peek_ivar(frame.self_val, mid, defined)
+    except objects.NeedsHost:
+        return _ask_ivar(frame, mid, defined)
 
 
 def execute(iseq, frame, pc=0):
@@ -519,7 +533,7 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.GETINSTANCEVARIABLE:
             mid = code[pc]
             pc += 1
-            frame.push(objects.ivar_get(frame.self_val, mid))
+            frame.push(_read_ivar(frame, mid, False))
         elif opcode == insns.SETINSTANCEVARIABLE:
             mid = code[pc]
             pc += 1
@@ -551,8 +565,8 @@ def _execute(iseq, frame, pc):
             mid = code[pc]
             pushval = iseq.consts[code[pc + 1]]
             pc += 2
-            frame.push(pushval if objects.ivar_defined(
-                frame.self_val, mid) else value.Q_NIL)
+            frame.push(pushval if _read_ivar(frame, mid, True) == value.Q_TRUE
+                       else value.Q_NIL)
         elif opcode == insns.GETCONSTANT:
             mid = code[pc]
             pc += 1
@@ -934,5 +948,5 @@ OPERATORS = [
     (insns.OPT_REGEXPMATCH2, MATCH, None, 2, False),
 ]
 
-run_operator = make_operator_dispatch(OPERATORS, _refined_op, _send_rooted,
-                                      value.Q_UNDEF)
+run_operator = make_operator_dispatch(OPERATORS, _refined_op,
+                                      _rooted(_opt_send), value.Q_UNDEF)

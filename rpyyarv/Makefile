@@ -93,7 +93,7 @@ BIN       ?= .
 .PHONY: all test test-virtual test-host-callee test-host-effects test-scoped-dispatch test-entry-portal test-fold test-settle test-continuation test-lexical-split microbench awfy bench bench-viz eval eval-test setup setup-gems
 .PHONY: bench-bootstrap bench-setup
 .PHONY: gccheck gcscripts compactcheck stresscompactcheck timercompactcheck
-.PHONY: ractorcheck purgecheck coveragecompactcheck hugepagecheck
+.PHONY: boxcheck ractorcheck purgecheck coveragecompactcheck hugepagecheck
 .PHONY: ae-smoke ae-quick ae-full
 .PHONY: build build-cruby build-interp build-jit link clean
 .PHONY: pypy-patch host
@@ -374,6 +374,9 @@ purgecheck:
 # gccheck with a timer thread running verify_compaction_references.
 timercompactcheck:
 	$(MAKE) gccheck GCENV='RUBYOPT=-r$(CURDIR)/test/compact_prelude.rb'
+
+boxcheck:
+	$(MAKE) gccheck GCENV='RUBY_BOX=1' GCSCRIPTS=test/box_reads.rb
 
 ractorcheck:
 	@export $(LIBPATH); \
