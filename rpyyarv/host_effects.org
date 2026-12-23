@@ -383,7 +383,7 @@ is unchanged. The witness reported one wrong declaration:
 marked and is now reentrant.
 
 Entries added by [[file:host_callee.org]] are declared reentrant: the
-calling entries =rpyyarv_call_entry3= and =rpyyarv_call_entryv= run the
+calling entries =rpyyarv_cross_entry3= and =rpyyarv_call_entryv= run the
 callee, and the resolver =rpyyarv_send_entry= (a shim with the default
 flags) runs off trace only, on a table miss.
 

@@ -20,8 +20,8 @@ The host still pushes the method frame, so backtraces, =__method__=,
 =c_call=/=c_return= hooks, interrupts and exceptions behave as before.
 
 For example, =a.max= on an Array in a hot loop becomes one residual
-call =rpyyarv_call_entry3(recv, mid, klass, cme, ...)= with =klass=
-and =cme= constant. Previously the trace called
+call =rpyyarv_cross_entry3(recv, klass, cme, mode, ...)= with =klass=
+and =cme= constant ([[file:host_crossing.org]]). Previously the trace called
 =rpyyarv_funcall3_id(recv, mid, ...)=, and CRuby looked the method up
 on every iteration.
 
@@ -34,7 +34,7 @@ on every iteration.
 | =interp/sends.py= =_host_callee= | Which sites may ask: no RPyYARV method for the name, no block, no debug tracing |
 | =rubycall.py= | =has_send_policy= (require, raise, Ractor waits keep =_invoke=), =callee_mode=, the bound host entries |
 | =dispatch/caches.py= | Binding: version cells passed as epochs, the invalidation edges that call =forget=, =clear=, =forget_keys=, pinning |
-| =boot/klass.py=, =boot/proc.py=, =boot_shim.c= | CRuby ABI: =send_entry=, =call_entryn=, =call_entryv= and their status protocol |
+| =boot/klass.py=, =boot/proc.py=, =boot_shim.c= | CRuby ABI: =send_entry=, =cross_entry3= (up to three arguments), =call_entryv= (more) |
 | =vm_eval.c= | =rb_rpyyarv_send_entry= decides which entries may be handed out; =rb_rpyyarv_call_entry= enters one |
 
 The table is separate from =owners.tab= because its value is a host
@@ -145,12 +145,11 @@ remove the Proc setup (pool, rebind) nor the yield back into RPyYARV
 
 * Per-call cost
 
-=call_entry_words= is now an inlined adapter that folds the host ID of
-the name (=const_rid=; the Target pinned it) and calls one
-=dont_look_inside= function holding the status protocol and the shim
-call. The trace makes one residual call (=_call_entry_words=), then
-=rpyyarv_call_entry3=, =rb_rpyyarv_call_entry= (tag, =GET_EC=, errinfo
-save), =vm_call0_cfunc_with_frame=.
+=call_entry_words= is an inlined adapter. The trace makes one residual
+call, =rpyyarv_cross_entry3=, which enters the host through
+=rb_rpyyarv_cross_entry=; [[file:host_crossing.org]] describes that entry
+and its cost. Calls with more than three arguments go through
+=call_entry_vector=, =rpyyarv_call_entryv= and =rb_rpyyarv_call_entry=.
 
 The protect tag is kept for every callee. Skipping it is sound only for
 a C function that cannot unwind for any argument and any receiver state:
@@ -170,7 +169,7 @@ iteration, below the run-to-run noise of =ab4.sh=. Not built.
 |--------+-------+------|
 | =rb_rpyyarv_send_entry(klass, mid)= | =vm_eval.c=, =rpyyarv.h= | resolve: a CFUNC or ISEQ cme, or NULL |
 | =rb_rpyyarv_call_entry(recv, mid, klass, cme, argc, argv, kw_splat, pstate)= | =vm_eval.c=, =rpyyarv.h= | protect and enter, falling back to =rb_funcallv_scope= / =rb_call0= |
-| =rpyyarv_call_entry3=, =rpyyarv_call_entryv= | =boot_shim.c=, =boot_shim.h= | scalar and vector ABI, =note_failure= |
+| =rpyyarv_cross_entry3=, =rpyyarv_call_entryv= | =boot_shim.c=, =boot_shim.h= | scalar ([[file:host_crossing.org]]) and vector ABI, =note_failure= |
 | =rpyyarv_send_entry= | generated shim (=boot/klass.py=) | resolve wrapper |
 
 =host/v4_0/host.patch= carries the =vm_eval.c= and =rpyyarv.h= hunks.

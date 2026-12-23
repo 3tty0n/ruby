@@ -135,7 +135,7 @@ These places ask the site before they promote a send's receiver class:
   =instance_of?=, =frozen?=, ===/!==). At a site past =BY_CLASS= they
   are skipped (=site_declines_class=), and the send takes the generic
   path, which is equivalent.
-- =_enter= and =_enter_args= promote =entry.w_iseq=. It is a green of
+- =_enter= promotes =entry.w_iseq=. It is a green of
   the portal call, and =_method_missing= can now reach them with a
   variable entry.
 - =class_version= (=dispatch/core.py=) reads the class cell through a
@@ -257,8 +257,9 @@ iteration; =prof/analyze.py=):
 | libruby gc                       | 14.9  | 15.0  |
 
 The helpers row is what =BY_TARGET= costs. It is mostly
-=lookup_opaque='s dictionary probes, 12.7 ms of it. A per-site cache
-in front of =lookup_opaque= is the next step.
+=lookup_opaque='s dictionary probes, 12.7 ms of it. [[file:memo.org]]
+puts a shared memo in front of =lookup_opaque= and says why a per-site
+cache was not adopted.
 
 The 64 Rung invalidations on rubocop killed 78 loops, none of them in
 the window. JIT summaries for the other apps (base, then new with

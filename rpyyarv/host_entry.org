@@ -52,7 +52,7 @@ block. YJIT: 27-32 ns and 36-38 ns.
 | =interp/blocks.py= | =call_block=: the frame, binding every shape, =BlockNext= |
 | =interp/callbacks.py= | Which callbacks take the compiled entry |
 | =interp/supers.py= | Which supers lend a block; where a written block's =break= lands |
-| =boot/_core.py= | =read_value_at=, =read_values= over the host's buffer |
+| =boot/proc.py= | =read_value_at=, =read_values= over the host's buffer |
 | =boot_shim.c= | =block_yielder=: argv kept on the machine stack, the escape test before the bmethod query. =lend_handle_proc=, =settle_lent_proc=: the pool, shared by sends and =super= |
 | libruby (=proc.c=, =vm.c=, =vm_insnhelper.c=) | The escape hook that sets =OWNER_ESCAPED= |
 

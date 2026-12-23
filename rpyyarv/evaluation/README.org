@@ -238,15 +238,19 @@ make build-jit               # rpyyarv-jit   (-Ojit)
 #+end_src
 
 =./pypy= is a shallow fetch of =PYPY_COMMIT= (=4eeb73ca9598=).
-=pypy-patch= applies every =pypy-patches/*.patch= that is not already
-applied and fails if one does not apply; running it again is a no-op.
+=pypy-patch= applies every =pypy-patches/*.patch= and fails if one does not
+apply.  Running it again is a no-op while the patch set is unchanged.  When
+the set changes, it first resets =./pypy= with =git checkout -- .= and
+=git clean -fd=, which discards uncommitted edits there; save those first.
 =PYPY_PATCH_SKIP=0002= leaves one patch out for the build-only ablations.
 Both translations depend on =pypy-patch=, so =make build= does all of this.
 On the reference machine the translations take 1 min (=rpyyarv=) and 4 min
 (=rpyyarv-jit=).
 
-Apply all four patches on every architecture: that is what the paper's
-binaries were built from, and the aarch64-only ones do nothing on x86-64.
+The paper's binaries were built at =1313bdb9d6= with patches 0001 to 0004,
+applied on every architecture; the aarch64-only ones do nothing on x86-64.
+Check out that commit to reproduce them.  The current tree has more patches
+and =pypy-patch= applies them all.  The table covers the paper's four.
 
 | Patch | Files | aarch64 | x86-64 |
 |-------+-------+---------+--------|
@@ -486,8 +490,8 @@ ruby -rjson -e 'm = JSON.parse(File.read(ARGV[0]))
 #+end_src
 
 The manifest records the patch files, not whether they were applied to
-=./pypy=; =git -C pypy diff --stat= after =make pypy-patch= should list 13
-files, 237 insertions and 9 deletions.  The =libruby= and binary hashes differ
+=./pypy=; at =1313bdb9d6=, =git -C pypy diff --stat= after =make pypy-patch=
+should list 13 files, 237 insertions and 9 deletions.  The =libruby= and binary hashes differ
 per machine and toolchain; compare them only between runs on one machine.
 
 * Portability to Linux and x86-64
