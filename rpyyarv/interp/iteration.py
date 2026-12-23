@@ -3,6 +3,7 @@ from __future__ import absolute_import
 from rpyyarv import block as block_mod
 from rpyyarv import boot
 from rpyyarv import debug
+from rpyyarv import helpers
 from rpyyarv import insns
 from rpyyarv import optable
 from rpyyarv import symbols
@@ -216,13 +217,14 @@ def cursor_send(frame, recv_at, mid, argc):
 
 def _keyed_send(frame, recv_at, h, mid, argc):
     if mid == HASH_HAS_KEY and argc == 2:
-        found = boot.hash_lookup(h, frame.slots[recv_at + 2])
+        found = helpers.hash_find(h, frame.slots[recv_at + 2])
         v = value.newbool(found != value.Q_UNDEF)
     elif mid == HASH_REMOVE and argc == 2:
         boot.hash_delete(h, frame.slots[recv_at + 2])
         v = value.Q_NIL
     elif mid == HASH_STORE and argc == 3:
-        boot.hash_aset(h, frame.slots[recv_at + 2], frame.slots[recv_at + 3])
+        helpers.hash_store(h, frame.slots[recv_at + 2],
+                           frame.slots[recv_at + 3])
         v = value.Q_NIL
     else:
         return value.Q_UNDEF

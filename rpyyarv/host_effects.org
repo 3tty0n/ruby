@@ -186,7 +186,17 @@ CRuby-specific and not portable.
 =rb_eql= when a key with a matching hint is not a Symbol. =rb_eql= can
 dispatch =eql?=, and a call-cache miss allocates. A new key can also make
 the table call =hash= on every stored key. So =hash_lookup= and =hash_aset=
-are reentrant and protected for every key.
+are reentrant and protected.
+
+One case is quiet. =rb_any_hash= is answered without a method call for a
+Fixnum, a Flonum, a static Symbol and a plain String, and =rb_eql= is asked of
+the key looked up, not of the stored one. While that key's class has its own
+=eql?= (=dispatch.core_intact=, a fact that costs nothing in a trace), a
+lookup runs no guest code. =hash_lookup_quiet= is therefore marked. The same
+holds for a store, =hash_store_quiet=, once it has declined a frozen Hash, one
+under iteration, and a full ar table. Protecting these too cost 2 to 7 ns per
+call. Not covered: a TracePoint on C calls that raises
+while =rb_eql= runs.
 
 =hash_scan_sym= and =hash_store_sym= are leaves. They
 scan an ar table in index order and compare keys by identity. If they

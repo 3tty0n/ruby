@@ -151,8 +151,7 @@ def finish():
 
 _KEY = ('(SPECIAL_CONST_P(a0) || RB_TYPE_P(a0, T_SYMBOL) || '
         '(RB_TYPE_P(a0, T_STRING) && RBASIC_CLASS(a0) == rb_cString))')
-_WRITABLE = ('!OBJ_FROZEN(recv) && ((RBASIC(recv)->flags >> RHASH_LEV_SHIFT)'
-             ' & RHASH_LEV_MAX) == 0')
+_WRITABLE = 'RPYYARV_HASH_WRITABLE(recv)'
 
 
 

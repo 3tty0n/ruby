@@ -17,8 +17,29 @@ def hash_measure(recv, mid):
     return value.int2fix(n)
 
 
-def _has_builtin_hash(key):
-    return value.is_immediate(key) or value.is_plain_string(key)
+def _is_quiet_key(key):
+    if value.is_fixnum(key):
+        klass = value.C_INTEGER
+    elif value.is_flonum(key):
+        klass = value.C_FLOAT
+    elif (key & value.SYMBOL_MASK) == value.SYMBOL_FLAG:
+        klass = value.C_SYMBOL
+    elif value.is_plain_string(key):
+        klass = value.C_STRING
+    else:
+        return False
+    return dispatch.core_intact(value.core_class(klass), EQL_P)
+
+
+def hash_find(recv, key):
+    if _is_quiet_key(key):
+        return boot.hash_lookup_quiet(recv, key)
+    return boot.hash_lookup(recv, key)
+
+
+def hash_store(recv, key, val):
+    if not _is_quiet_key(key) or not boot.hash_store_quiet(recv, key, val):
+        boot.hash_aset(recv, key, val)
 
 
 def _default_is_basic(recv):
@@ -49,8 +70,8 @@ def hash_aref(recv, key):
             return v
         if v == value.Q_UNDEF:
             return hash_miss(recv)
-    if _has_builtin_hash(key):
-        v = boot.hash_lookup(recv, key)
+    if value.is_immediate(key) or value.is_plain_string(key):
+        v = hash_find(recv, key)
         if v != value.Q_UNDEF:
             return v
         return hash_miss(recv)
@@ -66,7 +87,7 @@ def hash_aset(recv, key, val):
             and value.hash_ar_table(recv) \
             and boot.hash_store_sym(recv, key, val) != 0:
         return val
-    boot.hash_aset(recv, key, val)
+    hash_store(recv, key, val)
     return val
 
 

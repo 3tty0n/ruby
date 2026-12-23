@@ -29,6 +29,18 @@ hash_lookup = shim('hash_lookup', 'VALUE hash_v, VALUE key', 'VALUE',
 hash_aref_value = shim('hash_aref_v', 'VALUE hash_v, VALUE key', 'VALUE',
                        'rb_hash_aref(hash_v, key)', protect='Hash#[]')
 
+hash_lookup_quiet = shim('hash_lookup_quiet', 'VALUE hash_v, VALUE key',
+                         'VALUE', 'rb_hash_lookup2(hash_v, key, Qundef)',
+                         reenters=False)
+
+hash_store_quiet = shim('hash_store_quiet',
+                        'VALUE hash_v, VALUE key, VALUE val', 'bool', '''
+    if (!RPYYARV_HASH_WRITABLE(hash_v)) return 0;
+    if (RHASH_AR_TABLE_P(hash_v) &&
+        RHASH_AR_TABLE_SIZE_RAW(hash_v) >= RHASH_AR_TABLE_MAX_SIZE) return 0;
+    rb_hash_aset(hash_v, key, val);
+    return 1;''', reenters=False)
+
 hash_scan_sym = shim('hash_scan_sym', 'VALUE hash_v, VALUE key', 'VALUE',
                      '''
     const ar_table *tab;

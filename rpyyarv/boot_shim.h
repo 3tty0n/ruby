@@ -251,6 +251,10 @@ uintptr_t rpyyarv_take_errinfo(void);
 #define RPYYARV_STR_WRITABLE(s) \
     (!FL_ANY_RAW((s), FL_FREEZE | FL_USER7 | STR_CHILLED))
 
+#define RPYYARV_HASH_WRITABLE(h) \
+    (!RB_OBJ_FROZEN_RAW(h) && \
+     ((RBASIC(h)->flags >> RHASH_LEV_SHIFT) & RHASH_LEV_MAX) == 0)
+
 typedef uintptr_t (*rpyyarv_tramp_fn)(uintptr_t self, uintptr_t mid,
                                       uintptr_t owner, uintptr_t defkey,
                                       int argc,
