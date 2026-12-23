@@ -109,7 +109,7 @@ Warmup is the time of the first 5 to 30 iterations. Load is the time before the 
 - Three of 250 runs were dropped. Two were disturbed (CPU time below 97% of wall time). One hexapdf run failed because two streams shared an output file in =/tmp=.
 - c110da4cc6, the merged tree ("int12"), was compared only with int11 and the old version, not with YJIT. In 96 further runs its steady state was 0.984 of int11, with every interval including 1, and 0.843 of the old version.
 
-These runs are to be repeated on a quiet machine before publication.
+These runs are to be repeated on a quiet machine before publication. Every run, the window sizes, the known faults and the scripts are in [[file:evaluation/applications.org]].
 
 *** Coverage and ablations
 

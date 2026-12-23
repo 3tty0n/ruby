@@ -1,0 +1,70 @@
+#+TITLE: Five applications against the old version and YJIT, 2026-12-24
+
+* Setup
+
+[[file:applications.csv]] has one row per process, 346 in two series. The machine is a 60-core Xeon w9-3595X shared with other jobs. Ten processes ran at a time, one per core on CPUs 10-19: two streams of the five applications. L3 and memory were shared among them and with the other jobs.
+
+| Variant | What it is | Series |
+|---------+------------+--------|
+| base, base2 | 546972c213; base2 is the same binary again, for the noise floor | base in both, base2 in int11 |
+| int11 | 86 commits on 546972c213, tree-identical to c5dabc9576 | both |
+| int12 | c110da4cc6, the merged tree | int12 |
+| yjit | =--yjit= on the CRuby build of 546972c213, as shipped | int11 |
+| yjithuge | the same with [[file:huge_pages_preload.c]] preloaded and =GLIBC_TUNABLES=glibc.malloc.hugetlb=1= | int11 |
+
+RPyYARV uses huge pages by default in int11 and int12, and has none in base. The preloaded library turns CRuby's =prctl= into "except advised" and advises large anonymous mappings; the tunable makes glibc advise the malloc heap (=code_locality.org=).
+
+ruby-bench is at 09b76c8b0f94c8182080cdae01e95151f0e22dd9. The number of iterations is fixed. Each round runs every variant once on one core, in an order that rotates and turns around between rounds.
+
+| Application | Unmeasured iterations | Last window | First window | Rounds per stream, int11 | int12 |
+|-------------+-----------------------+-------------+--------------+--------------------------+-------|
+| railsbench | 60 | 20 | 30 | 3 | 2 |
+| lobsters | 40 | 20 | 20 | 4 | 3 |
+| rubocop | 150 | 40 | 30 | 6 | 3 |
+| hexapdf | 14 | 10 | 5 | 6 | 4 |
+| erubi-rails | 30 | 15 | 10 | 6 | 4 |
+
+* Columns
+
+- =first_window_ms= is the sum of the first window, counted from the first iteration. =last_window_median_ms= is the median iteration of the last window, which ends the run.
+- =total_s= runs from process start to the end of the last iteration. =load_s= is the part of it outside the iterations.
+- =wall_s= and =cpu_s= cover the whole process. Cycles and instructions are user mode.
+- =dropped= is =failed= for a nonzero exit status, and =disturbed= if CPU time is below 97% of wall time or there are more than 60 involuntary switches per second. The summary leaves these rows out.
+
+* Results
+
+[[file:../framework.org]] has the tables of the first series. The summary pairs the variants of one round, and gives the geometric mean of the ratios with a 95% t interval on their logarithms. "geo" is the geometric mean over the applications and has no interval.
+
+HexaPDF is the application whose gain is least clear. The last window in both series:
+
+| Series | int11 / base | int12 / base | int12 / int11 | base2 / base |
+|--------+--------------+--------------+---------------+--------------|
+| int11 | 0.955 [0.91, 1.00] | - | - | 1.011 [0.97, 1.05] |
+| int12 | 0.961 [0.90, 1.02] | 0.940 [0.89, 0.99] | 0.978 [0.93, 1.02] | - |
+
+All three ratios to base point the same way. The interval of int12 excludes 1, but int12 and int11 cannot be told apart, and the second series has no base2 to show its noise.
+
+* Known faults
+
+- The hexapdf benchmark writes to =/tmp/hexapdf-result-NNN.pdf=, and deletes such files when it starts and when it ends. The two streams shared these files. One run failed because of it (=hexapdf base=, stream 0, round 0). Overlaps that did not fail cannot be ruled out. The runner here writes to a directory of its own instead.
+- Two runs were disturbed: =rubocop base=, stream 1, round 0, and =hexapdf yjit=, stream 1, round 2. The int12 series lost none.
+- railsbench has four pairs in the int12 series. The intervals first computed for it used the t quantile for four degrees of freedom (2.78) where three are right (3.18), so they were too narrow. The summary uses the right one. No ratio changed.
+- The machine was not quiet. The runs are to be repeated on a quiet one before publication.
+- The rows were taken by an earlier form of the runner. It read CPU time, peak RSS and switches from =wait4=; this one reads them from GNU =time=, whose CPU time has a resolution of 10 ms.
+
+* Reproduce
+
+Run from =rpyyarv/= in a built checkout, with GNU =time=, =perf= and =taskset= installed and the gems set up (=make setup=). =OLD= and =NEW= are the CRuby build directories of the two versions; =OLD_JIT= and =NEW_JIT= are their =rpyyarv-jit= binaries. =ruby= is a built CRuby. =--dry-run= prints the commands and runs nothing.
+
+#+begin_src sh
+cc -shared -fPIC -O2 -o "$PWD/evaluation/results/huge_pages_preload.so" evaluation/huge_pages_preload.c
+ruby evaluation/applications.rb --series int11 --cpus 10-19 --out evaluation/results/applications \
+  --rpyyarv base="$OLD,$OLD_JIT" --rpyyarv int11="$NEW,$NEW_JIT" \
+  --yjit yjit="$OLD" --yjit yjithuge="$OLD" --rpyyarv base2="$OLD,$OLD_JIT" \
+  --env yjithuge:LD_PRELOAD="$PWD/evaluation/results/huge_pages_preload.so" \
+  --env yjithuge:GLIBC_TUNABLES=glibc.malloc.hugetlb=1
+ruby evaluation/applications_summary.rb evaluation/results/applications/applications.csv
+ruby evaluation/applications_summary.rb
+#+end_src
+
+The last command summarizes the CSV stored here. =--rounds N= gives every application the same number of rounds; the int12 series used the numbers in the table.
