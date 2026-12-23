@@ -132,6 +132,11 @@ force a frame. The trace makes a plain residual call, with no
   positive only through =record_class=, which flushes.
 - Traces never fold a memo answer. Whatever the trace promotes from it
   (the method entry at =BY_TARGET=) is guarded as before.
+- The word for "not asked yet" lies outside the range of the answers.
+  The attribute table once shared -3 with the native entry of ~Hash#[]=~.
+  Every such send then filled again and noted its class again: 0.6 to 1.0% of
+  railsbench, lobsters and erubi-rails, and a list that grew with every
+  iteration. =test/attr_fill_once.rb= bounds the memory of such sends.
 
 * Measured
 

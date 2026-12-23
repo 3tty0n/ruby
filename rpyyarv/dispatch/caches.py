@@ -878,18 +878,19 @@ def struct_member_index(klass, mid):
 
 
 ATTR_NONE = -1
-NATIVE_BASE = -2
+ATTR_UNKNOWN = -2
+NATIVE_BASE = -3
 
 
 @elidable
 def _cruby_attr(klass, mid, version, nversion, cversion):
-    return owners.atab.get((klass, mid), IV_UNKNOWN)
+    return owners.atab.get((klass, mid), ATTR_UNKNOWN)
 
 
 @dont_look_inside
 def _fill_cruby_attr(klass, mid):
-    got = owners.atab.get((klass, mid), IV_UNKNOWN)
-    if got != IV_UNKNOWN:
+    got = owners.atab.get((klass, mid), ATTR_UNKNOWN)
+    if got != ATTR_UNKNOWN:
         return got
     writer = symbols.name_of(mid).endswith('=')
     r = boot.attr_ivar(klass, rubycall.rid(mid), 1 if writer else 0)
@@ -910,8 +911,8 @@ def _fill_cruby_attr(klass, mid):
 
 @dont_look_inside
 def _miss_attr_memo(memo, klass, mid):
-    got = owners.atab.get((klass, mid), IV_UNKNOWN)
-    if got == IV_UNKNOWN:
+    got = owners.atab.get((klass, mid), ATTR_UNKNOWN)
+    if got == ATTR_UNKNOWN:
         got = _fill_cruby_attr(klass, mid)
     if klass != 0:
         memo.keep_int(klass, got)
@@ -936,7 +937,7 @@ def cruby_attr(klass, mid):
         return attr_memo_lookup(klass, mid)
     got = _cruby_attr(klass, mid, registry.version, name_version(mid),
                       class_version(klass))
-    if got == IV_UNKNOWN:
+    if got == ATTR_UNKNOWN:
         got = _fill_cruby_attr(klass, mid)
     return got
 
