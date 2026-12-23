@@ -138,6 +138,35 @@ policy, not portable as is" (=interp_definition.org=).
 marks. A reference-counting host needs a different primitive: see "What a
 counting host changes".
 
+*** A rule for using them: one is-answer test
+
+A residual call often returns either a value or a sentinel ("absent",
+"cannot tell"). Ask whether it answered with one test, before telling the
+sentinels apart (=value.answered=, =DECLINED=).
+
+[fact] The translator merges two comparisons of one variable with
+constants into a =switch=. =opimpl_switch= records a matching case as
+=guard_value=, and failures of =guard_value= are counted per value. When
+the result is an open set (any object), a trace that first saw the
+sentinel fails with a different value every time, no count reaches the
+threshold, and the guard never gets a bridge.
+
+[fact] railsbench, =Hash#key?= answered by =hash_scan_sym=: 1,100 exits
+through the blackhole per iteration at two guards, about 9 ms, against
+about 15 ms saved by the change that introduced them. With one test: none.
+
+[fact] Survey of the five applications after the fix (every guard failure
+logged): no failing =guard_value= has the result of a call as its operand.
+The recurring ones promote a class word, a header or an ISEQ, where one
+count per value is what is wanted. Operands that reach a bridge as
+arguments could not be classified (at most 155 failures per iteration, on
+lobsters).
+
+[proposal] The frontend cannot tell an open result from a closed one, such
+as an opcode or a status code. A primitive that marks a result as open
+would let it record =int_eq= and =guard_true= instead, and the rule would
+no longer rest on the interpreter's author.
+
 ** Layers 2 and 3: the 21 mechanism modules
 
 | Module | Layer | Role |
