@@ -524,6 +524,32 @@ It was not built for three reasons:
 
 An assumption to know about: the virtualizable path of patch 0002 hands the token to =_mark_jitframe_words= without following =jf_forward=, while the virtual_ref path of 0005 resolves it. When a jitframe is reallocated, the old one is zeroed, so a stale token would hide every live word from the mark. This is safe today because each forcing call stores a fresh token just before it. Any change that stores the token less often has to resolve it there.
 
+* Not done: a leaf ahead of String#<<
+
+=str_append= is the most frequent marked call left on erubi-rails and hexapdf. A leaf in front of it answered when the receiver is writable, both strings have a builtin encoding, the right side is 7-bit or valid in the same encoding, and its bytes fit =rb_str_capacity=. In that case =rb_str_buf_append= can neither allocate nor raise, so the leaf called it and copied no encoding rule. A shared string excludes itself, because its capacity is its length. Everything else went to the marked entry.
+
+The conditions hold for 92% of the appends on erubi-rails, 98% on hexapdf and 71% on railsbench. The rest is mostly a string that has to grow, or an empty right side.
+
+Median of 5 alternated rounds on 5df1380813, paired difference with the range:
+
+| app | user cycles | wall time |
+|-----+-------------+-----------|
+| erubi-rails | -0.5% (-3.7..+1.0) | -0.5% (-4.0..+0.2) |
+| hexapdf | +0.4% (0.0..+1.3) | +1.1% (-0.2..+2.3) |
+| railsbench | +1.2% (-0.5..+3.1) | +0.5% (-0.4..+3.1) |
+
+It was dropped. The gain on erubi-rails is not separable from zero and the other two lean the wrong way.
+
+Marked and reentrant calls per iteration in compiled code on 5df1380813, after the quiet Hash probe became a leaf:
+
+| app | marked | reentrant | largest marked entries |
+|-----+--------+-----------+------------------------|
+| hexapdf | 1,480,000 | 2,587,000 | str_append 822,000, ary_push1 187,000, ary_hash_freeze 134,000 |
+| erubi-rails | 3,510,000 | 1,600,000 | str_append 2,020,000, cgi_escape_html 710,000, str_resurrect 240,000 |
+| railsbench | 1,077,000 | 1,661,000 | hash_store_quiet 380,000, str_append 111,000 |
+| lobsters | 365,000 | 751,000 | hash_store_quiet 99,000, str_append 82,000 |
+| rubocop | 57,000 | 200,000 | hash_store_quiet 14,000 |
+
 * Reproduce
 
 From =rpyyarv/=:
