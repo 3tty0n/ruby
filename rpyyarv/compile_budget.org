@@ -1,4 +1,4 @@
-#+TITLE: Compile budget: what lobsters compiles after warmup
+#+TITLE: Compile budget: what is compiled after warmup, and whom a too-long trace blames
 
 * Question
 
@@ -97,3 +97,80 @@ ab4's harness declares lobsters warm between iterations 18 and 31
 reports the next five, a point on this tail where it still compiles 30
 to 50 bridges per iteration. Any change that moves warmup
 moves lobsters' ratio, and the ratio does not show steady state.
+
+* Whom a too-long trace blames
+
+When a trace passes the limit, RPython marks one function
+=JC_DONT_TRACE_HERE= and retries. The mark is permanent and holds at
+every call site: from then on each call is a =call_assembler= with a
+heap frame. Stock RPython marks the biggest inlined callee, whatever
+its size. The root's own code is not in the list it chooses from, so a
+huge root blames whichever small callee it happened to contain. In
+erubi-rails the compiled template is the root and the callee was =<<=,
+1,824 of about 40,000 trace positions.
+
+=pypy-patches/0035= blames a callee only if it fills at least one
+=NONINLINABLE_TRACE_SHARE=-th (an eighth) of the trace.
+
+Contract:
+
+- The root is always a candidate. Its inclusive size is the whole
+  trace, so if no callee is large the root is the function too big to
+  inline, and it gets the mark. A callee under the share cannot be why
+  the trace is too long: without it the trace is still over seven
+  eighths of the limit.
+- Not marking the callee cannot loop. =prepare_trace_segmenting= (0007)
+  has already asked for a forced finish, so the retry ends in a segment
+  at the limit instead of aborting. That is also why the mark is not
+  needed: the segment bounds the trace, and the mark only decides who
+  is inlined next time.
+- Only policy changes. Any choice compiles correct code.
+
+Conditions for reuse: none on the guest. The rule reads trace
+positions and applies to every jitdriver with an inlined portal. It
+does depend on 0007; without segmenting, a root that is not blamed
+would abort again.
+
+The constant. Old rule, one process per app, the blamed callees under
+a quarter of the trace (positions):
+
+| app | blamed callees below 10,000 | marks in total |
+|-----+-----------------------------+----------------|
+| erubi-rails | =<<= 1,824 | 18 |
+| hexapdf | =horizontal_scaling= 3,544, =calculated_text_rise= 3,805, =calculated_font_size= 3,995, =opacity= 4,090, =text_rendering_mode= 6,519, =[]= 9,448 | 47 |
+| railsbench | =commit_session?= 8,367, =link_to= 8,874 | 136 |
+| rubocop | =message= 8,487, =same_line?= 8,933, =with= 9,566 | 127 |
+
+A mark is wrong for the first and right for a callee near a quarter:
+that one is large at each of its call sites. An eighth separates them;
+on railsbench and rubocop it changes no mark at all.
+
+Sensitivity, one binary with the share read from the environment, 6
+processes per cell, median ms per iteration (standard error) and
+million instructions:
+
+| share | erubi-rails | hexapdf |
+|-------+-------------+---------|
+| old rule | 868 (25), 5,738 | 1,502 (11), 8,785 |
+| 1/2 | 860 (13), 5,723 | - |
+| 1/4 | 833 (22), 5,640 | 1,507 (4), 8,897 |
+| 1/8 | 838 (12), 5,700 | 1,484 (6), 8,744 |
+
+erubi-rails accepts any share above a twentieth, but its processes
+fall into two modes and six cannot rank the rows. Hexapdf is sensitive
+at a quarter: 1.3% more instructions here and 0.5% in a second series.
+=[]= and =text_rendering_mode= are among the callees a quarter stops
+marking and an eighth still marks. Do not raise the share.
+
+Tried and dropped: marking the root only if its own code, without the
+callees, is a large share. It made no difference on either app, and it
+contradicts the contract: a root made of many medium callees is still
+too big to inline.
+
+#+begin_src sh
+make test-too-long-callee    # RPython metainterp tests, no libruby; the first fails without 0035
+#+end_src
+
+Lobsters, the old rule against an eighth, 5 processes each: 886.5 (11.4)
+and 888.8 (10.6) ms. The sum of iterations before the middle of the run
+moves by +1 s of 69, inside the spread.

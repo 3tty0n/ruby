@@ -553,3 +553,9 @@ test: test-settled-walk
 GCSCRIPTS += test/settled_roots.rb
 
 GCSCRIPTS += test/reexports.rb test/dispatch_fuzz.rb
+
+test-too-long-callee:
+	cd $(PYPY) && $(PYTHON2) pytest.py -q -k callee \
+	  rpython/jit/metainterp/test/test_tracelimit.py
+
+test: test-too-long-callee
