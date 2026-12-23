@@ -11,7 +11,9 @@ harness, unless a line says otherwise.
 Status: this patch is not in the tree. It removed the cache misses it
 targeted and moved no app, so the backend change was left out. It is
 kept as commit bf344cd1af for reference; the sections below describe
-that commit.
+that commit. Its =make forceslotcheck= and =test/forceslot.rb= are not in
+the tree either, and "0017" below means its patch, not the tree's
+=0017-direct-jitcell-cache.patch=.
 
 ** What it removes
 
@@ -76,10 +78,9 @@ Without the special settings it frees nothing. It is also in GCSCRIPTS.
 ** Build
 
 Patch 0017 rewrites a line that 0005 added in =virtualref.py=, so 0005
-no longer reverse-checks once 0017 is applied. The =pypy-patch= rule
-now finds the newest patch that reverse-checks and applies only the
-patches after it. A patch inserted between two applied ones is
-therefore not applied to an existing tree; re-clone in that case.
+does not reverse-check once 0017 is applied. The =pypy-patch= rule does
+not depend on reverse-checking: when the patch set changes, it resets
+=./pypy= and applies every patch in order.
 
 ** Effect
 
