@@ -127,7 +127,7 @@ host:
 	RPYYARV_HOST_SRC=$(HOST_SRC) $(BASERUBY) ../rpyvmgen/verify.rb
 
 boot_gen.h boot_gen.inc: boot/*.py
-	RPYYARV_BUILD=$(BUILD) PYTHONPATH=$(PYTHONPATH):$(PYPY) $(PYTHON2) -c 'import rpyyarv.boot'
+	cd $(PYPY) && RPYYARV_BUILD=$(BUILD) PYTHONPATH=$(PYTHONPATH) $(PYTHON2) -c 'import rpyyarv.boot'
 
 $(SHIM): boot_shim.c boot_shim.h boot_gen.h boot_gen.inc
 	@test -n "$(ARCHDIR)" || { echo "ERROR: build CRuby first (--enable-shared)"; exit 1; }
