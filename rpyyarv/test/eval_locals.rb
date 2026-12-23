@@ -26,3 +26,14 @@ p k.go(1), k.line(2)
 p k.deff(1), k.made, k.blk(10), k.me(5)
 200.times { k.go(2); k.blk(1) }
 p k.go(2)
+
+word = "\u00e9"
+["'\u00e9' + word", "'\u00e9word'", "word.length", "'plain word'"].each do |text|
+  result = eval(text)
+  p result, result.encoding if result.respond_to?(:encoding)
+  latin = eval(text.encode("ISO-8859-1")) rescue $!.class
+  p(latin.respond_to?(:encoding) ? latin.encoding : latin)
+end
+Lettered = Class.new
+Lettered.class_eval("def letter = '\u00e9'")
+p Lettered.new.letter, Lettered.new.letter.length, Lettered.new.letter.encoding

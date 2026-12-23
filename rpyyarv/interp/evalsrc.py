@@ -75,11 +75,11 @@ def _eval_with_locals(frame, recv, cref, source, file_v, line_v):
     line = value.fix2int(line_v) if value.is_fixnum(line_v) else 1
     names = _eval_local_names(frame, text)
     if len(names) > 0:
-        text = _declare_locals(names) + text
+        source = boot.str_prefixed(_declare_locals(names), source)
         line -= 1
     mark = gcroots.consts_mark()
     try:
-        iseqw = _compile_eval(text, file_v, line)
+        iseqw = _compile_eval(source, file_v, line)
         gcroots.hold(iseqw)
         try:
             result = loader.load(bootiseq.load(iseqw))
@@ -103,19 +103,18 @@ def _eval_with_locals(frame, recv, cref, source, file_v, line_v):
 
 
 @dont_look_inside
-def _compile_eval(text, file_v, line):
+def _compile_eval(source, file_v, line):
     rubyvm = boot.const_get(value.core_class(value.C_OBJECT),
                             boot.intern('RubyVM'))
     iseq_class = boot.const_get(rubyvm, boot.intern('InstructionSequence'))
     gcroots.hold(file_v)
-    src = boot.str_new(text)
-    gcroots.hold(src)
+    gcroots.hold(source)
     try:
         return boot.funcallv(iseq_class, boot.intern('compile'),
-                             [src, file_v, file_v, value.int2fix(line)],
+                             [source, file_v, file_v, value.int2fix(line)],
                              COMPILE)
     finally:
-        gcroots.release(src)
+        gcroots.release(source)
         gcroots.release(file_v)
 
 

@@ -9,6 +9,10 @@ from rpyyarv.boot._shim import shim
 from rpyyarv import value as _value
 
 
+str_prefixed = shim('str_prefixed', 'str prefix, VALUE string', 'VALUE', '''
+    VALUE all = rb_enc_str_new_cstr(prefix, rb_enc_get(string));
+    return rb_str_append(all, string);''', protect='eval')
+
 str_eq = shim('str_eq', 'VALUE a, VALUE b', 'VALUE', '''
     if (a == b) return Qtrue;
     if (!RB_TYPE_P(b, T_STRING)) return Qundef;
