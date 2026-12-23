@@ -65,7 +65,6 @@ define fetch_pinned
 endef
 # AWFY needs set/subclass_compatible.rb from the source tree, or deltablue dies.
 AWFY_RUBYLIB ?= $(HOST_SRC)/lib
-PYTHON  ?= python3
 PYTHONPATH ?= $(TOP)
 # RPython needs a Python 2; Linux distributions now ship pypy2, not python2.
 PYTHON2 ?= $(shell command -v python2 || command -v pypy2 || echo python2)
@@ -90,7 +89,16 @@ GCENV ?=
 # Where gccheck finds rpyyarv and rpyyarv-jit.
 BIN       ?= .
 
-.PHONY: all test test-virtual test-host-callee test-host-effects test-scoped-dispatch test-entry-portal test-fold test-settle test-continuation test-lexical-split microbench awfy bench bench-viz eval eval-test setup setup-gems
+TARGET_TESTS = arg-window call-pipeline continuation cursor-iteration \
+               entry-portal fold frame-elision handle-table host-callee \
+               host-crossing host-effects leaf-callee lexical-split memo operators packed \
+               residency scoped-dispatch settle settled-walk site-cases \
+               site-resolution specialization tail-callback virtual visibility
+UNTRACED_TESTS = fold handle-table host-callee memo scoped-dispatch settled-walk \
+                 site-resolution specialization virtual
+TARGET_PYTHON = PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2)
+
+.PHONY: all test $(TARGET_TESTS:%=test-%) microbench awfy bench bench-viz eval eval-test setup setup-gems
 .PHONY: bench-bootstrap bench-setup
 .PHONY: gccheck gcscripts compactcheck stresscompactcheck timercompactcheck
 .PHONY: boxcheck ractorcheck purgecheck coveragecompactcheck splatrootcheck hugepagecheck
@@ -138,42 +146,13 @@ $(SHIM): boot_shim.c boot_shim.h boot_gen.h boot_gen.inc
 	$(CC) $(CFLAGS) $(CPPFLAGS) $(SHARED) -o $@ boot_shim.c $(LDFLAGS) $(LDLIBS)
 	$(call fix_install_name,$@)
 
-test-virtual:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_virtual.py
+$(TARGET_TESTS:%=test-%): test-%:
+	$(TARGET_PYTHON) test/target_$(subst -,_,$*).py
+	$(if $(filter $*,$(UNTRACED_TESTS)),,$(TARGET_PYTHON) test/target_$(subst -,_,$*).py --jit)
 
-test-host-callee:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_host_callee.py
-
-test-host-effects:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_host_effects.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_host_effects.py --jit
-
-test-scoped-dispatch:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_scoped_dispatch.py
-
-test-entry-portal:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_entry_portal.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_entry_portal.py --jit
-
-test-fold:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_fold.py
-
-test-settle:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_settle.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_settle.py --jit
-
-# The meta-interpreter half needs python2 and the patched RPython checkout.
-test-continuation:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_continuation.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_continuation.py --jit
-
-test-lexical-split:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_lexical_split.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_lexical_split.py --jit
-
-test: $(SHIM) test-virtual test-host-callee test-host-effects test-scoped-dispatch test-entry-portal test-fold test-settle test-continuation test-lexical-split
-	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_boot_ctypes.py $(SCRIPT)
-	RPYYARV_BUILD=$(BUILD) $(PYTHON) test/test_gc_ctypes.py
+test: $(SHIM) $(TARGET_TESTS:%=test-%)
+	RPYYARV_BUILD=$(BUILD) $(PYTHON2) test/test_boot_ctypes.py $(SCRIPT)
+	RPYYARV_BUILD=$(BUILD) $(PYTHON2) test/test_gc_ctypes.py
 
 microbench:
 	RPYYARV_BUILD=$(BUILD) RUBYLIB=$(UNINSTALLED_RUBYLIB) $(LIBPATH) $(RUBY_CMD) scripts/microbench.rb $(MICROBENCHFLAGS)
@@ -417,11 +396,6 @@ clean:
 	rm -f $(PROBE) $(SHIM) boot_gen.h boot_gen.inc rpyyarv rpyyarv-jit
 	rm -rf $(PROBE).dSYM $(SHIM).dSYM *.pyc
 
-test-site-resolution:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_site_resolution.py
-
-test: test-site-resolution
-
 GCSCRIPTS += test/super_entry.rb test/cvar_holder.rb test/block_entry.rb test/cvar_ractor.rb
 
 # Blocks entered from host iterators (host_entry.org).
@@ -432,98 +406,28 @@ GCSCRIPTS += test/array_sum_infinity.rb
 # Blocks lent to a host method by super (host_entry.org).
 GCSCRIPTS += test/super_lent.rb
 
-test-specialization:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_specialization.py
-
-test: test-specialization
-
-test-memo:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_memo.py
-
-test: test-memo
-
 GCSCRIPTS += test/memo_class_churn.rb
 
 GCSCRIPTS += test/megamorphic_send.rb
 
-test-operators:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_operators.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_operators.py --jit
-
-test: test-operators
-
-test-call-pipeline:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_call_pipeline.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_call_pipeline.py --jit
-
-test: test-call-pipeline
-
-test-host-crossing:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_host_crossing.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_host_crossing.py --jit
-
-test: test-host-crossing
-
 GCSCRIPTS += test/host_crossing.rb test/host_crossing_refine.rb test/host_crossing_block.rb test/alloc_resolution.rb
-
-test-residency:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_residency.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_residency.py --jit
-
-test: test-residency
 
 GCSCRIPTS += test/residency.rb
 GCSCRIPTS += test/leaf_builtins.rb
 GCSCRIPTS += test/host_protocol.rb
 GCSCRIPTS += test/site_cases.rb
 
-test-site-cases:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_site_cases.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_site_cases.py --jit
-
-test: test-site-cases
-
-test-packed:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_packed.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_packed.py --jit
-
-test: test-packed
-
 GCSCRIPTS += test/owned_callback.rb test/owned_callback_roots.rb
-
-test-arg-window:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_arg_window.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_arg_window.py --jit
-
-test: test-arg-window
 
 GCSCRIPTS += test/forward_window.rb
 
 GCSCRIPTS += test/ivarfacts.rb
 
-test-leaf-callee:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_leaf_callee.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_leaf_callee.py --jit
-
-test: test-leaf-callee
-
 GCSCRIPTS += test/leaf_callee.rb test/leaf_callee_refine.rb
-
-test-cursor-iteration:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_cursor_iteration.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_cursor_iteration.py --jit
-
-test: test-cursor-iteration
 
 GCSCRIPTS += test/hash_cursor.rb test/hash_cursor_roots.rb
 
 GCSCRIPTS += test/hash_transform_keys_bang.rb test/hash_transform_keys_roots.rb
-
-test-tail-callback:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_tail_callback.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_tail_callback.py --jit
-
-test: test-tail-callback
 
 GCSCRIPTS += test/hash_default_proc.rb test/hash_default_proc_roots.rb
 GCSCRIPTS += test/basic_definition.rb test/regexp_deadline.rb
@@ -535,12 +439,6 @@ GCSCRIPTS += test/eval_locals.rb
 GCSCRIPTS += test/dynamic_names.rb
 GCSCRIPTS += test/unrooted_names.rb
 
-test-frame-elision:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_frame_elision.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_frame_elision.py --jit
-
-test: test-frame-elision
-
 GCSCRIPTS += test/weak_class_yield.rb test/strconcat_encodings.rb \
   test/cached_ec_fibers.rb test/cached_ec_scheduler.rb \
   test/elided_frame_roots.rb test/lexical_split_refine.rb \
@@ -549,11 +447,6 @@ GCSCRIPTS += test/weak_class_yield.rb test/strconcat_encodings.rb \
 GCSCRIPTS += test/undefs.rb test/undef_ancestry.rb test/failed_defs.rb
 GCSCRIPTS += test/shared_bodies.rb
 GCSCRIPTS += test/shown_methods.rb test/core_replaced.rb test/respond_unnamed.rb
-
-test-settled-walk:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_settled_walk.py
-
-test: test-settled-walk
 
 GCSCRIPTS += test/settled_roots.rb
 
@@ -572,12 +465,6 @@ GCSCRIPTS += test/entry_portal.rb
 GCSCRIPTS += test/iseq_roots.rb
 
 GCSCRIPTS += test/definition_homes.rb
-
-test-visibility:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_visibility.py
-	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_visibility.py --jit
-
-test: test-visibility
 
 GCSCRIPTS += test/visibility_matrix.rb test/visibility_changes.rb
 GCSCRIPTS += test/attr_fill_once.rb test/scope_not_namespace.rb \
@@ -599,8 +486,3 @@ GCSCRIPTS += test/eval_return.rb
 GCSCRIPTS += test/struct_accessor_moves.rb
 GCSCRIPTS += test/held_release.rb
 GCSCRIPTS += test/splat_roots.rb
-
-test-handle-table:
-	PYTHONPATH=$(TOP) $(PYTHON) test/target_handle_table.py
-
-test: test-handle-table

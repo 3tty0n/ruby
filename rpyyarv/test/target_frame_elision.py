@@ -1,22 +1,6 @@
 from __future__ import print_function
 
-try:
-    from rpython.rlib.jit import virtual_ref, virtual_ref_finish, vref_None
-except ImportError:
-    class _VRef(object):
-        def __init__(self, obj):
-            self._obj = obj
-
-        def __call__(self):
-            return self._obj
-
-    vref_None = _VRef(None)
-
-    def virtual_ref(obj):
-        return _VRef(obj)
-
-    def virtual_ref_finish(ref, obj):
-        ref._obj = obj
+from rpython.rlib.jit import virtual_ref, virtual_ref_finish, vref_None
 
 from rpyyarv.frame_elision import (FRAME_GUARDED_PURE, FRAME_NORMAL,
                                    FRAME_PURE, FrameElisionOps,

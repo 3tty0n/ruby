@@ -2,11 +2,7 @@ from __future__ import print_function
 
 from rpyyarv.rlib import (JitDriver, dont_look_inside, elidable,
                           we_are_jitted)
-try:
-    from rpython.rlib.objectmodel import we_are_translated
-except ImportError:
-    def we_are_translated():
-        return False
+from rpython.rlib.objectmodel import we_are_translated
 from rpyyarv.specialization import make_ladder
 
 BY_CLASS, BY_TARGET, GENERIC = 0, 1, 2

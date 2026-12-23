@@ -6,7 +6,7 @@ from rpyyarv import optable
 from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv.iseq import NO_BLOCK_ISEQ
-from rpyyarv.rlib import dont_look_inside, oswrite, rpython_heap_bytes
+from rpyyarv.rlib import dont_look_inside, rpython_heap_bytes
 
 INSN = 1
 STACK = 2
@@ -499,7 +499,7 @@ def _top_foreign():
 
 
 def write(s):
-    oswrite(2, s)
+    os.write(2, s)
 
 
 def note(msg):

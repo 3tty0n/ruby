@@ -1,6 +1,7 @@
 from __future__ import absolute_import
+import os
 
-from rpyyarv.rlib import dont_look_inside, oswrite, raw_counters
+from rpyyarv.rlib import dont_look_inside, raw_counters
 
 LEAF = 1
 MARKED = 2
@@ -80,9 +81,9 @@ class Witness(object):
         if not self.checking:
             return
         for name in self.order:
-            oswrite(2, 'host_effects: %s declared %s\n' % (
+            os.write(2, 'host_effects: %s declared %s\n' % (
                 name, self.reported[name]))
-        oswrite(2, 'host_effects: %d violation(s), %d re-entries, '
+        os.write(2, 'host_effects: %d violation(s), %d re-entries, '
                 '%d collections, %d invalidations\n' % (
                     self.violations, seen(REENTRIES), seen(COLLECTIONS),
                     seen(INVALIDATIONS)))

@@ -1,10 +1,6 @@
 from __future__ import print_function
 
-try:
-    from rpython.rlib.objectmodel import we_are_translated
-except ImportError:
-    def we_are_translated():
-        return False
+from rpython.rlib.objectmodel import we_are_translated
 
 from rpyyarv.call_pipeline import (Catch, Window, answer, enter, given,
                                    make_call_pipeline, make_ladder_policy,

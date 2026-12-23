@@ -187,7 +187,8 @@ machine-specific and only identify a build on one machine.
   =~/.cargo/bin= on =PATH=)
 - a Python 2 for RPython: CPython 2.7 (e.g. via pyenv) or pypy2; the
   Makefile takes =python2=, else =pypy2=, or =PYTHON2= / =RPYTHON=
-- =python3= for =make test=, =perl= for the per-run timeouts, =git=
+- =perl= for the per-run timeouts, =git=; =python3= only for the effect survey
+  (=evaluation/host_effects=)
 - a Ruby 4.0 on =PATH= for =evaluation/spec.rb= (rbenv =4.0.6= was used)
 - optional: TruffleRuby and JRuby (see [[*Optional engines][Optional engines]]); the paper's
   campaign runs without them
@@ -202,7 +203,7 @@ Debian/Ubuntu package names:
 - rustc and cargo from rustup, not the distribution
 - =python2= if the distribution still has it, otherwise =pypy= (the Debian
   package is PyPy2)
-- =python3=, =time= (GNU time, for =EVAL=memory=), =librsvg2-bin= for
+- =time= (GNU time, for =EVAL=memory=), =librsvg2-bin= for
   =rsvg-convert=
 - optional: =linux-perf=, =gdb=
 
