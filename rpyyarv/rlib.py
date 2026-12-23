@@ -12,7 +12,6 @@ try:
     from rpython.rlib.jit import gc_mark_state
 except ImportError:
     gc_mark_state = _GCMarkState()
-gc_mark_state.may_allocate = True
 
 try:
     from rpython.rlib.jit import (

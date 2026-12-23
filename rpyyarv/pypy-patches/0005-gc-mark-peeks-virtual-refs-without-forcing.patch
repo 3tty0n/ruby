@@ -1,90 +1,76 @@
-diff --git a/rpython/jit/metainterp/virtualref.py b/rpython/jit/metainterp/virtualref.py
---- a/rpython/jit/metainterp/virtualref.py
-+++ b/rpython/jit/metainterp/virtualref.py
-@@ -4,10 +4,14 @@
- from rpython.jit.metainterp import history
- from rpython.jit.metainterp.support import ptr2int
- from rpython.jit.metainterp.virtualizable import (
--    TOKEN_NONE, TOKEN_TRACING_RESCALL)
-+    TOKEN_NONE, TOKEN_TRACING_RESCALL, _mark_jitframe_words)
- from rpython.jit.codewriter import heaptracker
--from rpython.rlib.jit import InvalidVirtualRef
-+from rpython.rlib.jit import InvalidVirtualRef, gc_mark_state
+diff --git a/rpython/jit/backend/x86/test/test_virtualref.py b/rpython/jit/backend/x86/test/test_virtualref.py
+index cbf509e..b39ea0d 100644
+--- a/rpython/jit/backend/x86/test/test_virtualref.py
++++ b/rpython/jit/backend/x86/test/test_virtualref.py
+@@ -1,8 +1,56 @@
  
-+# Cleared by the embedder while RPython sits in a call compiled as unable to
-+# collect: a mark then must not allocate, so a referent is not rebuilt.
-+gc_mark_state.may_allocate = True
-+
- class VirtualRefInfo:
++from rpython.rlib.jit import (JitDriver, dont_look_inside, gc_mark_state,
++                              virtual_ref, virtual_ref_finish, vref_None)
++from rpython.rtyper.lltypesystem import lltype, rffi
+ from rpython.jit.metainterp.test.test_virtualref import VRefTests
+ from rpython.jit.backend.x86.test.test_basic import Jit386Mixin
  
-     def __init__(self, warmrunnerdesc):
-@@ -164,9 +168,18 @@
-                 # as a marker for the tracing, to tell it that this
-                 # "virtual" escapes.
-                 assert vref.forced
--                vref.virtual_token = TOKEN_NONE
-+                # A read made only to mark GC roots is not an escape.
-+                if not gc_mark_state.marking:
-+                    vref.virtual_token = TOKEN_NONE
-             else:
-                 assert not vref.forced
-+                if gc_mark_state.marking:
-+                    # A mark, not an escape: the jitframe's words hold a
-+                    # virtual's fields, and the referent is rebuilt as a
-+                    # copy for the mark to walk, not forced.
-+                    frame = _resolve_jitframe(token)
-+                    _mark_jitframe_words(frame)
-+                    return self._peek_referent(frame, inst)
-                 from rpython.jit.metainterp.compile import ResumeGuardForcedDescr
-                 ResumeGuardForcedDescr.force_now(self.cpu, token)
-                 assert vref.virtual_token == TOKEN_NONE
-@@ -175,3 +188,34 @@
-             # token == TOKEN_NONE and the vref was not forced: it's invalid
-             raise InvalidVirtualRef
-         return vref.forced
+ class TestVRef(Jit386Mixin, VRefTests):
+     # for the individual tests see
+     # ====> ../../../metainterp/test/test_virtualref.py
+-    pass
 +
-+    def _peek_referent(self, frame_gcref, inst):
-+        """What forcing inst would return, rebuilt from the pending
-+        GUARD_NOT_FORCED's resume data as a copy only the mark sees."""
-+        from rpython.jit.backend.llsupport import jitframe
-+        from rpython.jit.metainterp.compile import ResumeGuardForcedDescr
-+        from rpython.jit.metainterp.resume import (ResumeDataPeekReader,
-+                                                   peek_real_referent)
-+        frame = lltype.cast_opaque_ptr(jitframe.JITFRAMEPTR, frame_gcref)
-+        descr = history.AbstractDescr.show(self.cpu, frame.jf_force_descr)
-+        if not isinstance(descr, ResumeGuardForcedDescr):
-+            return lltype.nullptr(rclass.OBJECT)
-+        jd = descr.jitdriver_sd
-+        vref = lltype.cast_opaque_ptr(llmemory.GCREF, inst)
-+        if not gc_mark_state.may_allocate:
-+            # No copy: a frame not virtual stands in, so a chain walks on.
-+            got = peek_real_referent(self.cpu, descr, frame_gcref,
-+                                     jd.virtualizable_info,
-+                                     jd.greenfield_info, vref)
-+            return lltype.cast_opaque_ptr(rclass.OBJECTPTR, got)
-+        reader = ResumeDataPeekReader(descr.metainterp_sd, descr, frame_gcref)
-+        got = reader.referent(self, jd.virtualizable_info, jd.greenfield_info,
-+                              vref)
-+        return lltype.cast_opaque_ptr(rclass.OBJECTPTR, got)
++    def test_mark_reads_a_copy_of_the_virtual(self):
++        def begin():
++            gc_mark_state.generation += 1
++            gc_mark_state.marking = True
++        def end():
++            gc_mark_state.marking = False
++        ll_begin = rffi.llexternal('begin', [], lltype.Void, _callable=begin,
++                                   sandboxsafe=True, _nowrapper=True)
++        ll_end = rffi.llexternal('end', [], lltype.Void, _callable=end,
++                                 sandboxsafe=True, _nowrapper=True)
++        jitdriver = JitDriver(greens = [], reds = ['n', 'found'])
 +
++        class XY:
++            pass
++        class ExCtx:
++            pass
++        exctx = ExCtx()
 +
-+def _resolve_jitframe(token):
-+    """A vref's token outlives a bridge's realloc, which forwards the frame."""
-+    from rpython.jit.backend.llsupport import jitframe
-+    frame = lltype.cast_opaque_ptr(jitframe.JITFRAMEPTR, token).resolve()
-+    return lltype.cast_opaque_ptr(llmemory.GCREF, frame)
++        @dont_look_inside
++        def collect(n):
++            ll_begin()
++            xy = exctx.topframeref()
++            ll_end()
++            assert xy.n == n
++            return 1
++
++        def f(n):
++            found = 0
++            while n > 0:
++                jitdriver.can_enter_jit(n=n, found=found)
++                jitdriver.jit_merge_point(n=n, found=found)
++                xy = XY()
++                xy.n = n
++                exctx.topframeref = vref = virtual_ref(xy)
++                found += collect(n)
++                virtual_ref_finish(vref, xy)
++                exctx.topframeref = vref_None
++                n -= 1
++            return found
++
++        assert self.meta_interp(f, [20]) == 20
++        self.check_aborted_count(0)
++        self.check_trace_count(1)
++        self.check_simple_loop(call_may_force_i=1, guard_not_forced=1,
++                               new_with_vtable=1)
 diff --git a/rpython/jit/metainterp/resume.py b/rpython/jit/metainterp/resume.py
+index 78ab8f6..9139be9 100644
 --- a/rpython/jit/metainterp/resume.py
 +++ b/rpython/jit/metainterp/resume.py
-@@ -1598,3 +1598,119 @@
+@@ -1598,3 +1598,70 @@ class ResumeDataDirectReader(AbstractResumeDataReader):
  
      def int_add_const(self, base, offset):
          return base + offset
 +
 +
 +class ResumeDataPeekReader(ResumeDataDirectReader):
-+    """Builds a throwaway copy of a vref's virtual out of a live jitframe
-+    for the GC mark: nothing is forced and no pending field is written."""
 +
 +    def __init__(self, metainterp_sd, storage, frame):
 +        self._init(metainterp_sd, storage)
@@ -121,9 +107,6 @@ diff --git a/rpython/jit/metainterp/resume.py b/rpython/jit/metainterp/resume.py
 +                                               self._peek_pos(num))
 +
 +    def referent(self, vrefinfo, vinfo, ginfo, vref):
-+        """The virtual paired with vref (a real GCREF), or NULL.  Each vref
-+        copy it reaches is linked to its own referent's copy, so a mark
-+        walks on down a chain of still-virtual vrefs without peeking."""
 +        reader = self.resumecodereader
 +        vable_size = reader.next_item()
 +        if vinfo is not None:
@@ -143,8 +126,6 @@ diff --git a/rpython/jit/metainterp/resume.py b/rpython/jit/metainterp/resume.py
 +                got = self.decode_ref(pairs[2 * k])
 +                break
 +            k -= 1
-+        # Pairs are in creation order and a referent reaches only older
-+        # vrefs, so one backward pass links every copy built.
 +        while k > 0:
 +            k -= 1
 +            num, tag = untag(pairs[2 * k + 1])
@@ -154,45 +135,60 @@ diff --git a/rpython/jit/metainterp/resume.py b/rpython/jit/metainterp/resume.py
 +            if copy:
 +                vrefinfo.continue_tracing(copy, self.decode_ref(pairs[2 * k]))
 +        return got
+diff --git a/rpython/jit/metainterp/virtualref.py b/rpython/jit/metainterp/virtualref.py
+index c042e5d..0c91a60 100644
+--- a/rpython/jit/metainterp/virtualref.py
++++ b/rpython/jit/metainterp/virtualref.py
+@@ -4,9 +4,9 @@ from rpython.rtyper import rclass
+ from rpython.jit.metainterp import history
+ from rpython.jit.metainterp.support import ptr2int
+ from rpython.jit.metainterp.virtualizable import (
+-    TOKEN_NONE, TOKEN_TRACING_RESCALL)
++    TOKEN_NONE, TOKEN_TRACING_RESCALL, _mark_jitframe_words)
+ from rpython.jit.codewriter import heaptracker
+-from rpython.rlib.jit import InvalidVirtualRef
++from rpython.rlib.jit import InvalidVirtualRef, gc_mark_state
+ 
+ class VirtualRefInfo:
+ 
+@@ -164,9 +164,14 @@ class VirtualRefInfo:
+                 # as a marker for the tracing, to tell it that this
+                 # "virtual" escapes.
+                 assert vref.forced
+-                vref.virtual_token = TOKEN_NONE
++                if not gc_mark_state.marking:
++                    vref.virtual_token = TOKEN_NONE
+             else:
+                 assert not vref.forced
++                if gc_mark_state.marking:
++                    frame = _resolve_jitframe(token)
++                    _mark_jitframe_words(frame)
++                    return self._peek_referent(frame, inst)
+                 from rpython.jit.metainterp.compile import ResumeGuardForcedDescr
+                 ResumeGuardForcedDescr.force_now(self.cpu, token)
+                 assert vref.virtual_token == TOKEN_NONE
+@@ -175,3 +180,24 @@ class VirtualRefInfo:
+             # token == TOKEN_NONE and the vref was not forced: it's invalid
+             raise InvalidVirtualRef
+         return vref.forced
++
++    def _peek_referent(self, frame_gcref, inst):
++        from rpython.jit.backend.llsupport import jitframe
++        from rpython.jit.metainterp.compile import ResumeGuardForcedDescr
++        from rpython.jit.metainterp.resume import ResumeDataPeekReader
++        frame = lltype.cast_opaque_ptr(jitframe.JITFRAMEPTR, frame_gcref)
++        descr = history.AbstractDescr.show(self.cpu, frame.jf_force_descr)
++        if not isinstance(descr, ResumeGuardForcedDescr):
++            return lltype.nullptr(rclass.OBJECT)
++        jd = descr.jitdriver_sd
++        vref = lltype.cast_opaque_ptr(llmemory.GCREF, inst)
++        reader = ResumeDataPeekReader(descr.metainterp_sd, descr, frame_gcref)
++        got = reader.referent(self, jd.virtualizable_info, jd.greenfield_info,
++                              vref)
++        return lltype.cast_opaque_ptr(rclass.OBJECTPTR, got)
 +
 +
-+def peek_real_referent(cpu, storage, frame, vinfo, ginfo, vref):
-+    """ResumeDataPeekReader.referent for a mark that must not allocate:
-+    vref's referent if not virtual, else the nearest one below it that is
-+    not, else the virtualizable; NULL if vref is not paired here."""
-+    numb = storage.rd_numb
-+    _, i = resumecode.numb_next_item(numb, 0)
-+    count, i = resumecode.numb_next_item(numb, i)
-+    vable_size, i = resumecode.numb_next_item(numb, i)
-+    below = lltype.nullptr(llmemory.GCREF.TO)
-+    if vinfo is not None:
-+        if vable_size > 0:
-+            tagged, _ = resumecode.numb_next_item(numb, i)
-+            below = _peek_real(cpu, storage, frame, count, tagged)
-+        i = resumecode.numb_next_n_items(numb, vable_size, i)
-+    if ginfo is not None:
-+        i = resumecode.numb_next_n_items(numb, 1, i)
-+    size, i = resumecode.numb_next_item(numb, i)
-+    for k in range(size):
-+        tagged_virtual, i = resumecode.numb_next_item(numb, i)
-+        tagged_vref, i = resumecode.numb_next_item(numb, i)
-+        got = _peek_real(cpu, storage, frame, count, tagged_virtual)
-+        if (untag(tagged_vref)[1] != TAGVIRTUAL and
-+                _peek_real(cpu, storage, frame, count, tagged_vref) == vref):
-+            return got if got else below
-+        if got:
-+            below = got
-+    return lltype.nullptr(llmemory.GCREF.TO)
-+
-+
-+def _peek_real(cpu, storage, frame, count, tagged):
-+    from rpython.jit.backend.llsupport.symbolic import WORD
-+    num, tag = untag(tagged)
-+    if tag == TAGBOX:
-+        if num < 0:
-+            num += count
-+        pos = rffi.cast(lltype.Signed, storage.rd_locs[num]) * WORD
-+        return cpu.get_ref_value_direct(frame, pos)
-+    if tag == TAGCONST and not tagged_eq(tagged, NULLREF):
-+        return storage.rd_consts[num - TAG_CONST_OFFSET].getref_base()
-+    return lltype.nullptr(llmemory.GCREF.TO)
++def _resolve_jitframe(token):
++    from rpython.jit.backend.llsupport import jitframe
++    frame = lltype.cast_opaque_ptr(jitframe.JITFRAMEPTR, token).resolve()
++    return lltype.cast_opaque_ptr(llmemory.GCREF, frame)
