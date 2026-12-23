@@ -76,29 +76,8 @@ ary_to_ary = shim('ary_to_ary', 'VALUE obj', 'VALUE', 'rb_ary_to_ary(obj)',
                   protect='to_ary')
 
 
-
-
-
-
-
-
-
 rb_ary_new = _ext('rpyyarv_ary_new', [rffi.INT, VALUEP], VALUE, reenters=True,
                   raises=False)
-
-
-rb_array_layout = _ext('rpyyarv_array_layout', [INTP], lltype.Void,
-                       reenters=False, gc=False)
-
-
-
-
-
-
-
-
-
-
 
 
 rb_ary_new_filled = _ext('rpyyarv_ary_new_filled', [rffi.LONG, VALUE, INTP],
@@ -109,17 +88,6 @@ rb_ary_cat = _ext('rpyyarv_ary_cat', [VALUE, rffi.INT, VALUEP, INTP],
                   lltype.Void, reenters=True)
 
 
-
-
-
-
-
-
-
-
-
-
-
 rb_ary_flatten_bang1 = _ext('rpyyarv_ary_flatten_bang1', [VALUE], VALUE,
                             reenters=False)
 
@@ -128,8 +96,6 @@ rb_splat_array = _ext('rpyyarv_splat_array', [VALUE, rffi.INT, INTP], VALUE, ree
 
 
 rb_concat_array = _ext('rpyyarv_concat_array', [VALUE, VALUE, rffi.INT, INTP], VALUE, reenters=True)
-
-
 
 
 def ary_new(values):
@@ -177,18 +143,6 @@ def ary_new_filled(n, val):
     if failed:
         _failed('Array.new')
     return ret
-
-
-ARRAY_LAYOUT_N = 10
-
-
-def array_layout():
-    out = [0] * ARRAY_LAYOUT_N
-    with lltype.scoped_alloc(INTP.TO, ARRAY_LAYOUT_N) as buf:
-        rb_array_layout(buf)
-        for i in range(ARRAY_LAYOUT_N):
-            out[i] = rffi.cast(lltype.Signed, buf[i])
-    return out
 
 
 def ary_flatten_bang1(v):

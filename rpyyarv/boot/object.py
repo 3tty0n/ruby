@@ -2,8 +2,8 @@ from __future__ import absolute_import
 
 from rpython.rtyper.lltypesystem import lltype, rffi
 
-from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP,
-                                _enter_status, _leave_status, _failed)
+from rpyyarv.boot._core import (_ext, _v, VALUE, INTP, _enter_status,
+                                _leave_status, _failed)
 from rpyyarv.boot._shim import shim
 from rpyyarv import value as _value
 
@@ -82,32 +82,8 @@ struct_alloc = shim('struct_alloc', 'VALUE klass', 'VALUE', '''
     return rb_obj_alloc(klass);''', raises=False)
 
 
-
 rb_inspect_cstr = _ext('rpyyarv_inspect_cstr', [VALUE], rffi.CCHARP, reenters=True,
                        raises=False)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-rb_special_consts = _ext('rpyyarv_special_consts',
-                         [VALUEP, VALUEP, VALUEP, VALUEP], lltype.Void,
-reenters=False, gc=False)
 
 
 rb_shape_iv_index = _ext('rpyyarv_shape_iv_index',
@@ -120,12 +96,6 @@ rb_shape_add_ivar_fits = _ext('rpyyarv_shape_add_ivar_fits',
 reenters=False, gc=False)
 
 
-rb_object_layout = _ext('rpyyarv_object_layout', [rffi.LONGP], lltype.Void,
-                        reenters=False, gc=False)
-
-
-
-
 rb_obj_is_kind_of = _ext('rpyyarv_obj_is_kind_of', [VALUE, VALUE, INTP],
                          rffi.INT, reenters=True)
 
@@ -134,18 +104,8 @@ rb_range_part = _ext('rpyyarv_range_part', [VALUE, rffi.INT], VALUE,
                      reenters=False, gc=False)
 
 
-rb_struct_layout = _ext('rpyyarv_struct_layout', [INTP], lltype.Void,
-                        reenters=False, gc=False)
-
-
 rb_struct_arity = _ext('rpyyarv_struct_arity', [VALUE], rffi.LONG,
                        reenters=True, raises=False)
-
-
-
-
-
-
 
 
 def inspect(v):
@@ -153,16 +113,6 @@ def inspect(v):
     if not p:
         return '<inspect failed>'
     return rffi.charp2str(p)
-
-
-def special_consts():
-    with lltype.scoped_alloc(rffi.CArray(VALUE), 4) as out:
-        rb_special_consts(rffi.ptradd(out, 0), rffi.ptradd(out, 1),
-                          rffi.ptradd(out, 2), rffi.ptradd(out, 3))
-        return (rffi.cast(lltype.Signed, out[0]),
-                rffi.cast(lltype.Signed, out[1]),
-                rffi.cast(lltype.Signed, out[2]),
-                rffi.cast(lltype.Signed, out[3]))
 
 
 RANGE_BEG = 0
@@ -177,30 +127,6 @@ def range_part(v, which):
 
 def struct_arity(klass):
     return rffi.cast(lltype.Signed, rb_struct_arity(_v(klass)))
-
-
-STRUCT_LAYOUT_N = 6
-
-
-def struct_layout():
-    out = [0] * STRUCT_LAYOUT_N
-    with lltype.scoped_alloc(INTP.TO, STRUCT_LAYOUT_N) as buf:
-        rb_struct_layout(buf)
-        for i in range(STRUCT_LAYOUT_N):
-            out[i] = rffi.cast(lltype.Signed, buf[i])
-    return out
-
-
-LAYOUT_N = 20
-
-
-def object_layout():
-    out = [0] * LAYOUT_N
-    with lltype.scoped_alloc(rffi.LONGP.TO, LAYOUT_N) as buf:
-        rb_object_layout(buf)
-        for i in range(LAYOUT_N):
-            out[i] = rffi.cast(lltype.Signed, buf[i])
-    return out
 
 
 def shape_iv_index(shape_id, rid):

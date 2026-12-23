@@ -13,44 +13,25 @@ from rpyyarv import host
 from rpyyarv import host_effects
 from rpyyarv import symbols
 from rpyyarv.error import GuestExit, RubyException
+from rpyyarv.hostconsts import TAG_RAISE
 from rpyyarv.rlib import always_inline
 
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_TOP = host.SRC
-_BUILD = host.BUILD
-
-
-def _arch_include_dir():
-    base = os.path.join(_BUILD, '.ext', 'include')
-    if os.path.isdir(base):
-        for name in sorted(os.listdir(base)):
-            cand = os.path.join(base, name)
-            if os.path.exists(os.path.join(cand, 'ruby', 'config.h')):
-                return cand
-    raise RuntimeError(
-        '%s not found. Build CRuby with --enable-shared first:\n'
-        '    mkdir build && cd build\n'
-        '    ../configure --enable-shared --disable-install-doc && make -j'
-        % base)
-
-
-
-_ARCH = os.path.basename(_arch_include_dir())
 
 
 def _libruby_name():
-    for name in sorted(os.listdir(_BUILD)):
+    for name in sorted(os.listdir(host.BUILD)):
         for ext in ('.dylib', '.so'):
             if name.startswith('libruby.') and name.endswith(ext):
                 if 'static' in name:
                     continue
                 return name[len('lib'):-len(ext)]
-    raise RuntimeError('no libruby shared library in %s' % _BUILD)
+    raise RuntimeError('no libruby shared library in %s' % host.BUILD)
 
 
 def _link_extra():
-    flags = ['-Wl,-rpath,' + _BUILD]
+    flags = ['-Wl,-rpath,' + host.BUILD]
     if sys.platform == 'darwin':
         flags.append('-Wl,-headerpad_max_install_names')
     return flags
@@ -58,11 +39,10 @@ def _link_extra():
 
 eci = ExternalCompilationInfo(
     includes=['ruby.h', 'boot_shim.h'],
-    include_dirs=[os.path.join(_TOP, 'include'), _arch_include_dir(), _HERE,
-                  _TOP, _BUILD],
+    include_dirs=host.INCLUDE_DIRS,
     separate_module_files=[os.path.join(_HERE, 'boot_shim.c')],
     libraries=[_libruby_name()],
-    library_dirs=[_BUILD],
+    library_dirs=[host.BUILD],
     link_extra=_link_extra(),
 )
 
@@ -314,9 +294,6 @@ def _leave_argv_at(nesting, p):
 class RubyError(Exception):
     def __init__(self, mid):
         self.mid = mid
-
-
-TAG_RAISE = 6
 
 
 class ForeignJump(GuestExit):

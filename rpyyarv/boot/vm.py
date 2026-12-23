@@ -4,9 +4,10 @@ import os
 from rpython.rlib import rmmap
 from rpython.rtyper.lltypesystem import lltype, rffi
 
+from rpyyarv import host
 from rpyyarv.boot.klass import singleton_class
-from rpyyarv.boot._core import (_ext, _v, VALUE, VOIDP, INTP, _ARCH,
-                                CONST_HOOK, METHOD_HOOK, FIBER_SAVE_HOOK,
+from rpyyarv.boot._core import (_ext, _v, VALUE, VOIDP, INTP, CONST_HOOK,
+                                METHOD_HOOK, FIBER_SAVE_HOOK,
                                 FIBER_ARRIVE_HOOK, FIBER_BORN_HOOK,
                                 FIBER_KEY_HOOK, THREAD_HOOK)
 from rpyyarv.boot._shim import shim
@@ -211,7 +212,7 @@ def _uninstalled_dirs():
     if cut <= 0:
         return []
     ext = build + '/.ext'
-    return [build[:cut] + '/lib', ext + '/common', build, ext + '/' + _ARCH]
+    return [build[:cut] + '/lib', ext + '/common', build, ext + '/' + host.ARCH]
 
 
 def _boot_argv(argv):

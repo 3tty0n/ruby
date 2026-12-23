@@ -23,6 +23,26 @@ def _source_dir(build):
 SRC = _source_dir(BUILD)
 
 
+def _arch_include_dir():
+    base = os.path.join(BUILD, '.ext', 'include')
+    if os.path.isdir(base):
+        for name in sorted(os.listdir(base)):
+            cand = os.path.join(base, name)
+            if os.path.exists(os.path.join(cand, 'ruby', 'config.h')):
+                return cand
+    raise RuntimeError(
+        '%s not found. Build CRuby with --enable-shared first:\n'
+        '    mkdir build && cd build\n'
+        '    ../configure --enable-shared --disable-install-doc && make -j'
+        % base)
+
+
+_ARCH_INCLUDE = _arch_include_dir()
+ARCH = os.path.basename(_ARCH_INCLUDE)
+INCLUDE_DIRS = [os.path.join(SRC, 'include'), _ARCH_INCLUDE, _RPYYARV, SRC,
+                BUILD]
+
+
 def _api_version(src):
     with open(os.path.join(src, 'include', 'ruby', 'version.h')) as f:
         text = f.read()

@@ -121,17 +121,13 @@ build-cruby:
 
 link: $(SHIM)
 
-# The per-version description of the host CRuby: instruction facts from its
-# insns.def, and header constants from its headers.
+# The per-version instruction facts of the host CRuby, from its insns.def.
 BASERUBY ?= ruby
 host:
 	@test -n "$(ARCHDIR)" || { echo "ERROR: build CRuby first"; exit 1; }
 	mkdir -p host/$(HOST_TAG)
 	touch host/$(HOST_TAG)/__init__.py
 	RPYYARV_HOST_SRC=$(HOST_SRC) $(BASERUBY) ../rpyvmgen/generate.rb
-	$(CC) -w $(CPPFLAGS) -o host/hostconsts host/hostconsts.c
-	host/hostconsts > host/$(HOST_TAG)/consts.py
-	rm -f host/hostconsts
 	RPYYARV_HOST_SRC=$(HOST_SRC) $(BASERUBY) ../rpyvmgen/verify.rb
 
 boot_gen.h boot_gen.inc: boot/*.py

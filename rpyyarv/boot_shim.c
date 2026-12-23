@@ -917,24 +917,6 @@ rpyyarv_top_self(void)
     return (uintptr_t)top_self;
 }
 
-void
-rpyyarv_float_layout(int *out)
-{
-    out[0] = (int)(offsetof(struct RFloat, float_value) / SIZEOF_VALUE);
-    out[1] = (int)USE_FLONUM;
-    out[2] = (int)(SIZEOF_DOUBLE <= SIZEOF_VALUE);
-}
-
-void
-rpyyarv_special_consts(uintptr_t *qfalse, uintptr_t *qnil, uintptr_t *qtrue,
-                       uintptr_t *fixnum_flag)
-{
-    *qfalse = (uintptr_t)RUBY_Qfalse;
-    *qnil = (uintptr_t)RUBY_Qnil;
-    *qtrue = (uintptr_t)RUBY_Qtrue;
-    *fixnum_flag = (uintptr_t)RUBY_FIXNUM_FLAG;
-}
-
 uintptr_t
 rpyyarv_iseqw_new(void *iseq)
 {
@@ -1696,31 +1678,6 @@ rpyyarv_wb_direct(void)
 #endif
 }
 
-void
-rpyyarv_object_layout(long *out)
-{
-    out[0] = (int)SHAPE_FLAG_SHIFT;
-    out[1] = (int)SHAPE_ID_NUM_BITS;
-    out[2] = (long)RPYYARV_IV_HEAP_MASK;
-    out[3] = (int)(offsetof(struct RObject, as.ary) / SIZEOF_VALUE);
-    out[4] = (int)RUBY_T_MASK;
-    out[5] = (int)RUBY_T_OBJECT;
-    out[6] = (int)RUBY_FL_FREEZE;
-    out[7] = (int)RBASIC_SHAPE_ID_FIELD;
-    out[8] = (int)RUBY_T_DATA;
-    out[9] = (int)RPYYARV_FL_TYPED_DATA;
-    out[10] = (int)(offsetof(struct RTypedData, fields_obj) / SIZEOF_VALUE);
-    out[11] = (int)RUBY_FL_SHAREABLE;
-    out[12] = (int)(offsetof(struct RClass_and_rb_classext_t, classext.fields_obj) / SIZEOF_VALUE);
-    out[13] = (int)RCLASS_BOXABLE;
-    out[14] = (long)RPYYARV_IV_HEAP_BITS;
-    out[15] = (int)RPYYARV_IV_HEAP_BASE;
-    out[16] = (int)RPYYARV_IV_HEAP_IS_OBJECT;
-    out[17] = (long)RPYYARV_SHAPE_OBJECT_MASK;
-    out[18] = (long)RPYYARV_SHAPE_FROZEN;
-    out[19] = (int)RPYYARV_SLOT_IN_HEAP;
-}
-
 int
 rpyyarv_shape_add_ivar_fits(unsigned int before, unsigned int after,
                             uintptr_t id, int *index)
@@ -1741,32 +1698,6 @@ rpyyarv_shape_add_ivar_fits(unsigned int before, unsigned int after,
 
     *index = place_of_slot((shape_id_t)before, slot);
     return 1;
-}
-
-void
-rpyyarv_array_layout(int *out)
-{
-    out[0] = (int)RARRAY_EMBED_FLAG;
-    out[1] = (int)RARRAY_EMBED_LEN_SHIFT;
-    out[2] = (int)RARRAY_EMBED_LEN_MASK;
-    out[3] = (int)(offsetof(struct RArray, as.heap.len) / SIZEOF_VALUE);
-    out[4] = (int)(offsetof(struct RArray, as.heap.ptr) / SIZEOF_VALUE);
-    out[5] = (int)(offsetof(struct RArray, as.ary) / SIZEOF_VALUE);
-    out[6] = (int)RARRAY_SHARED_FLAG;
-    out[7] = (int)RARRAY_SHARED_ROOT_FLAG;
-    out[8] = (int)(offsetof(struct RArray, as.heap.aux.capa) / SIZEOF_VALUE);
-    out[9] = (int)T_ARRAY;
-}
-
-void
-rpyyarv_struct_layout(int *out)
-{
-    out[0] = (int)RSTRUCT_EMBED_LEN_MASK;
-    out[1] = (int)RSTRUCT_EMBED_LEN_SHIFT;
-    out[2] = (int)(offsetof(struct RStruct, as.heap.len) / SIZEOF_VALUE);
-    out[3] = (int)(offsetof(struct RStruct, as.heap.ptr) / SIZEOF_VALUE);
-    out[4] = (int)(offsetof(struct RStruct, as.ary) / SIZEOF_VALUE);
-    out[5] = (int)T_STRUCT;
 }
 
 struct ary_store_args {

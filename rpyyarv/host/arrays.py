@@ -7,16 +7,6 @@ from rpyyarv.rlib import dont_look_inside
 from rpyyarv.value import ary_at as at, ary_len as length
 
 
-def check_array_layout():
-    got = boot.array_layout()
-    want = [value.ARY_EMBED_FLAG, value.ARY_EMBED_LEN_SHIFT,
-            value.ARY_EMBED_LEN_MASK, value.ARY_HEAP_LEN_WORD,
-            value.ARY_HEAP_PTR_WORD, value.ARY_EMBED_WORD,
-            value.ARY_SHARED_FLAG, value.ARY_SHARED_ROOT_FLAG,
-            value.ARY_HEAP_CAPA_WORD, value.T_ARRAY]
-    return got == want
-
-
 @dont_look_inside
 def resurrect(ary):
     return boot.ary_resurrect(ary)

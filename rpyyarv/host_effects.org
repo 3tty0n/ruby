@@ -172,12 +172,11 @@ The ivar fast paths in =host/objects.py= read their header words
 through =header_word= as well; [[file:meta_tracing_hints.org]] states
 why each of those reads holds as a fact.
 
-=host/hostconsts.c= emits the constants for each host version
-(=host/v4_0/consts.py=, =host/v4_1/consts.py=). At boot,
-=boot.check_string_layout= compares them with the linked libruby.
+=hostconsts.py= names the constants and =rffi_platform= reads them from the
+headers of the host that the interpreter is translated for.
 =boot/object.py= and =boot/string.py= rebind the old names to the
 projections. The C twins remain for the ctypes tests. A second host
-supplies its own generator and boot check. The projections are
+supplies its own table. The projections are
 CRuby-specific and not portable.
 
 * Symbol keys without a protected call
@@ -371,13 +370,9 @@ without a protect, and =test/exit_*.rb= and =test/jump_*.rb= run the exits.
 
 * Host surface
 
-New C entries: =rb_rpyyarv_hash_probe=, =rpyyarv_hash_store_sym= (leaf)
-and =rpyyarv_str_layout= (leaf, boot check). =rpyyarv_str_append= now also accepts a 7-bit argument on a
+New C entries: =rb_rpyyarv_hash_probe= and =rpyyarv_hash_store_sym= (leaf). =rpyyarv_str_append= now also accepts a 7-bit argument on a
 UTF-8, US-ASCII or binary receiver, as CRuby's =str_enc_fastpath=
-does. It is marked: it declines a String that may not be written. =host/hostconsts.c= emits
-T_HASH, T_SYMBOL, STR_NOEMBED, STR_LEN_WORD, STR_HEAP_PTR_WORD,
-STR_EMBED_BYTE, HASH_PASS_AS_KEYWORDS and HASH_ST_TABLE. The v4_1
-file was edited by hand and only the boot check guards it. host.patch
+does. It is marked: it declines a String that may not be written. host.patch
 is unchanged. The witness reported one wrong declaration:
 =rpyyarv_cleanup= (=ruby_cleanup=, which runs at_exit blocks) was
 marked and is now reentrant.

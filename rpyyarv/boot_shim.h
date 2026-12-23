@@ -60,9 +60,6 @@ uintptr_t rpyyarv_call_entryv(uintptr_t recv, uintptr_t mid, uintptr_t klass,
 
 uintptr_t rpyyarv_top_self(void);
 
-void rpyyarv_special_consts(uintptr_t *qfalse, uintptr_t *qnil,
-                            uintptr_t *qtrue, uintptr_t *fixnum_flag);
-
 uintptr_t rpyyarv_iseqw_new(void *iseq);
 uintptr_t rpyyarv_iseqw_iseq(uintptr_t iseqw);
 uintptr_t rpyyarv_iseq_children(uintptr_t iseq);
@@ -192,18 +189,13 @@ uintptr_t rpyyarv_call_super_method(uintptr_t m, uintptr_t recv, int argc,
                                     const uintptr_t *argv, int kw,
                                     uintptr_t proc, int *state);
 
-void rpyyarv_float_layout(int *out);
-
 int rpyyarv_wb_direct(void);
 
 int rpyyarv_shape_iv_index(unsigned int shape_id, uintptr_t id, int *index);
-void rpyyarv_object_layout(long *out);
 
 int rpyyarv_shape_add_ivar_fits(unsigned int before, unsigned int after,
                                 uintptr_t id, int *index);
 
-void rpyyarv_array_layout(int *out);
-void rpyyarv_struct_layout(int *out);
 
 uintptr_t rpyyarv_ary_new_filled(long len, uintptr_t val, int *state);
 void rpyyarv_ary_cat(uintptr_t ary, int n, const uintptr_t *elems, int *state);

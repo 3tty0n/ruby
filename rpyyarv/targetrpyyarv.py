@@ -37,18 +37,6 @@ def _raise_stack_limit():
         debug.note('stack limit %d byte(s)' % got)
 
 
-def _check_special_consts():
-    qfalse, qnil, qtrue, fixnum_flag = boot.special_consts()
-    if (qfalse != value.Q_FALSE or qnil != value.Q_NIL
-            or qtrue != value.Q_TRUE or fixnum_flag != value.FIXNUM_FLAG):
-        debug.note('libruby uses immediate tags '
-                   '(Qfalse=%d Qnil=%d Qtrue=%d FIXNUM_FLAG=%d) that value.py '
-                   'does not; every VALUE would be mis-decoded'
-                   % (qfalse, qnil, qtrue, fixnum_flag))
-        return False
-    return True
-
-
 def entry_point(argv):
     status = _entry_point(argv)
     host_effects.witness.report()
@@ -73,32 +61,8 @@ def _entry_point(argv):
     if not iseqw:
         return status
 
-    if not _check_special_consts():
-        return 1
-
     rubycall.install_names()
     threading.install()
-
-    if not objects.check_object_layout():
-        debug.note('libruby lays out RObject/shape ids differently than '
-                   'value.py assumes; the ivar fast path would misread it')
-        return 1
-
-    if not arrays.check_array_layout():
-        debug.note('libruby lays out RArray differently than value.py '
-                   'assumes; the Array fast paths would misread it')
-        return 1
-
-    if not boot.check_string_layout():
-        debug.note('libruby lays out RString, Hash or Symbol headers '
-                   'differently than value.py assumes; the String/Hash/Symbol '
-                   'type tests would misread them')
-        return 1
-
-    if not objects.check_struct_layout():
-        debug.note('libruby lays out RStruct differently than value.py '
-                   'assumes; the Struct fast paths would misread it')
-        return 1
 
     debug.configure_coverage()
     if os.environ.get('RPYYARV_FAST_PATHS') == '0':
@@ -111,11 +75,6 @@ def _entry_point(argv):
         dispatch.const_invalidation_scope.global_ = True
     objects.install()
     dispatch.install()
-
-    if not helpers.check_float_layout():
-        debug.note('libruby lays out RFloat or flonums differently than '
-                   'value.py assumes; the Float fast paths would misread it')
-        return 1
 
     if not helpers.check_flonum_encoding():
         debug.note('value.py encodes flonums differently than libruby does; '

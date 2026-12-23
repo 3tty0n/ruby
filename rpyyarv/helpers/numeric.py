@@ -377,11 +377,6 @@ def mod(a, b):
     return value.Q_UNDEF
 
 
-def check_float_layout():
-    got = boot.float_layout()
-    return got == [value.FLOAT_VALUE_WORD, 1, 1]
-
-
 def check_flonum_encoding():
     for d in [0.0, -0.0, 1.0, -1.0, 0.5, 1e-10, 1e10, 3.141592653589793,
               1.727233711018889e-77, 1.7272337110188893e-77, 1e300, 1e-300,

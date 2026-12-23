@@ -107,7 +107,7 @@ def _data_fields(obj, flags):
     if (flags & value.T_MASK) == value.T_DATA \
             and (flags & (value.FL_TYPED_DATA | value.FL_SHAREABLE)) \
             == value.FL_TYPED_DATA:
-        return raw_word(obj, value.FIELDS_WORD)
+        return raw_word(obj, value.DATA_FIELDS_WORD)
     return 0
 
 
@@ -359,27 +359,7 @@ def _ivar_set_slow(obj, mid, v):
     boot.ivar_set(obj, rubycall.rid(mid), v)
 
 
-def check_object_layout():
-    got = boot.object_layout()
-    want = [value.SHAPE_SHIFT, value.SHAPE_ID_BITS, value.IV_HEAP_MASK,
-            value.FIELDS_WORD, value.T_MASK, value.T_OBJECT,
-            value.FL_FREEZE, value.SHAPE_ID_IN_FLAGS, value.T_DATA,
-            value.FL_TYPED_DATA, value.FIELDS_WORD, value.FL_SHAREABLE,
-            value.CLASS_FIELDS_WORD, value.RCLASS_BOXABLE,
-            value.IV_HEAP_BITS, value.IV_HEAP_BASE, value.IV_HEAP_IS_OBJECT,
-            value.SHAPE_OBJECT_MASK, value.SHAPE_FROZEN, value.SLOT_IN_HEAP]
-    return got == want
-
-
 def install():
     value.install_classes(boot.core_class)
     barrier.direct = boot.wb_direct()
     boot.set_alloc_hook(allocators_changed)
-
-
-def check_struct_layout():
-    got = boot.struct_layout()
-    want = [value.STRUCT_EMBED_LEN_MASK, value.STRUCT_EMBED_LEN_SHIFT,
-            value.STRUCT_HEAP_LEN_WORD, value.STRUCT_HEAP_PTR_WORD,
-            value.STRUCT_EMBED_WORD, value.T_STRUCT]
-    return got == want
