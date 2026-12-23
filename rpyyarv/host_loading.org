@@ -86,8 +86,23 @@ its wrapper and marks it, so a wrapper made once lives as long as the
 ISeq. The loader walks the ISeqs themselves and makes no wrapper for a
 child; only the root of a file has one, for =to_a=.
 
-An ISeq is never released, also when its code has run once and cannot
-run again. In railsbench that is 9,400 ISeqs more than the host alone
-keeps, mostly class bodies, file top levels and evaluated strings.
+** Open: ISeqs that have run are never released
+
+An ISeq stays registered also when its code has run once and cannot run
+again. The host alone frees those. After 20 iterations of railsbench
+RPyYARV holds 9,363 more ISeqs than the host with YJIT, about 8 MB:
+
+| kind                        | extra |
+|-----------------------------+-------|
+| class and module bodies     | 4,938 |
+| methods                     | 1,773 |
+| evaluated strings           | 1,412 |
+| file top levels             |   892 |
+| blocks, rescues and ensures |   348 |
+
+Releasing one needs a proof that no raw pointer to it is left: no guest
+method, block, frame or trace.
+
+** Test
 
 =test/iseq_roots.rb= crashes when the registration is removed.
