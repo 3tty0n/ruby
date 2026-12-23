@@ -974,18 +974,16 @@ rpyyarv_iseqw_new(void *iseq)
     return (uintptr_t)v;
 }
 
-void *
-rpyyarv_iseqw_ptr(uintptr_t iseqw)
+uintptr_t
+rpyyarv_iseqw_iseq(uintptr_t iseqw)
 {
-    rb_iseq_t *iseq = *(rb_iseq_t **)RTYPEDDATA_DATA((VALUE)iseqw);
-    rb_gc_register_mark_object((VALUE)iseq);
-    return iseq;
+    return *(uintptr_t *)RTYPEDDATA_DATA((VALUE)iseqw);
 }
 
 uintptr_t
-rpyyarv_iseqw_children(uintptr_t iseqw)
+rpyyarv_iseq_children(uintptr_t parent)
 {
-    const rb_iseq_t *iseq = rpyyarv_iseqw_ptr(iseqw);
+    const rb_iseq_t *iseq = (const rb_iseq_t *)parent;
     const struct rb_iseq_constant_body *body = ISEQ_BODY(iseq);
     VALUE *code = rb_iseq_original_iseq((rb_iseq_t *)iseq);
     VALUE children = rb_ary_new();
@@ -995,7 +993,7 @@ rpyyarv_iseqw_children(uintptr_t iseqw)
         for (i = 0; i < body->catch_table->size; i++) {
             const struct iseq_catch_table_entry *entry =
                 UNALIGNED_MEMBER_PTR(body->catch_table, entries[i]);
-            if (entry->iseq) rb_ary_push(children, rb_iseqw_new(entry->iseq));
+            if (entry->iseq) rb_ary_push(children, (VALUE)entry->iseq);
         }
     }
     for (i = 0; i < body->iseq_size;) {
@@ -1005,8 +1003,7 @@ rpyyarv_iseqw_children(uintptr_t iseqw)
         int j;
         for (j = 0; types[j]; j++) {
             if (types[j] == TS_ISEQ && code[i + j + 1]) {
-                rb_ary_push(children, rb_iseqw_new(
-                    (const rb_iseq_t *)code[i + j + 1]));
+                rb_ary_push(children, code[i + j + 1]);
             }
         }
         i += len;

@@ -565,3 +565,5 @@ test: test-too-long-callee
 GCSCRIPTS += test/require_host.rb test/require_index.rb test/loader_children.rb
 GCSCRIPTS += test/require_thread.rb
 GCSCRIPTS += test/entry_portal.rb
+
+GCSCRIPTS += test/iseq_roots.rb

@@ -1,5 +1,4 @@
 from rpyyarv import boot
-from rpyyarv import gcroots
 from rpyyarv import insns
 from rpyyarv import rawiseq
 from rpyyarv import to_a_layout
@@ -56,6 +55,7 @@ class _Pending(object):
         self.parents = []
 
     def add(self, ary, native, parent):
+        boot.gc_register(native)
         self.arys.append(ary)
         self.natives.append(native)
         self.parents.append(parent)
@@ -63,10 +63,10 @@ class _Pending(object):
 
 
 class _Children(object):
-    def __init__(self, pending, iseqw, parent):
+    def __init__(self, pending, parent):
         self.pending = pending
         self.parent = parent
-        self.natives = boot.iseqw_children(iseqw)
+        self.natives = boot.iseq_children(pending.natives[parent])
         boot.pin_load_tree(self.natives)
         self.taken = 0
 
@@ -75,7 +75,6 @@ class _Children(object):
             raise LoadError('iseqw.to_a holds more child ISeqs than the ISeq')
         native = boot.ary_entry(self.natives, self.taken)
         self.taken += 1
-        gcroots.keepalive(native)
         return self.pending.add(ary, native, self.parent)
 
     def finish(self):
@@ -84,12 +83,11 @@ class _Children(object):
 
 
 def load(iseqw):
-    boot.gc_register(iseqw)
     program = rawiseq.RawProgram('', _path(iseqw))
     root = boot.call0(iseqw, 'to_a')
     boot.pin_load_tree(root)
     pending = _Pending()
-    pending.add(root, iseqw, -1)
+    pending.add(root, boot.iseqw_iseq(iseqw), -1)
     i = 0
     while i < len(pending.arys):
         _read_iseq(program, pending, i)
@@ -106,11 +104,10 @@ def _path(iseqw):
 
 def _read_iseq(program, pending, me):
     ary = pending.arys[me]
-    iseqw = pending.natives[me]
     check(ary)
     misc = boot.ary_entry(ary, I_MISC)
     params = boot.ary_entry(ary, I_PARAMS)
-    children = _Children(pending, iseqw, me)
+    children = _Children(pending, me)
     raw = rawiseq.RawISeq(
         boot.str_of(boot.ary_entry(ary, I_LABEL)),
         boot.sym_of(boot.ary_entry(ary, I_TYPE)),
@@ -143,7 +140,7 @@ def _read_iseq(program, pending, me):
         raise LoadError("'%s' has keyword parameters but no kwbits slot: %s"
                         % (raw.name, _MOVED))
     raw.parent = pending.parents[me]
-    raw.native = boot.iseqw_ptr(iseqw)
+    raw.native = pending.natives[me]
     program.add_iseq(raw)
 
     body = boot.ary_entry(ary, I_BODY)

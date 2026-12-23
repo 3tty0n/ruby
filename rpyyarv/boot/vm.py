@@ -60,11 +60,11 @@ rb_run_node = _ext('rpyyarv_run_node', [VOIDP], rffi.INT, reenters=True)
 rb_iseqw_new = _ext('rpyyarv_iseqw_new', [VOIDP], VALUE, reenters=False)
 
 
-rb_iseqw_ptr = _ext('rpyyarv_iseqw_ptr', [VALUE], VOIDP, reenters=False)
+rb_iseqw_iseq = _ext('rpyyarv_iseqw_iseq', [VALUE], VALUE, reenters=False)
 
 
-rb_iseqw_children = _ext('rpyyarv_iseqw_children', [VALUE], VALUE,
-                         reenters=True)
+rb_iseq_children = _ext('rpyyarv_iseq_children', [VALUE], VALUE,
+                        reenters=True)
 
 
 rb_cref_new = _ext('rb_rpyyarv_cref_new', [VOIDP, VALUE, rffi.INT], VOIDP,
@@ -139,12 +139,12 @@ def top_self():
     return rffi.cast(lltype.Signed, rb_top_self())
 
 
-def iseqw_ptr(iseqw):
-    return rffi.cast(lltype.Signed, rb_iseqw_ptr(_v(iseqw)))
+def iseqw_iseq(iseqw):
+    return rffi.cast(lltype.Signed, rb_iseqw_iseq(_v(iseqw)))
 
 
-def iseqw_children(iseqw):
-    return rffi.cast(lltype.Signed, rb_iseqw_children(_v(iseqw)))
+def iseq_children(iseq):
+    return rffi.cast(lltype.Signed, rb_iseq_children(_v(iseq)))
 
 
 def native_cref(cref):

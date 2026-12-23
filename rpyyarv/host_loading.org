@@ -55,7 +55,7 @@ what three rebuilds cost.
 * Child ISeqs
 
 =iseqw.to_a= names a child ISeq by an array, and the loader needs the
-native child it came from. =rpyyarv_iseqw_children= walks the catch
+native child it came from. =rpyyarv_iseq_children= walks the catch
 table and then the ISeq operands of the code; =iseq_data_to_ary= writes
 the same two tables in the same order, and the loader reads them in
 that order. The children are therefore taken one after another, with no
@@ -65,3 +65,29 @@ no telling apart. Too few or too many children raise =LoadError=.
 What is an ISeq is decided by the operand type in the host's
 instruction table. An array literal that looks like =to_a= output is a
 literal.
+
+* What keeps an ISeq alive
+
+The interpreter holds raw pointers to native ISeqs. The host reads them
+when it asks for the arity, parameters or source location of a guest
+method, when a second thread calls one, and when a guest block is lent
+to =Ractor.new=. Nothing on the host's side refers to these ISeqs: a
+guest method is a trampoline, so its ISeq is not reachable from its
+class.
+
+One root serves all of this. The loader registers every ISeq it reads
+as a mark object, in =_Pending.add=. The host marks and pins such an
+object, so the pointer stays valid under compaction. Marking a parent
+would keep its children alive, but would let them move, so children are
+registered too.
+
+The =RubyVM::InstructionSequence= wrapper is no root. An ISeq caches
+its wrapper and marks it, so a wrapper made once lives as long as the
+ISeq. The loader walks the ISeqs themselves and makes no wrapper for a
+child; only the root of a file has one, for =to_a=.
+
+An ISeq is never released, also when its code has run once and cannot
+run again. In railsbench that is 9,400 ISeqs more than the host alone
+keeps, mostly class bodies, file top levels and evaluated strings.
+
+=test/iseq_roots.rb= crashes when the registration is removed.
