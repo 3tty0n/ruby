@@ -40,25 +40,6 @@ method_visibility = shim('method_visibility', 'VALUE klass, ID rid', 'int',
     if (rb_method_boundp(klass, rid, 3)) return 0;
     return rb_method_boundp(klass, rid, 1) ? 2 : 1;''')
 
-shown_owner = shim('shown_owner', 'VALUE klass, VALUE owner, ID rid', 'VALUE',
-                   '''
-    const rb_method_definition_t *def;
-    VALUE ancestors, found = Qnil;
-    long i = 0;
-    if (NIL_P(owner)) return Qnil;
-    def = rb_rpyyarv_method_def(owner, rid);
-    if (!def || def->type != VM_METHOD_TYPE_ZSUPER) return Qnil;
-    ancestors = rb_mod_ancestors(klass);
-    while (i < RARRAY_LEN(ancestors) && RARRAY_AREF(ancestors, i) != owner) i++;
-    while (++i < RARRAY_LEN(ancestors)) {
-        def = rb_rpyyarv_method_def(RARRAY_AREF(ancestors, i), rid);
-        if (!def || def->type == VM_METHOD_TYPE_ZSUPER) continue;
-        if (def->type != VM_METHOD_TYPE_UNDEF) found = RARRAY_AREF(ancestors, i);
-        break;
-    }
-    RB_GC_GUARD(ancestors);
-    return found;''')
-
 struct_accessor = shim('struct_accessor', 'VALUE klass, ID rid', 'long', '''
     const rb_method_definition_t *def;
     VALUE owner = rb_rpyyarv_method_owner(klass, rid);
@@ -75,9 +56,21 @@ struct_accessor = shim('struct_accessor', 'VALUE klass, ID rid', 'long', '''
 send_entry = shim('send_entry', 'VALUE klass, ID rid', 'VALUE',
                   '(VALUE)rb_rpyyarv_send_entry(klass, rid)')
 
-super_entry = shim('super_entry',
-                   'VALUE klass, VALUE owner, ID rid, VALUE expect', 'VALUE',
-                   '(VALUE)rb_rpyyarv_super_entry(klass, owner, rid, expect)')
+super_entry = shim('super_entry', 'VALUE klass, VALUE owner, ID rid', 'VALUE',
+                   '(VALUE)rb_rpyyarv_super_entry(klass, owner, rid)')
+
+super_owner = shim('super_owner', 'VALUE klass, VALUE owner, ID rid', 'VALUE',
+                   'rb_rpyyarv_super_owner(klass, owner, rid)')
+
+super_method = shim('super_method', 'VALUE klass, VALUE owner, ID rid',
+                    'VALUE', 'rb_rpyyarv_super_method(klass, owner, rid)')
+
+innermost_visibility = shim('innermost_visibility', 'VALUE klass, ID rid',
+                            'int',
+                            'rb_rpyyarv_innermost_visibility(klass, rid)')
+
+body_owner = shim('body_owner', 'VALUE klass, ID rid', 'VALUE',
+                  'rb_rpyyarv_body_owner(klass, rid)')
 
 cvar_holder = shim('cvar_holder', 'VALUE klass, ID rid', 'VALUE',
                    'rb_rpyyarv_cvar_holder(klass, rid)')
@@ -128,14 +121,6 @@ attr_ivar = shim('attr_ivar', 'VALUE klass, ID mid, int writer', 'long', '''
     if (!rb_method_boundp(klass, mid, 1)) return -(long)def->body.attr.id;
     return 0;''')
 
-rb_super_owner = _ext('rpyyarv_super_owner', [VALUE, VALUE, VALUE], VALUE,
-                      reenters=True)
-
-
-rb_super_method = _ext('rpyyarv_super_method', [VALUE, VALUE, VALUE], VALUE,
-                       reenters=True)
-
-
 rb_responds = _ext('rpyyarv_responds', [VALUE, VALUE], rffi.INT,
                    reenters=True)
 
@@ -162,16 +147,6 @@ def class_le(klass, target):
 
 def responds(klass, sym):
     return rffi.cast(lltype.Signed, rb_responds(_v(klass), _v(sym)))
-
-
-def super_owner(klass, owner, rid):
-    return rffi.cast(lltype.Signed,
-                     rb_super_owner(_v(klass), _v(owner), _v(rid)))
-
-
-def super_method(klass, owner, rid):
-    return rffi.cast(lltype.Signed,
-                     rb_super_method(_v(klass), _v(owner), _v(rid)))
 
 
 def class_superclass(klass):

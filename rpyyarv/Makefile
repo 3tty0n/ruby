@@ -550,3 +550,5 @@ test-settled-walk:
 test: test-settled-walk
 
 GCSCRIPTS += test/settled_roots.rb
+
+GCSCRIPTS += test/reexports.rb test/dispatch_fuzz.rb

@@ -1661,26 +1661,16 @@ rb_rpyyarv_send_entry(VALUE klass, ID mid)
 }
 
 const void *
-rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid, VALUE expect)
+rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid)
 {
     const rb_callable_method_entry_t *cme;
-    VALUE k;
+    VALUE place;
 
     if (rb_box_available() || !RB_TYPE_P(klass, T_CLASS)) return NULL;
-    for (k = klass; k; k = RCLASS_SUPER(k)) {
-        if (RB_TYPE_P(k, T_ICLASS)) {
-            if (!RICLASS_IS_ORIGIN_P(k) && RBASIC(k)->klass == owner) break;
-        }
-        else if (k == owner) {
-            break;
-        }
-    }
-    if (!k) return NULL;
-    k = RCLASS_SUPER(RCLASS_ORIGIN(k));
-    if (!k) return NULL;
-    cme = rb_callable_method_entry(k, mid);
+    cme = (const rb_callable_method_entry_t *)
+        rb_rpyyarv_super_body(klass, owner, mid, &place);
     if (UNDEFINED_METHOD_ENTRY_P(cme) || METHOD_ENTRY_INVALIDATED(cme) ||
-        cme->called_id != mid || cme->owner != expect ||
+        cme->called_id != mid ||
         (cme->def->type != VM_METHOD_TYPE_CFUNC &&
          cme->def->type != VM_METHOD_TYPE_ISEQ)) {
         return NULL;

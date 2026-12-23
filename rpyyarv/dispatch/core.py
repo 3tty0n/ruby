@@ -248,8 +248,11 @@ def define_attr(klass, mid, ivar, kind, private=False, prot=False):
                                      ivar, None, None, prot))
 
 
-def define_bmethod(klass, mid, w_block, private, prot=False):
-    _put_row(klass, mid, MethodEntry(None, private, klass, mid, 0,
+def define_bmethod(klass, mid, w_block, private, prot=False, orig_mid=0,
+                   orig_owner=0):
+    _put_row(klass, mid, MethodEntry(None, private,
+                                     orig_owner if orig_owner != 0 else klass,
+                                     orig_mid if orig_mid != 0 else mid, 0,
                                      KIND_BMETHOD, 0, None, w_block, prot))
     gcroots.register_bmethod(w_block)
 

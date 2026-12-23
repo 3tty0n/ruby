@@ -464,7 +464,7 @@ index b638cba42c..a0e1e295c6 100644
  
          break;
 diff --git a/proc.c b/proc.c
-index b1417a4729..60a0544ea9 100644
+index b1417a4729..9e7f4c2af5 100644
 --- a/proc.c
 +++ b/proc.c
 @@ -24,6 +24,7 @@
@@ -605,6 +605,24 @@ index b1417a4729..60a0544ea9 100644
  /*
   *  call-seq:
   *     meth.to_proc    -> proc
+@@ -3614,6 +3694,17 @@ method_super_method(VALUE method)
+     return mnew_internal(me, me->owner, iclass, data->recv, mid, rb_obj_class(method), FALSE, FALSE);
+ }
+ 
++VALUE
++rb_rpyyarv_super_method(VALUE klass, VALUE owner, ID mid)
++{
++    VALUE place;
++    const rb_method_entry_t *me =
++        rb_rpyyarv_super_body(klass, owner, mid, &place);
++    if (!me) return Qnil;
++    return mnew_internal(me, klass, place, Qundef, mid, rb_cUnboundMethod,
++                         FALSE, FALSE);
++}
++
+ /*
+  * call-seq:
+  *   local_jump_error.exit_value  -> obj
 diff --git a/ractor.rb b/ractor.rb
 index 6679ad1588..831ff97878 100644
 --- a/ractor.rb
@@ -620,10 +638,10 @@ index 6679ad1588..831ff97878 100644
  
 diff --git a/rpyyarv.h b/rpyyarv.h
 new file mode 100644
-index 0000000000..fcb84d2055
+index 0000000000..f65ae2683e
 --- /dev/null
 +++ b/rpyyarv.h
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,110 @@
 +#ifndef RPYYARV_H
 +#define RPYYARV_H 1
 +
@@ -635,6 +653,7 @@ index 0000000000..fcb84d2055
 +void rb_rpyyarv_constant_state_changed(ID id);
 +void rb_rpyyarv_method_state_changed(VALUE klass, ID mid);
 +void rb_rpyyarv_chain_moved(VALUE klass);
++const struct rb_method_entry_struct *rb_rpyyarv_super_body(VALUE klass, VALUE owner, ID mid, VALUE *place);
 +
 +typedef struct rb_rpyyarv_fiber_hooks {
 +    void (*park)(long key);
@@ -657,8 +676,11 @@ index 0000000000..fcb84d2055
 +VALUE rb_rpyyarv_protect_ec(void *ec, VALUE (*proc)(VALUE), VALUE data, int *pstate);
 +const void *rb_rpyyarv_send_entry(VALUE klass, ID mid);
 +int rb_rpyyarv_send_entry_why(VALUE klass, ID mid);
-+const void *rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid,
-+                                   VALUE expect);
++const void *rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid);
++VALUE rb_rpyyarv_super_owner(VALUE klass, VALUE owner, ID mid);
++VALUE rb_rpyyarv_super_method(VALUE klass, VALUE owner, ID mid);
++VALUE rb_rpyyarv_body_owner(VALUE klass, ID mid);
++int rb_rpyyarv_innermost_visibility(VALUE klass, ID mid);
 +VALUE rb_rpyyarv_enter_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
 +                             int argc, const VALUE *argv, int with_recv,
 +                             int kw_splat, VALUE block);
@@ -1112,7 +1134,7 @@ index b4ad304429..56bf3dc517 100644
          if (block->type != block_type_symbol) rb_raise(rb_eRuntimeError, "not supported yet");
  
 diff --git a/vm_eval.c b/vm_eval.c
-index 34560d704a..ec37727f84 100644
+index 34560d704a..b19ae690b9 100644
 --- a/vm_eval.c
 +++ b/vm_eval.c
 @@ -29,7 +29,7 @@ static VALUE rb_eUncaughtThrow;
@@ -1166,7 +1188,7 @@ index 34560d704a..ec37727f84 100644
  }
  
  /*
-@@ -1566,6 +1572,421 @@ rb_block_call(VALUE obj, ID mid, int argc, const VALUE * argv,
+@@ -1566,6 +1572,411 @@ rb_block_call(VALUE obj, ID mid, int argc, const VALUE * argv,
      return rb_block_call_kw(obj, mid, argc, argv, bl_proc, data2, RB_NO_KEYWORDS);
  }
  
@@ -1259,26 +1281,16 @@ index 34560d704a..ec37727f84 100644
 +}
 +
 +const void *
-+rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid, VALUE expect)
++rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid)
 +{
 +    const rb_callable_method_entry_t *cme;
-+    VALUE k;
++    VALUE place;
 +
 +    if (rb_box_available() || !RB_TYPE_P(klass, T_CLASS)) return NULL;
-+    for (k = klass; k; k = RCLASS_SUPER(k)) {
-+        if (RB_TYPE_P(k, T_ICLASS)) {
-+            if (!RICLASS_IS_ORIGIN_P(k) && RBASIC(k)->klass == owner) break;
-+        }
-+        else if (k == owner) {
-+            break;
-+        }
-+    }
-+    if (!k) return NULL;
-+    k = RCLASS_SUPER(RCLASS_ORIGIN(k));
-+    if (!k) return NULL;
-+    cme = rb_callable_method_entry(k, mid);
++    cme = (const rb_callable_method_entry_t *)
++        rb_rpyyarv_super_body(klass, owner, mid, &place);
 +    if (UNDEFINED_METHOD_ENTRY_P(cme) || METHOD_ENTRY_INVALIDATED(cme) ||
-+        cme->called_id != mid || cme->owner != expect ||
++        cme->called_id != mid ||
 +        (cme->def->type != VM_METHOD_TYPE_CFUNC &&
 +         cme->def->type != VM_METHOD_TYPE_ISEQ)) {
 +        return NULL;
@@ -1601,7 +1613,7 @@ index 25f635d55b..88baca9a74 100644
            default:
              VM_UNREACHABLE(rb_vm_bh_to_procval);
 diff --git a/vm_method.c b/vm_method.c
-index f8635664ae..8e52aece0c 100644
+index f8635664ae..4e7129ffe2 100644
 --- a/vm_method.c
 +++ b/vm_method.c
 @@ -3,6 +3,7 @@
@@ -1612,7 +1624,7 @@ index f8635664ae..8e52aece0c 100644
  #include "yjit.h"
  
  #define METHOD_DEBUG 0
-@@ -328,6 +329,120 @@ rb_clear_constant_cache_for_id_i(st_data_t ic, st_data_t arg)
+@@ -328,6 +329,195 @@ rb_clear_constant_cache_for_id_i(st_data_t ic, st_data_t arg)
  // Here for backward compat.
  void rb_clear_constant_cache(void) {}
  
@@ -1702,7 +1714,8 @@ index f8635664ae..8e52aece0c 100644
 +    const rb_callable_method_entry_t *me =
 +        rb_vm_frame_method_entry(GET_EC()->cfp);
 +    if (!me || me->def->type != VM_METHOD_TYPE_BMETHOD) return 0;
-+    *owner_out = me->owner;
++    *owner_out = RB_TYPE_P(me->defined_class, T_ICLASS) ?
++        RBASIC_CLASS(me->defined_class) : me->defined_class;
 +    *mid_out = me->def->original_id;
 +    *proc_out = me->def->body.bmethod.proc;
 +    return 1;
@@ -1730,10 +1743,84 @@ index f8635664ae..8e52aece0c 100644
 +    return me->owner;
 +}
 +
++static const rb_callable_method_entry_t *callable_method_entry_without_refinements(VALUE klass, ID id, VALUE *defined_class_ptr);
++
++static VALUE
++rpyyarv_above(VALUE place)
++{
++    return RCLASS_SUPER(RCLASS_ORIGIN(place));
++}
++
++static const rb_method_entry_t *
++rpyyarv_body_from(VALUE k, ID mid, VALUE *place, rb_method_visibility_t *shown)
++{
++    const bool in_module = k && RB_TYPE_P(k, T_MODULE);
++    const rb_method_entry_t *me;
++
++    for (; k; k = rpyyarv_above(*place)) {
++        me = in_module ? rb_method_entry_without_refinements(k, mid, place) :
++            (const rb_method_entry_t *)
++            callable_method_entry_without_refinements(k, mid, place);
++        if (UNDEFINED_METHOD_ENTRY_P(me)) return NULL;
++        if (me->def->type != VM_METHOD_TYPE_ZSUPER) return me;
++        mid = me->def->original_id;
++        *shown = METHOD_ENTRY_VISI(me);
++    }
++    return NULL;
++}
++
++VALUE
++rb_rpyyarv_body_owner(VALUE klass, ID mid)
++{
++    VALUE place;
++    rb_method_visibility_t shown;
++    const rb_method_entry_t *me = rpyyarv_body_from(klass, mid, &place, &shown);
++    return me ? me->owner : Qnil;
++}
++
++int
++rb_rpyyarv_innermost_visibility(VALUE klass, ID mid)
++{
++    VALUE place;
++    rb_method_visibility_t shown = METHOD_VISI_PUBLIC;
++    rpyyarv_body_from(klass, mid, &place, &shown);
++    return shown == METHOD_VISI_PRIVATE ? 1 :
++        shown == METHOD_VISI_PROTECTED ? 2 : 0;
++}
++
++const rb_method_entry_t *
++rb_rpyyarv_super_body(VALUE klass, VALUE owner, ID mid, VALUE *place)
++{
++    VALUE k;
++    rb_method_visibility_t shown;
++
++    for (k = klass; k; k = RCLASS_SUPER(k)) {
++        if (k == owner) break;
++        if (RB_TYPE_P(k, T_ICLASS) && !RICLASS_IS_ORIGIN_P(k) &&
++            RBASIC(k)->klass == owner) {
++            break;
++        }
++    }
++    if (!k) {
++        if (!rpyyarv_body_from(klass, mid, place, &shown)) return NULL;
++        k = *place;
++    }
++    return rpyyarv_body_from(rpyyarv_above(k), mid, place, &shown);
++}
++
++VALUE
++rb_rpyyarv_super_owner(VALUE klass, VALUE owner, ID mid)
++{
++    VALUE place;
++    const rb_method_entry_t *me =
++        rb_rpyyarv_super_body(klass, owner, mid, &place);
++    return me ? me->owner : Qnil;
++}
++
  void
  rb_clear_constant_cache_for_id(ID id)
  {
-@@ -342,6 +457,7 @@ rb_clear_constant_cache_for_id(ID id)
+@@ -342,6 +532,7 @@ rb_clear_constant_cache_for_id(ID id)
  
      rb_yjit_constant_state_changed(id);
      rb_zjit_constant_state_changed(id);
@@ -1741,7 +1828,7 @@ index f8635664ae..8e52aece0c 100644
  }
  
  static void
-@@ -598,6 +714,8 @@ clear_iclass_method_cache_by_id_for_refinements(VALUE klass, VALUE d)
+@@ -598,6 +789,8 @@ clear_iclass_method_cache_by_id_for_refinements(VALUE klass, VALUE d)
  void
  rb_clear_method_cache(VALUE klass_or_module, ID mid)
  {
@@ -1750,7 +1837,7 @@ index f8635664ae..8e52aece0c 100644
      if (RB_TYPE_P(klass_or_module, T_MODULE)) {
          VALUE module = klass_or_module; // alias
  
-@@ -1671,6 +1789,47 @@ rb_add_method_iseq(VALUE klass, ID mid, const rb_iseq_t *iseq, rb_cref_t *cref,
+@@ -1671,6 +1864,47 @@ rb_add_method_iseq(VALUE klass, ID mid, const rb_iseq_t *iseq, rb_cref_t *cref,
      rb_add_method(klass, mid, VM_METHOD_TYPE_ISEQ, &iseq_body, visi);
  }
  
@@ -1798,7 +1885,7 @@ index f8635664ae..8e52aece0c 100644
  static rb_method_entry_t *
  method_entry_set(VALUE klass, ID mid, const rb_method_entry_t *me,
                   rb_method_visibility_t visi, VALUE defined_class)
-@@ -1705,6 +1864,7 @@ rb_define_alloc_func(VALUE klass, VALUE (*func)(VALUE))
+@@ -1705,6 +1939,7 @@ rb_define_alloc_func(VALUE klass, VALUE (*func)(VALUE))
          rb_raise(rb_eTypeError, "can't define an allocator for a singleton class");
      }
      RCLASS_SET_ALLOCATOR(klass, func);
@@ -1806,7 +1893,7 @@ index f8635664ae..8e52aece0c 100644
  }
  
  void
-@@ -2691,7 +2851,8 @@ rb_method_definition_eq(const rb_method_definition_t *d1, const rb_method_defini
+@@ -2691,7 +2926,8 @@ rb_method_definition_eq(const rb_method_definition_t *d1, const rb_method_defini
        case VM_METHOD_TYPE_CFUNC:
          return
            d1->body.cfunc.func == d2->body.cfunc.func &&

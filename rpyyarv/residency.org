@@ -161,10 +161,19 @@ the rows only. It does not depend on which classes the guest has recorded
 - *Visibility of an inherited method.* =public :m= in a subclass makes
   the host store a visibility-only entry (ZSUPER). The guest stores
   nothing: =_fill_owner= derives an entry with the host's visibility and
-  the row found above, whose owner stays the class of the body, so
-  =super= starts there. The derived entry (=owners.shown=) lives and dies
+  the row of the class that owns the body (=rb_rpyyarv_body_owner=, which
+  skips every visibility-only entry in between). Its owner stays the class
+  of the body, so =super= starts there. The derived entry (=owners.shown=) lives and dies
   with the owner answer. It names the re-exporting class (=shown_by=), which is
   what the protected check asks about.
+- *An alias copies the body, not the view.* Its row keeps the owner and
+  the name of the body, for =define_method= bodies as for =def=, and takes
+  the visibility of the innermost re-export, as =rb_alias= does
+  (=alias_source=).
+- *A running =define_method= body is named by its defined class.* The
+  host's =me->owner= of an alias is the aliasing class, where =super= must
+  not start. A row is the running method only if its block is the same
+  closure, not just the same ISeq.
 - *A row belongs to the class that was defined into.* =define_method= files
   it where the host put the definition, not under the class that answers
   the name, which is a prepended module when there is one.
@@ -193,4 +202,5 @@ coexist; the per-site receiver table is indexed by class address, so
 under ASLR the eviction pattern, and with it the output, changed from run
 to run. Tests: =undefs.rb=, =undef_ancestry.rb=, =failed_defs.rb=,
 =shared_bodies.rb=, =shown_methods.rb=, =core_replaced.rb=,
-=respond_unnamed.rb=.
+=respond_unnamed.rb=, =reexports.rb= and the generated programs of
+=dispatch_fuzz.rb=.

@@ -304,7 +304,7 @@ def _core_method(frame, mid, recv, recv_at, argc):
         helpers.refresh()
         return ret
     old = _sym_mid(frame.slots[recv_at + 3])
-    entry = dispatch.lookup(cbase, old)
+    entry = dispatch.alias_source(cbase, old)
     if entry is not None and entry.kind == dispatch.KIND_ISEQ \
             and (not entry.block_only or frame.block_only_pragma):
         dispatch.define(cbase, name, entry.w_iseq, entry.private,
@@ -332,7 +332,7 @@ def _realias(klass, name, entry):
                              entry.private, entry.prot)
     elif entry.kind == dispatch.KIND_BMETHOD and entry.w_block is not None:
         dispatch.define_bmethod(klass, name, entry.w_block, entry.private,
-                                entry.prot)
+                                entry.prot, entry.mid, entry.owner)
 
 
 def _alias_method(frame, recv, recv_at):
@@ -343,7 +343,7 @@ def _alias_method(frame, recv, recv_at):
     if boot.is_symbol(new_v) and boot.is_symbol(old_v):
         name = symbols.intern(boot.sym_of(new_v))
         old = symbols.intern(boot.sym_of(old_v))
-        entry = dispatch.lookup(recv, old)
+        entry = dispatch.alias_source(recv, old)
         if entry is not None and entry.kind == dispatch.KIND_ISEQ \
                 and (not entry.block_only or frame.block_only_pragma):
             dispatch.define(recv, name, entry.w_iseq, entry.private,
@@ -378,7 +378,8 @@ def _bmethod_identity(owner, rid, w_block):
     entry = dispatch.lookup_owned(owner, mid)
     if entry is not None and entry.kind == dispatch.KIND_BMETHOD \
             and entry.w_block is not None and entry.w_block.is_lambda \
-            and entry.w_block.w_iseq is w_block.w_iseq:
+            and entry.w_block.w_iseq is w_block.w_iseq \
+            and entry.w_block.frame is w_block.frame:
         return entry
     return dispatch.bmethod_identity(owner, mid, w_block)
 

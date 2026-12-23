@@ -415,7 +415,8 @@ rb_rpyyarv_frame_bmethod(VALUE *owner_out, ID *mid_out, VALUE *proc_out)
     const rb_callable_method_entry_t *me =
         rb_vm_frame_method_entry(GET_EC()->cfp);
     if (!me || me->def->type != VM_METHOD_TYPE_BMETHOD) return 0;
-    *owner_out = me->owner;
+    *owner_out = RB_TYPE_P(me->defined_class, T_ICLASS) ?
+        RBASIC_CLASS(me->defined_class) : me->defined_class;
     *mid_out = me->def->original_id;
     *proc_out = me->def->body.bmethod.proc;
     return 1;
@@ -441,6 +442,80 @@ rb_rpyyarv_method_owner(VALUE klass, ID mid)
     me = rb_method_entry(klass, mid);
     if (!me || UNDEFINED_METHOD_ENTRY_P(me)) return Qnil;
     return me->owner;
+}
+
+static const rb_callable_method_entry_t *callable_method_entry_without_refinements(VALUE klass, ID id, VALUE *defined_class_ptr);
+
+static VALUE
+rpyyarv_above(VALUE place)
+{
+    return RCLASS_SUPER(RCLASS_ORIGIN(place));
+}
+
+static const rb_method_entry_t *
+rpyyarv_body_from(VALUE k, ID mid, VALUE *place, rb_method_visibility_t *shown)
+{
+    const bool in_module = k && RB_TYPE_P(k, T_MODULE);
+    const rb_method_entry_t *me;
+
+    for (; k; k = rpyyarv_above(*place)) {
+        me = in_module ? rb_method_entry_without_refinements(k, mid, place) :
+            (const rb_method_entry_t *)
+            callable_method_entry_without_refinements(k, mid, place);
+        if (UNDEFINED_METHOD_ENTRY_P(me)) return NULL;
+        if (me->def->type != VM_METHOD_TYPE_ZSUPER) return me;
+        mid = me->def->original_id;
+        *shown = METHOD_ENTRY_VISI(me);
+    }
+    return NULL;
+}
+
+VALUE
+rb_rpyyarv_body_owner(VALUE klass, ID mid)
+{
+    VALUE place;
+    rb_method_visibility_t shown;
+    const rb_method_entry_t *me = rpyyarv_body_from(klass, mid, &place, &shown);
+    return me ? me->owner : Qnil;
+}
+
+int
+rb_rpyyarv_innermost_visibility(VALUE klass, ID mid)
+{
+    VALUE place;
+    rb_method_visibility_t shown = METHOD_VISI_PUBLIC;
+    rpyyarv_body_from(klass, mid, &place, &shown);
+    return shown == METHOD_VISI_PRIVATE ? 1 :
+        shown == METHOD_VISI_PROTECTED ? 2 : 0;
+}
+
+const rb_method_entry_t *
+rb_rpyyarv_super_body(VALUE klass, VALUE owner, ID mid, VALUE *place)
+{
+    VALUE k;
+    rb_method_visibility_t shown;
+
+    for (k = klass; k; k = RCLASS_SUPER(k)) {
+        if (k == owner) break;
+        if (RB_TYPE_P(k, T_ICLASS) && !RICLASS_IS_ORIGIN_P(k) &&
+            RBASIC(k)->klass == owner) {
+            break;
+        }
+    }
+    if (!k) {
+        if (!rpyyarv_body_from(klass, mid, place, &shown)) return NULL;
+        k = *place;
+    }
+    return rpyyarv_body_from(rpyyarv_above(k), mid, place, &shown);
+}
+
+VALUE
+rb_rpyyarv_super_owner(VALUE klass, VALUE owner, ID mid)
+{
+    VALUE place;
+    const rb_method_entry_t *me =
+        rb_rpyyarv_super_body(klass, owner, mid, &place);
+    return me ? me->owner : Qnil;
 }
 
 void

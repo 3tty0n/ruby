@@ -181,8 +181,6 @@ uintptr_t rpyyarv_str_concat(int n, const uintptr_t *parts, int *state);
 #define RPYYARV_NCLASS 14
 void rpyyarv_core_classes(uintptr_t *out);
 
-uintptr_t rpyyarv_super_owner(uintptr_t klass, uintptr_t owner, uintptr_t id);
-
 int rpyyarv_class_le(uintptr_t klass, uintptr_t target);
 
 int rpyyarv_responds(uintptr_t klass, uintptr_t sym);
@@ -193,7 +191,6 @@ uintptr_t rpyyarv_dir_of(uintptr_t path);
 
 uintptr_t rpyyarv_str_append(uintptr_t str, uintptr_t other);
 
-uintptr_t rpyyarv_super_method(uintptr_t klass, uintptr_t owner, uintptr_t id);
 uintptr_t rpyyarv_call_super_method(uintptr_t m, uintptr_t recv, int argc,
                                     const uintptr_t *argv, int kw,
                                     uintptr_t proc, int *state);

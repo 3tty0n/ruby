@@ -571,14 +571,28 @@ def _fill_owner(klass, mid):
 
 def _fill_shown(klass, mid, owner):
     rid = rubycall.rid(mid)
-    entry = own_lookup(boot.shown_owner(klass, owner, rid), mid)
+    entry = own_lookup(boot.body_owner(klass, rid), mid)
     if entry is None:
         return
-    visibility = boot.method_visibility(klass, rid)
-    owners.shown[(klass, mid)] = MethodEntry(
+    owners.shown[(klass, mid)] = _shown_as(
+        entry, boot.method_visibility(klass, rid), owner)
+
+
+def _shown_as(entry, visibility, owner):
+    return MethodEntry(
         entry.w_iseq, visibility == VISI_PRIVATE, entry.owner, entry.mid,
         entry.cref, entry.kind, entry.ivar, entry.lexical, entry.w_block,
         visibility == VISI_PROTECTED, entry.block_only, owner)
+
+
+@dont_look_inside
+def alias_source(klass, mid):
+    entry = lookup(klass, mid)
+    if entry is None or entry.shown_by == entry.owner:
+        return entry
+    return _shown_as(entry,
+                     boot.innermost_visibility(klass, rubycall.rid(mid)),
+                     entry.owner)
 
 
 CORE_UNKNOWN = -1
@@ -930,12 +944,9 @@ def _retain_callee(cme):
 
 @dont_look_inside
 def _resolve_super_entry(klass, owner, mid):
-    expect = _fill_super_owner(klass, owner, mid)
     gcroots.register_class(klass)
     gcroots.register_class(owner)
-    if expect == value.Q_NIL:
-        return 0
-    return boot.super_entry(klass, owner, rubycall.rid(mid), expect)
+    return boot.super_entry(klass, owner, rubycall.rid(mid))
 
 
 SEND_ENTRY = 0

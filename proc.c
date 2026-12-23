@@ -3694,6 +3694,17 @@ method_super_method(VALUE method)
     return mnew_internal(me, me->owner, iclass, data->recv, mid, rb_obj_class(method), FALSE, FALSE);
 }
 
+VALUE
+rb_rpyyarv_super_method(VALUE klass, VALUE owner, ID mid)
+{
+    VALUE place;
+    const rb_method_entry_t *me =
+        rb_rpyyarv_super_body(klass, owner, mid, &place);
+    if (!me) return Qnil;
+    return mnew_internal(me, klass, place, Qundef, mid, rb_cUnboundMethod,
+                         FALSE, FALSE);
+}
+
 /*
  * call-seq:
  *   local_jump_error.exit_value  -> obj

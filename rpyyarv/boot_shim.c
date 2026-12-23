@@ -1521,61 +1521,6 @@ struct owner_args {
     ID    id;
 };
 
-struct super_args {
-    VALUE klass;
-    VALUE owner;
-    ID    id;
-};
-
-static VALUE
-super_method_after(VALUE klass, VALUE owner, ID id)
-{
-    ID owner_id = rb_intern("owner");
-    ID super_id = rb_intern("super_method");
-    VALUE first = rb_funcall(klass, rb_intern("instance_method"), 1,
-                             ID2SYM(id));
-    VALUE m = first;
-    while (!NIL_P(m)) {
-        VALUE found = rb_funcall(m, owner_id, 0);
-        m = rb_funcall(m, super_id, 0);
-        if (found == owner) return m;
-    }
-    if (NIL_P(first)) return Qnil;
-    return rb_funcall(first, super_id, 0);
-}
-
-static VALUE
-super_owner_body(VALUE argp)
-{
-    struct super_args *p = (struct super_args *)argp;
-    VALUE m = super_method_after(p->klass, p->owner, p->id);
-    if (NIL_P(m)) return Qnil;
-    return rb_funcall(m, rb_intern("owner"), 0);
-}
-
-static VALUE
-super_method_body(VALUE argp)
-{
-    struct super_args *p = (struct super_args *)argp;
-    return super_method_after(p->klass, p->owner, p->id);
-}
-
-uintptr_t
-rpyyarv_super_owner(uintptr_t klass, uintptr_t owner, uintptr_t id)
-{
-    struct super_args a;
-    int state = 0;
-    VALUE r;
-    a.klass = (VALUE)klass;
-    a.owner = (VALUE)owner;
-    a.id = (ID)id;
-    r = protect_keeping_errinfo(super_owner_body, (VALUE)&a, &state);
-    if (state) {
-        return (uintptr_t)Qnil;
-    }
-    return (uintptr_t)r;
-}
-
 static VALUE
 responds_body(VALUE argp)
 {
@@ -1594,19 +1539,6 @@ struct super_call_args {
     int   kw_splat;
     VALUE proc;
 };
-
-uintptr_t
-rpyyarv_super_method(uintptr_t klass, uintptr_t owner, uintptr_t id)
-{
-    struct super_args a;
-    int state = 0;
-    VALUE r;
-    a.klass = (VALUE)klass;
-    a.owner = (VALUE)owner;
-    a.id = (ID)id;
-    r = protect_keeping_errinfo(super_method_body, (VALUE)&a, &state);
-    return (uintptr_t)(state ? Qnil : r);
-}
 
 static VALUE
 call_super_method_body(VALUE argp)

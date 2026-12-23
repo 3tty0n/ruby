@@ -71,7 +71,7 @@ What each previous cache became:
   binds =make_host_entry= over =dispatch.sites= directly.
 - =owners.stab= (=super_owner=) stays the policy answer (which owner
   super lands on; it decides between an RPyYARV method and a host one).
-  =SUPER_ENTRY= resolves only when the host entry's owner equals it.
+  Both ask one host function, =rb_rpyyarv_super_body=, so they agree.
 - =owners.smtab= (=super_method=, an UnboundMethod) stays as the
   recovery path for a super Target that declines.
 - Not producers yet: =owners.tab= (owner_of), =atab=, =rtab= (respond_to),
@@ -128,12 +128,25 @@ then =SUPER_ENTRY=, then =bind_call=. Class variable reads ask only
 
 * Super into a host method
 
-=rb_rpyyarv_super_entry(klass, owner, mid, expect)= walks =klass='s
-chain to =owner= (a module counts by its iclass), steps past its origin,
-and takes =rb_callable_method_entry= there under the same rules as the
-send entry (CFUNC or ISEQ, =called_id == mid=, not owned by a plain
-object's singleton). =expect= is =super_owner='s answer; a different
-owner declines, so both producers agree on where super lands.
+=rb_rpyyarv_super_body(klass, owner, mid)= is the only place that says
+where super lands. It walks =klass='s chain to =owner= (a module counts by
+its iclass), steps past its origin, and looks the name up there without
+refinements. A visibility-only entry (ZSUPER) has no body, so the search
+goes on above it. =super_owner=, =super_method= and =super_entry= are
+three views of that answer: who owns it, an UnboundMethod for it, and its
+cme.
+
+The position is found by class, never through =Method#owner=: for a
+re-exported method that reports the class that wrote =private :m= together
+with the body of another class, so a walk that compares owners passes the
+running method without seeing it and finds nothing above.
+
+=SUPER_ENTRY= takes the cme under the same rules as the send entry (CFUNC
+or ISEQ, =called_id == mid=, not owned by a plain object's singleton).
+
+An owner names a class, not a position. When one module occurs twice in a
+chain (included below, then prepended above) super finds the first
+occurrence again and does not end.
 =rb_rpyyarv_enter_super= sets the passed block handler and runs the
 same body as a send entry with =with_recv= 0: visibility never applies
 to super, as with =bind_call=.

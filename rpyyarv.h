@@ -9,6 +9,7 @@
 void rb_rpyyarv_constant_state_changed(ID id);
 void rb_rpyyarv_method_state_changed(VALUE klass, ID mid);
 void rb_rpyyarv_chain_moved(VALUE klass);
+const struct rb_method_entry_struct *rb_rpyyarv_super_body(VALUE klass, VALUE owner, ID mid, VALUE *place);
 
 typedef struct rb_rpyyarv_fiber_hooks {
     void (*park)(long key);
@@ -31,8 +32,11 @@ VALUE rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate);
 VALUE rb_rpyyarv_protect_ec(void *ec, VALUE (*proc)(VALUE), VALUE data, int *pstate);
 const void *rb_rpyyarv_send_entry(VALUE klass, ID mid);
 int rb_rpyyarv_send_entry_why(VALUE klass, ID mid);
-const void *rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid,
-                                   VALUE expect);
+const void *rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid);
+VALUE rb_rpyyarv_super_owner(VALUE klass, VALUE owner, ID mid);
+VALUE rb_rpyyarv_super_method(VALUE klass, VALUE owner, ID mid);
+VALUE rb_rpyyarv_body_owner(VALUE klass, ID mid);
+int rb_rpyyarv_innermost_visibility(VALUE klass, ID mid);
 VALUE rb_rpyyarv_enter_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
                              int argc, const VALUE *argv, int with_recv,
                              int kw_splat, VALUE block);
