@@ -5,6 +5,7 @@ from rpyyarv import dispatch
 from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import value
+from rpyyarv.boot.watched import *
 from rpyyarv.rlib import promote
 
 
@@ -107,89 +108,19 @@ FIXNUM_MAX_PLUS_1_DBL = float(value.FIXNUM_MAX + 1)
 FIXNUM_MIN_DBL = float(value.FIXNUM_MIN)
 
 
-B_INT_PLUS = 0
-B_INT_MINUS = 1
-B_INT_MULT = 2
-B_INT_DIV = 3
-B_INT_MOD = 4
-B_INT_EQ = 5
-B_INT_LT = 6
-B_INT_LE = 7
-B_INT_GT = 8
-B_INT_GE = 9
-B_INT_AND = 10
-B_INT_OR = 11
-B_INT_XOR = 12
-B_INT_RSHIFT = 13
-B_ARY_AREF = 14
-B_ARY_ASET = 15
-B_ARY_LENGTH = 16
-B_ARY_SIZE = 17
-B_ARY_EMPTY_P = 18
-B_SYM_EQ = 19
-B_RNG_BEGIN = 20
-B_RNG_END = 21
-B_RNG_EXCL = 22
-B_FLT_PLUS = 23
-B_FLT_MINUS = 24
-B_FLT_MULT = 25
-B_FLT_DIV = 26
-B_FLT_LT = 27
-B_FLT_LE = 28
-B_FLT_GT = 29
-B_FLT_GE = 30
-B_FLT_EQ = 31
-B_MATH_SQRT = 32
-B_ARY_NEW = 33
-B_ARY_INITIALIZE = 34
-B_NIL_NIL_P = 35
-B_STR_FREEZE = 36
-B_STR_EQ = 37
-B_KERNEL_SEND = 38
-B_BASIC_SEND = 39
-B_ARY_LTLT = 40
-B_FLT_POW = 41
-B_INT_POW = 42
-B_MATH_COS = 43
-B_INT_TO_F = 44
-B_FLT_TO_F = 45
-B_SYM_NAME = 46
-B_STR_LTLT = 47
-B_KERNEL_NIL_P = 48
-B_BASIC_INSTANCE_EVAL = 49
-B_BASIC_INSTANCE_EXEC = 50
-B_HASH_AREF = 51
-B_STR_TO_S = 52
-B_KERNEL_EQQ = 53
-B_KERNEL_KIND_OF = 54
-B_KERNEL_IS_A = 55
-B_HASH_ASET = 56
-B_STR_EQQ = 57
-B_STR_START_WITH = 58
-B_KERNEL_PUBLIC_SEND = 59
-B_ARY_MAX = 60
-B_ARY_MIN = 61
-B_INT_CMP = 62
-B_FLT_CMP = 63
-B_COUNT = 64
-
-
-_INT_MID = [PLUS, MINUS, MULT, DIV, MOD, EQ, LT, LE, GT, GE, AND, OR, XOR,
-            RSHIFT]
-_ARY_MID = [AREF, ASET, LENGTH, SIZE, EMPTY_P]
-_SYM_MID = [EQ]
-_FLT_MID = [PLUS, MINUS, MULT, DIV, LT, LE, GT, GE, EQ]
 _FLT_AS_INT = [B_INT_PLUS, B_INT_MINUS, B_INT_MULT, B_INT_DIV, B_INT_LT,
                B_INT_LE, B_INT_GT, B_INT_GE, B_INT_EQ]
 
 
 class _Bops(object):
-    _immutable_fields_ = ['mask?', 'disabled?', 'projections?']
+    _immutable_fields_ = ['mask?', 'disabled?', 'projections?',
+                          'mid[*]']
 
     def __init__(self):
         self.mask = -1
         self.projections = 0
         self.disabled = False
+        self.mid = [symbols.intern(name) for _, name, _ in watched]
 
 
 bops = _Bops()
@@ -210,15 +141,12 @@ def disable_fast_paths():
 
 
 def refresh():
-    count, mask = boot.bop_mask()
-    if count != B_COUNT:
-        return False
+    mask = boot.changed_mask()
     if not bops.disabled and mask != bops.mask:
         bops.mask = mask
     projections = 0 if bops.disabled else boot.projection_mask()
     if projections != bops.projections:
         bops.projections = projections
-    return True
 
 
 def projection_allowed(klass_i, bit, mid):
@@ -252,38 +180,26 @@ def kernel_public_send_pristine():
     return _cruby_owns(B_KERNEL_PUBLIC_SEND)
 
 
-def _int_op(bit):
+def _core_op(klass_i, bit):
     return (_cruby_owns(bit)
-            and dispatch.lookup_core(value.core_class(value.C_INTEGER),
-                                     _INT_MID[bit]) is None)
+            and dispatch.lookup_core(value.core_class(klass_i),
+                                     bops.mid[bit]) is None)
+
+
+def _int_op(bit):
+    return _core_op(value.C_INTEGER, bit)
 
 
 def _ary_op(bit):
-    if bit == B_ARY_LTLT:
-        mid = LTLT
-    else:
-        mid = _ARY_MID[bit - B_ARY_AREF]
-    return (_cruby_owns(bit)
-            and dispatch.lookup_core(value.core_class(value.C_ARRAY),
-                                     mid) is None)
+    return _core_op(value.C_ARRAY, bit)
 
 
 def _sym_op(bit):
-    return (_cruby_owns(bit)
-            and dispatch.lookup_core(value.core_class(value.C_SYMBOL),
-                                     _SYM_MID[bit - B_SYM_EQ]) is None)
-
-
-def _str_eq_op():
-    return (_cruby_owns(B_STR_EQ)
-            and dispatch.lookup_core(value.core_class(value.C_STRING),
-                                     EQ) is None)
+    return _core_op(value.C_SYMBOL, bit)
 
 
 def _flt_op(bit):
-    return (_cruby_owns(bit)
-            and dispatch.lookup_core(value.core_class(value.C_FLOAT),
-                                     _FLT_MID[bit - B_FLT_PLUS]) is None)
+    return _core_op(value.C_FLOAT, bit)
 
 
 def _from_int(n):
@@ -329,11 +245,6 @@ def _from_dbl(d):
     if v != value.Q_UNDEF:
         return v
     return rubycall.to_heap_float(d)
-
-
-def _core_op(klass_i, bit, mid):
-    return (_cruby_owns(bit)
-            and dispatch.lookup_core(value.core_class(klass_i), mid) is None)
 
 
 INSTANCE_OF_P = symbols.intern('instance_of?')

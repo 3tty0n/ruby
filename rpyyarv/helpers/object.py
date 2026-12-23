@@ -24,9 +24,8 @@ from rpyyarv.helpers.symbol import _sym_eq, sym_name, sym_to_s
 
 def instance_eval_pristine(mid):
     if mid == INSTANCE_EVAL:
-        return _core_op(value.C_BASIC_OBJECT, B_BASIC_INSTANCE_EVAL,
-                        INSTANCE_EVAL)
-    return _core_op(value.C_BASIC_OBJECT, B_BASIC_INSTANCE_EXEC, INSTANCE_EXEC)
+        return _core_op(value.C_BASIC_OBJECT, B_BASIC_INSTANCE_EVAL)
+    return _core_op(value.C_BASIC_OBJECT, B_BASIC_INSTANCE_EXEC)
 
 
 def identity_op(recv, mid):
@@ -121,7 +120,7 @@ def frozen_p(recv):
 
 def str_eqq(a, b):
     if not value.is_plain_string(a) \
-            or not _core_op(value.C_STRING, B_STR_EQQ, EQQ):
+            or not _core_op(value.C_STRING, B_STR_EQQ):
         return value.Q_UNDEF
     v = boot.str_eq(a, b)
     if v != value.Q_UNDEF:

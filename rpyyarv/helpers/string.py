@@ -5,14 +5,13 @@ from rpyyarv import dispatch
 from rpyyarv import value
 from rpyyarv.rlib import promote
 from rpyyarv.helpers.core import *
-from rpyyarv.helpers.core import (_core_op, _cruby_owns, _owned_by_core,
-                                  _str_eq_op)
+from rpyyarv.helpers.core import _core_op, _cruby_owns, _owned_by_core
 
 
 def str_to_s(recv):
     if not value.is_plain_string(recv):
         return value.Q_UNDEF
-    if not _core_op(value.C_STRING, B_STR_TO_S, TO_S):
+    if not _core_op(value.C_STRING, B_STR_TO_S):
         return value.Q_UNDEF
     return recv
 
@@ -44,7 +43,7 @@ def str_include(recv, sub):
 
 def str_start_with(recv, prefix):
     if not value.is_plain_string(recv) \
-            or not _core_op(value.C_STRING, B_STR_START_WITH, START_WITH_P):
+            or not _core_op(value.C_STRING, B_STR_START_WITH):
         return value.Q_UNDEF
     return boot.str_start_with(recv, prefix)
 
@@ -177,7 +176,7 @@ def str_ascii_only_p(recv):
 
 
 def _str_eq(a, b):
-    if not (value.is_plain_string(a) and _str_eq_op()):
+    if not (value.is_plain_string(a) and _core_op(value.C_STRING, B_STR_EQ)):
         return value.Q_UNDEF
     v = boot.str_eq(a, b)
     if v != value.Q_UNDEF:
@@ -194,7 +193,7 @@ def str_concat(a, b):
         return value.Q_UNDEF
     if not (value.is_plain_string(b) or value.is_fixnum(b)):
         return value.Q_UNDEF
-    if not _core_op(value.C_STRING, B_STR_LTLT, LTLT):
+    if not _core_op(value.C_STRING, B_STR_LTLT):
         return value.Q_UNDEF
     v = boot.str_append(a, b)
     if v != value.Q_UNDEF or not value.is_plain_string(b):

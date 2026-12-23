@@ -91,7 +91,7 @@ def math_cos(recv, arg):
 
 def int_pow(a, b):
     if not (value.is_fixnum(a) and value.is_fixnum(b)
-            and _core_op(value.C_INTEGER, B_INT_POW, POW)):
+            and _core_op(value.C_INTEGER, B_INT_POW)):
         return value.Q_UNDEF
     e = value.fix2int(b)
     if e < 0:
@@ -118,12 +118,12 @@ def flt_pow(a, b):
     if not (value.is_float(b) or value.is_fixnum(b)):
         return value.Q_UNDEF
     if value.is_float(a):
-        if not _core_op(value.C_FLOAT, B_FLT_POW, POW):
+        if not _core_op(value.C_FLOAT, B_FLT_POW):
             return value.Q_UNDEF
     else:
         if not value.is_float(b):
             return value.Q_UNDEF
-        if not _core_op(value.C_INTEGER, B_INT_POW, POW):
+        if not _core_op(value.C_INTEGER, B_INT_POW):
             return value.Q_UNDEF
     x = _dbl(a)
     if x < 0.0:
@@ -136,10 +136,10 @@ def flt_pow(a, b):
 
 def to_f(recv):
     if value.is_float(recv):
-        if _core_op(value.C_FLOAT, B_FLT_TO_F, TO_F):
+        if _core_op(value.C_FLOAT, B_FLT_TO_F):
             return recv
         return value.Q_UNDEF
-    if value.is_fixnum(recv) and _core_op(value.C_INTEGER, B_INT_TO_F, TO_F):
+    if value.is_fixnum(recv) and _core_op(value.C_INTEGER, B_INT_TO_F):
         return _from_dbl(float(value.fix2int(recv)))
     return value.Q_UNDEF
 
@@ -159,7 +159,7 @@ def math_sqrt(recv, arg):
 
 def pair_minmax(a, b, mid):
     if value.is_fixnum(b):
-        if not _core_op(value.C_INTEGER, B_INT_CMP, SPACESHIP):
+        if not _core_op(value.C_INTEGER, B_INT_CMP):
             return value.Q_UNDEF
         if value.is_fixnum(a):
             take_b = b > a if mid == MAX else b < a
@@ -167,7 +167,7 @@ def pair_minmax(a, b, mid):
         if not value.is_float(a) or not _mixable(b, True):
             return value.Q_UNDEF
     elif value.is_float(b):
-        if not _core_op(value.C_FLOAT, B_FLT_CMP, SPACESHIP):
+        if not _core_op(value.C_FLOAT, B_FLT_CMP):
             return value.Q_UNDEF
         if not value.is_float(a) and not _mixable(a, True):
             return value.Q_UNDEF

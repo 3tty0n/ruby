@@ -115,11 +115,11 @@ def _borrow_string(frame, op, literal):
     if not value.is_plain_string(recv):
         return False
     if op == insns.OPT_EQ:
-        if not helpers._str_eq_op():
+        if not helpers._core_op(value.C_STRING, helpers.B_STR_EQ):
             return False
         result = boot.str_eq(recv, literal)
     else:
-        if not helpers._core_op(value.C_STRING, helpers.B_STR_LTLT, helpers.LTLT):
+        if not helpers._core_op(value.C_STRING, helpers.B_STR_LTLT):
             return False
         result = boot.str_append(recv, literal)
     if result == value.Q_UNDEF:
@@ -256,7 +256,7 @@ def new_array_send(frame, n, meth):
     mid = NEWARRAY_SEND_MID[meth - 1]
     if count == 2 and (mid == helpers.MAX or mid == helpers.MIN):
         bit = helpers.B_ARY_MAX if mid == helpers.MAX else helpers.B_ARY_MIN
-        if helpers._core_op(value.C_ARRAY, bit, mid):
+        if helpers._core_op(value.C_ARRAY, bit):
             a = frame.slots[at]
             b = frame.slots[at + 1]
             result = helpers.pair_minmax(a, b, mid)
@@ -270,7 +270,7 @@ def new_array_send(frame, n, meth):
     if (mid == helpers.MAX or mid == helpers.MIN) and count != 2 \
             and count <= MAX_VIRTUAL_ITEMS:
         bit = helpers.B_ARY_MAX if mid == helpers.MAX else helpers.B_ARY_MIN
-        if helpers._core_op(value.C_ARRAY, bit, mid):
+        if helpers._core_op(value.C_ARRAY, bit):
             if count == 0:
                 _drop(frame, at)
                 return value.Q_NIL

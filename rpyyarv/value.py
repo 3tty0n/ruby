@@ -145,8 +145,8 @@ class _Classes(object):
 classes = _Classes()
 
 
-def install_classes(tab):
-    classes.tab = tab
+def install_classes(host_class):
+    classes.tab = [host_class(i) for i in range(NCLASS)]
 
 
 @elidable

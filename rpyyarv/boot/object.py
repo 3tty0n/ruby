@@ -5,6 +5,7 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP,
                                 _enter_status, _leave_status, _failed)
 from rpyyarv.boot._shim import shim
+from rpyyarv import value as _value
 
 
 _c_is_array = shim('is_array', 'VALUE v', 'bool', 'RB_TYPE_P(v, T_ARRAY)',
@@ -33,6 +34,28 @@ is_false = shim('is_false', 'VALUE v', 'bool', 'v == Qfalse',
 
 from rpyyarv.value import is_array, is_symbol, is_string, is_hash
 from rpyyarv.value import is_class_or_module as is_class
+
+_CORE_CLASSES = [
+    (_value.C_OBJECT, 'rb_cObject'),
+    (_value.C_INTEGER, 'rb_cInteger'),
+    (_value.C_FLOAT, 'rb_cFloat'),
+    (_value.C_SYMBOL, 'rb_cSymbol'),
+    (_value.C_NILCLASS, 'rb_cNilClass'),
+    (_value.C_TRUECLASS, 'rb_cTrueClass'),
+    (_value.C_FALSECLASS, 'rb_cFalseClass'),
+    (_value.C_STRING, 'rb_cString'),
+    (_value.C_ARRAY, 'rb_cArray'),
+    (_value.C_HASH, 'rb_cHash'),
+    (_value.C_CLASS, 'rb_cClass'),
+    (_value.C_MODULE, 'rb_cModule'),
+    (_value.C_BASIC_OBJECT, 'rb_cBasicObject'),
+    (_value.C_MATH, 'rb_mMath'),
+    (_value.C_STRUCT, 'rb_cStruct'),
+]
+core_class = shim(
+    'core_class', 'int which', 'VALUE', 'switch (which) {%s default: return 0; }'
+    % ''.join(' case %d: return %s;' % row for row in _CORE_CLASSES),
+    reenters=False, gc=False)
 
 num2long = shim('num2long', 'VALUE v', 'long',
                 'FIXNUM_P(v) ? FIX2LONG(v) : 0', reenters=False, gc=False)
@@ -87,10 +110,6 @@ rb_special_consts = _ext('rpyyarv_special_consts',
 reenters=False, gc=False)
 
 
-rb_core_classes = _ext('rpyyarv_core_classes', [VALUEP], lltype.Void,
-                       reenters=False, gc=False)
-
-
 rb_shape_iv_index = _ext('rpyyarv_shape_iv_index',
                          [rffi.UINT, VALUE, INTP], rffi.INT,
                          reenters=False, gc=False)
@@ -129,9 +148,6 @@ rb_struct_arity = _ext('rpyyarv_struct_arity', [VALUE], rffi.LONG,
 
 
 
-NCLASS = 15
-
-
 def inspect(v):
     p = rb_inspect_cstr(_v(v))
     if not p:
@@ -147,17 +163,6 @@ def special_consts():
                 rffi.cast(lltype.Signed, out[1]),
                 rffi.cast(lltype.Signed, out[2]),
                 rffi.cast(lltype.Signed, out[3]))
-
-
-def core_classes():
-    with lltype.scoped_alloc(rffi.CArray(VALUE), NCLASS) as out:
-        rb_core_classes(out)
-        result = [0] * NCLASS
-        i = 0
-        while i < NCLASS:
-            result[i] = rffi.cast(lltype.Signed, out[i])
-            i += 1
-        return result
 
 
 RANGE_BEG = 0

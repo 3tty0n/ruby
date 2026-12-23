@@ -180,8 +180,6 @@ void rpyyarv_gc_start(void);
 uintptr_t rpyyarv_ary_new(int n, const uintptr_t *elems);
 uintptr_t rpyyarv_str_concat(int n, const uintptr_t *parts, int *state);
 
-void rpyyarv_core_classes(uintptr_t *out);
-
 int rpyyarv_class_le(uintptr_t klass, uintptr_t target);
 
 int rpyyarv_responds(uintptr_t klass, uintptr_t sym);
@@ -284,8 +282,6 @@ void rpyyarv_gc_register_mark_object(uintptr_t v);
 uintptr_t rpyyarv_arity_error(int given, int min, int max, int *state);
 
 uintptr_t rpyyarv_keyword_error(const char *kind, uintptr_t keys, int *state);
-
-uintptr_t rpyyarv_bop_mask(int *count);
 
 #define RPYYARV_RANGE_BEG  0
 #define RPYYARV_RANGE_END  1

@@ -99,7 +99,7 @@ def hash_default_proc(recv):
 def hash_aref(recv, key):
     if not value.is_plain_hash(recv):
         return value.Q_UNDEF
-    if not _core_op(value.C_HASH, B_HASH_AREF, AREF):
+    if not _core_op(value.C_HASH, B_HASH_AREF):
         return value.Q_UNDEF
     v = _hash_probe(recv, key)
     if value.answered(v):
@@ -112,7 +112,7 @@ def hash_aref(recv, key):
 def hash_aset(recv, key, val):
     if not value.is_plain_hash(recv):
         return value.Q_UNDEF
-    if not _core_op(value.C_HASH, B_HASH_ASET, ASET):
+    if not _core_op(value.C_HASH, B_HASH_ASET):
         return value.Q_UNDEF
     if not _hash_store_known(recv, key, val):
         hash_store(recv, key, val)

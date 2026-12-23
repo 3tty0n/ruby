@@ -55,7 +55,7 @@ differed from CRuby.
 - A native answer to an operator is taken before the send, so its guard
   has to include the rule: =dispatch.publicly= compares the whole answer
   word where it compared the owner, and the operator mask of
-  =rpyyarv_bop_mask= counts a core method that is no longer public as
+  =boot/watched.py= counts a core method that is no longer public as
   replaced.
 - An operator does not know at the fast path whether its receiver is
   self. It asks as =EXPLICIT=, and only a refusal looks the instruction

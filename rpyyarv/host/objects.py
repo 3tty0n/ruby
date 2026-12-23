@@ -372,7 +372,7 @@ def check_object_layout():
 
 
 def install():
-    value.install_classes(boot.core_classes())
+    value.install_classes(boot.core_class)
     barrier.direct = boot.wb_direct()
     boot.set_alloc_hook(allocators_changed)
 

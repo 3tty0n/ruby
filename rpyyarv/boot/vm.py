@@ -115,9 +115,6 @@ rb_set_block_exit = _ext('rpyyarv_set_block_exit', [rffi.INT, VALUE],
                          lltype.Void, reenters=False)
 
 
-rb_bop_mask = _ext('rpyyarv_bop_mask', [INTP], VALUE, reenters=True)
-
-
 def top_self():
     return rffi.cast(lltype.Signed, rb_top_self())
 
@@ -176,13 +173,6 @@ def native_ractors_p():
 
 def native_ractors_poll(waited):
     rb_native_ractors_poll(_v(waited))
-
-
-def bop_mask():
-    with lltype.scoped_alloc(INTP.TO, 1) as count:
-        count[0] = rffi.cast(rffi.INT, 0)
-        v = rffi.cast(lltype.Signed, rb_bop_mask(count))
-        return rffi.cast(lltype.Signed, count[0]), v
 
 
 def set_fiber_hooks(park, unpark, born, died, mark, base_slot, top_slot):
@@ -253,28 +243,6 @@ def run_node():
 def cleanup(status):
     return rffi.cast(lltype.Signed, rb_cleanup(rffi.cast(rffi.INT, status)))
 
-
-_projections = []
-
-
-def _watch(klass, names):
-    start = len(_projections)
-    for name in names:
-        key = 'rb_c%s, rb_intern("%s")' % (klass, name)
-        _projections.append('((rb_method_basic_definition_p(%s) && '
-                            '!rb_rpyyarv_method_visibility(%s) && '
-                            '!rb_rpyyarv_refined_p(%s)) << %d)'
-                            % (key, key, key, len(_projections)))
-    return start
-
-
-_measurements = ['length', 'size', 'empty?']
-STRING_MEASURE = _watch('String', _measurements)
-HASH_MEASURE = _watch('Hash', _measurements)
-ARRAY_FIRST = _watch('Array', ['first'])
-ARRAY_LAST = _watch('Array', ['last'])
-projection_mask = shim('projection_mask', '', 'int', ' | '.join(_projections),
-                       raises=False)
 
 host_caller = shim('host_caller', '', 'VALUE', '''
     const rb_thread_t *th = (const rb_thread_t *)RTYPEDDATA_GET_DATA(rb_thread_current());

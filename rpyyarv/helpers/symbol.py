@@ -10,7 +10,7 @@ from rpyyarv.helpers.core import _core_op, _cruby_owns, _owned_by_core, _sym_op
 def sym_name(recv):
     if (recv & value.SYMBOL_MASK) != value.SYMBOL_FLAG:
         return value.Q_UNDEF
-    if not _core_op(value.C_SYMBOL, B_SYM_NAME, NAME):
+    if not _core_op(value.C_SYMBOL, B_SYM_NAME):
         return value.Q_UNDEF
     return dispatch.sym_name(recv)
 

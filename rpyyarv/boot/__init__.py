@@ -15,6 +15,7 @@ from rpyyarv.boot.error import *
 from rpyyarv.boot.numeric import *
 from rpyyarv.boot.load import *
 from rpyyarv.boot.vm import *
+from rpyyarv.boot.watched import *
 
 from rpyyarv.value import is_kw_hash as kw_hash_p
 

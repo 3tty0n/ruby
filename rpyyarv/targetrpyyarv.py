@@ -122,11 +122,7 @@ def _entry_point(argv):
                    'every Float result would be a different number')
         return 1
 
-    if not helpers.refresh():
-        debug.note('boot_shim.c watches a different set of basic operators '
-                   'than helpers.py names; a redefined operator would go '
-                   'unnoticed')
-        return 1
+    helpers.refresh()
     interp.install()
 
     if os.environ.get('RPYYARV_GC_NO_HOOK') != '1':

@@ -1499,26 +1499,6 @@ rpyyarv_ary_new(int n, const uintptr_t *elems)
     return (uintptr_t)rb_ary_new_from_values(n, buf);
 }
 
-void
-rpyyarv_core_classes(uintptr_t *out)
-{
-    out[0]  = (uintptr_t)rb_cObject;
-    out[1]  = (uintptr_t)rb_cInteger;
-    out[2]  = (uintptr_t)rb_cFloat;
-    out[3]  = (uintptr_t)rb_cSymbol;
-    out[4]  = (uintptr_t)rb_cNilClass;
-    out[5]  = (uintptr_t)rb_cTrueClass;
-    out[6]  = (uintptr_t)rb_cFalseClass;
-    out[7]  = (uintptr_t)rb_cString;
-    out[8]  = (uintptr_t)rb_cArray;
-    out[9]  = (uintptr_t)rb_cHash;
-    out[10] = (uintptr_t)rb_cClass;
-    out[11] = (uintptr_t)rb_cModule;
-    out[12] = (uintptr_t)rb_cBasicObject;
-    out[13] = (uintptr_t)rb_mMath;
-    out[14] = (uintptr_t)rb_cStruct;
-}
-
 struct owner_args {
     VALUE klass;
     ID    id;
@@ -2952,93 +2932,6 @@ rpyyarv_arity_error(int given, int min, int max, int *state)
     VALUE r = rpyyarv_protect_guest(arity_error_body, (VALUE)&a, state);
     if (*state) return (uintptr_t)Qnil;
     return (uintptr_t)r;
-}
-
-uintptr_t
-rpyyarv_bop_mask(int *count)
-{
-    uintptr_t mask = 0;
-    int i = 0;
-
-#define BOP(klass, name) BOP_SHOWN(klass, name, 0)
-#define BOP_SHOWN(klass, name, shown)                                 \
-    do {                                                              \
-        if (!rb_method_basic_definition_p((klass), rb_intern(name)) || \
-            rb_rpyyarv_method_visibility((klass), rb_intern(name)) != (shown) || \
-            rb_rpyyarv_refined_p((klass), rb_intern(name)))           \
-            mask |= ((uintptr_t)1 << i);                              \
-        i++;                                                          \
-    } while (0)
-
-    BOP(rb_cInteger, "+");
-    BOP(rb_cInteger, "-");
-    BOP(rb_cInteger, "*");
-    BOP(rb_cInteger, "/");
-    BOP(rb_cInteger, "%");
-    BOP(rb_cInteger, "==");
-    BOP(rb_cInteger, "<");
-    BOP(rb_cInteger, "<=");
-    BOP(rb_cInteger, ">");
-    BOP(rb_cInteger, ">=");
-    BOP(rb_cInteger, "&");
-    BOP(rb_cInteger, "|");
-    BOP(rb_cInteger, "^");
-    BOP(rb_cInteger, ">>");
-    BOP(rb_cArray, "[]");
-    BOP(rb_cArray, "[]=");
-    BOP(rb_cArray, "length");
-    BOP(rb_cArray, "size");
-    BOP(rb_cArray, "empty?");
-    BOP(rb_cSymbol, "==");
-    BOP(rb_cRange, "begin");
-    BOP(rb_cRange, "end");
-    BOP(rb_cRange, "exclude_end?");
-    BOP(rb_cFloat, "+");
-    BOP(rb_cFloat, "-");
-    BOP(rb_cFloat, "*");
-    BOP(rb_cFloat, "/");
-    BOP(rb_cFloat, "<");
-    BOP(rb_cFloat, "<=");
-    BOP(rb_cFloat, ">");
-    BOP(rb_cFloat, ">=");
-    BOP(rb_cFloat, "==");
-    BOP(CLASS_OF(rb_mMath), "sqrt");
-    BOP(CLASS_OF(rb_cArray), "new");
-    BOP_SHOWN(rb_cArray, "initialize", 1);
-    BOP(rb_cNilClass, "nil?");
-    BOP(rb_cString, "freeze");
-    BOP(rb_cString, "==");
-    BOP(rb_mKernel, "send");
-    BOP(rb_cBasicObject, "__send__");
-    BOP(rb_cArray, "<<");
-    BOP(rb_cFloat, "**");
-    BOP(rb_cInteger, "**");
-    BOP(CLASS_OF(rb_mMath), "cos");
-    BOP(rb_cInteger, "to_f");
-    BOP(rb_cFloat, "to_f");
-    BOP(rb_cSymbol, "name");
-    BOP(rb_cString, "<<");
-    BOP(rb_mKernel, "nil?");
-    BOP(rb_cBasicObject, "instance_eval");
-    BOP(rb_cBasicObject, "instance_exec");
-    BOP(rb_cHash, "[]");
-    BOP(rb_cString, "to_s");
-    BOP(rb_mKernel, "===");
-    BOP(rb_mKernel, "kind_of?");
-    BOP(rb_mKernel, "is_a?");
-    BOP(rb_cHash, "[]=");
-    BOP(rb_cString, "===");
-    BOP(rb_cString, "start_with?");
-    BOP(rb_mKernel, "public_send");
-    BOP(rb_cArray, "max");
-    BOP(rb_cArray, "min");
-    BOP(rb_cInteger, "<=>");
-    BOP(rb_cFloat, "<=>");
-#undef BOP
-#undef BOP_SHOWN
-
-    *count = i;
-    return mask;
 }
 
 uintptr_t
