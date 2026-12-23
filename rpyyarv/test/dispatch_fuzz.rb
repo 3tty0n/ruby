@@ -87,10 +87,10 @@ class Fuzz
 
   def pick_below(at, kind) = @mods[kind % at]
 
-  def ask(reveal = false)
+  def ask
     yield
   rescue NameError, ArgumentError => e
-    e.class
+    [e.class, e.message[/\A(private|protected|undefined|super)/]]
   end
 
   def observe(o)
@@ -99,8 +99,9 @@ class Fuzz
       kind = [o.respond_to?(x), o.respond_to?(x, true)]
       row = [kind, ask { o.send(:"call_#{x}", 1) }, ask { o.send(x, 2) }, ask { o.method(x).call(3) },
              ask { [4].map(&o.method(x)) }, ask { o.class.instance_method(x).bind_call(o, 5) },
-             ask { o.singleton_methods.sort }]
-      kind[0] ? row << ask { o.public_send(x, 6) } << ask { direct(o, x) } << ask { x.to_proc.call(o, 8) } : row
+             ask { o.singleton_methods.sort }, ask { o.public_send(x, 6) }, ask { direct(o, x) },
+             ask { x.to_proc.call(o, 8) }, ask { [o].map(&x) }]
+      row << @objs.values_at(0, 1, -1).map { |peer| ask { peer.send(:"ask_#{x}", o, 9) } }
     end
   end
 

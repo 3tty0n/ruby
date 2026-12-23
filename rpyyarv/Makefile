@@ -583,3 +583,6 @@ test-visibility:
 	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_visibility.py --jit
 
 test: test-visibility
+
+GCSCRIPTS += test/visibility_matrix.rb test/visibility_changes.rb
+GCSCRIPTS += test/visibility_refined.rb
