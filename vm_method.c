@@ -2513,6 +2513,7 @@ rb_export_method(VALUE klass, ID name, rb_method_visibility_t visi)
             }
             else {
                 METHOD_ENTRY_VISI_SET(me, visi);
+                if (ruby_running) METHOD_ENTRY_BASIC_SET(me, FALSE);
             }
             rb_clear_method_cache(klass, name);
         }

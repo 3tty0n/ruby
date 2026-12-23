@@ -1944,7 +1944,7 @@ index 25f635d55b..32e6f6c706 100644
  vm_scope_visibility_get(const rb_execution_context_t *ec)
  {
 diff --git a/vm_method.c b/vm_method.c
-index f8635664ae..2149767e8b 100644
+index f8635664ae..ffea2de22a 100644
 --- a/vm_method.c
 +++ b/vm_method.c
 @@ -3,6 +3,7 @@
@@ -2255,7 +2255,15 @@ index f8635664ae..2149767e8b 100644
  }
  
  void
-@@ -2691,7 +2957,8 @@ rb_method_definition_eq(const rb_method_definition_t *d1, const rb_method_defini
+@@ -2247,6 +2513,7 @@ rb_export_method(VALUE klass, ID name, rb_method_visibility_t visi)
+             }
+             else {
+                 METHOD_ENTRY_VISI_SET(me, visi);
++                if (ruby_running) METHOD_ENTRY_BASIC_SET(me, FALSE);
+             }
+             rb_clear_method_cache(klass, name);
+         }
+@@ -2691,7 +2958,8 @@ rb_method_definition_eq(const rb_method_definition_t *d1, const rb_method_defini
        case VM_METHOD_TYPE_CFUNC:
          return
            d1->body.cfunc.func == d2->body.cfunc.func &&
