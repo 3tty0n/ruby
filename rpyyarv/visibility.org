@@ -77,6 +77,13 @@ lenient call still found them:
 =break= out of a block run by =class_eval=, =instance_eval=, =instance_exec=,
 =Class.new= or =Struct.new= aborted the process. The same path now ends it.
 
+An =eval= whose text names a local of the caller went to the host, which
+does not see guest locals. It now runs in the guest with those locals bound,
+written back on every exit. A text that contains =return= still goes to the
+host. Its ISeq is kept like any that has run, about 5 kB for each such
+=eval=; =class_eval= of a string already kept 4 kB. A block that the host passes to a =define_method= body
+reaches the body as its block.
+
 * Tests
 
 - =test/visibility_matrix.rb=: visibility x receiver form x callee kind x

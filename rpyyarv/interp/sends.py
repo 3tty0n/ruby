@@ -381,18 +381,19 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall):
         v = _binding_rpy(frame)
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    if mid == EVAL and fcall \
-            and (argc == 1 or (argc == 3 \
-                              and frame.slots[recv_at + 2] == value.Q_NIL)):
-        v = _eval_rpy(frame, klass, recv, frame.slots[recv_at + 1])
-        if v != value.Q_UNDEF:
-            return _answered(frame, recv_at, v)
     if mid == EVAL and fcall and argc >= 1 \
             and (argc == 1 or frame.slots[recv_at + 2] == value.Q_NIL) \
-            and dispatch.owner_of(klass, EVAL) == send_owners.eval \
-            and not _is_toplevel(_cref_of(frame)):
-        return _scoped_invoke(frame, recv, recv_at, argc, mid, fcall, w_block,
-                              w_ci.blockarg)
+            and dispatch.owner_of(klass, EVAL) == send_owners.eval:
+        if argc <= 4:
+            v = _eval_rpy(frame, recv, frame.slots[recv_at + 1],
+                          frame.slots[recv_at + 3] if argc >= 3
+                          else value.Q_NIL,
+                          frame.slots[recv_at + 4] if argc >= 4 else 0)
+            if v != value.Q_UNDEF:
+                return _answered(frame, recv_at, v)
+        if not _is_toplevel(_cref_of(frame)):
+            return _scoped_invoke(frame, recv, recv_at, argc, mid, fcall,
+                                  w_block, w_ci.blockarg)
     if (mid == CLASS_EVAL or mid == MODULE_EVAL) and \
             w_block is None and argc >= 1 and argc <= 3 and \
             _eval_receiver(recv):

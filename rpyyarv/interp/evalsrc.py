@@ -8,16 +8,14 @@ from rpyyarv.error import RPyYarvError, RubyException
 from rpyyarv.frame import Frame
 from rpyyarv.rlib import dont_look_inside
 
-from rpyyarv.interp.consts_ids import COMPILE, EVAL, INSTANCE_EVAL, LOCAL_VARIABLE_SET
+from rpyyarv.interp.consts_ids import COMPILE, INSTANCE_EVAL, LOCAL_VARIABLE_SET
 from rpyyarv.interp.cref import _cref_of, _push_cref
 from rpyyarv.interp.args import _declare_locals, _slot_named
 
 
 @dont_look_inside
-def _eval_rpy(frame, klass, recv, source):
+def _eval_rpy(frame, recv, source, file_v, line_v):
     if value.is_immediate(source) or not boot.is_string(source):
-        return value.Q_UNDEF
-    if dispatch.owner_of(klass, EVAL) != send_owners.eval:
         return value.Q_UNDEF
     name = boot.str_of(source)
     if name.startswith('def self.run'):
@@ -26,16 +24,29 @@ def _eval_rpy(frame, klass, recv, source):
         from rpyyarv import prelude
         w_iseq = loader.load_strict(bootiseq.load(prelude._compile(name)))
         return execute(w_iseq, Frame(w_iseq, recv, frame.cref, frame.entry))
-    if len(name) == 0 or name[0] < 'A' or name[0] > 'Z':
+    if len(name) == 0:
         return value.Q_UNDEF
+    if name[0] < 'A' or name[0] > 'Z' or not _is_word(name):
+        if name.find('return') >= 0 \
+                or len(_eval_local_names(frame, name)) == 0:
+            return value.Q_UNDEF
+        if file_v == value.Q_NIL:
+            file_v = boot.str_new('(eval at %s:%d)' % (
+                frame.w_iseq.path, frame.w_iseq.line_for(frame.pc)))
+        return _eval_with_locals(frame, recv, _cref_of(frame), source, file_v,
+                                 line_v)
+    return _const_lexical(_cref_of(frame), symbols.intern(name))
+
+
+def _is_word(name):
     i = 1
     while i < len(name):
         c = name[i]
         if not ((c >= 'A' and c <= 'Z') or (c >= 'a' and c <= 'z')
                 or (c >= '0' and c <= '9') or c == '_'):
-            return value.Q_UNDEF
+            return False
         i += 1
-    return _const_lexical(_cref_of(frame), symbols.intern(name))
+    return True
 
 
 @dont_look_inside
@@ -54,6 +65,11 @@ def _eval_receiver(recv):
 def _module_eval_rpy(frame, recv, source, file_v, line_v):
     if value.is_immediate(source) or not boot.is_string(source):
         return value.Q_UNDEF
+    return _eval_with_locals(frame, recv, _push_cref(_cref_of(frame), recv),
+                             source, file_v, line_v)
+
+
+def _eval_with_locals(frame, recv, cref, source, file_v, line_v):
     from rpyyarv import bootiseq
     from rpyyarv import loader
     text = boot.str_of(source)
@@ -79,7 +95,6 @@ def _module_eval_rpy(frame, recv, source, file_v, line_v):
     if len(result.reasons) > 0:
         gcroots.consts_rollback(mark)
         return value.Q_UNDEF
-    cref = _push_cref(_cref_of(frame), recv)
     callee = Frame(result.w_iseq, recv, cref, frame.entry)
     _copy_eval_locals(frame, callee, result.w_iseq, False)
     try:
@@ -93,6 +108,7 @@ def _compile_eval(text, file_v, line):
     rubyvm = boot.const_get(value.core_class(value.C_OBJECT),
                             boot.intern('RubyVM'))
     iseq_class = boot.const_get(rubyvm, boot.intern('InstructionSequence'))
+    gcroots.hold(file_v)
     src = boot.str_new(text)
     gcroots.hold(src)
     try:
@@ -101,6 +117,7 @@ def _compile_eval(text, file_v, line):
                              COMPILE)
     finally:
         gcroots.release(src)
+        gcroots.release(file_v)
 
 
 @dont_look_inside
@@ -191,7 +208,6 @@ def _copy_eval_locals(frame, callee, w_iseq, back):
         n += 1
 
 
-from rpyyarv.interp.sends import send_owners
 from rpyyarv.interp.throws import MAX_SCOPES
 from rpyyarv.interp.consts import _const_lexical
 from rpyyarv.interp.execute import execute
