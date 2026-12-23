@@ -62,10 +62,10 @@ static %(value)s
 %(c_ret)s
 %(exported)s(%(exported_params)s)
 {
-%(before)s    struct %(impl)s_args a = {%(args)s};
-    int state = 0;
+%(before)s    struct %(impl)s_args _args = {%(initial)s};
+    int _state = 0;
     %(drain)s
-    %(catch)s(%(impl)s_body, (%(value)s)&a, &state);
+    %(catch)s(%(impl)s_body, (%(value)s)&_args, &_state);
 %(report)s}
 """
 
@@ -150,24 +150,24 @@ class HostStubs(object):
             'params': ', '.join(fields) or 'void',
             'exported_params': ', '.join(exported) or 'void',
             'args': ', '.join(n for _, n, _ in c_params),
+            'initial': ', '.join([n for _, n, _ in c_params] + ['0']),
             'packed': ', '.join('p->' + n for _, n, _ in c_params),
             'fields': ''.join('    %s;\n' % f
-                              for f in fields + [kept] * bool(kept)
-                              or ['char unused']),
+                              for f in fields + [kept or 'char unused']),
             'body': self._body(ret, body),
             'before': ''.join(_COPY % {'value': self.value, 'name': n}
                               for n in vectors)
             + ('    %s\n' % before.strip() if before else ''),
             'keep': 'p->result = ' if kept else '',
-            'result': kept + ' = ' if kept else '',
+            'result': _named(plain, '_result = ') if kept else '',
             'return': 'return ' if kept else '',
-            'answer': '    return result;\n' if kept else '',
+            'answer': '    return _result;\n' if kept else '',
             'catch': self.protect if protected else self.swallow,
             'failed': otherwise if not protected else (
                 self.c_failed if ret == self.value else '-1'),
-            'passed': 'a.result' if kept else '0'}
+            'passed': '_args.result' if kept else '0'}
         text['report'] = '' if c_ret == 'void' else (
-            '    return state ? %(failed)s : %(passed)s;\n' % text)
+            '    return _state ? %(failed)s : %(passed)s;\n' % text)
         if protected or otherwise is not None:
             template = _CAUGHT
         else:
@@ -177,7 +177,7 @@ class HostStubs(object):
     @not_rpython
     def _caller(self, name, params, ret, fn, label, fail_arg, checked,
                 caught):
-        ns = dict(self.names, _fn=fn, _label=label)
+        ns = dict(self.names, _fn=fn, _label=label or name)
         lines, args, after = [], [], []
         ind = '    '
         text = '_label'
@@ -231,9 +231,9 @@ class HostStubs(object):
         return caller
 
     @not_rpython
-    def __call__(self, name, sig, ret, body, protect=None, fail_arg=None,
+    def __call__(self, name, sig, ret, body=None, protect=None, fail_arg=None,
                  otherwise=None, catches=False, before=None, raw=False,
-                 reenters=True, gc=True, releasegil=False, raises=True):
+                 reenters=True, gc=True, raises=True):
         params = self._params(sig)
         checked = protect is not None or fail_arg is not None
         caught = checked or otherwise is not None
@@ -243,12 +243,16 @@ class HostStubs(object):
         assert not catches or (checked and ret == self.value), name
         assert fail_arg is None or fail_arg in [n for _, n in params], name
         protected = checked and not catches
-        self._define(name, params, ret, body, before, otherwise, protected,
-                     reenters)
+        if body is None:
+            assert not caught and before is None, name
+        else:
+            self._define(name, params, ret, body, before, otherwise,
+                         protected, reenters)
         fn = self.extern(
-            self.prefix + name, [T for _, _, T in self._c_params(params)],
-            self._result(ret, protected)[1], reenters=reenters,
-            releasegil=releasegil, gc=gc, raises=raises and not caught)
+            name if body is None else self.prefix + name,
+            [T for _, _, T in self._c_params(params)],
+            self._result(ret, protected)[1], reenters=reenters, gc=gc,
+            raises=raises and not caught)
         if raw:
             return fn
         return self._caller(name, params, ret, fn, protect, fail_arg, checked,

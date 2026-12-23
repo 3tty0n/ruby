@@ -11,7 +11,6 @@ from rpython.translator.tool.cbuild import ExternalCompilationInfo
 
 from rpyyarv import host
 from rpyyarv import host_effects
-from rpyyarv import symbols
 from rpyyarv.error import GuestExit, RubyException
 from rpyyarv.hostconsts import TAG_RAISE
 from rpyyarv.host_stubs import c_names, prototype
@@ -81,16 +80,15 @@ _C_NAMES = c_names('VALUE', VALUE)
 prototypes = []
 
 
-def _ext(name, args, result, reenters=True, releasegil=False, gc=True,
-         raises=True):
+def _ext(name, args, result, reenters=True, gc=True, raises=True):
     effect = host_effects.classify(reenters, gc)
-    host_effects.check_exits(name, effect, raises, INTP in args)
+    host_effects.check_exits(name, effect, raises)
     prototypes.append(prototype(name, args, result, _C_NAMES))
     fn = rffi.llexternal(name, args, result, compilation_info=eci,
-                         releasegil=releasegil,
+                         releasegil=False,
                          random_effects_on_gcobjs=effect == host_effects.REENTRANT,
                          host_collects=host_effects.may_collect(effect))
-    entry = host_effects.bind_entry(fn, name, effect, raw=releasegil)
+    entry = host_effects.bind_entry(fn, name, effect)
     if entry is fn:
         return fn
     return func_with_new_name(entry, name)
@@ -109,9 +107,6 @@ FIBER_BORN_HOOK = lltype.Ptr(lltype.FuncType(
 
 
 FIBER_KEY_HOOK = lltype.Ptr(lltype.FuncType([lltype.Signed], lltype.Void))
-
-
-rb_swap_errinfo = _ext('rpyyarv_swap_errinfo', [VALUE], VALUE, raises=False)
 
 
 def _v(n):
@@ -150,14 +145,12 @@ class ActivatableThreadLocalReference(object):
 
 
 class _Nesting(object):
-    _immutable_fields_ = ['status_pool', 'argv_pool']
+    _immutable_fields_ = ['argv_pool']
 
     def __init__(self):
         self.status = 0
         self.argv = 0
         self.foreign = 0
-        self.status_pool = lltype.malloc(INTP.TO, SHIM_DEPTH, flavor='raw',
-                                         zero=True)
         self.argv_pool = lltype.malloc(
             rffi.CArray(VALUE), SHIM_DEPTH * (MAX_ARGC + 1),
             flavor='raw', zero=True)
@@ -177,7 +170,6 @@ def release_thread_state():
         return
     assert (nesting.status == 0 and nesting.argv == 0
             and nesting.foreign == 0)
-    lltype.free(nesting.status_pool, flavor='raw')
     lltype.free(nesting.argv_pool, flavor='raw')
     _nesting_tls.set(None)
 
@@ -231,10 +223,6 @@ def leave_foreign_depth():
     return nesting.foreign
 
 
-def _enter_status():
-    return _enter_status_at(_current_nesting())
-
-
 @always_inline
 def open_crossing():
     nesting = _current_nesting()
@@ -248,36 +236,8 @@ def close_crossing(d):
     _current_nesting().status = d
 
 
-def _enter_status_at(nesting):
-    d = nesting.status
-    nesting.status = d + 1
-    if d >= SHIM_DEPTH:
-        p = lltype.malloc(INTP.TO, 1, flavor='raw')
-    else:
-        p = rffi.ptradd(nesting.status_pool, d)
-    p[0] = rffi.cast(rffi.INT, 0)
-    return p
-
-
-def _leave_status(p):
-    return _leave_status_at(_current_nesting(), p)
-
-
-def _leave_status_at(nesting, p):
-    d = nesting.status - 1
-    nesting.status = d
-    failed = rffi.cast(lltype.Signed, p[0]) != 0
-    if d >= SHIM_DEPTH:
-        lltype.free(p, flavor='raw')
-    return failed
-
-
 def _enter_argv(n):
-    return _enter_argv_at(_current_nesting(), n)
-
-
-def _enter_argv_at(nesting, n):
-    assert n <= MAX_ARGC
+    nesting = _current_nesting()
     d = nesting.argv
     nesting.argv = d + 1
     if d >= SHIM_DEPTH:
@@ -286,10 +246,7 @@ def _enter_argv_at(nesting, n):
 
 
 def _leave_argv(p):
-    _leave_argv_at(_current_nesting(), p)
-
-
-def _leave_argv_at(nesting, p):
+    nesting = _current_nesting()
     d = nesting.argv - 1
     nesting.argv = d
     if d >= SHIM_DEPTH:
@@ -360,7 +317,3 @@ def _failed(name):
             failures.jumps.resume(index)
         raise ForeignJump(tag, v)
     raise RubyException(v, name)
-
-
-def _failed_mid(mid):
-    _failed(symbols.name_of(mid))

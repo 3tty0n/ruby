@@ -1,153 +1,76 @@
 from __future__ import absolute_import
 
-from rpython.rtyper.lltypesystem import lltype, rffi
+from rpython.rtyper.lltypesystem import lltype
 
-from rpyyarv.boot._core import _ext, _v, VALUE, MARK_HOOK, HANDLE_MARK_HOOK
-
-
-rb_gc_set_mark_hook = _ext('rpyyarv_gc_set_mark_hook', [MARK_HOOK],
-                           lltype.Void, reenters=False)
-
-
-rb_gc_mark_value = _ext('rpyyarv_gc_mark_value', [VALUE], rffi.INT,
-                        reenters=False, gc=False)
-
-
-rb_gc_mark_maybe = _ext('rpyyarv_gc_mark_maybe', [VALUE], lltype.Void,
-                        reenters=False, gc=False)
-
-
-rb_atomic_mark_epoch = _ext('rpyyarv_atomic_mark_epoch', [], lltype.Signed,
-                            reenters=False, gc=False)
-
-
-rb_set_handle_mark = _ext('rpyyarv_set_handle_mark_callback',
-                          [HANDLE_MARK_HOOK], lltype.Void, reenters=False)
-
-
-rb_gc_start = _ext('rpyyarv_gc_start', [], lltype.Void, reenters=True,
-                   raises=False)
-
-
-rb_weak_class_p = _ext('rpyyarv_weak_class_p', [VALUE], rffi.INT,
-                       reenters=False, gc=False)
-
-
-rb_weak_class_add = _ext('rpyyarv_weak_class_add', [VALUE], lltype.Void,
-                         reenters=False, gc=False)
+from rpyyarv.boot._core import _ext, MARK_HOOK, HANDLE_MARK_HOOK
+from rpyyarv.boot._shim import shim
 
 
 CLASSES_GONE_HOOK = lltype.Ptr(lltype.FuncType([lltype.Signed], lltype.Void))
 
+set_mark_hook = _ext('rpyyarv_gc_set_mark_hook', [MARK_HOOK], lltype.Void,
+                     reenters=False)
 
-rb_set_classes_gone_hook = _ext('rpyyarv_set_classes_gone_hook',
-                                [CLASSES_GONE_HOOK], lltype.Void,
-                                reenters=True, raises=False)
+set_handle_mark = _ext('rpyyarv_set_handle_mark_callback', [HANDLE_MARK_HOOK],
+                       lltype.Void, reenters=False)
 
+set_classes_gone_hook = _ext('rpyyarv_set_classes_gone_hook',
+                             [CLASSES_GONE_HOOK], lltype.Void, raises=False)
 
-rb_gone_class = _ext('rpyyarv_gone_class', [lltype.Signed], VALUE,
-                     reenters=False, gc=False)
+gc_mark_value = shim('gc_mark_value', 'VALUE v', 'bool', """
+    int promoted = RB_OBJ_PROMOTED_RAW(v) ? 1 : 0;
+    rb_gc_mark(v);
+    return promoted;""", reenters=False, gc=False)
 
+gc_mark_maybe = shim('rb_gc_mark_maybe', 'VALUE v', 'void', reenters=False,
+                     gc=False)
 
-rb_pin_load_tree = _ext('rpyyarv_pin_load_tree', [VALUE], lltype.Void,
-                        reenters=False)
+atomic_mark_epoch = shim('rpyyarv_atomic_mark_epoch', '', 'long',
+                         reenters=False, gc=False)
 
+gc_start = shim('gc_start', '', 'void', 'collect_guarded()', raises=False)
 
-rb_unpin_load_trees = _ext('rpyyarv_unpin_load_trees', [], lltype.Void,
-                           reenters=False)
+weak_class_p = shim('weak_class_p', 'VALUE k', 'bool', """
+    VALUE o;
+    if (SPECIAL_CONST_P(k) || !RB_TYPE_P(k, T_CLASS) ||
+            !FL_TEST_RAW(k, FL_SINGLETON)) return 0;
+    o = RCLASS_ATTACHED_OBJECT(k);
+    return !RB_TYPE_P(o, T_CLASS) && !RB_TYPE_P(o, T_MODULE);""",
+                    reenters=False, gc=False)
 
-
-rb_gc_register = _ext('rpyyarv_gc_register_mark_object', [VALUE], lltype.Void, reenters=True,
-                      raises=False)
-
-
-rb_obj_written = _ext('rb_gc_writebarrier', [VALUE, VALUE], lltype.Void,
+weak_class_add = shim('rpyyarv_weak_class_add', 'VALUE k', 'void',
                       reenters=False, gc=False)
 
+gone_class = shim('gone_class', 'long i', 'VALUE', 'draining_classes[i]',
+                  reenters=False, gc=False)
 
-rb_wb_direct = _ext('rpyyarv_wb_direct', [], rffi.INT, reenters=False, gc=False)
+pin_load_tree = shim('pin_load_tree', 'VALUE v', 'void', 'pin_load_tree(v)',
+                     reenters=False)
 
+unpin_load_trees = shim('unpin_load_trees', '', 'void', 'load_len = 0',
+                        reenters=False)
 
-rb_perm_root_add = _ext('rpyyarv_perm_root_add', [VALUE], lltype.Signed,
-                        reenters=False, gc=False)
+gc_register = shim('gc_register_mark_object', 'VALUE v', 'void',
+                   'if (!SPECIAL_CONST_P(v)) rb_gc_register_mark_object(v);',
+                   raises=False)
 
+obj_written = shim('rb_gc_writebarrier', 'VALUE a, VALUE b', 'void',
+                   reenters=False, gc=False)
 
-rb_perm_root_clear = _ext('rpyyarv_perm_root_clear', [lltype.Signed],
-                          lltype.Void, reenters=False, gc=False)
+wb_direct = shim('wb_direct', '', 'bool', """
+#if USE_MODULAR_GC
+    return 0;
+#else
+    return 1;
+#endif""", reenters=False, gc=False)
 
+perm_root_add = shim('rpyyarv_perm_root_add', 'VALUE v', 'long',
+                     reenters=False, gc=False)
 
-rb_perm_root_count = _ext('rpyyarv_perm_root_count', [rffi.INT],
-                          lltype.Signed, reenters=False, gc=False)
+perm_root_clear = shim('rpyyarv_perm_root_clear', 'long root', 'void',
+                       reenters=False, gc=False)
 
-
-def obj_written(a, b):
-    return rb_obj_written(_v(a), _v(b))
-
-
-def wb_direct():
-    return rffi.cast(lltype.Signed, rb_wb_direct()) != 0
-
-
-def pin_load_tree(v):
-    rb_pin_load_tree(_v(v))
-
-
-def unpin_load_trees():
-    rb_unpin_load_trees()
-
-
-def gc_register(v):
-    rb_gc_register(_v(v))
-
-
-def gc_mark_value(v):
-    return rffi.cast(lltype.Signed, rb_gc_mark_value(rffi.cast(VALUE, v))) != 0
-
-
-def gc_mark_maybe(w):
-    rb_gc_mark_maybe(rffi.cast(VALUE, w))
-
-
-def atomic_mark_epoch():
-    return rffi.cast(lltype.Signed, rb_atomic_mark_epoch())
-
-
-def gc_start():
-    rb_gc_start()
-
-
-def set_mark_hook(fn):
-    rb_gc_set_mark_hook(fn)
-
-
-def weak_class_p(v):
-    return rffi.cast(lltype.Signed, rb_weak_class_p(_v(v))) != 0
-
-
-def weak_class_add(v):
-    rb_weak_class_add(_v(v))
-
-
-def set_classes_gone_hook(fn):
-    rb_set_classes_gone_hook(fn)
-
-
-def gone_class(i):
-    return rffi.cast(lltype.Signed, rb_gone_class(i))
-
-
-def set_handle_mark(fn):
-    rb_set_handle_mark(fn)
-
-
-def perm_root_add(v):
-    return rffi.cast(lltype.Signed, rb_perm_root_add(_v(v)))
-
-
-def perm_root_clear(root):
-    rb_perm_root_clear(root)
-
-
-def perm_root_count(unbarriered):
-    return rffi.cast(lltype.Signed,
-                     rb_perm_root_count(rffi.cast(rffi.INT, unbarriered)))
+perm_root_count = shim(
+    'perm_root_count', 'int unbarriered', 'long',
+    'unbarriered ? perm_unbarriered.len : perm_barriered.len',
+    reenters=False, gc=False)

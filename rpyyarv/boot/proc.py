@@ -4,16 +4,15 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 
 from rpyyarv import symbols
 from rpyyarv.rlib import always_inline, unroll_safe
-from rpyyarv.value import Q_NIL
-from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
-                                BLOCK_HOOK, TRAMP_HOOK, _enter_status,
-                                _leave_status, _current_nesting,
-                                _leave_status_at, _enter_status_at,
-                                _enter_argv_at, _leave_argv_at, _failed,
-                                _failed_mid, RubyError)
+from rpyyarv.value import Q_NIL, Q_UNDEF
+from rpyyarv.boot._core import (_ext, VALUE, BLOCK_HOOK, TRAMP_HOOK, _failed,
+                                RubyError)
 from rpyyarv.boot._shim import shim
 from rpyyarv.boot.klass import entry_arity, entry_code
 
+
+CALL_KW = 2
+SCOPED_KW, SCOPED_FCALL, SCOPED_UNDER_CREF = 1, 2, 4
 
 is_proc = shim('is_proc', 'VALUE v', 'bool', 'rb_obj_is_proc(v) == Qtrue',
                reenters=False, gc=False)
@@ -23,149 +22,142 @@ kw_hash_dup = shim('kw_hash_dup', 'VALUE v', 'VALUE', '''
     FL_SET(dup, RHASH_PASS_AS_KEYWORDS);
     return dup;''', protect='kw_hash_dup')
 
+_call0 = shim('call0', 'VALUE recv, str mid', 'VALUE',
+              'rb_funcallv(recv, rb_intern(mid), 0, NULL)', otherwise='Qundef')
 
-rb_call0 = _ext('rpyyarv_call0', [VALUE, rffi.CCHARP, INTP], VALUE, reenters=True)
+funcalln = shim('funcalln',
+                'VALUE recv, ID rid, VALUE a0, VALUE a1, VALUE a2, int argc, '
+                'mid mid, flag blocking, flag kw', 'VALUE', """
+    const VALUE args[3] = {a0, a1, a2};
+    return funcallv_caught(recv, rid, argc, args, blocking, kw);""",
+                fail_arg='mid', catches=True)
 
+_funcallv = shim('funcallv', 'VALUE recv, ID rid, VALUES args, mid mid, '
+                 'flag blocking, flag kw', 'VALUE',
+                 'funcallv_caught(recv, rid, nargs, args, blocking, kw)',
+                 fail_arg='mid', catches=True)
 
-CALL_KW, CALL_BLOCKING = 2, 4
-rb_funcallv_id = _ext('rpyyarv_funcallv_id',
-                      [VALUE, VALUE, rffi.INT, VALUEP, rffi.INT, INTP], VALUE,
-                      reenters=True)
+_call_entryv = shim('call_entryv', 'VALUE recv, ID rid, VALUE klass, '
+                    'VALUE cme, VALUES args, mid mid, flag kw', 'VALUE', """
+    int state = 0;
+    VALUE r = rb_rpyyarv_call_entry(recv, rid, klass, (const void *)cme, nargs,
+                                    args, kw, &state);
+    note_failure(state);
+    return state ? RPYYARV_FAILED : r;""", fail_arg='mid', catches=True)
 
+cross_entry3 = always_inline(shim(
+    'cross_entry3', 'VALUE recv, VALUE klass, VALUE cme, int mode, VALUE a0, '
+    'VALUE a1, VALUE a2', 'VALUE',
+    'rpyyarv_cross_entry_cached(recv, klass, (const void *)cme, mode, '
+    'a0, a1, a2)', raises=False))
 
-rb_funcall3_id = _ext('rpyyarv_funcall3_id',
-                      [VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE, rffi.INT,
-                       INTP], VALUE, reenters=True)
+_cross_code3 = always_inline(shim(
+    'cross_code3', 'VALUE recv, VALUE klass, VALUE cme, int mode, VALUE func, '
+    'VALUE invoker, VALUE a0, VALUE a1, VALUE a2', 'VALUE', """
+    return rb_rpyyarv_cross_code(rpyyarv_ec_get(), recv, klass,
+                                 (const void *)cme, mode,
+                                 (VALUE (*)(ANYARGS))func,
+                                 (rpyyarv_invoker_t)invoker, a0, a1, a2);""",
+    raises=False))
 
-rb_call_entryv = _ext('rpyyarv_call_entryv',
-                      [VALUE, VALUE, VALUE, VALUE, rffi.INT, VALUEP, rffi.INT,
-                       INTP], VALUE, reenters=True)
+cross_block3 = always_inline(shim(
+    'cross_block3', 'VALUE recv, VALUE klass, VALUE cme, int mode, VALUE a0, '
+    'VALUE a1, VALUE a2, long handle', 'VALUE', """
+    const VALUE args[3] = {a0, a1, a2};
+    struct cross_lend l = {handle, 0, 0};
+    VALUE r = rpyyarv_cross_block_cached(recv, klass, (const void *)cme, mode,
+                                         args, cross_lend_proc, &l);
+    settle_lent_proc(l.owner, l.proc);
+    return r;""", raises=False))
 
-rb_cross_entry3 = _ext('rpyyarv_cross_entry3',
-                       [VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE],
-                       VALUE, reenters=True, raises=False)
+_cross_fault = shim('rpyyarv_cross_fault', '', 'int', reenters=False, gc=False)
 
-rb_cross_code3 = _ext('rpyyarv_cross_code3',
-                      [VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE,
-                       VALUE, VALUE], VALUE, reenters=True, raises=False)
+call_with_proc = shim('call_with_proc', 'VALUE recv, ID rid, VALUES args, '
+                      'VALUE proc, mid mid, flag kw, int refusal', 'VALUE', """
+    return rb_rpyyarv_call_with_proc_kw(recv, rid, nargs, args,
+                                        proc ? proc : Qnil, kw, refusal);""",
+                      fail_arg='mid')
 
-rb_cross_block3 = _ext('rpyyarv_cross_block3',
-                       [VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE,
-                        rffi.LONG], VALUE, reenters=True, raises=False)
+call_with_block = shim('call_with_block', 'VALUE recv, ID rid, VALUES args, '
+                       'long handle, ptr native, ptr native_cref, mid mid, '
+                       'flag kw, VALUE klass, VALUE cme', 'VALUE', """
+    return call_with_block(recv, rid, nargs, args, handle, native, native_cref,
+                           kw, klass, (const void *)cme);""",
+                       fail_arg='mid', catches=True)
 
-rb_cross_fault = _ext('rpyyarv_cross_fault', [], rffi.INT, reenters=False,
-                      gc=False)
+scoped_call = shim('scoped_call', 'VALUE self_v, VALUE recv, ID rid, '
+                   'VALUE refs, ptr cref, VALUES args, VALUE proc, mid mid, '
+                   'int flags', 'VALUE', """
+    int kw = (flags & %d) != 0, fcall = (flags & %d) != 0;
+    if (!proc) proc = Qnil;
+    if (flags & %d)
+        return rb_rpyyarv_call_under_cref(cref, self_v, recv, rid, nargs, args,
+                                          proc, kw, fcall);
+    return rb_rpyyarv_refined_call(self_v, recv, rid, refs, nargs, args, proc,
+                                   kw, fcall);"""
+                   % (SCOPED_KW, SCOPED_FCALL, SCOPED_UNDER_CREF),
+                   fail_arg='mid')
 
-rb_set_block_callback = _ext('rpyyarv_set_block_callback', [BLOCK_HOOK],
-                             lltype.Void, reenters=False)
+call_super_method = shim('call_super_method', 'VALUE m, VALUE recv, '
+                         'VALUES args, mid mid, flag kw, VALUE proc', 'VALUE',
+                         'call_super_method(m, recv, nargs, args, kw, proc)',
+                         fail_arg='mid', before='if (NIL_P(m)) return Qundef;')
 
+call_super_entry = shim('call_super_entry', 'VALUE recv, ID rid, VALUE klass, '
+                        'VALUE cme, VALUES args, mid mid, flag kw, VALUE proc',
+                        'VALUE', """
+    return rb_rpyyarv_enter_super(recv, rid, klass, (const void *)cme, nargs,
+                                  args, kw, proc ? proc : Qnil);""",
+                        fail_arg='mid')
 
-rb_call_with_block = _ext('rpyyarv_call_with_block',
-                          [VALUE, VALUE, rffi.INT, VALUEP, rffi.LONG,
-                           rffi.VOIDP, rffi.VOIDP, rffi.INT, VALUE, VALUE,
-                           INTP], VALUE,
-                          reenters=True)
+call_super_lent = shim('call_super_lent', 'VALUE recv, ID rid, VALUE klass, '
+                       'VALUE cme, VALUE m, VALUES args, mid mid, flag kw, '
+                       'long handle', 'VALUE', """
+    return call_super_lent(recv, rid, klass, (const void *)cme, m, nargs, args,
+                           kw, handle);""", fail_arg='mid', catches=True)
 
+yield_values = shim('yield_values', 'VALUES args, flag kw', 'VALUE', """
+    return kw ? rb_yield_values_kw(nargs, args, RB_PASS_KEYWORDS)
+              : rb_yield_values2(nargs, args);""", protect='yield')
 
-rb_call_with_proc = _ext('rpyyarv_call_with_proc',
-                         [VALUE, VALUE, rffi.INT, VALUEP, VALUE,
-                          rffi.INT, rffi.INT, INTP], VALUE, reenters=True)
+define_method_entry = shim(
+    'define_method', 'VALUE klass, ID rid, int visibility, ptr native, '
+    'ptr native_cref', 'VALUE',
+    'define_method(klass, rid, visibility, native, native_cref)',
+    protect='define_method')
 
+proc_new = shim('proc_new', 'long handle', 'VALUE', """
+    VALUE owner = TypedData_Wrap_Struct(0, &handle_owner_type,
+                                        (void *)(uintptr_t)(handle + 1));
+    FL_SET_RAW(owner, OWNER_ESCAPED);
+    return rb_rpyyarv_proc_new(block_yielder, owner, sentinel_self());""",
+                protect='Proc.new')
 
-rb_scoped_call = _ext('rpyyarv_scoped_call',
-                      [VALUE, VALUE, VALUE, VALUE, rffi.VOIDP, rffi.INT,
-                       VALUEP, VALUE, rffi.INT, INTP], VALUE, reenters=True)
+install_block_callback = _ext('rpyyarv_set_block_callback', [BLOCK_HOOK],
+                              lltype.Void, reenters=False)
 
-SCOPED_KW, SCOPED_FCALL, SCOPED_UNDER_CREF = 1, 2, 4
+install_trampoline_callback = _ext('rpyyarv_set_trampoline_callback',
+                                   [TRAMP_HOOK], lltype.Void, reenters=False)
 
+pop_dead_handle = shim('pop_dead_handle', '', 'long',
+                       'index_list_pop(&dead_handles)',
+                       reenters=False, gc=False)
 
-rb_set_trampoline_callback = _ext('rpyyarv_set_trampoline_callback',
-                                  [TRAMP_HOOK], lltype.Void, reenters=False)
+dead_handle_count = shim('dead_handle_count', '', 'long', 'dead_handles.n',
+                         reenters=False, gc=False)
 
+block_sentinel = shim('block_sentinel', '', 'VALUE', 'sentinel_self()',
+                      raises=False)
 
-rb_define_method_id = _ext('rpyyarv_define_method',
-                           [VALUE, VALUE, rffi.INT, rffi.VOIDP, rffi.VOIDP,
-                            INTP], VALUE, reenters=True)
-
-
-rb_proc_new = _ext('rpyyarv_proc_new', [rffi.LONG, INTP], VALUE, reenters=True)
-
-
-rb_pop_dead_handle = _ext('rpyyarv_pop_dead_handle', [], rffi.LONG,
-                          reenters=False, gc=False)
-
-
-rb_dead_handle_count = _ext('rpyyarv_dead_handle_count', [], rffi.LONG,
-                            reenters=False, gc=False)
-
-
-rb_block_sentinel = _ext('rpyyarv_block_sentinel', [], VALUE, reenters=True,
-                         raises=False)
-
-
-rb_proc_handle = _ext('rpyyarv_proc_handle', [VALUE], rffi.LONG,
-                      reenters=False, gc=False)
-
-
-rb_yield_values = _ext('rpyyarv_yield_values',
-                       [rffi.INT, VALUEP, rffi.INT, INTP], VALUE,
-                       reenters=True)
-
-
-YIELD = symbols.intern('yield')
-
-
-def _pack(nesting, args):
-    argv = _enter_argv_at(nesting, len(args))
-    i = 0
-    while i < len(args):
-        argv[i] = _v(args[i])
-        i += 1
-    return argv
-
-
-def _begin_call(nesting, args, mid):
-    if len(args) > MAX_ARGC:
-        raise RubyError(symbols.name_of(mid))
-    return _pack(nesting, args)
-
-
-@always_inline
-def _finish_call(nesting, argv, state, result, mid):
-    failed = _leave_status_at(nesting, state)
-    if argv:
-        _leave_argv_at(nesting, argv)
-    if failed:
-        _failed_mid(mid)
-    return rffi.cast(lltype.Signed, result)
-
-
-def yield_values(args, kw):
-    nesting = _current_nesting()
-    argv = _begin_call(nesting, args, YIELD)
-    state = _enter_status_at(nesting)
-    v = rb_yield_values(rffi.cast(rffi.INT, len(args)), argv,
-                        rffi.cast(rffi.INT, 1 if kw else 0), state)
-    return _finish_call(nesting, argv, state, v, YIELD)
-
-
-rb_call_super_method = _ext('rpyyarv_call_super_method',
-                            [VALUE, VALUE, rffi.INT, VALUEP, rffi.INT, VALUE,
-                             INTP], VALUE, reenters=True)
+proc_handle = shim('rpyyarv_proc_handle', 'VALUE v', 'long',
+                   reenters=False, gc=False)
 
 
 def call0(recv, mid):
-    with lltype.scoped_alloc(INTP.TO, 1) as state:
-        state[0] = rffi.cast(rffi.INT, 0)
-        with rffi.scoped_str2charp(mid) as c_mid:
-            v = rb_call0(_v(recv), c_mid, state)
-        if rffi.cast(lltype.Signed, state[0]) != 0:
-            raise RubyError(mid)
-        return rffi.cast(lltype.Signed, v)
-
-
-def _call_flags(blocking, kw):
-    return (CALL_BLOCKING if blocking else 0) | (CALL_KW if kw else 0)
+    v = _call0(recv, mid)
+    if v == Q_UNDEF:
+        raise RubyError(mid)
+    return v
 
 
 def funcallv(recv, rid, args, mid, blocking=False, kw=False):
@@ -176,23 +168,7 @@ def funcallv(recv, rid, args, mid, blocking=False, kw=False):
         return funcalln(recv, rid, args[0] if argc else 0,
                         args[1] if argc > 1 else 0, args[2] if argc > 2 else 0,
                         argc, mid, blocking, kw)
-    flags = _call_flags(blocking, kw)
-    nesting = _current_nesting()
-    argv = _begin_call(nesting, args, mid)
-    state = _enter_status_at(nesting)
-    v = rb_funcallv_id(_v(recv), _v(rid), rffi.cast(rffi.INT, argc), argv,
-                       rffi.cast(rffi.INT, flags), state)
-    return _finish_call(nesting, argv, state, v, mid)
-
-
-def funcalln(recv, rid, a0, a1, a2, argc, mid, blocking=False, kw=False):
-    assert 0 <= argc <= 3
-    flags = _call_flags(blocking, kw)
-    nesting = _current_nesting()
-    state = _enter_status_at(nesting)
-    v = rb_funcall3_id(_v(recv), _v(rid), rffi.cast(rffi.INT, argc),
-                       _v(a0), _v(a1), _v(a2), rffi.cast(rffi.INT, flags), state)
-    return _finish_call(nesting, lltype.nullptr(VALUEP.TO), state, v, mid)
+    return _funcallv(recv, rid, args, mid, blocking, kw)
 
 
 class CalleeCode(object):
@@ -218,101 +194,22 @@ def callee_code(cme):
 
 
 @always_inline
-def cross_entry3(recv, klass, cme, mode, a0, a1, a2):
-    return rffi.cast(lltype.Signed, rb_cross_entry3(
-        _v(recv), _v(klass), _v(cme), rffi.cast(rffi.INT, mode), _v(a0),
-        _v(a1), _v(a2)))
-
-
-@always_inline
 def cross_code3(recv, klass, cme, code, mode, a0, a1, a2):
-    return rffi.cast(lltype.Signed, rb_cross_code3(
-        _v(recv), _v(klass), _v(cme), rffi.cast(rffi.INT, mode),
-        _v(code.func), _v(code.invoker), _v(a0), _v(a1), _v(a2)))
-
-
-@always_inline
-def cross_block3(recv, klass, cme, mode, a0, a1, a2, handle):
-    return rffi.cast(lltype.Signed, rb_cross_block3(
-        _v(recv), _v(klass), _v(cme), rffi.cast(rffi.INT, mode), _v(a0),
-        _v(a1), _v(a2), rffi.cast(rffi.LONG, handle)))
+    return _cross_code3(recv, klass, cme, mode, code.func, code.invoker, a0,
+                        a1, a2)
 
 
 def cross_fault(mid):
-    if rffi.cast(lltype.Signed, rb_cross_fault()) != 0:
-        _failed_mid(mid)
+    if _cross_fault() != 0:
+        _failed(symbols.name_of(mid))
     return Q_NIL
 
 
 def call_entryv(recv, rid, klass, cme, args, mid, flags):
-    if (flags & CALL_KW) and len(args) == 0:
+    kw = flags & CALL_KW != 0
+    if kw and len(args) == 0:
         raise RubyError(symbols.name_of(mid))
-    nesting = _current_nesting()
-    argv = _begin_call(nesting, args, mid)
-    state = _enter_status_at(nesting)
-    v = rb_call_entryv(_v(recv), _v(rid), _v(klass), _v(cme),
-                       rffi.cast(rffi.INT, len(args)), argv,
-                       rffi.cast(rffi.INT, flags), state)
-    return _finish_call(nesting, argv, state, v, mid)
-
-
-def call_with_proc(recv, rid, args, proc, mid, kw=False, refusal=0):
-    argc = len(args)
-    nesting = _current_nesting()
-    argv = _begin_call(nesting, args, mid)
-    state = _enter_status_at(nesting)
-    v = rb_call_with_proc(_v(recv), _v(rid),
-                          rffi.cast(rffi.INT, argc), argv, _v(proc),
-                          rffi.cast(rffi.INT, 1 if kw else 0),
-                          rffi.cast(rffi.INT, refusal), state)
-    return _finish_call(nesting, argv, state, v, mid)
-
-
-def scoped_call(self_v, recv, rid, refs, cref, args, proc, mid, flags):
-    argc = len(args)
-    nesting = _current_nesting()
-    argv = _begin_call(nesting, args, mid)
-    state = _enter_status_at(nesting)
-    v = rb_scoped_call(_v(self_v), _v(recv), _v(rid), _v(refs),
-                       rffi.cast(rffi.VOIDP, cref), rffi.cast(rffi.INT, argc),
-                       argv, _v(proc), rffi.cast(rffi.INT, flags), state)
-    return _finish_call(nesting, argv, state, v, mid)
-
-
-def call_with_block(recv, rid, args, handle, native, native_cref, mid,
-                    kw=False, klass=0, cme=0):
-    argc = len(args)
-    nesting = _current_nesting()
-    argv = _begin_call(nesting, args, mid)
-    state = _enter_status_at(nesting)
-    v = rb_call_with_block(_v(recv), _v(rid),
-                           rffi.cast(rffi.INT, argc), argv,
-                           rffi.cast(rffi.LONG, handle),
-                           rffi.cast(rffi.VOIDP, native),
-                           rffi.cast(rffi.VOIDP, native_cref),
-                           rffi.cast(rffi.INT, 1 if kw else 0),
-                           _v(klass), _v(cme), state)
-    return _finish_call(nesting, argv, state, v, mid)
-
-
-def install_block_callback(fn):
-    rb_set_block_callback(fn)
-
-
-def install_trampoline_callback(fn):
-    rb_set_trampoline_callback(fn)
-
-
-def define_method_entry(klass, rid, visibility, native, native_cref):
-    state = _enter_status()
-    key = rb_define_method_id(_v(klass), _v(rid),
-                              rffi.cast(rffi.INT, visibility),
-                              rffi.cast(rffi.VOIDP, native),
-                              rffi.cast(rffi.VOIDP, native_cref), state)
-    failed = _leave_status(state)
-    if failed:
-        _failed('define_method')
-    return rffi.cast(lltype.Signed, key)
+    return _call_entryv(recv, rid, klass, cme, args, mid, kw)
 
 
 def as_signed(v):
@@ -347,75 +244,3 @@ def read_value_at(argv, i):
 
 def as_value(n):
     return rffi.cast(VALUE, n)
-
-
-def call_super_method(m, recv, args, mid, kw=False, proc=0):
-    argc = len(args)
-    nesting = _current_nesting()
-    argv = _begin_call(nesting, args, mid)
-    state = _enter_status_at(nesting)
-    v = rb_call_super_method(rffi.cast(VALUE, m), rffi.cast(VALUE, recv),
-                             rffi.cast(rffi.INT, argc), argv,
-                             rffi.cast(rffi.INT, 1 if kw else 0),
-                             rffi.cast(VALUE, proc), state)
-    return _finish_call(nesting, argv, state, v, mid)
-
-
-rb_call_super_entry = _ext('rpyyarv_call_super_entry',
-                           [VALUE, VALUE, VALUE, VALUE, rffi.INT, VALUEP,
-                            rffi.INT, VALUE, INTP], VALUE, reenters=True)
-
-
-def call_super_entry(recv, rid, klass, cme, args, mid, kw=False, proc=0):
-    argc = len(args)
-    nesting = _current_nesting()
-    argv = _begin_call(nesting, args, mid)
-    state = _enter_status_at(nesting)
-    v = rb_call_super_entry(_v(recv), _v(rid), _v(klass), _v(cme),
-                            rffi.cast(rffi.INT, argc), argv,
-                            rffi.cast(rffi.INT, 1 if kw else 0),
-                            rffi.cast(VALUE, proc), state)
-    return _finish_call(nesting, argv, state, v, mid)
-
-
-rb_call_super_lent = _ext('rpyyarv_call_super_lent',
-                          [VALUE, VALUE, VALUE, VALUE, VALUE, rffi.INT, VALUEP,
-                           rffi.INT, rffi.LONG, INTP], VALUE, reenters=True)
-
-
-def call_super_lent(recv, rid, klass, cme, m, args, mid, kw, handle):
-    argc = len(args)
-    nesting = _current_nesting()
-    argv = _begin_call(nesting, args, mid)
-    state = _enter_status_at(nesting)
-    v = rb_call_super_lent(_v(recv), _v(rid), _v(klass), _v(cme), _v(m),
-                           rffi.cast(rffi.INT, argc), argv,
-                           rffi.cast(rffi.INT, 1 if kw else 0),
-                           rffi.cast(rffi.LONG, handle), state)
-    return _finish_call(nesting, argv, state, v, mid)
-
-
-def block_sentinel():
-    return rffi.cast(lltype.Signed, rb_block_sentinel())
-
-
-def proc_handle(v):
-    return rffi.cast(lltype.Signed, rb_proc_handle(_v(v)))
-
-
-def proc_new(handle):
-    state = _enter_status()
-    v = rb_proc_new(rffi.cast(rffi.LONG, handle), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('Proc.new')
-    return ret
-
-
-def pop_dead_handle():
-    return rffi.cast(lltype.Signed, rb_pop_dead_handle())
-
-
-def dead_handle_count():
-    return rffi.cast(lltype.Signed, rb_dead_handle_count())

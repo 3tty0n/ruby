@@ -16,6 +16,7 @@ import to_a_layout
 
 VALUE = ctypes.c_size_t
 INTP = ctypes.POINTER(ctypes.c_int)
+Q_UNDEF = 0x24
 
 SIGNATURES = {
     "rb_eval_string_protect": ([ctypes.c_char_p, INTP], VALUE),
@@ -27,7 +28,7 @@ SIGNATURES = {
                       ctypes.c_int], ctypes.c_void_p),
     "rpyyarv_cleanup": ([ctypes.c_int], ctypes.c_int),
     "rpyyarv_iseqw_new": ([ctypes.c_void_p], VALUE),
-    "rpyyarv_call0": ([VALUE, ctypes.c_char_p, INTP], VALUE),
+    "rpyyarv_call0": ([VALUE, ctypes.c_char_p], VALUE),
     "rpyyarv_str_len": ([VALUE], ctypes.c_long),
     "rpyyarv_str_ptr": ([VALUE], ctypes.c_void_p),
     "rpyyarv_inspect_cstr": ([VALUE], ctypes.c_char_p),
@@ -224,11 +225,10 @@ def main(argv):
 
     print("[rpyyarv] === Success: intercepted main ISeq ===")
     iseqw = lib.rpyyarv_iseqw_new(n)
-    state = ctypes.c_int(0)
 
     def call0(recv, mid):
-        v = lib.rpyyarv_call0(recv, mid.encode(), ctypes.byref(state))
-        if state.value:
+        v = lib.rpyyarv_call0(recv, mid.encode())
+        if v == Q_UNDEF:
             raise RuntimeError("Ruby exception in %s" % mid)
         return v
 

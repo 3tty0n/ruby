@@ -13,15 +13,14 @@ def record():
     last = []
     check_exits, llexternal = host_effects.check_exits, rffi.llexternal
 
-    def checked(name, effect, raises, has_status):
-        last[:] = [(host_effects.NAMES[effect], bool(raises), has_status)]
-        return check_exits(name, effect, raises, has_status)
+    def checked(name, effect, raises):
+        last[:] = [(host_effects.NAMES[effect], bool(raises))]
+        return check_exits(name, effect, raises)
 
     def external(name, *args, **kwargs):
         if last:
-            effect, raises, has_status = last.pop()
-            entries[name] = {'class': effect, 'raises': raises,
-                             'has_status': bool(has_status)}
+            effect, raises = last.pop()
+            entries[name] = {'class': effect, 'raises': raises}
         return llexternal(name, *args, **kwargs)
 
     host_effects.check_exits, rffi.llexternal = checked, external

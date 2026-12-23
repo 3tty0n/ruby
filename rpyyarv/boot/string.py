@@ -1,10 +1,8 @@
 from __future__ import absolute_import
 
-from rpython.rtyper.lltypesystem import lltype, rffi
+from rpython.rtyper.lltypesystem import rffi
 
-from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
-                                _enter_status, _leave_status, _enter_argv,
-                                _leave_argv, _failed, RubyError)
+from rpyyarv.boot._core import VALUE, RubyError
 from rpyyarv.boot._shim import shim
 from rpyyarv import value as _value
 
@@ -33,8 +31,8 @@ def str_bytesize(v):
 rb_str_ptr = shim('str_ptr', 'VALUE v', 'str', 'RSTRING_PTR(v)',
                   reenters=False, gc=False, raw=True)
 
-rb_str_new = shim('str_new', 'str s, long n', 'VALUE', 'rb_str_new(s, n)',
-                  raw=True, raises=False)
+_str_new = shim('str_new', 'str s, long n', 'VALUE', 'rb_str_new(s, n)',
+                raises=False)
 
 str_push = shim('str_push', 'VALUE string, VALUE other', 'VALUE', '''
     if (!RB_TYPE_P(string, T_STRING) || !RB_TYPE_P(other, T_STRING))
@@ -86,63 +84,79 @@ str_ord = shim('str_ord', 'VALUE s', 'VALUE', '''
                 reenters=False, gc=False)
 
 
-rb_str_concat = _ext('rpyyarv_str_concat', [rffi.INT, VALUEP, INTP], VALUE,
-                     reenters=True)
+str_concat = shim('str_concat', 'VALUES parts', 'VALUE',
+                  'str_concat_slow(nparts, parts)', protect='String#+',
+                  before="""
+    VALUE fast = str_concat_fast(nparts, parts);
+    if (fast != Qundef) return fast;""")
 
+str_start_with = shim('str_start_with', 'VALUE s, VALUE prefix', 'VALUE', """
+    long n;
+    if (!RB_TYPE_P(s, T_STRING) || !RB_TYPE_P(prefix, T_STRING)) return Qundef;
+    if (ENCODING_GET(s) != ENCODING_GET(prefix)) return Qundef;
+    n = RSTRING_LEN(prefix);
+    return RBOOL(n <= RSTRING_LEN(s) &&
+                 memcmp(RSTRING_PTR(s), RSTRING_PTR(prefix), n) == 0);""",
+                      reenters=False, gc=False)
 
-rb_str_start_with = _ext('rpyyarv_str_start_with', [VALUE, VALUE], VALUE,
-                         reenters=False, gc=False)
+str_casecmp = shim('str_casecmp', 'VALUE a, VALUE b', 'VALUE',
+                   'str_casecmp_ascii(a, b)', reenters=False, gc=False)
 
+str_downcase = shim('str_downcase', 'VALUE s', 'VALUE',
+                    'str_change_case(s, 0, 0)', reenters=False)
 
-rb_str_casecmp_fast = _ext('rpyyarv_str_casecmp', [VALUE, VALUE], VALUE,
-                           reenters=False, gc=False)
+str_downcase_bang = shim('str_downcase_bang', 'VALUE s', 'VALUE',
+                         'str_change_case(s, 0, 1)', reenters=False)
 
+str_upcase = shim('str_upcase', 'VALUE s', 'VALUE',
+                  'str_change_case(s, 1, 0)', reenters=False)
 
-rb_str_downcase_fast = _ext('rpyyarv_str_downcase', [VALUE], VALUE,
-                            reenters=False)
+str_upcase_bang = shim('str_upcase_bang', 'VALUE s', 'VALUE',
+                       'str_change_case(s, 1, 1)', reenters=False)
 
+str_index_of = shim('str_index_of', 'VALUE s, VALUE needle', 'VALUE',
+                    'str_index_of(s, needle)', reenters=False, gc=False)
 
-rb_str_downcase_bang = _ext('rpyyarv_str_downcase_bang', [VALUE], VALUE,
-                            reenters=False)
-
-
-rb_str_upcase_fast = _ext('rpyyarv_str_upcase', [VALUE], VALUE, reenters=False)
-
-
-rb_str_upcase_bang = _ext('rpyyarv_str_upcase_bang', [VALUE], VALUE,
-                          reenters=False)
-
-
-rb_str_index_of = _ext('rpyyarv_str_index_of', [VALUE, VALUE], VALUE,
-                       reenters=False, gc=False)
-
-
-rb_str_byteslice2 = _ext('rpyyarv_str_byteslice2', [VALUE, VALUE, VALUE],
-                         VALUE, reenters=False)
-
-
-rb_unpack1_double = _ext('rpyyarv_unpack1_double', [VALUE, VALUE, VALUE],
-                         VALUE, reenters=True, raises=False)
-
-
-rb_pack_double_into = _ext('rpyyarv_pack_double_into', [VALUE, VALUE, VALUE],
-                           VALUE, reenters=True, raises=False)
-
-
-rb_sprintf_ = _ext('rpyyarv_sprintf', [rffi.INT, VALUEP, VALUE, INTP], VALUE,
-                   reenters=True)
-
-
-rb_cgi_escape_html = _ext('rpyyarv_cgi_escape_html', [VALUE], VALUE,
-                          reenters=False)
-
-
-rb_str_append = _ext('rpyyarv_str_append', [VALUE, VALUE], VALUE,
-                     reenters=False)
-
-
-rb_str_char_at = _ext('rpyyarv_str_char_at', [VALUE, VALUE], VALUE,
+str_byteslice2 = shim('str_byteslice2', 'VALUE s, VALUE begv, VALUE lenv',
+                      'VALUE', """
+    long beg, len, n;
+    if (!RB_TYPE_P(s, T_STRING) || !FIXNUM_P(begv) || !FIXNUM_P(lenv))
+        return Qundef;
+    beg = FIX2LONG(begv);
+    len = FIX2LONG(lenv);
+    n = RSTRING_LEN(s);
+    if (len < 0) return Qnil;
+    if (beg < 0) beg += n;
+    if (beg < 0 || beg > n) return Qnil;
+    return rb_str_subseq(s, beg, len > n - beg ? n - beg : len);""",
                       reenters=False)
+
+unpack1_double = shim('unpack1_double', 'VALUE s, VALUE fmt, VALUE offset',
+                      'VALUE', 'unpack1_double(s, fmt, offset)', raises=False)
+
+pack_double_into = shim('pack_double_into', 'VALUE ary, VALUE fmt, VALUE buf',
+                        'VALUE', 'pack_double_into(ary, fmt, buf)',
+                        raises=False)
+
+str_format = shim('str_format', 'VALUE fmt, VALUES args', 'VALUE',
+                  'rb_str_format(nargs, args, fmt)', protect='format',
+                  before='if (!RB_TYPE_P(fmt, T_STRING)) return Qundef;')
+
+cgi_escape_html = shim('cgi_escape_html', 'VALUE s', 'VALUE',
+                       'cgi_escape_html(s)', reenters=False)
+
+str_append = shim('str_append', 'VALUE s, VALUE other', 'VALUE',
+                  'str_append(s, other)', reenters=False)
+
+str_char_at = shim('str_char_at', 'VALUE s, VALUE idx', 'VALUE', """
+    long i, n;
+    if (!RB_TYPE_P(s, T_STRING) || !FIXNUM_P(idx)) return Qundef;
+    if (rb_enc_str_coderange(s) != ENC_CODERANGE_7BIT) return Qundef;
+    n = RSTRING_LEN(s);
+    i = FIX2LONG(idx);
+    if (i < 0) i += n;
+    if (i < 0 || i >= n) return Qnil;
+    return rb_str_subseq(s, i, 1);""", reenters=False)
 
 
 def str_of(v):
@@ -152,35 +166,8 @@ def str_of(v):
     return rffi.charpsize2str(rffi.cast(rffi.CCHARP, _value.str_ptr(v)), n)
 
 
-def str_concat(parts):
-    n = len(parts)
-    if n > MAX_ARGC:
-        raise RubyError('String#concat')
-    buf = _enter_argv(n)
-    i = 0
-    while i < n:
-        buf[i] = rffi.cast(VALUE, parts[i])
-        i += 1
-    state = _enter_status()
-    v = rb_str_concat(rffi.cast(rffi.INT, n), buf, state)
-    failed = _leave_status(state)
-    _leave_argv(buf)
-    if failed:
-        _failed('String#+')
-    return rffi.cast(lltype.Signed, v)
-
-
 def str_new(s):
-    with rffi.scoped_str2charp(s) as c_s:
-        return rffi.cast(lltype.Signed, rb_str_new(c_s, len(s)))
-
-
-def str_append(string, other):
-    return rffi.cast(lltype.Signed, rb_str_append(_v(string), _v(other)))
-
-
-def str_char_at(string, idx):
-    return rffi.cast(lltype.Signed, rb_str_char_at(_v(string), _v(idx)))
+    return _str_new(s, len(s))
 
 
 str_end_with = shim('str_end_with', 'VALUE str, VALUE suffix', 'VALUE', '''
@@ -225,67 +212,3 @@ str_include = shim('str_include', 'VALUE str, VALUE sub', 'VALUE', '''
         if (len <= 0) return Qfalse;
         start = h;
     }''', reenters=False)
-
-
-def str_start_with(string, prefix):
-    return rffi.cast(lltype.Signed, rb_str_start_with(_v(string), _v(prefix)))
-
-
-def str_casecmp(a, b):
-    return rffi.cast(lltype.Signed, rb_str_casecmp_fast(_v(a), _v(b)))
-
-
-def str_downcase(s):
-    return rffi.cast(lltype.Signed, rb_str_downcase_fast(_v(s)))
-
-
-def str_downcase_bang(s):
-    return rffi.cast(lltype.Signed, rb_str_downcase_bang(_v(s)))
-
-
-def str_upcase(s):
-    return rffi.cast(lltype.Signed, rb_str_upcase_fast(_v(s)))
-
-
-def str_upcase_bang(s):
-    return rffi.cast(lltype.Signed, rb_str_upcase_bang(_v(s)))
-
-
-def str_index_of(s, needle):
-    return rffi.cast(lltype.Signed, rb_str_index_of(_v(s), _v(needle)))
-
-
-def str_format(fmt, args):
-    argc = len(args)
-    argv = _enter_argv(argc)
-    i = 0
-    while i < argc:
-        argv[i] = rffi.cast(VALUE, args[i])
-        i += 1
-    state = _enter_status()
-    v = rb_sprintf_(rffi.cast(rffi.INT, argc), argv, _v(fmt), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    _leave_argv(argv)
-    if failed:
-        _failed('format')
-    return ret
-
-
-def cgi_escape_html(s):
-    return rffi.cast(lltype.Signed, rb_cgi_escape_html(_v(s)))
-
-
-def str_byteslice2(s, beg, length):
-    return rffi.cast(lltype.Signed,
-                     rb_str_byteslice2(_v(s), _v(beg), _v(length)))
-
-
-def unpack1_double(s, fmt, offset):
-    return rffi.cast(lltype.Signed,
-                     rb_unpack1_double(_v(s), _v(fmt), _v(offset)))
-
-
-def pack_double_into(ary, fmt, buf):
-    return rffi.cast(lltype.Signed,
-                     rb_pack_double_into(_v(ary), _v(fmt), _v(buf)))

@@ -13,9 +13,6 @@ void rpyyarv_refresh_ec(void);
 
 #define RPYYARV_MAX_ARGC 256
 
-#define RPYYARV_CALL_KW       2
-#define RPYYARV_CALL_BLOCKING 4
-
 int rb_rpyyarv_gc_hooks_run_p(void);
 uintptr_t rb_rpyyarv_hash_iter_begin_slow(uintptr_t hash);
 uintptr_t rb_rpyyarv_hash_iter_verify(uintptr_t hash, long last);
@@ -46,10 +43,6 @@ typedef uintptr_t (*rpyyarv_block_fn)(long handle, int argc,
                                       uintptr_t bowner, uintptr_t bmid,
                                       uintptr_t blockarg, int kw);
 
-#define RPYYARV_SCOPED_KW 1
-#define RPYYARV_SCOPED_FCALL 2
-#define RPYYARV_SCOPED_UNDER_CREF 4
-
 #define RPYYARV_TRAMP_OK          0
 #define RPYYARV_TRAMP_RAISE       1
 #define RPYYARV_TRAMP_UNSUPPORTED 2
@@ -68,9 +61,6 @@ typedef uintptr_t (*rpyyarv_tramp_fn)(uintptr_t self, uintptr_t mid,
                                       uintptr_t *argv, uintptr_t blockproc,
                                       int kw, int *status, uintptr_t *errval);
 
-#define RPYYARV_RANGE_BEG  0
-#define RPYYARV_RANGE_END  1
-#define RPYYARV_RANGE_EXCL 2
 uintptr_t rb_rpyyarv_require_begin(uintptr_t fname);
 void rb_rpyyarv_require_end(uintptr_t ticket, int loaded);
 

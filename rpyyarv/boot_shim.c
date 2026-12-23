@@ -432,18 +432,6 @@ rpyyarv_activate_threads(void)
     rpyyarv_threaded = 1;
 }
 
-int
-rpyyarv_ractor_callback_p(void)
-{
-    return rpyyarv_ractor_callback_depth > 0;
-}
-
-int
-rpyyarv_native_ractors_p(void)
-{
-    return rpyyarv_native_gc_disabled;
-}
-
 void
 rpyyarv_native_ractors_poll(uintptr_t waited)
 {
@@ -662,42 +650,10 @@ rpyyarv_cleanup(int status)
     return result;
 }
 
-int
-rpyyarv_run_node(const void *n)
-{
-    return ruby_run_node((void *)n);
-}
-
-struct call0_args {
-    VALUE recv;
-    ID    mid;
-};
-
 static VALUE
-call0_body(VALUE argp)
-{
-    struct call0_args *a = (struct call0_args *)argp;
-    return rb_funcallv(a->recv, a->mid, 0, NULL);
-}
-
-uintptr_t
-rpyyarv_call0(uintptr_t recv, const char *mid, int *state)
-{
-    struct call0_args a;
-    a.recv = (VALUE)recv;
-    a.mid  = rb_intern(mid);
-
-    rpyyarv_maybe_flush_classes_gone();
-    *state = 0;
-    VALUE r = protect_keeping_errinfo(call0_body, (VALUE)&a, state);
-    return *state ? (uintptr_t)Qnil : (uintptr_t)r;
-}
-
-static VALUE
-getspecial_body(VALUE type)
+getspecial(int t)
 {
     VALUE backref = rb_backref_get();
-    int t = FIX2INT(type);
 
     if (t == 0) return backref;
     if (!(t & 1)) return rb_reg_nth_match(t >> 1, backref);
@@ -710,130 +666,35 @@ getspecial_body(VALUE type)
     }
 }
 
-uintptr_t
-rpyyarv_getspecial(int type, int *state)
-{
-    *state = 0;
-    return (uintptr_t)getspecial_body(INT2FIX(type));
-}
-
-uintptr_t
-rpyyarv_str_char_at(uintptr_t str, uintptr_t idx)
-{
-    VALUE s = (VALUE)str;
-    long i, n;
-    if (!RB_TYPE_P(s, T_STRING) || !RB_FIXNUM_P((VALUE)idx))
-        return (uintptr_t)Qundef;
-    if (rb_enc_str_coderange(s) != ENC_CODERANGE_7BIT) return (uintptr_t)Qundef;
-    n = RSTRING_LEN(s);
-    i = FIX2LONG((VALUE)idx);
-    if (i < 0) i += n;
-    if (i < 0 || i >= n) return (uintptr_t)Qnil;
-    return (uintptr_t)rb_str_subseq(s, i, 1);
-}
-
 struct funcallv_args {
     VALUE recv;
     ID    mid;
     int   argc;
     const VALUE *argv;
-    int   flags;
+    int   kw;
 };
 
 static VALUE
 funcallv_body(VALUE argp)
 {
     struct funcallv_args *a = (struct funcallv_args *)argp;
-    if (a->flags & RPYYARV_CALL_KW)
-        return rb_funcallv_kw(a->recv, a->mid, a->argc, a->argv,
-                              RB_PASS_KEYWORDS);
-    return rb_funcallv(a->recv, a->mid, a->argc, a->argv);
+    return rb_funcallv_kw(a->recv, a->mid, a->argc, a->argv, a->kw);
 }
 
-static uintptr_t
-funcallv_buf(VALUE recv, ID mid, int argc, const VALUE *buf, int flags,
-             int *state)
+static VALUE
+funcallv_caught(VALUE recv, ID mid, int argc, const VALUE *argv, int blocking,
+                int kw)
 {
-    struct funcallv_args a = { recv, mid, argc, buf, flags };
+    struct funcallv_args a = { recv, mid, argc, argv, kw };
+    int state = 0;
     VALUE r;
-    rpyyarv_maybe_flush_classes_gone();
-    if (flags & RPYYARV_CALL_BLOCKING) rpyyarv_gil_release();
-    *state = 0;
-    r = rpyyarv_protect_guest(funcallv_body, (VALUE)&a, state);
-    if (flags & RPYYARV_CALL_BLOCKING) {
+    if (blocking) rpyyarv_gil_release();
+    r = rpyyarv_protect_guest(funcallv_body, (VALUE)&a, &state);
+    if (blocking) {
         reacquire_rpython_gil();
         collect_after_ractors();
     }
-    rpyyarv_maybe_flush_classes_gone();
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-uintptr_t
-rpyyarv_funcallv_id(uintptr_t recv, uintptr_t mid, int argc,
-                    const uintptr_t *argv, int flags, int *state)
-{
-    VALUE buf[RPYYARV_MAX_ARGC];
-    int i;
-
-    if (argc < 0 || argc > RPYYARV_MAX_ARGC) {
-        *state = -1;
-        return (uintptr_t)Qnil;
-    }
-    for (i = 0; i < argc; i++) buf[i] = (VALUE)argv[i];
-    return funcallv_buf((VALUE)recv, (ID)mid, argc, buf, flags, state);
-}
-
-uintptr_t
-rpyyarv_funcall3_id(uintptr_t recv, uintptr_t mid, int argc, uintptr_t a0,
-                    uintptr_t a1, uintptr_t a2, int flags, int *state)
-{
-    VALUE buf[3] = { (VALUE)a0, (VALUE)a1, (VALUE)a2 };
-    return funcallv_buf((VALUE)recv, (ID)mid, argc, buf, flags, state);
-}
-
-static uintptr_t
-call_entry_buf(VALUE recv, ID mid, VALUE klass, const void *cme, int argc,
-               const VALUE *buf, int flags, int *state)
-{
-    VALUE r;
-    rpyyarv_maybe_flush_classes_gone();
-    *state = 0;
-    r = rb_rpyyarv_call_entry(recv, mid, klass, cme, argc, buf,
-                              (flags & RPYYARV_CALL_KW) != 0, state);
-    note_failure(*state);
-    rpyyarv_maybe_flush_classes_gone();
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-uintptr_t
-rpyyarv_cross_code3(uintptr_t recv, uintptr_t klass, uintptr_t cme, int mode,
-                    uintptr_t func, uintptr_t invoker,
-                    uintptr_t a0, uintptr_t a1, uintptr_t a2)
-{
-    VALUE r;
-    rpyyarv_maybe_flush_classes_gone();
-    r = rb_rpyyarv_cross_code(rpyyarv_ec_get(), (VALUE)recv, (VALUE)klass,
-                              (const void *)cme, mode,
-                              (VALUE (*)(ANYARGS))func,
-                              (rpyyarv_invoker_t)invoker,
-                              (VALUE)a0, (VALUE)a1, (VALUE)a2);
-    rpyyarv_maybe_flush_classes_gone();
-    return (uintptr_t)r;
-}
-
-uintptr_t
-rpyyarv_cross_entry3(uintptr_t recv, uintptr_t klass, uintptr_t cme, int mode,
-                     uintptr_t a0, uintptr_t a1, uintptr_t a2)
-{
-    VALUE r;
-    rpyyarv_maybe_flush_classes_gone();
-    r = rpyyarv_cross_entry_cached((VALUE)recv, (VALUE)klass,
-                               (const void *)cme, mode,
-                               (VALUE)a0, (VALUE)a1, (VALUE)a2);
-    rpyyarv_maybe_flush_classes_gone();
-    return (uintptr_t)r;
+    return state ? RPYYARV_FAILED : r;
 }
 
 int
@@ -842,23 +703,6 @@ rpyyarv_cross_fault(void)
     int state = rb_rpyyarv_cross_take_state();
     note_failure(state);
     return state;
-}
-
-uintptr_t
-rpyyarv_call_entryv(uintptr_t recv, uintptr_t mid, uintptr_t klass,
-                    uintptr_t cme, int argc, const uintptr_t *argv, int flags,
-                    int *state)
-{
-    VALUE buf[RPYYARV_MAX_ARGC];
-    int i;
-
-    if (argc < 0 || argc > RPYYARV_MAX_ARGC) {
-        *state = -1;
-        return (uintptr_t)Qnil;
-    }
-    for (i = 0; i < argc; i++) buf[i] = (VALUE)argv[i];
-    return call_entry_buf((VALUE)recv, (ID)mid, (VALUE)klass,
-                          (const void *)cme, argc, buf, flags, state);
 }
 
 uintptr_t
@@ -885,12 +729,6 @@ rpyyarv_iseqw_new(const void *iseq)
     VALUE v = rb_iseqw_new((const struct rb_iseq_struct *)iseq);
     rb_gc_register_mark_object(v);
     return (uintptr_t)v;
-}
-
-uintptr_t
-rpyyarv_iseqw_iseq(uintptr_t iseqw)
-{
-    return *(uintptr_t *)RTYPEDDATA_DATA((VALUE)iseqw);
 }
 
 uintptr_t
@@ -923,33 +761,6 @@ rpyyarv_iseq_children(uintptr_t parent)
     }
     return (uintptr_t)children;
 }
-
-struct inspect_args {
-    VALUE obj;
-    VALUE out;
-};
-
-static VALUE
-inspect_body(VALUE argp)
-{
-    struct inspect_args *a = (struct inspect_args *)argp;
-    a->out = rb_inspect(a->obj);
-    return (VALUE)rb_string_value_cstr(&a->out);
-}
-
-const char *
-rpyyarv_inspect_cstr(uintptr_t obj)
-{
-    struct inspect_args a;
-    a.obj = (VALUE)obj;
-    a.out = Qnil;
-
-    int state = 0;
-    const char *text = (const char *)protect_keeping_errinfo(
-        inspect_body, (VALUE)&a, &state);
-    return state ? NULL : text;
-}
-
 
 static ID id_method_original_name;
 static ID id_method_original_eq;
@@ -1027,16 +838,6 @@ push_value(VALUE **buf, long *len, long *capa, VALUE v)
         *capa = n;
     }
     (*buf)[(*len)++] = v;
-}
-
-int
-rpyyarv_weak_class_p(uintptr_t v)
-{
-    VALUE k = (VALUE)v, o;
-    if (SPECIAL_CONST_P(k) || !RB_TYPE_P(k, T_CLASS) ||
-            !FL_TEST_RAW(k, FL_SINGLETON)) return 0;
-    o = RCLASS_ATTACHED_OBJECT(k);
-    return !RB_TYPE_P(o, T_CLASS) && !RB_TYPE_P(o, T_MODULE);
 }
 
 void
@@ -1166,12 +967,6 @@ rpyyarv_flush_classes_gone(void)
     classes_gone_draining = 0;
 }
 
-uintptr_t
-rpyyarv_gone_class(long i)
-{
-    return (uintptr_t)draining_classes[i];
-}
-
 void
 rpyyarv_set_classes_gone_hook(void (*fn)(long))
 {
@@ -1217,18 +1012,6 @@ pin_load_tree(VALUE v)
     else if (RB_TYPE_P(v, T_HASH)) {
         rb_hash_foreach(v, pin_load_pair, 0);
     }
-}
-
-void
-rpyyarv_pin_load_tree(uintptr_t v)
-{
-    pin_load_tree((VALUE)v);
-}
-
-void
-rpyyarv_unpin_load_trees(void)
-{
-    load_len = 0;
 }
 
 static void
@@ -1361,12 +1144,6 @@ rpyyarv_perm_root_clear(long root)
     set->free = slot;
 }
 
-long
-rpyyarv_perm_root_count(int unbarriered)
-{
-    return unbarriered ? perm_unbarriered.len : perm_barriered.len;
-}
-
 void
 rpyyarv_gc_set_mark_hook(void (*fn)(void))
 {
@@ -1379,226 +1156,16 @@ rpyyarv_gc_set_mark_hook(void (*fn)(void))
     rb_gc_register_address(&gc_hook_obj);
 }
 
-int
-rpyyarv_gc_mark_value(uintptr_t v)
-{
-    int promoted = RB_OBJ_PROMOTED_RAW((VALUE)v) ? 1 : 0;
-    rb_gc_mark((VALUE)v);
-    return promoted;
-}
-
-void
-rpyyarv_gc_mark_maybe(uintptr_t v)
-{
-    rb_gc_mark_maybe((VALUE)v);
-}
-
-static void (*const_hook)(uintptr_t);
-
-static void
-const_changed(ID id)
-{
-    if (const_hook) const_hook((uintptr_t)id);
-}
-
-void
-rpyyarv_set_const_hook(void (*fn)(uintptr_t))
-{
-    const_hook = fn;
-    rb_rpyyarv_set_constant_hook(fn ? const_changed : NULL);
-}
-
-void
-rpyyarv_set_method_hook(void (*fn)(uintptr_t, uintptr_t))
-{
-    rb_rpyyarv_set_method_hook((void (*)(VALUE, VALUE))fn);
-}
-
-void
-rpyyarv_set_cvar_hook(void (*fn)(void))
-{
-    rb_rpyyarv_set_cvar_hook(fn);
-}
-
-void
-rpyyarv_set_alloc_hook(void (*fn)(void))
-{
-    rb_rpyyarv_set_alloc_hook(fn);
-}
-
-void
-rpyyarv_gc_start(void)
-{
-    collect_guarded();
-    rpyyarv_maybe_flush_classes_gone();
-}
-
-uintptr_t
-rpyyarv_ary_new(int n, const uintptr_t *elems)
-{
-    VALUE buf[RPYYARV_MAX_ARGC];
-    int i;
-    if (n < 0 || n > RPYYARV_MAX_ARGC) return (uintptr_t)Qundef;
-    for (i = 0; i < n; i++) buf[i] = (VALUE)elems[i];
-    return (uintptr_t)rb_ary_new_from_values(n, buf);
-}
-
-struct owner_args {
-    VALUE klass;
-    ID    id;
-};
-
 static VALUE
-responds_body(VALUE argp)
+call_super_method(VALUE m, VALUE recv, int argc, const VALUE *argv, int kw,
+                  VALUE proc)
 {
-    struct owner_args *p = (struct owner_args *)argp;
-    return rb_funcall(p->klass, rb_intern("public_method_defined?"), 1,
-                      ID2SYM(p->id));
+    VALUE args[argc + 1];
+    args[0] = recv;
+    for (int i = 0; i < argc; i++) args[i + 1] = argv[i];
+    return rb_funcall_with_block_kw(m, rb_intern("bind_call"), argc + 1, args,
+                                    proc ? proc : Qnil, kw);
 }
-
-struct super_call_args {
-    VALUE klass;
-    VALUE owner;
-    VALUE recv;
-    ID    id;
-    int   argc;
-    const VALUE *argv;
-    int   kw_splat;
-    VALUE proc;
-};
-
-static VALUE
-call_super_method_body(VALUE argp)
-{
-    struct super_call_args *p = (struct super_call_args *)argp;
-    VALUE args[RPYYARV_MAX_ARGC + 1];
-    int i;
-    args[0] = p->recv;
-    for (i = 0; i < p->argc; i++) args[i + 1] = p->argv[i];
-    return rb_funcall_with_block_kw(p->klass, rb_intern("bind_call"),
-                                    p->argc + 1, args, p->proc, p->kw_splat);
-}
-
-uintptr_t
-rpyyarv_call_super_method(uintptr_t m, uintptr_t recv, int argc,
-                          const uintptr_t *argv, int kw, uintptr_t proc,
-                          int *state)
-{
-    struct super_call_args a;
-    VALUE local[RPYYARV_MAX_ARGC];
-    int i;
-    if (argc > RPYYARV_MAX_ARGC) {
-        *state = -1;
-        return (uintptr_t)Qnil;
-    }
-    *state = 0;
-    if (NIL_P((VALUE)m)) return (uintptr_t)Qundef;
-    for (i = 0; i < argc; i++) local[i] = (VALUE)argv[i];
-    a.klass = (VALUE)m;
-    a.recv = (VALUE)recv;
-    a.argc = argc;
-    a.argv = local;
-    a.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
-    a.proc = proc ? (VALUE)proc : Qnil;
-    rpyyarv_maybe_flush_classes_gone();
-    VALUE r = rpyyarv_protect_guest(call_super_method_body, (VALUE)&a, state);
-    return (uintptr_t)r;
-}
-
-struct super_entry_args {
-    VALUE recv;
-    ID    mid;
-    VALUE klass;
-    const void *cme;
-    int   argc;
-    const VALUE *argv;
-    int   kw_splat;
-    VALUE proc;
-};
-
-static VALUE
-call_super_entry_body(VALUE argp)
-{
-    struct super_entry_args *p = (struct super_entry_args *)argp;
-    return rb_rpyyarv_enter_super(p->recv, p->mid, p->klass, p->cme, p->argc,
-                                  p->argv, p->kw_splat, p->proc);
-}
-
-uintptr_t
-rpyyarv_call_super_entry(uintptr_t recv, uintptr_t mid, uintptr_t klass,
-                         uintptr_t cme, int argc, const uintptr_t *argv,
-                         int kw, uintptr_t proc, int *state)
-{
-    struct super_entry_args a;
-    VALUE local[RPYYARV_MAX_ARGC];
-    int i;
-    if (argc < 0 || argc > RPYYARV_MAX_ARGC) {
-        *state = -1;
-        return (uintptr_t)Qnil;
-    }
-    *state = 0;
-    for (i = 0; i < argc; i++) local[i] = (VALUE)argv[i];
-    a.recv = (VALUE)recv;
-    a.mid = (ID)mid;
-    a.klass = (VALUE)klass;
-    a.cme = (const void *)cme;
-    a.argc = argc;
-    a.argv = local;
-    a.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
-    a.proc = proc ? (VALUE)proc : Qnil;
-    rpyyarv_maybe_flush_classes_gone();
-    VALUE r = rpyyarv_protect_guest(call_super_entry_body, (VALUE)&a, state);
-    return (uintptr_t)r;
-}
-
-static VALUE
-dir_of_body(VALUE argp)
-{
-    VALUE path = *(VALUE *)argp;
-    VALUE real = rb_funcall(rb_cFile, rb_intern("realpath"), 1, path);
-    return rb_funcall(rb_cFile, rb_intern("dirname"), 1, real);
-}
-
-uintptr_t
-rpyyarv_dir_of(uintptr_t path)
-{
-    VALUE p = (VALUE)path;
-    int state = 0;
-    VALUE r = protect_keeping_errinfo(dir_of_body, (VALUE)&p, &state);
-    if (state) {
-        return (uintptr_t)Qundef;
-    }
-    return (uintptr_t)r;
-}
-
-int
-rpyyarv_responds(uintptr_t klass, uintptr_t sym)
-{
-    struct owner_args a;
-    int state = 0;
-    int missing;
-    VALUE r;
-    if (!RB_STATIC_SYM_P((VALUE)sym)) return -1;
-    a.klass = (VALUE)klass;
-    a.id = SYM2ID((VALUE)sym);
-    if (!rb_method_basic_definition_p(a.klass, rb_intern("respond_to?")))
-        return -1;
-    missing = !rb_method_basic_definition_p(a.klass,
-                                            rb_intern("respond_to_missing?"));
-    r = protect_keeping_errinfo(responds_body, (VALUE)&a, &state);
-    if (state) {
-        return -1;
-    }
-    if (RTEST(r)) return 1;
-    return missing ? 2 : 0;
-}
-
-struct obj_args {
-    VALUE a;
-    VALUE b;
-    VALUE c;
-    ID    id;
-};
 
 #define RPYYARV_SHAPE_MAX_DEPTH 256
 
@@ -1608,90 +1175,41 @@ place_of_slot(shape_id_t shape_id, attr_index_t slot)
     return slot | (RPYYARV_SHAPE_IN_HEAP_P(shape_id) ? RPYYARV_SLOT_IN_HEAP : 0);
 }
 
-int
-rpyyarv_shape_iv_index(unsigned int shape_id, uintptr_t id, int *index)
+static int
+shape_iv_index(shape_id_t shape_id, ID id)
 {
-    *index = -1;
-    if (shape_id == INVALID_SHAPE_ID) return -1;
-    if (rb_shape_too_complex_p((shape_id_t)shape_id)) return -1;
+    if (shape_id == INVALID_SHAPE_ID) return -2;
+    if (rb_shape_too_complex_p(shape_id)) return -2;
 
-    rb_shape_t *shape = RSHAPE((shape_id_t)shape_id);
+    rb_shape_t *shape = RSHAPE(shape_id);
     int depth = 0;
     while (RPYYARV_SHAPE_PARENT(shape) != INVALID_SHAPE_ID) {
-        if (++depth > RPYYARV_SHAPE_MAX_DEPTH) return -1;
-        if (shape->type == SHAPE_IVAR && shape->edge_name == (ID)id) {
-            if (shape->next_field_index == 0) return -1;
-            *index = place_of_slot((shape_id_t)shape_id,
-                                   shape->next_field_index - 1);
-            return 1;
+        if (++depth > RPYYARV_SHAPE_MAX_DEPTH) return -2;
+        if (shape->type == SHAPE_IVAR && shape->edge_name == id) {
+            if (shape->next_field_index == 0) return -2;
+            return place_of_slot(shape_id, shape->next_field_index - 1);
         }
         shape = RSHAPE(RPYYARV_SHAPE_PARENT(shape));
     }
-    return 0;
+    return -1;
 }
 
-int
-rpyyarv_wb_direct(void)
+static int
+shape_add_ivar_slot(shape_id_t before, shape_id_t after, ID id)
 {
-#if USE_MODULAR_GC
-    return 0;
-#else
-    return 1;
-#endif
-}
+    if (before == INVALID_SHAPE_ID || after == INVALID_SHAPE_ID) return -1;
+    if (rb_shape_too_complex_p(before)) return -1;
+    if (rb_shape_too_complex_p(after)) return -1;
+    if (!RPYYARV_IV_RAW_ADD_P(before)) return -1;
+    if (!RSHAPE_DIRECT_CHILD_P(before, after)) return -1;
 
-int
-rpyyarv_shape_add_ivar_fits(unsigned int before, unsigned int after,
-                            uintptr_t id, int *index)
-{
-    *index = -1;
-    if (before == INVALID_SHAPE_ID || after == INVALID_SHAPE_ID) return 0;
-    if (rb_shape_too_complex_p((shape_id_t)before)) return 0;
-    if (rb_shape_too_complex_p((shape_id_t)after)) return 0;
-    if (!RPYYARV_IV_RAW_ADD_P((shape_id_t)before)) return 0;
-    if (!RSHAPE_DIRECT_CHILD_P((shape_id_t)before, (shape_id_t)after)) return 0;
-
-    rb_shape_t *shape = RSHAPE((shape_id_t)after);
-    if (shape->type != SHAPE_IVAR || shape->edge_name != (ID)id) return 0;
-    if (shape->next_field_index != RSHAPE_LEN((shape_id_t)before) + 1) return 0;
+    rb_shape_t *shape = RSHAPE(after);
+    if (shape->type != SHAPE_IVAR || shape->edge_name != id) return -1;
+    if (shape->next_field_index != RSHAPE_LEN(before) + 1) return -1;
 
     attr_index_t slot = shape->next_field_index - 1;
-    if (slot >= RSHAPE_CAPACITY((shape_id_t)before)) return 0;
-
-    *index = place_of_slot((shape_id_t)before, slot);
-    return 1;
-}
-
-struct ary_store_args {
-    VALUE ary;
-    VALUE val;
-    long  idx;
-};
-
-static VALUE
-ary_new_filled_body(VALUE argp)
-{
-    struct ary_store_args *p = (struct ary_store_args *)argp;
-    VALUE ary = rb_ary_resize(rb_ary_new_capa(p->idx), p->idx);
-    if (p->val != Qnil) {
-        RARRAY_PTR_USE(ary, ptr, {
-            for (long i = 0; i < p->idx; i++) ptr[i] = p->val;
-            RB_OBJ_WRITTEN(ary, Qundef, p->val);
-        });
-    }
-    return ary;
-}
-
-uintptr_t
-rpyyarv_ary_new_filled(long len, uintptr_t val, int *state)
-{
-    struct ary_store_args a;
-    a.val = (VALUE)val;
-    a.idx = len;
-    *state = 0;
-    VALUE r = rpyyarv_protect_guest(ary_new_filled_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
+    if (slot >= RSHAPE_CAPACITY(before)) return -1;
+    return place_of_slot(before, slot);
 }
 
 static rpyyarv_block_fn block_callback;
@@ -1920,18 +1438,6 @@ static const rb_data_type_t handle_owner_type = {
     0, 0, RUBY_TYPED_FREE_IMMEDIATELY | RUBY_TYPED_FROZEN_SHAREABLE
 };
 
-long
-rpyyarv_pop_dead_handle(void)
-{
-    return index_list_pop(&dead_handles);
-}
-
-long
-rpyyarv_dead_handle_count(void)
-{
-    return dead_handles.n;
-}
-
 static VALUE block_self_sentinel = Qnil;
 
 static VALUE
@@ -1955,12 +1461,6 @@ block_escaped(VALUE procval)
                                         (rb_block_call_func_t)block_yielder);
     if (owner != Qundef && RB_TYPE_P(owner, T_DATA))
         FL_SET_RAW(owner, OWNER_ESCAPED);
-}
-
-uintptr_t
-rpyyarv_block_sentinel(void)
-{
-    return (uintptr_t)sentinel_self();
 }
 
 static int
@@ -2104,96 +1604,25 @@ call_with_block_body(VALUE argp)
                                         a->proc, a->kw_splat, 0);
 }
 
-struct proccall_args {
-    VALUE recv;
-    ID    mid;
-    int   argc;
-    const VALUE *argv;
-    VALUE proc;
-    int   kw_splat;
-    int   refusal;
-};
-
 static VALUE
-call_with_proc_body(VALUE argp)
+call_with_block(VALUE recv, ID mid, int argc, const VALUE *argv, long handle,
+                const void *native_iseq, const void *native_cref, int kw,
+                VALUE klass, const void *cme)
 {
-    struct proccall_args *a = (struct proccall_args *)argp;
-    return rb_rpyyarv_call_with_proc_kw(a->recv, a->mid, a->argc, a->argv,
-                                        a->proc, a->kw_splat, a->refusal);
-}
+    int ractor_new = recv == rb_cRactor && mid == rb_intern("new");
+    struct blockcall_args a = {
+        recv, mid, argc, argv, handle, native_iseq, native_cref, kw,
+        ractor_new, 0, 0, klass, cme };
+    int state = 0;
+    VALUE r;
 
-uintptr_t
-rpyyarv_call_with_proc(uintptr_t recv, uintptr_t mid, int argc,
-                       const uintptr_t *argv, uintptr_t proc, int kw,
-                       int refusal, int *state)
-{
-    VALUE buf[RPYYARV_MAX_ARGC];
-    struct proccall_args a;
-    int i;
-
-    if (argc < 0 || argc > RPYYARV_MAX_ARGC) {
-        *state = -1;
-        return (uintptr_t)Qnil;
-    }
-    for (i = 0; i < argc; i++) buf[i] = (VALUE)argv[i];
-
-    a.recv = (VALUE)recv;
-    a.mid = (ID)mid;
-    a.argc = argc;
-    a.argv = buf;
-    a.proc = proc ? (VALUE)proc : Qnil;
-    a.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
-    a.refusal = refusal;
-
-    rpyyarv_maybe_flush_classes_gone();
-    *state = 0;
-    VALUE r = rpyyarv_protect_guest(call_with_proc_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-uintptr_t
-rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
-                        const uintptr_t *argv, long handle, const void *native_iseq,
-                        const void *native_cref, int kw, uintptr_t klass,
-                        uintptr_t cme, int *state)
-{
-    VALUE buf[RPYYARV_MAX_ARGC];
-    struct blockcall_args a;
-    int i;
-
-    if (argc < 0 || argc > RPYYARV_MAX_ARGC) {
-        *state = -1;
-        return (uintptr_t)Qnil;
-    }
-    for (i = 0; i < argc; i++) buf[i] = (VALUE)argv[i];
-
-    a.recv = (VALUE)recv;
-    a.mid = (ID)mid;
-    a.argc = argc;
-    a.argv = buf;
-    a.handle = handle;
-    a.native_iseq = native_iseq;
-    a.native_cref = native_cref;
-    a.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
-    a.owner = 0;
-    a.proc = 0;
-    a.klass = (VALUE)klass;
-    a.cme = (const void *)cme;
-
-    int ractor_new = (VALUE)recv == rb_cRactor &&
-                     (ID)mid == rb_intern("new");
-    a.ractor_new = ractor_new;
     if (ractor_new && native_iseq) prepare_native_ractors();
     if (ractor_new && !native_iseq) prepare_ractor_block(handle);
-    rpyyarv_maybe_flush_classes_gone();
-    *state = 0;
-    VALUE r = rpyyarv_protect_guest(call_with_block_body, (VALUE)&a, state);
-    if (ractor_new && native_iseq && !*state) remember_native_ractor(r);
-    if (ractor_new && !native_iseq && *state) cancel_ractor_block(handle);
+    r = rpyyarv_protect_guest(call_with_block_body, (VALUE)&a, &state);
+    if (ractor_new && native_iseq && !state) remember_native_ractor(r);
+    if (ractor_new && !native_iseq && state) cancel_ractor_block(handle);
     if (!ractor_new) settle_lent_proc(a.owner, a.proc);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
+    return state ? RPYYARV_FAILED : r;
 }
 
 struct cross_lend {
@@ -2210,81 +1639,46 @@ cross_lend_proc(void *p)
     return l->proc;
 }
 
-uintptr_t
-rpyyarv_cross_block3(uintptr_t recv, uintptr_t klass, uintptr_t cme, int mode,
-                     uintptr_t a0, uintptr_t a1, uintptr_t a2, long handle)
-{
-    const VALUE argv[3] = { (VALUE)a0, (VALUE)a1, (VALUE)a2 };
-    struct cross_lend l = { handle, 0, 0 };
-    rpyyarv_maybe_flush_classes_gone();
-    VALUE r = rpyyarv_cross_block_cached((VALUE)recv, (VALUE)klass,
-                                     (const void *)cme, mode, argv,
-                                     cross_lend_proc, &l);
-    settle_lent_proc(l.owner, l.proc);
-    rpyyarv_maybe_flush_classes_gone();
-    return (uintptr_t)r;
-}
-
 struct super_lent_args {
-    struct super_entry_args e;
+    VALUE recv;
+    ID    mid;
+    VALUE klass;
+    const void *cme;
     VALUE m;
+    int   argc;
+    const VALUE *argv;
+    int   kw_splat;
     long  handle;
     VALUE owner;
+    VALUE proc;
 };
 
 static VALUE
 call_super_lent_body(VALUE argp)
 {
     struct super_lent_args *p = (struct super_lent_args *)argp;
-    struct super_call_args s;
-    VALUE r;
-    p->e.proc = lend_handle_proc(p->handle, 1, &p->owner);
-    if (p->e.cme) {
-        r = call_super_entry_body((VALUE)&p->e);
+    p->proc = lend_handle_proc(p->handle, 1, &p->owner);
+    if (p->cme) {
+        VALUE r = rb_rpyyarv_enter_super(p->recv, p->mid, p->klass, p->cme,
+                                         p->argc, p->argv, p->kw_splat,
+                                         p->proc);
         if (!UNDEF_P(r)) return r;
     }
     if (NIL_P(p->m)) return Qundef;
-    s.klass = p->m;
-    s.recv = p->e.recv;
-    s.argc = p->e.argc;
-    s.argv = p->e.argv;
-    s.kw_splat = p->e.kw_splat;
-    s.proc = p->e.proc;
-    return call_super_method_body((VALUE)&s);
+    return call_super_method(p->m, p->recv, p->argc, p->argv, p->kw_splat,
+                             p->proc);
 }
 
-uintptr_t
-rpyyarv_call_super_lent(uintptr_t recv, uintptr_t mid, uintptr_t klass,
-                        uintptr_t cme, uintptr_t m, int argc,
-                        const uintptr_t *argv, int kw, long handle,
-                        int *state)
+static VALUE
+call_super_lent(VALUE recv, ID mid, VALUE klass, const void *cme, VALUE m,
+                int argc, const VALUE *argv, int kw, long handle)
 {
-    struct super_lent_args a;
-    VALUE local[RPYYARV_MAX_ARGC];
-    VALUE r;
-    int i;
-    if (argc < 0 || argc > RPYYARV_MAX_ARGC) {
-        *state = -1;
-        return (uintptr_t)Qnil;
-    }
-    *state = 0;
-    for (i = 0; i < argc; i++) local[i] = (VALUE)argv[i];
-    a.e.recv = (VALUE)recv;
-    a.e.mid = (ID)mid;
-    a.e.klass = (VALUE)klass;
-    a.e.cme = (const void *)cme;
-    a.e.argc = argc;
-    a.e.argv = local;
-    a.e.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
-    a.e.proc = 0;
-    a.m = (VALUE)m;
-    a.handle = handle;
-    a.owner = 0;
-    rpyyarv_maybe_flush_classes_gone();
-    r = rpyyarv_protect_guest(call_super_lent_body, (VALUE)&a, state);
-    settle_lent_proc(a.owner, a.e.proc);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
+    struct super_lent_args a = {
+        recv, mid, klass, cme, m, argc, argv, kw, handle, 0, 0 };
+    int state = 0;
+    VALUE r = rpyyarv_protect_guest(call_super_lent_body, (VALUE)&a, &state);
+    settle_lent_proc(a.owner, a.proc);
+    return state ? RPYYARV_FAILED : r;
 }
 
 static rpyyarv_tramp_fn tramp_callback;
@@ -2294,31 +1688,6 @@ rpyyarv_set_trampoline_callback(rpyyarv_tramp_fn fn)
 {
     tramp_callback = fn;
     rb_rpyyarv_set_iseq_hook(fn ? native_iseq_for : NULL);
-}
-
-struct yield_args {
-    int argc;
-    const VALUE *argv;
-    int kw;
-};
-
-static VALUE
-yield_body(VALUE argp)
-{
-    struct yield_args *p = (struct yield_args *)argp;
-    if (p->kw) return rb_yield_values_kw(p->argc, p->argv, RB_PASS_KEYWORDS);
-    return rb_yield_values2(p->argc, p->argv);
-}
-
-uintptr_t
-rpyyarv_yield_values(int argc, const uintptr_t *argv, int kw, int *state)
-{
-    struct yield_args a;
-    a.argc = argc;
-    a.argv = (const VALUE *)argv;
-    a.kw = kw;
-    *state = 0;
-    return (uintptr_t)rpyyarv_protect_guest(yield_body, (VALUE)&a, state);
 }
 
 static VALUE
@@ -2354,77 +1723,32 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
     return leave_guest(acquired, status, r, err);
 }
 
-struct defmeth_args {
-    VALUE klass;
-    ID    mid;
-    int   visibility;
-    const rb_iseq_t *native_iseq;
-    const void *native_cref;
-    const void *def;
-};
-
 static VALUE
-define_method_body(VALUE argp)
+define_method(VALUE klass, ID mid, int visibility, const void *native_iseq,
+              const void *native_cref)
 {
-    struct defmeth_args *p = (struct defmeth_args *)argp;
-    p->def = rb_rpyyarv_add_cfunc(
-        p->klass, p->mid, RUBY_METHOD_FUNC(rpyyarv_trampoline),
-        p->visibility == 2 ? METHOD_VISI_PROTECTED :
-        (p->visibility == 1 ? METHOD_VISI_PRIVATE : METHOD_VISI_PUBLIC));
-    if (p->native_iseq) {
+    const void *def = rb_rpyyarv_add_cfunc(
+        klass, mid, RUBY_METHOD_FUNC(rpyyarv_trampoline),
+        visibility == 2 ? METHOD_VISI_PROTECTED :
+        (visibility == 1 ? METHOD_VISI_PRIVATE : METHOD_VISI_PUBLIC));
+    if (native_iseq) {
         struct rpyyarv_native_method *entry = malloc(sizeof(*entry));
         if (!entry) rb_memerror();
-        entry->def = p->def;
-        entry->klass = p->klass;
-        entry->mid = p->mid;
-        entry->iseq = p->native_iseq;
-        entry->cref = p->native_cref;
+        entry->def = def;
+        entry->klass = klass;
+        entry->mid = mid;
+        entry->iseq = native_iseq;
+        entry->cref = native_cref;
         entry->me = NULL;
         pthread_mutex_lock(&rpyyarv_native_lock);
         entry->next = rpyyarv_native_methods;
         rpyyarv_native_methods = entry;
         if (!rpyyarv_native_by_def) rpyyarv_native_by_def = st_init_numtable();
-        st_insert(rpyyarv_native_by_def, (st_data_t)p->def,
-                  (st_data_t)p->native_iseq);
+        st_insert(rpyyarv_native_by_def, (st_data_t)def,
+                  (st_data_t)native_iseq);
         pthread_mutex_unlock(&rpyyarv_native_lock);
     }
-    return Qnil;
-}
-
-uintptr_t
-rpyyarv_define_method(uintptr_t klass, uintptr_t mid, int visibility,
-                      const void *native_iseq, const void *native_cref, int *state)
-{
-    struct defmeth_args a;
-    a.klass = (VALUE)klass;
-    a.mid = (ID)mid;
-    a.visibility = visibility;
-    a.native_iseq = native_iseq;
-    a.native_cref = native_cref;
-    a.def = NULL;
-    rpyyarv_maybe_flush_classes_gone();
-    *state = 0;
-    rpyyarv_protect_guest(define_method_body, (VALUE)&a, state);
-    if (*state) return 0;
-    return (uintptr_t)a.def;
-}
-
-static VALUE
-proc_new_body(VALUE handle)
-{
-    VALUE owner = TypedData_Wrap_Struct(0, &handle_owner_type,
-                                        (void *)(uintptr_t)(FIX2LONG(handle) + 1));
-    FL_SET_RAW(owner, OWNER_ESCAPED);
-    return rb_rpyyarv_proc_new(block_yielder, owner, sentinel_self());
-}
-
-uintptr_t
-rpyyarv_proc_new(long handle, int *state)
-{
-    *state = 0;
-    VALUE r = rpyyarv_protect_guest(proc_new_body, LONG2FIX(handle), state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
+    return (VALUE)def;
 }
 
 long
@@ -2440,55 +1764,22 @@ rpyyarv_proc_handle(uintptr_t v)
     return -1;
 }
 
-void
-rpyyarv_gc_register_mark_object(uintptr_t v)
-{
-    if (SPECIAL_CONST_P((VALUE)v)) return;
-    rb_gc_register_mark_object((VALUE)v);
-}
-
-uintptr_t
-rpyyarv_swap_errinfo(uintptr_t v)
-{
-    return (uintptr_t)rb_rpyyarv_swap_errinfo((VALUE)v);
-}
-
 uintptr_t
 rpyyarv_take_errinfo(void)
 {
-    return rpyyarv_swap_errinfo((uintptr_t)Qnil);
+    return rb_rpyyarv_swap_errinfo(Qnil);
 }
 
 static VALUE
-obj_is_kind_of_body(VALUE argp)
+str_casecmp_ascii(VALUE s1, VALUE s2)
 {
-    struct obj_args *p = (struct obj_args *)argp;
-    return rb_obj_is_kind_of(p->a, p->b);
-}
-
-int
-rpyyarv_obj_is_kind_of(uintptr_t obj, uintptr_t klass, int *state)
-{
-    struct obj_args a;
-    a.a = (VALUE)obj;
-    a.b = (VALUE)klass;
-    *state = 0;
-    VALUE r = rpyyarv_protect_guest(obj_is_kind_of_body, (VALUE)&a, state);
-    if (*state) return 0;
-    return RTEST(r) ? 1 : 0;
-}
-
-uintptr_t
-rpyyarv_str_casecmp(uintptr_t a, uintptr_t b)
-{
-    VALUE s1 = (VALUE)a, s2 = (VALUE)b;
     const char *p1, *p2;
     long l1, l2, i, n;
     if (!RB_TYPE_P(s1, T_STRING) || !RB_TYPE_P(s2, T_STRING))
-        return (uintptr_t)Qundef;
+        return Qundef;
     if (rb_enc_str_coderange(s1) != ENC_CODERANGE_7BIT ||
         rb_enc_str_coderange(s2) != ENC_CODERANGE_7BIT)
-        return (uintptr_t)Qundef;
+        return Qundef;
     p1 = RSTRING_PTR(s1); p2 = RSTRING_PTR(s2);
     l1 = RSTRING_LEN(s1); l2 = RSTRING_LEN(s2);
     n = l1 < l2 ? l1 : l2;
@@ -2496,66 +1787,22 @@ rpyyarv_str_casecmp(uintptr_t a, uintptr_t b)
         int c1 = p1[i], c2 = p2[i];
         if (c1 >= 'A' && c1 <= 'Z') c1 += 32;
         if (c2 >= 'A' && c2 <= 'Z') c2 += 32;
-        if (c1 != c2) return (uintptr_t)INT2FIX(c1 < c2 ? -1 : 1);
+        if (c1 != c2) return INT2FIX(c1 < c2 ? -1 : 1);
     }
-    if (l1 != l2) return (uintptr_t)INT2FIX(l1 < l2 ? -1 : 1);
-    return (uintptr_t)INT2FIX(0);
+    if (l1 != l2) return INT2FIX(l1 < l2 ? -1 : 1);
+    return INT2FIX(0);
 }
-
-struct gsub2_args {
-    VALUE recv;
-    VALUE pat;
-    VALUE rep;
-    ID mid;
-};
 
 static VALUE
-str_gsub2_body(VALUE argp)
+str_change_case(VALUE s, int up, int bang)
 {
-    struct gsub2_args *a = (struct gsub2_args *)argp;
-    VALUE argv[2];
-    argv[0] = a->pat;
-    argv[1] = a->rep;
-    return rb_funcallv(a->recv, a->mid, 2, argv);
-}
-
-uintptr_t
-rpyyarv_str_gsub2(uintptr_t str, uintptr_t pat, uintptr_t rep, uintptr_t mid,
-                  int *state)
-{
-    VALUE s = (VALUE)str, p = (VALUE)pat, r = (VALUE)rep;
-    struct gsub2_args a;
-    const char *rp;
-    long rl;
-    *state = 0;
-    if (!RB_TYPE_P(s, T_STRING) || !RB_TYPE_P(r, T_STRING))
-        return (uintptr_t)Qundef;
-    if (!RB_TYPE_P(p, T_REGEXP) && !RB_TYPE_P(p, T_STRING))
-        return (uintptr_t)Qundef;
-    RSTRING_GETMEM(r, rp, rl);
-    if (memchr(rp, '\\', rl))
-        return (uintptr_t)Qundef;
-    if (!rb_enc_compatible(s, p) || !rb_enc_compatible(s, r))
-        return (uintptr_t)Qundef;
-    a.recv = s; a.pat = p; a.rep = r; a.mid = (ID)mid;
-    {
-        VALUE ret = rpyyarv_protect_guest(str_gsub2_body, (VALUE)&a, state);
-        if (*state) return (uintptr_t)Qnil;
-        return (uintptr_t)ret;
-    }
-}
-
-static uintptr_t
-str_change_case(uintptr_t str, int up, int bang)
-{
-    VALUE s = (VALUE)str;
     long i, len;
     char *p;
     int changed = 0;
-    if (!RB_TYPE_P(s, T_STRING)) return (uintptr_t)Qundef;
+    if (!RB_TYPE_P(s, T_STRING)) return Qundef;
     if (rb_enc_str_coderange(s) != ENC_CODERANGE_7BIT)
-        return (uintptr_t)Qundef;
-    if (bang && !RPYYARV_STR_WRITABLE(s)) return (uintptr_t)Qundef;
+        return Qundef;
+    if (bang && !RPYYARV_STR_WRITABLE(s)) return Qundef;
     if (!bang) s = rb_str_dup(s);
     rb_str_modify(s);
     p = RSTRING_PTR(s);
@@ -2567,34 +1814,8 @@ str_change_case(uintptr_t str, int up, int bang)
             changed = 1;
         }
     }
-    if (bang && !changed) return (uintptr_t)Qnil;
-    return (uintptr_t)s;
-}
-
-uintptr_t
-rpyyarv_str_downcase(uintptr_t s) { return str_change_case(s, 0, 0); }
-uintptr_t
-rpyyarv_str_downcase_bang(uintptr_t s) { return str_change_case(s, 0, 1); }
-uintptr_t
-rpyyarv_str_upcase(uintptr_t s) { return str_change_case(s, 1, 0); }
-uintptr_t
-rpyyarv_str_upcase_bang(uintptr_t s) { return str_change_case(s, 1, 1); }
-
-uintptr_t
-rpyyarv_str_start_with(uintptr_t str, uintptr_t prefix)
-{
-    VALUE s = (VALUE)str;
-    VALUE p = (VALUE)prefix;
-    long ls, lp;
-    if (!RB_TYPE_P(s, T_STRING) || !RB_TYPE_P(p, T_STRING))
-        return (uintptr_t)Qundef;
-    if (ENCODING_GET(s) != ENCODING_GET(p))
-        return (uintptr_t)Qundef;
-    ls = RSTRING_LEN(s);
-    lp = RSTRING_LEN(p);
-    if (lp > ls) return (uintptr_t)Qfalse;
-    return memcmp(RSTRING_PTR(s), RSTRING_PTR(p), lp) == 0
-        ? (uintptr_t)Qtrue : (uintptr_t)Qfalse;
+    if (bang && !changed) return Qnil;
+    return s;
 }
 
 static rb_encoding *
@@ -2616,178 +1837,44 @@ check_to_array(VALUE v)
 
 extern VALUE rb_mRubyVMFrozenCore;
 
-struct arity_args {
-    int given;
-    int min;
-    int max;
-};
-
-struct kwerr_args {
-    const char *kind;
-    VALUE keys;
-};
-
 static VALUE
-keyword_error_body(VALUE argp)
+str_append(VALUE s, VALUE o)
 {
-    struct kwerr_args *p = (struct kwerr_args *)argp;
-    long i = 0, len = RARRAY_LEN(p->keys);
-    VALUE mesg = rb_sprintf("%s keyword%.*s", p->kind, len > 1, "s");
-
-    if (len > 0) {
-        rb_str_cat_cstr(mesg, ": ");
-        while (1) {
-            rb_str_append(mesg, rb_inspect(RARRAY_AREF(p->keys, i)));
-            if (++i >= len) break;
-            rb_str_cat_cstr(mesg, ", ");
-        }
-    }
-    return rb_exc_new_str(rb_eArgError, mesg);
-}
-
-static VALUE
-arity_error_body(VALUE argp)
-{
-    struct arity_args *p = (struct arity_args *)argp;
-    VALUE mesg = rb_sprintf("wrong number of arguments (given %d, expected %d",
-                            p->given, p->min);
-    if (p->min == p->max) {
-    }
-    else if (p->max < 0) {
-        rb_str_cat_cstr(mesg, "+");
-    }
-    else {
-        rb_str_catf(mesg, "..%d", p->max);
-    }
-    rb_str_cat_cstr(mesg, ")");
-    return rb_exc_new_str(rb_eArgError, mesg);
-}
-
-struct localjump_args {
-    const char *mesg;
-    VALUE value;
-    int reason;
-};
-
-static VALUE
-local_jump_error_body(VALUE argp)
-{
-    struct localjump_args *p = (struct localjump_args *)argp;
-    VALUE exc = rb_exc_new2(rb_eLocalJumpError, p->mesg);
-    const char *reason = "noreason";
-    switch (p->reason) {
-      case 1: reason = "return"; break;
-      case 2: reason = "break";  break;
-      case 3: reason = "next";   break;
-      case 4: reason = "retry";  break;
-      case 5: reason = "redo";   break;
-      default: break;
-    }
-    rb_iv_set(exc, "@exit_value", p->value);
-    rb_iv_set(exc, "@reason", ID2SYM(rb_intern(reason)));
-    return exc;
-}
-
-uintptr_t
-rpyyarv_local_jump_error(const char *mesg, uintptr_t value, int reason,
-                         int *state)
-{
-    struct localjump_args a;
-    a.mesg = mesg;
-    a.value = (VALUE)value;
-    a.reason = reason;
-    *state = 0;
-    VALUE r = rpyyarv_protect_guest(local_jump_error_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-uintptr_t
-rpyyarv_keyword_error(const char *kind, uintptr_t keys, int *state)
-{
-    struct kwerr_args a;
-    a.kind = kind;
-    a.keys = (VALUE)keys;
-    *state = 0;
-    VALUE r = rpyyarv_protect_guest(keyword_error_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-uintptr_t
-rpyyarv_arity_error(int given, int min, int max, int *state)
-{
-    struct arity_args a;
-    a.given = given;
-    a.min = min;
-    a.max = max;
-    *state = 0;
-    VALUE r = rpyyarv_protect_guest(arity_error_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-uintptr_t
-rpyyarv_range_part(uintptr_t range, int which)
-{
-    VALUE r = (VALUE)range;
-    if (SPECIAL_CONST_P(r) || !RB_TYPE_P(r, T_STRUCT)) return (uintptr_t)Qundef;
-    if (rb_obj_class(r) != rb_cRange) return (uintptr_t)Qundef;
-    switch (which) {
-      case RPYYARV_RANGE_BEG:  return (uintptr_t)RANGE_BEG(r);
-      case RPYYARV_RANGE_END:  return (uintptr_t)RANGE_END(r);
-      case RPYYARV_RANGE_EXCL: return (uintptr_t)RANGE_EXCL(r);
-      default: return (uintptr_t)Qundef;
-    }
-}
-
-uintptr_t
-rpyyarv_str_append(uintptr_t str, uintptr_t other)
-{
-    VALUE s = (VALUE)str;
-    VALUE o = (VALUE)other;
-    if (!RB_TYPE_P(s, T_STRING) || !RPYYARV_STR_WRITABLE(s)) return (uintptr_t)Qundef;
+    if (!RB_TYPE_P(s, T_STRING) || !RPYYARV_STR_WRITABLE(s)) return Qundef;
     if (RB_UNLIKELY(enc_utf8 < 0)) ensure_enc_indices();
     if (RB_FIXNUM_P(o)) {
         long n = FIX2LONG(o);
         char c;
-        if (n < 0 || n > 0xff) return (uintptr_t)Qundef;
-        if (ENCODING_GET(s) != enc_ascii8bit) return (uintptr_t)Qundef;
+        if (n < 0 || n > 0xff) return Qundef;
+        if (ENCODING_GET(s) != enc_ascii8bit) return Qundef;
         c = (char)n;
-        return (uintptr_t)rb_str_cat(s, &c, 1);
+        return rb_str_cat(s, &c, 1);
     }
-    if (!RB_TYPE_P(o, T_STRING)) return (uintptr_t)Qundef;
+    if (!RB_TYPE_P(o, T_STRING)) return Qundef;
     if (ENCODING_GET(s) != ENCODING_GET(o)) {
         int e = ENCODING_GET(s);
         if (e != enc_utf8 && e != enc_usascii &&
             e != enc_ascii8bit)
-            return (uintptr_t)Qundef;
+            return Qundef;
         if (rb_enc_str_coderange(o) != ENC_CODERANGE_7BIT)
-            return (uintptr_t)Qundef;
+            return Qundef;
     }
-    return (uintptr_t)rb_str_buf_append(s, o);
+    return rb_str_buf_append(s, o);
 }
 
-struct str_concat_args {
-    int n;
-    const VALUE *parts;
-};
-
 static VALUE
-str_concat_body(VALUE argp)
+str_concat_slow(int n, const VALUE *parts)
 {
-    const struct str_concat_args *a = (const struct str_concat_args *)argp;
     long len = 1;
     VALUE str;
     int i;
 
-    if (a->n == 0) return rb_str_new(0, 0);
-    if (a->n == 1) return rb_str_resurrect(a->parts[0]);
-    for (i = 0; i < a->n; i++) len += RSTRING_LEN(a->parts[i]);
+    if (n == 1) return rb_str_resurrect(parts[0]);
+    for (i = 0; i < n; i++) len += RSTRING_LEN(parts[i]);
     str = rb_str_buf_new(len);
-    rb_enc_copy(str, a->parts[0]);
-    for (i = 0; i < a->n; i++) {
-        VALUE v = a->parts[i];
+    rb_enc_copy(str, parts[0]);
+    for (i = 0; i < n; i++) {
+        VALUE v = parts[i];
         int encidx = ENCODING_GET(v);
         rb_str_buf_append(str, v);
         if (encidx != enc_usascii &&
@@ -2803,48 +1890,26 @@ fast_enc_p(int e)
     return e == enc_utf8 || e == enc_usascii || e == enc_ascii8bit;
 }
 
-uintptr_t
-rpyyarv_str_concat(int n, const uintptr_t *parts, int *state)
+static VALUE
+str_concat_fast(int n, const VALUE *parts)
 {
-    VALUE buf[RPYYARV_MAX_ARGC];
-    struct str_concat_args a;
-    VALUE out;
-    int i, fast = 1, res_enc = -1, res_cr = ENC_CODERANGE_7BIT;
+    int i, res_enc = -1, res_cr = ENC_CODERANGE_7BIT;
     long total_len = 0;
-    *state = 0;
-    if (n < 0 || n > RPYYARV_MAX_ARGC) return (uintptr_t)Qundef;
-    if (n == 0) return (uintptr_t)rb_str_new(0, 0);
+    if (n == 0) return rb_str_new(0, 0);
     if (n == 1) {
-        VALUE p0 = (VALUE)parts[0];
-        if (!SPECIAL_CONST_P(p0) && RB_TYPE_P(p0, T_STRING))
-            return (uintptr_t)rb_str_resurrect(p0);
-        buf[0] = p0;
-        a.n = 1;
-        a.parts = buf;
-        out = rpyyarv_protect_guest(str_concat_body, (VALUE)&a, state);
-        if (*state) return (uintptr_t)Qnil;
-        return (uintptr_t)out;
+        if (SPECIAL_CONST_P(parts[0]) || !RB_TYPE_P(parts[0], T_STRING))
+            return Qundef;
+        return rb_str_resurrect(parts[0]);
     }
     if (RB_UNLIKELY(enc_utf8 < 0)) ensure_enc_indices();
     for (i = 0; i < n; i++) {
-        VALUE v = (VALUE)parts[i];
-        buf[i] = v;
-        if (!fast) continue;
-        if (SPECIAL_CONST_P(v) || !RB_TYPE_P(v, T_STRING)) {
-            fast = 0;
-            continue;
-        }
+        VALUE v = parts[i];
+        if (SPECIAL_CONST_P(v) || !RB_TYPE_P(v, T_STRING)) return Qundef;
         long len = RSTRING_LEN(v);
-        if (len < 0 || len > (LONG_MAX / 2) - total_len) {
-            fast = 0;
-            continue;
-        }
+        if (len < 0 || len > (LONG_MAX / 2) - total_len) return Qundef;
         total_len += len;
         int e = ENCODING_GET(v);
-        if (!fast_enc_p(e)) {
-            fast = 0;
-            continue;
-        }
+        if (!fast_enc_p(e)) return Qundef;
         int cr = ENC_CODERANGE(v);
         if (i == 0) {
             res_enc = e;
@@ -2877,51 +1942,43 @@ rpyyarv_str_concat(int n, const uintptr_t *parts, int *state)
                 res_cr = cr;
             }
             else {
-                fast = 0;
+                return Qundef;
             }
         }
     }
-    if (fast) {
-        VALUE str = rb_str_new(NULL, total_len);
-        char *dst = RSTRING_PTR(str);
-        for (i = 0; i < n; i++) {
-            long len = RSTRING_LEN(buf[i]);
-            if (len) {
-                memcpy(dst, RSTRING_PTR(buf[i]), len);
-                dst += len;
-            }
+    VALUE str = rb_str_new(NULL, total_len);
+    char *dst = RSTRING_PTR(str);
+    for (i = 0; i < n; i++) {
+        long len = RSTRING_LEN(parts[i]);
+        if (len) {
+            memcpy(dst, RSTRING_PTR(parts[i]), len);
+            dst += len;
         }
-        ENCODING_CODERANGE_SET(str, res_enc,
-                               total_len ? res_cr : ENC_CODERANGE_7BIT);
-        return (uintptr_t)str;
     }
-    a.n = n;
-    a.parts = buf;
-    out = rpyyarv_protect_guest(str_concat_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)out;
+    ENCODING_CODERANGE_SET(str, res_enc,
+                           total_len ? res_cr : ENC_CODERANGE_7BIT);
+    return str;
 }
 
-uintptr_t
-rpyyarv_str_tr1(uintptr_t str, uintptr_t from, uintptr_t to)
+static VALUE
+str_tr1(VALUE s, VALUE f, VALUE t)
 {
-    VALUE s = (VALUE)str, f = (VALUE)from, t = (VALUE)to;
     VALUE out;
     char *p, cf, ct;
     long i, len;
     if (!RB_TYPE_P(s, T_STRING) || !RB_TYPE_P(f, T_STRING) ||
         !RB_TYPE_P(t, T_STRING))
-        return (uintptr_t)Qundef;
+        return Qundef;
     if (RSTRING_LEN(f) != 1 || RSTRING_LEN(t) != 1)
-        return (uintptr_t)Qundef;
+        return Qundef;
     cf = RSTRING_PTR(f)[0];
     ct = RSTRING_PTR(t)[0];
     if (cf == '^' || cf == '-' || cf == '\\' ||
         ct == '^' || ct == '-' || ct == '\\')
-        return (uintptr_t)Qundef;
+        return Qundef;
     if (rb_enc_str_coderange(s) != ENC_CODERANGE_7BIT ||
         (unsigned char)cf > 127 || (unsigned char)ct > 127)
-        return (uintptr_t)Qundef;
+        return Qundef;
     out = rb_str_dup(s);
     rb_str_modify(out);
     p = RSTRING_PTR(out);
@@ -2929,27 +1986,26 @@ rpyyarv_str_tr1(uintptr_t str, uintptr_t from, uintptr_t to)
     for (i = 0; i < len; i++) {
         if (p[i] == cf) p[i] = ct;
     }
-    return (uintptr_t)out;
+    return out;
 }
 
-uintptr_t
-rpyyarv_str_index_of(uintptr_t str, uintptr_t needle)
+static VALUE
+str_index_of(VALUE s, VALUE n)
 {
-    VALUE s = (VALUE)str, n = (VALUE)needle;
     const char *ps, *pn, *found;
     long ls, ln;
     if (!RB_TYPE_P(s, T_STRING) || !RB_TYPE_P(n, T_STRING))
-        return (uintptr_t)Qundef;
+        return Qundef;
     if (rb_enc_str_coderange(s) != ENC_CODERANGE_7BIT ||
         rb_enc_str_coderange(n) != ENC_CODERANGE_7BIT)
-        return (uintptr_t)Qundef;
+        return Qundef;
     ps = RSTRING_PTR(s); ls = RSTRING_LEN(s);
     pn = RSTRING_PTR(n); ln = RSTRING_LEN(n);
-    if (ln == 0) return (uintptr_t)INT2FIX(0);
-    if (ln > ls) return (uintptr_t)Qnil;
+    if (ln == 0) return INT2FIX(0);
+    if (ln > ls) return Qnil;
     found = memmem(ps, ls, pn, ln);
-    if (!found) return (uintptr_t)Qnil;
-    return (uintptr_t)LONG2FIX((long)(found - ps));
+    if (!found) return Qnil;
+    return LONG2FIX((long)(found - ps));
 }
 
 static OnigPosition
@@ -2964,105 +2020,6 @@ matchp_search(regex_t *reg, VALUE str, struct re_registers *regs, void *args_v)
                        regs, ONIG_OPTION_NONE);
 }
 
-struct matchp_args {
-    VALUE str;
-    VALUE re;
-};
-
-static VALUE
-str_match_p_body(VALUE argp)
-{
-    struct matchp_args *a = (struct matchp_args *)argp;
-    return rb_reg_onig_match(a->re, a->str, matchp_search, NULL, NULL)
-           == ONIG_MISMATCH ? Qfalse : Qtrue;
-}
-
-uintptr_t
-rpyyarv_str_match_p(uintptr_t str, uintptr_t re, int *state)
-{
-    struct matchp_args a;
-    VALUE r;
-    *state = 0;
-    if (!RB_TYPE_P((VALUE)str, T_STRING) || !RB_TYPE_P((VALUE)re, T_REGEXP))
-        return (uintptr_t)Qundef;
-    a.str = (VALUE)str;
-    a.re = (VALUE)re;
-    r = rpyyarv_protect_guest(str_match_p_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-struct eq_tilde_args {
-    VALUE str;
-    VALUE re;
-};
-
-static VALUE
-eq_tilde_body(VALUE argp)
-{
-    struct eq_tilde_args *a = (struct eq_tilde_args *)argp;
-    return rb_reg_match(a->re, a->str);
-}
-
-uintptr_t
-rpyyarv_str_eq_tilde(uintptr_t a, uintptr_t b, int *state)
-{
-    struct eq_tilde_args args;
-    VALUE va = (VALUE)a, vb = (VALUE)b;
-    *state = 0;
-    if (RB_TYPE_P(va, T_STRING) && CLASS_OF(vb) == rb_cRegexp) {
-        args.str = va; args.re = vb;
-    } else if (RB_TYPE_P(vb, T_STRING) && CLASS_OF(va) == rb_cRegexp) {
-        args.str = vb; args.re = va;
-    } else {
-        return (uintptr_t)Qundef;
-    }
-    {
-        VALUE ret = rpyyarv_protect_guest(eq_tilde_body, (VALUE)&args, state);
-        if (*state) return (uintptr_t)Qnil;
-        return (uintptr_t)ret;
-    }
-}
-
-uintptr_t
-rpyyarv_reg_eqq(uintptr_t re, uintptr_t str, int *state)
-{
-    struct eq_tilde_args args;
-    VALUE r;
-    *state = 0;
-    if (CLASS_OF((VALUE)re) != rb_cRegexp || !RB_TYPE_P((VALUE)str, T_STRING))
-        return (uintptr_t)Qundef;
-    args.str = (VALUE)str; args.re = (VALUE)re;
-    r = rpyyarv_protect_guest(eq_tilde_body, (VALUE)&args, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)(NIL_P(r) ? Qfalse : Qtrue);
-}
-
-static VALUE
-str_match_body(VALUE argp)
-{
-    struct eq_tilde_args *a = (struct eq_tilde_args *)argp;
-    VALUE md;
-    rb_reg_match(a->re, a->str);
-    md = rb_backref_get();
-    if (!NIL_P(md)) rb_match_busy(md);
-    return md;
-}
-
-uintptr_t
-rpyyarv_str_match(uintptr_t str, uintptr_t re, int *state)
-{
-    struct eq_tilde_args args;
-    VALUE r;
-    *state = 0;
-    if (!RB_TYPE_P((VALUE)str, T_STRING) || CLASS_OF((VALUE)re) != rb_cRegexp)
-        return (uintptr_t)Qundef;
-    args.str = (VALUE)str; args.re = (VALUE)re;
-    r = rpyyarv_protect_guest(str_match_body, (VALUE)&args, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
 static int
 hash_keys_fast_i(VALUE key, VALUE val, VALUE out)
 {
@@ -3072,28 +2029,20 @@ hash_keys_fast_i(VALUE key, VALUE val, VALUE out)
 }
 
 static VALUE
-hash_keys_fast_body(VALUE h)
+hash_keys_fast(VALUE h)
 {
     VALUE out = rb_ary_new_capa((long)rb_hash_size_num(h));
     rb_hash_foreach(h, hash_keys_fast_i, out);
     return out;
 }
 
-uintptr_t
-rpyyarv_hash_keys_fast(uintptr_t hash, int *state)
+static VALUE
+ary_flatten_bang1(VALUE a)
 {
-    *state = 0;
-    return (uintptr_t)hash_keys_fast_body((VALUE)hash);
-}
-
-uintptr_t
-rpyyarv_ary_flatten_bang1(uintptr_t v)
-{
-    VALUE a = (VALUE)v;
     VALUE out;
     long i, n, j, m;
     int any_array = 0, any_nested = 0;
-    if (!RB_TYPE_P(a, T_ARRAY) || OBJ_FROZEN(a)) return (uintptr_t)Qundef;
+    if (!RB_TYPE_P(a, T_ARRAY) || OBJ_FROZEN(a)) return Qundef;
     n = RARRAY_LEN(a);
     for (i = 0; i < n && !any_nested; i++) {
         VALUE e = RARRAY_AREF(a, i);
@@ -3108,8 +2057,8 @@ rpyyarv_ary_flatten_bang1(uintptr_t v)
             }
         }
     }
-    if (any_nested) return (uintptr_t)Qundef;
-    if (!any_array) return (uintptr_t)Qnil;
+    if (any_nested) return Qundef;
+    if (!any_array) return Qnil;
     out = rb_ary_new_capa(n);
     for (i = 0; i < n; i++) {
         VALUE e = RARRAY_AREF(a, i);
@@ -3121,7 +2070,7 @@ rpyyarv_ary_flatten_bang1(uintptr_t v)
         }
     }
     rb_ary_replace(a, out);
-    return (uintptr_t)a;
+    return a;
 }
 
 struct rpyyarv_ss {
@@ -3151,44 +2100,6 @@ ss_of(VALUE v)
     return p;
 }
 
-uintptr_t
-rpyyarv_ss_pos(uintptr_t v)
-{
-    struct rpyyarv_ss *p = ss_of((VALUE)v);
-    if (!p) return (uintptr_t)Qundef;
-    return (uintptr_t)LONG2FIX(p->curr);
-}
-
-uintptr_t
-rpyyarv_ss_set_pos(uintptr_t v, uintptr_t posv)
-{
-    struct rpyyarv_ss *p = ss_of((VALUE)v);
-    long i;
-    if (!p || !FIXNUM_P((VALUE)posv)) return (uintptr_t)Qundef;
-    i = FIX2LONG((VALUE)posv);
-    if (i < 0) i += RSTRING_LEN(p->str);
-    if (i < 0 || i > RSTRING_LEN(p->str)) return (uintptr_t)Qundef;
-    p->curr = i;
-    return (uintptr_t)LONG2FIX(i);
-}
-
-uintptr_t
-rpyyarv_ss_eos_p(uintptr_t v)
-{
-    struct rpyyarv_ss *p = ss_of((VALUE)v);
-    if (!p) return (uintptr_t)Qundef;
-    return (uintptr_t)(p->curr >= RSTRING_LEN(p->str) ? Qtrue : Qfalse);
-}
-
-uintptr_t
-rpyyarv_ss_matched_size(uintptr_t v)
-{
-    struct rpyyarv_ss *p = ss_of((VALUE)v);
-    if (!p) return (uintptr_t)Qundef;
-    if (!(p->flags & 1UL)) return (uintptr_t)Qnil;
-    return (uintptr_t)LONG2FIX(p->regs.end[0] - p->regs.beg[0]);
-}
-
 static OnigPosition
 ss_match_head(regex_t *reg, VALUE str, struct re_registers *regs, void *args_v)
 {
@@ -3202,18 +2113,11 @@ ss_match_head(regex_t *reg, VALUE str, struct re_registers *regs, void *args_v)
                       (const UChar *)(pbeg + p->curr), regs, ONIG_OPTION_NONE);
 }
 
-struct ss_skip_args {
-    struct rpyyarv_ss *p;
-    VALUE re;
-};
-
 static VALUE
-ss_skip_body(VALUE argp)
+ss_skip(struct rpyyarv_ss *p, VALUE re)
 {
-    struct ss_skip_args *a = (struct ss_skip_args *)argp;
-    struct rpyyarv_ss *p = a->p;
-    OnigPosition ret = rb_reg_onig_match(a->re, p->str, ss_match_head,
-                                         p, &p->regs);
+    OnigPosition ret = rb_reg_onig_match(re, p->str, ss_match_head, p,
+                                         &p->regs);
     if (ret == ONIG_MISMATCH) return Qnil;
     p->flags |= 1UL;
     p->prev = p->curr;
@@ -3225,113 +2129,45 @@ ss_skip_body(VALUE argp)
     return LONG2FIX(p->regs.end[0]);
 }
 
-uintptr_t
-rpyyarv_ss_skip(uintptr_t v, uintptr_t re, int *state)
+static VALUE
+unpack1_double(VALUE s, VALUE f, VALUE offv)
 {
-    struct ss_skip_args a;
-    struct rpyyarv_ss *p;
-    VALUE r;
-    *state = 0;
-    p = ss_of((VALUE)v);
-    if (!p || !RB_TYPE_P((VALUE)re, T_REGEXP)) return (uintptr_t)Qundef;
-    p->flags &= ~1UL;
-    RB_OBJ_WRITE((VALUE)v, &p->regex, (VALUE)re);
-    a.p = p;
-    a.re = (VALUE)re;
-    r = rpyyarv_protect_guest(ss_skip_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-uintptr_t
-rpyyarv_str_byteslice2(uintptr_t str, uintptr_t begv, uintptr_t lenv)
-{
-    VALUE s = (VALUE)str;
-    long beg, len, n;
-    if (!RB_TYPE_P(s, T_STRING) || !FIXNUM_P((VALUE)begv)
-        || !FIXNUM_P((VALUE)lenv))
-        return (uintptr_t)Qundef;
-    beg = FIX2LONG((VALUE)begv);
-    len = FIX2LONG((VALUE)lenv);
-    n = RSTRING_LEN(s);
-    if (len < 0) return (uintptr_t)Qnil;
-    if (beg < 0) beg += n;
-    if (beg < 0 || beg > n) return (uintptr_t)Qnil;
-    if (len > n - beg) len = n - beg;
-    return (uintptr_t)rb_str_subseq(s, beg, len);
-}
-
-uintptr_t
-rpyyarv_unpack1_double(uintptr_t str, uintptr_t fmt, uintptr_t offv)
-{
-    VALUE s = (VALUE)str, f = (VALUE)fmt;
     double v;
     long off;
 #ifdef WORDS_BIGENDIAN
-    return (uintptr_t)Qundef;
+    return Qundef;
 #endif
     if (!RB_TYPE_P(s, T_STRING) || !RB_TYPE_P(f, T_STRING)
-        || !FIXNUM_P((VALUE)offv)
+        || !FIXNUM_P(offv)
         || RSTRING_LEN(f) != 1 || RSTRING_PTR(f)[0] != 'E')
-        return (uintptr_t)Qundef;
-    off = FIX2LONG((VALUE)offv);
+        return Qundef;
+    off = FIX2LONG(offv);
     if (off < 0 || off > RSTRING_LEN(s) - 8)
-        return (uintptr_t)Qundef;
+        return Qundef;
     memcpy(&v, RSTRING_PTR(s) + off, 8);
-    return (uintptr_t)rb_float_new(v);
+    return rb_float_new(v);
 }
 
-uintptr_t
-rpyyarv_pack_double_into(uintptr_t ary, uintptr_t fmt, uintptr_t buf)
+static VALUE
+pack_double_into(VALUE a, VALUE f, VALUE b)
 {
-    VALUE a = (VALUE)ary, f = (VALUE)fmt, b = (VALUE)buf, from;
+    VALUE from;
     double d;
 #ifdef WORDS_BIGENDIAN
-    return (uintptr_t)Qundef;
+    return Qundef;
 #endif
     if (!RB_TYPE_P(a, T_ARRAY) || RARRAY_LEN(a) < 1
         || !RB_TYPE_P(f, T_STRING) || RSTRING_LEN(f) != 1
         || RSTRING_PTR(f)[0] != 'E'
         || !RB_TYPE_P(b, T_STRING)
         || FL_ANY_RAW(b, FL_FREEZE | FL_USER7 | STR_CHILLED))
-        return (uintptr_t)Qundef;
+        return Qundef;
     from = RARRAY_AREF(a, 0);
-    if (!RB_FLOAT_TYPE_P(from)) return (uintptr_t)Qundef;
+    if (!RB_FLOAT_TYPE_P(from)) return Qundef;
     d = RFLOAT_VALUE(from);
     rb_str_modify(b);
     rb_str_buf_cat(b, (char *)&d, sizeof(double));
-    return (uintptr_t)b;
-}
-
-struct sprintf_args {
-    int argc;
-    VALUE *argv;
-    VALUE fmt;
-};
-
-static VALUE
-sprintf_body(VALUE argp)
-{
-    struct sprintf_args *a = (struct sprintf_args *)argp;
-    return rb_str_format(a->argc, a->argv, a->fmt);
-}
-
-uintptr_t
-rpyyarv_sprintf(int argc, const uintptr_t *argv, uintptr_t fmt, int *state)
-{
-    VALUE buf[RPYYARV_MAX_ARGC];
-    struct sprintf_args a;
-    int i;
-    *state = 0;
-    if (!RB_TYPE_P((VALUE)fmt, T_STRING) || argc < 0 || argc > RPYYARV_MAX_ARGC)
-        return (uintptr_t)Qundef;
-    for (i = 0; i < argc; i++) buf[i] = (VALUE)argv[i];
-    a.argc = argc; a.argv = buf; a.fmt = (VALUE)fmt;
-    {
-        VALUE ret = rpyyarv_protect_guest(sprintf_body, (VALUE)&a, state);
-        if (*state) return (uintptr_t)Qnil;
-        return (uintptr_t)ret;
-    }
+    return b;
 }
 
 struct cgi_esc { unsigned char len; char str[6]; };
@@ -3344,26 +2180,26 @@ static const struct cgi_esc cgi_html_escape_table[UCHAR_MAX + 1] = {
     ['>']  = {4, "&gt;"},
 };
 
-uintptr_t
-rpyyarv_cgi_escape_html(uintptr_t str)
+static VALUE
+cgi_escape_html(VALUE s)
 {
-    VALUE s = (VALUE)str, escaped;
+    VALUE escaped;
     rb_encoding *enc;
     const char *cstr, *end, *p;
     char stack_buf[1024];
     char *buf, *dest;
     long len, prefix;
-    if (!RB_TYPE_P(s, T_STRING)) return (uintptr_t)Qundef;
+    if (!RB_TYPE_P(s, T_STRING)) return Qundef;
     enc = rb_enc_get(s);
-    if (!rb_enc_asciicompat(enc)) return (uintptr_t)Qundef;
+    if (!rb_enc_asciicompat(enc)) return Qundef;
     len = RSTRING_LEN(s);
-    if (len >= LONG_MAX / 6) return (uintptr_t)Qundef;
+    if (len >= LONG_MAX / 6) return Qundef;
     cstr = RSTRING_PTR(s);
     end = cstr + len;
     for (p = cstr; p < end; p++) {
         if (cgi_html_escape_table[(unsigned char)*p].len) break;
     }
-    if (p == end) return (uintptr_t)rb_str_dup(s);
+    if (p == end) return rb_str_dup(s);
     prefix = p - cstr;
     if (len <= (long)(sizeof(stack_buf) / 6)) {
         buf = stack_buf;
@@ -3387,9 +2223,8 @@ rpyyarv_cgi_escape_html(uintptr_t str)
     escaped = rb_str_new(buf, dest - buf);
     rb_enc_associate(escaped, enc);
     if (buf != stack_buf) xfree(buf);
-    return (uintptr_t)escaped;
+    return escaped;
 }
-
 
 
 static void
@@ -3417,65 +2252,6 @@ refinement_names_ary(VALUE refs)
     VALUE names = rb_ary_new();
     if (!NIL_P(refs)) rb_hash_foreach(refs, refinement_names_i, names);
     return names;
-}
-
-struct scoped_call_args {
-    VALUE self;
-    VALUE recv;
-    ID    mid;
-    VALUE refs;
-    const void *cref;
-    int   argc;
-    const VALUE *argv;
-    VALUE proc;
-    int   flags;
-};
-
-static VALUE
-scoped_call_body(VALUE argp)
-{
-    struct scoped_call_args *a = (struct scoped_call_args *)argp;
-    int kw = (a->flags & RPYYARV_SCOPED_KW) ? RB_PASS_KEYWORDS
-                                            : RB_NO_KEYWORDS;
-    int fcall = (a->flags & RPYYARV_SCOPED_FCALL) != 0;
-    if (a->flags & RPYYARV_SCOPED_UNDER_CREF) {
-        return rb_rpyyarv_call_under_cref(a->cref, a->self, a->recv, a->mid,
-                                          a->argc, a->argv, a->proc, kw,
-                                          fcall);
-    }
-    return rb_rpyyarv_refined_call(a->self, a->recv, a->mid, a->refs,
-                                   a->argc, a->argv, a->proc, kw, fcall);
-}
-
-uintptr_t
-rpyyarv_scoped_call(uintptr_t self, uintptr_t recv, uintptr_t mid,
-                    uintptr_t refs, const void *cref, int argc,
-                    const uintptr_t *argv, uintptr_t proc, int flags,
-                    int *state)
-{
-    VALUE buf[RPYYARV_MAX_ARGC];
-    struct scoped_call_args a;
-    int i;
-
-    if (argc < 0 || argc > RPYYARV_MAX_ARGC) {
-        *state = -1;
-        return (uintptr_t)Qnil;
-    }
-    for (i = 0; i < argc; i++) buf[i] = (VALUE)argv[i];
-    a.self = (VALUE)self;
-    a.recv = (VALUE)recv;
-    a.mid = (ID)mid;
-    a.refs = (VALUE)refs;
-    a.cref = cref;
-    a.argc = argc;
-    a.argv = buf;
-    a.proc = proc ? (VALUE)proc : Qnil;
-    a.flags = flags;
-
-    *state = 0;
-    VALUE r = rpyyarv_protect_guest(scoped_call_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
 }
 
 static void

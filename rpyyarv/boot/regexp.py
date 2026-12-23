@@ -1,16 +1,12 @@
 from __future__ import absolute_import
 
-from rpython.rtyper.lltypesystem import lltype, rffi
 
-from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
-                                _enter_status, _leave_status, _enter_argv,
-                                _leave_argv, _failed, _failed_mid, RubyError)
+from rpyyarv.boot._core import VALUE
 from rpyyarv.boot._shim import shim
 
 
-rb_getspecial = _ext('rpyyarv_getspecial', [rffi.INT, INTP], VALUE,
-                     reenters=True)
-
+getspecial = shim('getspecial', 'int type', 'VALUE', 'getspecial(type)',
+                  raises=False)
 
 toregexp = shim('toregexp', 'int opt, VALUES parts', 'VALUE', """
     VALUE src;
@@ -19,26 +15,44 @@ toregexp = shim('toregexp', 'int opt, VALUES parts', 'VALUE', """
     for (int i = 1; i < nparts; i++) rb_str_buf_append(src, parts[i]);
     return rb_obj_freeze(rb_reg_new_str(src, opt));""", protect='toregexp')
 
+str_gsub2 = shim('str_gsub2',
+                 'VALUE s, VALUE pat, VALUE rep, ID rid, mid mid', 'VALUE', """
+    VALUE args[2] = {pat, rep};
+    return rb_funcallv(s, rid, 2, args);""", fail_arg='mid', before="""
+    if (!RB_TYPE_P(s, T_STRING) || !RB_TYPE_P(rep, T_STRING)) return Qundef;
+    if (!RB_TYPE_P(pat, T_REGEXP) && !RB_TYPE_P(pat, T_STRING)) return Qundef;
+    if (memchr(RSTRING_PTR(rep), '\\\\', RSTRING_LEN(rep))) return Qundef;
+    if (!rb_enc_compatible(s, pat) || !rb_enc_compatible(s, rep))
+        return Qundef;""")
 
-rb_str_gsub2 = _ext('rpyyarv_str_gsub2', [VALUE, VALUE, VALUE, VALUE, INTP],
-                    VALUE, reenters=True)
+str_tr1 = shim('str_tr1', 'VALUE s, VALUE frm, VALUE to', 'VALUE',
+               'str_tr1(s, frm, to)', reenters=False)
 
+str_match_p = shim('str_match_p', 'VALUE s, VALUE re', 'VALUE', """
+    return RBOOL(rb_reg_onig_match(re, s, matchp_search, NULL, NULL)
+                 != ONIG_MISMATCH);""", protect='match?', before="""
+    if (!RB_TYPE_P(s, T_STRING) || !RB_TYPE_P(re, T_REGEXP)) return Qundef;""")
 
-rb_str_tr1 = _ext('rpyyarv_str_tr1', [VALUE, VALUE, VALUE], VALUE,
-                  reenters=False)
+str_eq_tilde = shim('str_eq_tilde', 'VALUE a, VALUE b', 'VALUE', """
+    return RB_TYPE_P(a, T_STRING) ? rb_reg_match(b, a) : rb_reg_match(a, b);""",
+                    protect='=~', before="""
+    if (!(RB_TYPE_P(a, T_STRING) && CLASS_OF(b) == rb_cRegexp) &&
+        !(RB_TYPE_P(b, T_STRING) && CLASS_OF(a) == rb_cRegexp))
+        return Qundef;""")
 
+_REGEXP_AND_STRING = """
+    if (CLASS_OF(re) != rb_cRegexp || !RB_TYPE_P(s, T_STRING)) return Qundef;"""
 
-rb_str_match_p = _ext('rpyyarv_str_match_p', [VALUE, VALUE, INTP], VALUE,
-                      reenters=True)
+reg_eqq = shim('reg_eqq', 'VALUE re, VALUE s', 'VALUE',
+               'RBOOL(!NIL_P(rb_reg_match(re, s)))', protect='===',
+               before=_REGEXP_AND_STRING)
 
-
-rb_str_eq_tilde = _ext('rpyyarv_str_eq_tilde', [VALUE, VALUE, INTP], VALUE,
-                       reenters=True)
-
-
-rb_reg_eqq_fast = _ext('rpyyarv_reg_eqq', [VALUE, VALUE, INTP], VALUE,
-                       reenters=True)
-
+str_match = shim('str_match', 'VALUE s, VALUE re', 'VALUE', """
+    VALUE md;
+    rb_reg_match(re, s);
+    md = rb_backref_get();
+    if (!NIL_P(md)) rb_match_busy(md);
+    return md;""", protect='match', before=_REGEXP_AND_STRING)
 
 last_match0 = shim('last_match0', '', 'VALUE', '''
     VALUE md = rb_backref_get();
@@ -53,116 +67,35 @@ last_match1 = shim('last_match1', 'VALUE n', 'VALUE', '''
     if (NIL_P(md)) return Qnil;
     return rb_reg_nth_match(FIX2INT(n), md);''', reenters=False)
 
+ss_pos = shim('ss_pos', 'VALUE v', 'VALUE', """
+    struct rpyyarv_ss *p = ss_of(v);
+    return p ? LONG2FIX(p->curr) : Qundef;""", reenters=False, gc=False)
 
-rb_str_match_fast = _ext('rpyyarv_str_match', [VALUE, VALUE, INTP], VALUE,
-                         reenters=True)
+ss_set_pos = shim('ss_set_pos', 'VALUE v, VALUE pos', 'VALUE', """
+    struct rpyyarv_ss *p = ss_of(v);
+    long i;
+    if (!p || !FIXNUM_P(pos)) return Qundef;
+    i = FIX2LONG(pos);
+    if (i < 0) i += RSTRING_LEN(p->str);
+    if (i < 0 || i > RSTRING_LEN(p->str)) return Qundef;
+    p->curr = i;
+    return LONG2FIX(i);""", reenters=False, gc=False)
 
+ss_eos_p = shim('ss_eos_p', 'VALUE v', 'VALUE', """
+    struct rpyyarv_ss *p = ss_of(v);
+    return p ? RBOOL(p->curr >= RSTRING_LEN(p->str)) : Qundef;""",
+                reenters=False, gc=False)
 
-rb_ss_pos = _ext('rpyyarv_ss_pos', [VALUE], VALUE, reenters=False, gc=False)
+ss_matched_size = shim('ss_matched_size', 'VALUE v', 'VALUE', """
+    struct rpyyarv_ss *p = ss_of(v);
+    if (!p) return Qundef;
+    if (!(p->flags & 1UL)) return Qnil;
+    return LONG2FIX(p->regs.end[0] - p->regs.beg[0]);""",
+                       reenters=False, gc=False)
 
-
-rb_ss_set_pos = _ext('rpyyarv_ss_set_pos', [VALUE, VALUE], VALUE,
-                     reenters=False, gc=False)
-
-
-rb_ss_eos_p = _ext('rpyyarv_ss_eos_p', [VALUE], VALUE, reenters=False, gc=False)
-
-
-rb_ss_matched_size = _ext('rpyyarv_ss_matched_size', [VALUE], VALUE,
-                          reenters=False, gc=False)
-
-
-rb_ss_skip = _ext('rpyyarv_ss_skip', [VALUE, VALUE, INTP], VALUE,
-                  reenters=True)
-
-
-
-
-def getspecial(type):
-    state = _enter_status()
-    v = rb_getspecial(rffi.cast(rffi.INT, type), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('$~')
-    return ret
-
-
-def str_gsub2(recv, pat, rep, rid, mid):
-    state = _enter_status()
-    v = rb_str_gsub2(_v(recv), _v(pat), _v(rep), rffi.cast(VALUE, rid), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed_mid(mid)
-    return ret
-
-
-def str_eq_tilde(a, b):
-    state = _enter_status()
-    v = rb_str_eq_tilde(_v(a), _v(b), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('=~')
-    return ret
-
-
-def reg_eqq(re, s):
-    state = _enter_status()
-    v = rb_reg_eqq_fast(_v(re), _v(s), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('===')
-    return ret
-
-
-def str_match(s, re):
-    state = _enter_status()
-    v = rb_str_match_fast(_v(s), _v(re), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('match')
-    return ret
-
-
-def str_tr1(s, frm, to):
-    return rffi.cast(lltype.Signed, rb_str_tr1(_v(s), _v(frm), _v(to)))
-
-
-def str_match_p(s, re):
-    state = _enter_status()
-    v = rb_str_match_p(_v(s), _v(re), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('match?')
-    return ret
-
-
-def ss_pos(v):
-    return rffi.cast(lltype.Signed, rb_ss_pos(_v(v)))
-
-
-def ss_set_pos(v, pos):
-    return rffi.cast(lltype.Signed, rb_ss_set_pos(_v(v), _v(pos)))
-
-
-def ss_eos_p(v):
-    return rffi.cast(lltype.Signed, rb_ss_eos_p(_v(v)))
-
-
-def ss_matched_size(v):
-    return rffi.cast(lltype.Signed, rb_ss_matched_size(_v(v)))
-
-
-def ss_skip(v, re):
-    state = _enter_status()
-    r = rb_ss_skip(_v(v), _v(re), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, r)
-    if failed:
-        _failed('skip')
-    return ret
+ss_skip = shim('ss_skip', 'VALUE v, VALUE re', 'VALUE',
+               'ss_skip(ss_of(v), re)', protect='skip', before="""
+    struct rpyyarv_ss *p = ss_of(v);
+    if (!p || !RB_TYPE_P(re, T_REGEXP)) return Qundef;
+    p->flags &= ~1UL;
+    RB_OBJ_WRITE(v, &p->regex, re);""")

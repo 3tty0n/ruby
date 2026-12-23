@@ -6,7 +6,7 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 
 from rpyyarv import host
 from rpyyarv.boot.klass import singleton_class
-from rpyyarv.boot._core import (_ext, _v, VALUE, VOIDP, INTP, CONST_HOOK,
+from rpyyarv.boot._core import (_ext, VALUE, VOIDP, INTP, CONST_HOOK,
                                 METHOD_HOOK, FIBER_SAVE_HOOK,
                                 FIBER_ARRIVE_HOOK, FIBER_BORN_HOOK,
                                 FIBER_KEY_HOOK, THREAD_HOOK)
@@ -27,55 +27,44 @@ vmcore_merge_ptr_in_place = shim('vmcore_merge_ptr_in_place', '', 'bool', '''
                        3, args) == args[0];''', raises=False)
 
 
-rb_set_thread_callbacks = _ext('rpyyarv_set_thread_callbacks',
-                               [THREAD_HOOK, THREAD_HOOK,
-                                THREAD_HOOK, THREAD_HOOK], lltype.Void,
-reenters=False)
+set_thread_callbacks = _ext('rpyyarv_set_thread_callbacks',
+                            [THREAD_HOOK, THREAD_HOOK, THREAD_HOOK,
+                             THREAD_HOOK], lltype.Void, reenters=False)
 
+activate_threads = _ext('rpyyarv_activate_threads', [], lltype.Void,
+                        raises=False)
 
-rb_activate_threads = _ext('rpyyarv_activate_threads', [], lltype.Void,
-                           reenters=True, raises=False)
+ractor_callback_p = shim('ractor_callback_p', '', 'bool',
+                         'rpyyarv_ractor_callback_depth > 0',
+                         reenters=False, gc=False)
 
+native_ractors_p = shim('native_ractors_p', '', 'bool',
+                        'rpyyarv_native_gc_disabled', reenters=False, gc=False)
 
-rb_ractor_callback_p = _ext('rpyyarv_ractor_callback_p', [], rffi.INT,
-                            reenters=False, gc=False)
-
-
-rb_native_ractors_p = _ext('rpyyarv_native_ractors_p', [], rffi.INT,
-                           reenters=False, gc=False)
-
-
-rb_native_ractors_poll = _ext('rpyyarv_native_ractors_poll', [VALUE],
-                              lltype.Void, reenters=True, raises=False)
-
+native_ractors_poll = shim('rpyyarv_native_ractors_poll', 'VALUE waited',
+                           'void', raises=False)
 
 rb_boot = _ext('rpyyarv_boot', [rffi.INT, rffi.CCHARPP, INTP, rffi.INT],
                VOIDP, reenters=False)
 
+cleanup = shim('rpyyarv_cleanup', 'int status', 'int', raises=False)
 
-rb_cleanup = _ext('rpyyarv_cleanup', [rffi.INT], rffi.INT, reenters=True,
-                  raises=False)
-
-
-rb_run_node = _ext('rpyyarv_run_node', [VOIDP], rffi.INT, reenters=True,
-                   raises=False)
-
+_run_node = shim('run_node', 'ptr node', 'int',
+                 'ruby_run_node((void *)node)', raises=False)
 
 rb_iseqw_new = _ext('rpyyarv_iseqw_new', [VOIDP], VALUE, reenters=False)
 
+iseqw_iseq = shim('iseqw_iseq', 'VALUE iseqw', 'VALUE',
+                  '*(VALUE *)RTYPEDDATA_DATA(iseqw)', reenters=False)
 
-rb_iseqw_iseq = _ext('rpyyarv_iseqw_iseq', [VALUE], VALUE, reenters=False)
+iseq_children = shim('rpyyarv_iseq_children', 'VALUE iseq', 'VALUE',
+                     raises=False)
 
+_cref_new = shim('rb_rpyyarv_cref_new', 'ptr outer, VALUE klass, flag by_eval',
+                 'ptr', reenters=False)
 
-rb_iseq_children = _ext('rpyyarv_iseq_children', [VALUE], VALUE,
-                        reenters=True, raises=False)
-
-
-rb_cref_new = _ext('rb_rpyyarv_cref_new', [VOIDP, VALUE, rffi.INT], VOIDP,
-                   reenters=False)
-
-rb_cref_refined = _ext('rb_rpyyarv_cref_refined', [VOIDP, VALUE], VOIDP,
-                       reenters=False)
+_cref_refined = shim('rb_rpyyarv_cref_refined', 'ptr cref, VALUE refinements',
+                     'ptr', reenters=False)
 
 
 class _NativeCrefState(object):
@@ -86,56 +75,33 @@ class _NativeCrefState(object):
 native_cref_state = _NativeCrefState()
 
 
-rb_top_self = _ext('rpyyarv_top_self', [], VALUE, reenters=False)
+top_self = shim('rpyyarv_top_self', '', 'VALUE', reenters=False)
 
+set_const_hook = _ext('rb_rpyyarv_set_constant_hook', [CONST_HOOK],
+                      lltype.Void, reenters=False)
 
-rb_set_const_hook = _ext('rpyyarv_set_const_hook', [CONST_HOOK], lltype.Void,
-                         reenters=False)
+set_fiber_hooks = _ext('rpyyarv_set_fiber_hooks',
+                       [FIBER_SAVE_HOOK, FIBER_ARRIVE_HOOK, FIBER_BORN_HOOK,
+                        FIBER_KEY_HOOK, FIBER_KEY_HOOK, rffi.VOIDPP,
+                        rffi.VOIDPP], lltype.Void, reenters=False)
 
+set_method_hook = _ext('rb_rpyyarv_set_method_hook', [METHOD_HOOK],
+                       lltype.Void, reenters=False)
 
-rb_set_fiber_hooks = _ext('rpyyarv_set_fiber_hooks',
-                          [FIBER_SAVE_HOOK, FIBER_ARRIVE_HOOK, FIBER_BORN_HOOK,
-                           FIBER_KEY_HOOK, FIBER_KEY_HOOK, rffi.VOIDPP,
-                           rffi.VOIDPP],
-                          lltype.Void,
-reenters=False)
+set_cvar_hook = _ext('rb_rpyyarv_set_cvar_hook', [THREAD_HOOK], lltype.Void,
+                     reenters=False)
 
+set_alloc_hook = _ext('rb_rpyyarv_set_alloc_hook', [THREAD_HOOK], lltype.Void,
+                      reenters=False)
 
-rb_set_method_hook = _ext('rpyyarv_set_method_hook', [METHOD_HOOK],
-                          lltype.Void, reenters=False)
-
-
-rb_set_cvar_hook = _ext('rpyyarv_set_cvar_hook', [THREAD_HOOK],
-                        lltype.Void, reenters=False)
-
-
-rb_set_alloc_hook = _ext('rpyyarv_set_alloc_hook', [THREAD_HOOK],
-                         lltype.Void, reenters=False)
-
-
-rb_set_block_exit = _ext('rpyyarv_set_block_exit', [rffi.INT, VALUE],
-                         lltype.Void, reenters=False)
-
-
-def top_self():
-    return rffi.cast(lltype.Signed, rb_top_self())
-
-
-def iseqw_iseq(iseqw):
-    return rffi.cast(lltype.Signed, rb_iseqw_iseq(_v(iseqw)))
-
-
-def iseq_children(iseq):
-    return rffi.cast(lltype.Signed, rb_iseq_children(_v(iseq)))
+set_block_exit = shim('rpyyarv_set_block_exit', 'int status, VALUE v', 'void',
+                      reenters=False)
 
 
 def native_cref(cref):
     if cref is None:
         if native_cref_state.top == 0:
-            native_cref_state.top = rffi.cast(
-                lltype.Signed,
-                rb_cref_new(lltype.nullptr(rffi.VOIDP.TO), _v(0),
-                            rffi.cast(rffi.INT, 0)))
+            native_cref_state.top = _cref_new(0, 0, False)
         return native_cref_state.top
     if cref.native != 0:
         return cref.native
@@ -143,58 +109,13 @@ def native_cref(cref):
     klass = cref.klass
     if cref.singleton:
         klass = singleton_class(klass)
-    native = rb_cref_new(rffi.cast(rffi.VOIDP, outer), _v(klass),
-                         rffi.cast(rffi.INT, 1 if cref.by_eval else 0))
+    native = _cref_new(outer, klass, cref.by_eval)
     refs = cref.refinements
     if refs is not None and (cref.outer is None
                              or cref.outer.refinements is not refs):
-        native = rb_cref_refined(native, _v(refs.hash))
-    cref.native = rffi.cast(lltype.Signed, native)
+        native = _cref_refined(native, refs.hash)
+    cref.native = native
     return cref.native
-
-
-def set_block_exit(status, v):
-    rb_set_block_exit(rffi.cast(rffi.INT, status), _v(v))
-
-
-def set_thread_callbacks(enter, leave, acquire, release):
-    rb_set_thread_callbacks(enter, leave, acquire, release)
-
-
-def activate_threads():
-    rb_activate_threads()
-
-
-def ractor_callback_p():
-    return rffi.cast(lltype.Signed, rb_ractor_callback_p()) != 0
-
-
-def native_ractors_p():
-    return rffi.cast(lltype.Signed, rb_native_ractors_p()) != 0
-
-
-def native_ractors_poll(waited):
-    rb_native_ractors_poll(_v(waited))
-
-
-def set_fiber_hooks(park, unpark, born, died, mark, base_slot, top_slot):
-    rb_set_fiber_hooks(park, unpark, born, died, mark, base_slot, top_slot)
-
-
-def set_const_hook(fn):
-    rb_set_const_hook(fn)
-
-
-def set_method_hook(fn):
-    rb_set_method_hook(fn)
-
-
-def set_cvar_hook(fn):
-    rb_set_cvar_hook(fn)
-
-
-def set_alloc_hook(fn):
-    rb_set_alloc_hook(fn)
 
 
 class _Node(object):
@@ -213,7 +134,8 @@ def _uninstalled_dirs():
     if cut <= 0:
         return []
     ext = build + '/.ext'
-    return [build[:cut] + '/lib', ext + '/common', build, ext + '/' + host.ARCH]
+    return [build[:cut] + '/lib', ext + '/common', build,
+            ext + '/' + host.ARCH]
 
 
 def _boot_argv(argv):
@@ -239,11 +161,7 @@ def boot(argv):
 
 
 def run_node():
-    return rffi.cast(lltype.Signed, rb_run_node(node.ptr))
-
-
-def cleanup(status):
-    return rffi.cast(lltype.Signed, rb_cleanup(rffi.cast(rffi.INT, status)))
+    return _run_node(node.ptr)
 
 
 host_caller = shim('host_caller', '', 'VALUE', '''

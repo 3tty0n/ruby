@@ -1,6 +1,6 @@
 from __future__ import absolute_import
 
-from rpython.rtyper.lltypesystem import lltype, rffi
+from rpython.rtyper.lltypesystem import rffi
 
 from rpyyarv.boot._core import _v, RubyError
 from rpyyarv.boot._shim import shim
@@ -10,9 +10,9 @@ rb_sym_cstr = shim('sym_cstr', 'VALUE sym', 'str', '''
     if (!SYMBOL_P(sym)) return NULL;
     return rb_id2name(SYM2ID(sym));''', raw=True, raises=False)
 
-rb_intern_ = shim('intern', 'str name', 'VALUE', '''
+_intern = shim('intern', 'str name', 'ID', '''
     return rb_intern3(name, strlen(name), rb_utf8_encoding());''',
-                  reenters=False, raw=True)
+               reenters=False)
 
 id_symbol = shim('id_symbol', 'ID r', 'VALUE', 'ID2SYM(r)', raises=False)
 
@@ -52,7 +52,6 @@ _intern_memo = {}
 def intern(name):
     if name in _intern_memo:
         return _intern_memo[name]
-    with rffi.scoped_str2charp(name) as c_name:
-        r = rffi.cast(lltype.Signed, rb_intern_(c_name))
+    r = _intern(name)
     _intern_memo[name] = r
     return r

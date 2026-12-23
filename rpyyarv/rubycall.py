@@ -276,19 +276,19 @@ def call_entry_vector(recv, klass, mid, cme, args, mode):
 @dont_look_inside
 def call1(recv, mid, arg):
     debug.count_foreign_site(mid, recv, arg)
-    return boot.funcalln(recv, rid(mid), arg, 0, 0, 1, mid)
+    return boot.funcalln(recv, rid(mid), arg, 0, 0, 1, mid, False, False)
 
 
 @dont_look_inside
 def call0(recv, mid):
     debug.count_foreign_site(mid, recv, value.Q_UNDEF, '0 ')
-    return boot.funcalln(recv, rid(mid), 0, 0, 0, 0, mid)
+    return boot.funcalln(recv, rid(mid), 0, 0, 0, 0, mid, False, False)
 
 
 @dont_look_inside
 def call2(recv, mid, a, b):
     debug.count_foreign_site(mid, recv, value.Q_UNDEF, '2 ')
-    return boot.funcalln(recv, rid(mid), a, b, 0, 2, mid)
+    return boot.funcalln(recv, rid(mid), a, b, 0, 2, mid, False, False)
 
 
 @dont_look_inside
@@ -319,7 +319,7 @@ def call_super_lent(target, m, recv, mid, args, kw, handle):
 @dont_look_inside
 def call_with_proc(recv, mid, args, proc, kw=False):
     debug.count_foreign_site(mid, recv, value.Q_UNDEF, 'proc ')
-    return boot.call_with_proc(recv, rid(mid), args, proc, mid, kw)
+    return boot.call_with_proc(recv, rid(mid), args, proc, mid, kw, 0)
 
 
 @dont_look_inside
@@ -385,7 +385,7 @@ def to_hash_type(v):
 
 @dont_look_inside
 def splat_array(ary, flag):
-    return boot.splat_array(ary, 1 if flag else 0)
+    return boot.splat_array(ary, flag)
 
 
 @dont_look_inside

@@ -1,9 +1,7 @@
 from __future__ import absolute_import
 
-from rpython.rtyper.lltypesystem import lltype, rffi
 
-from rpyyarv.boot._core import (_ext, _v, VALUE, INTP, _enter_status,
-                                _leave_status, _failed)
+from rpyyarv.boot._core import VALUE
 from rpyyarv.boot._shim import shim
 from rpyyarv import value as _value
 
@@ -53,7 +51,8 @@ _CORE_CLASSES = [
     (_value.C_STRUCT, 'rb_cStruct'),
 ]
 core_class = shim(
-    'core_class', 'int which', 'VALUE', 'switch (which) {%s default: return 0; }'
+    'core_class', 'int which', 'VALUE',
+    'switch (which) {%s default: return 0; }'
     % ''.join(' case %d: return %s;' % row for row in _CORE_CLASSES),
     reenters=False, gc=False)
 
@@ -81,28 +80,29 @@ struct_alloc = shim('struct_alloc', 'VALUE klass', 'VALUE', '''
         return Qundef;
     return rb_obj_alloc(klass);''', raises=False)
 
+inspect = shim('inspect_cstr', 'VALUE obj', 'str', """
+    VALUE text = rb_inspect(obj);
+    return rb_string_value_cstr(&text);""", otherwise='"<inspect failed>"')
 
-rb_inspect_cstr = _ext('rpyyarv_inspect_cstr', [VALUE], rffi.CCHARP, reenters=True,
-                       raises=False)
+shape_iv_index = shim('shape_iv_index', 'uint shape_id, ID rid', 'int',
+                      'shape_iv_index(shape_id, rid)',
+                      reenters=False, gc=False)
 
+shape_add_ivar_slot = shim(
+    'shape_add_ivar_slot', 'uint before, uint after, ID rid', 'int',
+    'shape_add_ivar_slot(before, after, rid)', reenters=False, gc=False)
 
-rb_shape_iv_index = _ext('rpyyarv_shape_iv_index',
-                         [rffi.UINT, VALUE, INTP], rffi.INT,
-                         reenters=False, gc=False)
+obj_is_kind_of = shim('obj_is_kind_of', 'VALUE obj, VALUE klass', 'bool',
+                      'RTEST(rb_obj_is_kind_of(obj, klass))',
+                      protect='kind_of?')
 
-
-rb_shape_add_ivar_fits = _ext('rpyyarv_shape_add_ivar_fits',
-                              [rffi.UINT, rffi.UINT, VALUE, INTP], rffi.INT,
-reenters=False, gc=False)
-
-
-rb_obj_is_kind_of = _ext('rpyyarv_obj_is_kind_of', [VALUE, VALUE, INTP],
-                         rffi.INT, reenters=True)
-
-
-rb_range_part = _ext('rpyyarv_range_part', [VALUE, rffi.INT], VALUE,
-                     reenters=False, gc=False)
-
+RANGE_BEG, RANGE_END, RANGE_EXCL = 0, 1, 2
+range_part = shim('range_part', 'VALUE r, int which', 'VALUE', """
+    if (SPECIAL_CONST_P(r) || !RB_TYPE_P(r, T_STRUCT)) return Qundef;
+    if (rb_obj_class(r) != rb_cRange) return Qundef;
+    return which == %d ? RANGE_BEG(r)
+         : which == %d ? RANGE_END(r) : RANGE_EXCL(r);"""
+                  % (RANGE_BEG, RANGE_END), reenters=False, gc=False)
 
 struct_arity = shim('struct_arity', 'VALUE klass', 'long', """
     VALUE members = rb_struct_s_members(klass), m;
@@ -115,57 +115,3 @@ struct_arity = shim('struct_arity', 'VALUE klass', 'long', """
         || RCLASS_SINGLETON_P(klass) || !RCLASS_INITIALIZED_P(klass)
         || rb_get_alloc_func(klass) == 0)
         return -1;""")
-
-
-def inspect(v):
-    p = rb_inspect_cstr(_v(v))
-    if not p:
-        return '<inspect failed>'
-    return rffi.charp2str(p)
-
-
-RANGE_BEG = 0
-RANGE_END = 1
-RANGE_EXCL = 2
-
-
-def range_part(v, which):
-    return rffi.cast(lltype.Signed,
-                     rb_range_part(_v(v), rffi.cast(rffi.INT, which)))
-
-
-def shape_iv_index(shape_id, rid):
-    with lltype.scoped_alloc(INTP.TO, 1) as idx:
-        idx[0] = rffi.cast(rffi.INT, -1)
-        found = rffi.cast(lltype.Signed,
-                          rb_shape_iv_index(rffi.cast(rffi.UINT, shape_id),
-                                            _v(rid), idx))
-        slot = rffi.cast(lltype.Signed, idx[0])
-    if found == 1:
-        return slot
-    if found == 0:
-        return -1
-    return -2
-
-
-def shape_add_ivar_slot(before, after, rid):
-    with lltype.scoped_alloc(INTP.TO, 1) as idx:
-        idx[0] = rffi.cast(rffi.INT, -1)
-        ok = rffi.cast(lltype.Signed,
-                       rb_shape_add_ivar_fits(rffi.cast(rffi.UINT, before),
-                                              rffi.cast(rffi.UINT, after),
-                                              _v(rid), idx))
-        slot = rffi.cast(lltype.Signed, idx[0])
-    if ok == 1:
-        return slot
-    return -1
-
-
-def obj_is_kind_of(obj, klass):
-    state = _enter_status()
-    r = rffi.cast(lltype.Signed, rb_obj_is_kind_of(_v(obj), _v(klass),
-                                                   state))
-    failed = _leave_status(state)
-    if failed:
-        _failed('kind_of?')
-    return r != 0

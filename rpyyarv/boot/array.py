@@ -1,10 +1,7 @@
 from __future__ import absolute_import
 
-from rpython.rtyper.lltypesystem import lltype, rffi
 
-from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
-                                _enter_status, _leave_status, _enter_argv,
-                                _leave_argv, _failed)
+from rpyyarv.boot._core import VALUE, MAX_ARGC
 from rpyyarv.boot._shim import shim
 
 
@@ -76,13 +73,18 @@ ary_to_ary = shim('ary_to_ary', 'VALUE obj', 'VALUE', 'rb_ary_to_ary(obj)',
                   protect='to_ary')
 
 
-rb_ary_new = _ext('rpyyarv_ary_new', [rffi.INT, VALUEP], VALUE, reenters=True,
-                  raises=False)
+_ary_new = shim('ary_new', 'VALUES elems', 'VALUE',
+                'rb_ary_new_from_values(nelems, elems)', raises=False)
 
-
-rb_ary_new_filled = _ext('rpyyarv_ary_new_filled', [rffi.LONG, VALUE, INTP],
-                         VALUE, reenters=True)
-
+ary_new_filled = shim('ary_new_filled', 'long n, VALUE val', 'VALUE', """
+    VALUE ary = rb_ary_resize(rb_ary_new_capa(n), n);
+    if (val != Qnil) {
+        RARRAY_PTR_USE(ary, ptr, {
+            for (long i = 0; i < n; i++) ptr[i] = val;
+            RB_OBJ_WRITTEN(ary, Qundef, val);
+        });
+    }
+    return ary;""", protect='Array.new')
 
 ary_cat = shim('ary_cat', 'VALUE ary, VALUES elems', 'void',
                'rb_ary_cat(ary, elems, nelems)', protect='Array#concat',
@@ -93,9 +95,8 @@ ary_cat = shim('ary_cat', 'VALUE ary, VALUES elems', 'void',
     }""")
 
 
-rb_ary_flatten_bang1 = _ext('rpyyarv_ary_flatten_bang1', [VALUE], VALUE,
-                            reenters=False)
-
+ary_flatten_bang1 = shim('ary_flatten_bang1', 'VALUE ary', 'VALUE',
+                          'ary_flatten_bang1(ary)', reenters=False)
 
 splat_array = shim('splat_array', 'VALUE ary, flag dup', 'VALUE', """
     VALUE tmp;
@@ -123,17 +124,9 @@ concat_array = shim('concat_array', 'VALUE ary1, VALUE ary2, flag to',
 
 
 def ary_new(values):
-    n = len(values)
-    if n > MAX_ARGC:
+    if len(values) > MAX_ARGC:
         return _ary_new_chunked(values)
-    buf = _enter_argv(n)
-    i = 0
-    while i < n:
-        buf[i] = rffi.cast(VALUE, values[i])
-        i += 1
-    ret = rffi.cast(lltype.Signed, rb_ary_new(rffi.cast(rffi.INT, n), buf))
-    _leave_argv(buf)
-    return ret
+    return _ary_new(values)
 
 
 def _ary_new_chunked(values):
@@ -147,19 +140,3 @@ def _ary_new_chunked(values):
         ary_cat(ary, [values[at + i] for i in range(count)])
         at += count
     return ary
-
-
-def ary_new_filled(n, val):
-    state = _enter_status()
-    v = rb_ary_new_filled(rffi.cast(rffi.LONG, n), _v(val), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('Array.new')
-    return ret
-
-
-def ary_flatten_bang1(v):
-    return rffi.cast(lltype.Signed, rb_ary_flatten_bang1(_v(v)))
-
-

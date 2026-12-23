@@ -1,9 +1,7 @@
 from __future__ import absolute_import
 
-from rpython.rtyper.lltypesystem import lltype, rffi
 
-from rpyyarv.boot._core import (_ext, _v, VALUE, INTP, _enter_status,
-                                _leave_status, _failed)
+from rpyyarv.boot._core import VALUE
 from rpyyarv.boot._shim import shim
 
 
@@ -71,8 +69,8 @@ hash_empty_p = shim('hash_empty_p', 'VALUE v', 'VALUE', '''
     return rb_hash_size_num(v) == 0 ? Qtrue : Qfalse;''',
                     reenters=False, gc=False)
 
-rb_hash_keys_fast = _ext('rpyyarv_hash_keys_fast', [VALUE, INTP], VALUE,
-                         reenters=True)
+hash_keys_fast = shim('hash_keys_fast', 'VALUE hash_v', 'VALUE',
+                      'hash_keys_fast(hash_v)', raises=False)
 
 hash_delete = shim('hash_delete', 'VALUE hash_v, VALUE key', 'void',
                    'rb_hash_delete(hash_v, key)', protect='Hash#delete')
@@ -86,69 +84,32 @@ to_hash_type = shim('to_hash_type', 'VALUE v', 'VALUE',
                     protect='Hash()')
 
 
-_LONG = rffi.LONG
+hash_probe = shim('rb_rpyyarv_hash_probe', 'VALUE hash_v, VALUE key', 'VALUE',
+                  reenters=False, gc=False)
 
-_hash_probe = _ext('rb_rpyyarv_hash_probe', [VALUE, VALUE], VALUE,
-                   reenters=False, gc=False)
-
-_hash_iter_lock = _ext('rb_rpyyarv_hash_iter_begin', [VALUE], _LONG,
-                       reenters=False, gc=False)
-
-_hash_iter_step = _ext('rb_rpyyarv_hash_iter_next', [VALUE, _LONG, _LONG],
-                       _LONG, reenters=False, gc=False)
-
-_hash_iter_advance = _ext('rb_rpyyarv_hash_iter_advance',
-                          [VALUE, _LONG, _LONG], _LONG, reenters=False,
-                          gc=False)
-
-_hash_iter_key = _ext('rb_rpyyarv_hash_iter_key', [VALUE, _LONG], VALUE,
+hash_iter_lock = shim('rb_rpyyarv_hash_iter_begin', 'VALUE hash_v', 'long',
                       reenters=False, gc=False)
 
-_hash_iter_value = _ext('rb_rpyyarv_hash_iter_value', [VALUE, _LONG], VALUE,
-                        reenters=False, gc=False)
+hash_iter_step = shim('rb_rpyyarv_hash_iter_next',
+                      'VALUE hash_v, long token, long last', 'long',
+                      reenters=False, gc=False)
 
-_hash_iter_remove = _ext('rb_rpyyarv_hash_iter_delete',
-                         [VALUE, _LONG, _LONG], _LONG, reenters=False,
-                         gc=False)
-
-_hash_iter_unlock = _ext('rb_rpyyarv_hash_iter_end', [VALUE, _LONG], _LONG,
+hash_iter_advance = shim('rb_rpyyarv_hash_iter_advance',
+                         'VALUE hash_v, long token, long last', 'long',
                          reenters=False, gc=False)
 
+hash_iter_key = shim('rb_rpyyarv_hash_iter_key', 'VALUE hash_v, long i',
+                     'VALUE', reenters=False, gc=False)
 
-def _signed(n):
-    return rffi.cast(lltype.Signed, n)
+hash_iter_value = shim('rb_rpyyarv_hash_iter_value', 'VALUE hash_v, long i',
+                       'VALUE', reenters=False, gc=False)
 
+hash_iter_remove = shim('rb_rpyyarv_hash_iter_delete',
+                        'VALUE hash_v, long token, long i', 'long',
+                        reenters=False, gc=False)
 
-def hash_probe(hash_v, key):
-    return rffi.cast(lltype.Signed, _hash_probe(_v(hash_v), _v(key)))
-
-
-def hash_iter_lock(hash_v):
-    return _signed(_hash_iter_lock(_v(hash_v)))
-
-
-def hash_iter_step(hash_v, token, last):
-    return _signed(_hash_iter_step(_v(hash_v), token, last))
-
-
-def hash_iter_advance(hash_v, token, last):
-    return _signed(_hash_iter_advance(_v(hash_v), token, last))
-
-
-def hash_iter_key(hash_v, i):
-    return rffi.cast(lltype.Signed, _hash_iter_key(_v(hash_v), i))
-
-
-def hash_iter_value(hash_v, i):
-    return rffi.cast(lltype.Signed, _hash_iter_value(_v(hash_v), i))
-
-
-def hash_iter_remove(hash_v, token, i):
-    return _signed(_hash_iter_remove(_v(hash_v), token, i))
-
-
-def hash_iter_unlock(hash_v, token):
-    return _signed(_hash_iter_unlock(_v(hash_v), token))
+hash_iter_unlock = shim('rb_rpyyarv_hash_iter_end', 'VALUE hash_v, long token',
+                        'long', reenters=False, gc=False)
 
 hash_iter_lock_slow = shim('hash_iter_lock_slow', 'VALUE hash_v', 'VALUE',
                            'rb_rpyyarv_hash_iter_begin_slow(hash_v)',
@@ -179,13 +140,3 @@ hash_compact = shim('hash_compact', 'VALUE hash_v', 'VALUE',
 
 hash_check_frozen = shim('hash_check_frozen', 'VALUE hash_v', 'void',
                          'rb_check_frozen(hash_v)', protect='Hash#delete')
-
-
-def hash_keys_fast(hash_v):
-    state = _enter_status()
-    v = rb_hash_keys_fast(_v(hash_v), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('Hash#keys')
-    return ret

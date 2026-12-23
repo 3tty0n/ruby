@@ -1,8 +1,7 @@
 from __future__ import absolute_import
 
-from rpython.rtyper.lltypesystem import lltype, rffi
 
-from rpyyarv.boot._core import _ext, _v, VALUE
+from rpyyarv.boot._core import VALUE
 from rpyyarv.boot._shim import shim
 
 
@@ -18,10 +17,7 @@ absolute_path = shim('absolute_path', 'VALUE fname, VALUE base', 'VALUE',
                      'rb_file_absolute_path(fname, base)',
                      protect='File.absolute_path')
 
-
-rb_dir_of = _ext('rpyyarv_dir_of', [VALUE], VALUE, reenters=True,
-                 raises=False)
-
-
-def dir_of(path):
-    return rffi.cast(lltype.Signed, rb_dir_of(_v(path)))
+dir_of = shim('dir_of', 'VALUE path', 'VALUE', """
+    VALUE real = rb_funcall(rb_cFile, rb_intern("realpath"), 1, path);
+    return rb_funcall(rb_cFile, rb_intern("dirname"), 1, real);""",
+              otherwise='Qundef')

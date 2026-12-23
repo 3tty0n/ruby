@@ -1,8 +1,8 @@
 from __future__ import absolute_import
 
-from rpython.rtyper.lltypesystem import lltype, rffi
+from rpython.rtyper.lltypesystem import lltype
 
-from rpyyarv.boot._core import _ext, _v, VALUE
+from rpyyarv.boot._core import _ext, VALUE
 from rpyyarv.boot._shim import shim
 
 
@@ -131,9 +131,15 @@ attr_ivar = shim('attr_ivar', 'VALUE klass, ID mid, int writer', 'long', '''
     return (long)def->body.attr.id;''',
                  reenters=False, gc=False)
 
-rb_responds = _ext('rpyyarv_responds', [VALUE, VALUE], rffi.INT,
-                   reenters=True, raises=False)
-
+responds = shim('responds', 'VALUE klass, VALUE sym', 'int', """
+    if (RTEST(rb_funcall(klass, rb_intern("public_method_defined?"), 1, sym)))
+        return 1;
+    return rb_method_basic_definition_p(
+        klass, rb_intern("respond_to_missing?")) ? 0 : 2;""",
+                otherwise='-1', before="""
+    if (!RB_STATIC_SYM_P(sym) ||
+        !rb_method_basic_definition_p(klass, rb_intern("respond_to?")))
+        return -1;""")
 
 class_le = shim('class_le', 'VALUE klass, VALUE target', 'int',
                 'RTEST(rb_funcall(klass, rb_intern("<="), 1, target))',
@@ -159,10 +165,6 @@ method_defined = shim('method_defined',
     VALUE r = rb_check_funcall(obj, rb_intern("respond_to_missing?"), 2, args);
     return !UNDEF_P(r) && RTEST(r);''',
                       protect='defined?')
-
-
-def responds(klass, sym):
-    return rffi.cast(lltype.Signed, rb_responds(_v(klass), _v(sym)))
 
 
 using_refinements = shim('using_refinements', 'VALUE refs, VALUE module',
