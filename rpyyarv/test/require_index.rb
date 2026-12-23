@@ -10,6 +10,7 @@ File.write("#{dir}/bad.rb", 'raise "bad"')
 require 'one0'
 
 GC.start
+Thread.list.each {|t| t.kill.join unless t == Thread.main }
 GC.disable
 grown = lambda do |&work|
   before = GC.stat(:malloc_increase_bytes)
