@@ -95,7 +95,8 @@ rb_set_const_hook = _ext('rpyyarv_set_const_hook', [CONST_HOOK], lltype.Void,
 
 rb_set_fiber_hooks = _ext('rpyyarv_set_fiber_hooks',
                           [FIBER_SAVE_HOOK, FIBER_ARRIVE_HOOK, FIBER_BORN_HOOK,
-                           FIBER_KEY_HOOK, FIBER_KEY_HOOK, VOIDP, VOIDP],
+                           FIBER_KEY_HOOK, FIBER_KEY_HOOK, rffi.VOIDPP,
+                           rffi.VOIDPP],
                           lltype.Void,
 reenters=False)
 

@@ -39,6 +39,10 @@
 #include "insns.inc"
 #include "insns_info.inc"
 
+#pragma GCC diagnostic error "-Wint-conversion"
+#pragma GCC diagnostic error "-Wincompatible-pointer-types"
+#pragma GCC diagnostic error "-Wimplicit-function-declaration"
+
 struct rb_iseq_struct;
 VALUE rb_iseqw_new(const struct rb_iseq_struct *iseq);
 
@@ -659,9 +663,9 @@ rpyyarv_cleanup(int status)
 }
 
 int
-rpyyarv_run_node(void *n)
+rpyyarv_run_node(const void *n)
 {
-    return ruby_run_node(n);
+    return ruby_run_node((void *)n);
 }
 
 struct call0_args {
@@ -726,48 +730,6 @@ rpyyarv_str_char_at(uintptr_t str, uintptr_t idx)
     if (i < 0) i += n;
     if (i < 0 || i >= n) return (uintptr_t)Qnil;
     return (uintptr_t)rb_str_subseq(s, i, 1);
-}
-
-struct toregexp_args {
-    int opt;
-    int n;
-    const VALUE *parts;
-};
-
-static VALUE
-toregexp_body(VALUE argp)
-{
-    struct toregexp_args *a = (struct toregexp_args *)argp;
-    VALUE src;
-    VALUE re;
-    int i;
-
-    if (a->n == 0) rb_raise(rb_eArgError, "no arguments given");
-    src = rb_str_new3(a->parts[0]);
-    for (i = 1; i < a->n; i++) rb_str_buf_append(src, a->parts[i]);
-    re = rb_reg_new_str(src, a->opt);
-    return rb_obj_freeze(re);
-}
-
-uintptr_t
-rpyyarv_toregexp(int opt, int n, const uintptr_t *parts, int *state)
-{
-    VALUE buf[RPYYARV_MAX_ARGC];
-    struct toregexp_args a;
-    int i;
-
-    if (n < 0 || n > RPYYARV_MAX_ARGC) {
-        *state = -1;
-        return (uintptr_t)Qnil;
-    }
-    for (i = 0; i < n; i++) buf[i] = (VALUE)parts[i];
-    a.opt = opt;
-    a.n = n;
-    a.parts = buf;
-    *state = 0;
-    VALUE r = rpyyarv_protect_guest(toregexp_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
 }
 
 struct funcallv_args {
@@ -918,7 +880,7 @@ rpyyarv_top_self(void)
 }
 
 uintptr_t
-rpyyarv_iseqw_new(void *iseq)
+rpyyarv_iseqw_new(const void *iseq)
 {
     VALUE v = rb_iseqw_new((const struct rb_iseq_struct *)iseq);
     rb_gc_register_mark_object(v);
@@ -1732,40 +1694,6 @@ rpyyarv_ary_new_filled(long len, uintptr_t val, int *state)
     return (uintptr_t)r;
 }
 
-struct ary_cat_args {
-    VALUE ary;
-    const VALUE *elems;
-    long n;
-};
-
-static VALUE
-ary_cat_body(VALUE argp)
-{
-    struct ary_cat_args *p = (struct ary_cat_args *)argp;
-    return rb_ary_cat(p->ary, p->elems, p->n);
-}
-
-void
-rpyyarv_ary_cat(uintptr_t ary, int n, const uintptr_t *elems, int *state)
-{
-    VALUE buf[RPYYARV_MAX_ARGC];
-    struct ary_cat_args a;
-    int i;
-
-    if (n < 0 || n > RPYYARV_MAX_ARGC) { *state = -1; return; }
-    for (i = 0; i < n; i++) buf[i] = (VALUE)elems[i];
-
-    a.ary = (VALUE)ary;
-    a.elems = buf;
-    a.n = n;
-    *state = 0;
-    if (RB_TYPE_P(a.ary, T_ARRAY) && !OBJ_FROZEN(a.ary)) {
-        rb_ary_cat(a.ary, buf, n);
-        return;
-    }
-    rpyyarv_protect_guest(ary_cat_body, (VALUE)&a, state);
-}
-
 static rpyyarv_block_fn block_callback;
 
 static void block_escaped(VALUE procval);
@@ -2146,8 +2074,8 @@ struct blockcall_args {
     int   argc;
     const VALUE *argv;
     long  handle;
-    void *native_iseq;
-    void *native_cref;
+    const void *native_iseq;
+    const void *native_cref;
     int   kw_splat;
     int   ractor_new;
     VALUE owner;
@@ -2226,8 +2154,8 @@ rpyyarv_call_with_proc(uintptr_t recv, uintptr_t mid, int argc,
 
 uintptr_t
 rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
-                        const uintptr_t *argv, long handle, void *native_iseq,
-                        void *native_cref, int kw, uintptr_t klass,
+                        const uintptr_t *argv, long handle, const void *native_iseq,
+                        const void *native_cref, int kw, uintptr_t klass,
                         uintptr_t cme, int *state)
 {
     VALUE buf[RPYYARV_MAX_ARGC];
@@ -2465,7 +2393,7 @@ define_method_body(VALUE argp)
 
 uintptr_t
 rpyyarv_define_method(uintptr_t klass, uintptr_t mid, int visibility,
-                      void *native_iseq, void *native_cref, int *state)
+                      const void *native_iseq, const void *native_cref, int *state)
 {
     struct defmeth_args a;
     a.klass = (VALUE)klass;
@@ -2686,72 +2614,6 @@ check_to_array(VALUE v)
     return rb_check_convert_type(v, T_ARRAY, "Array", "to_a");
 }
 
-struct splat_args {
-    VALUE ary;
-    int   flag;
-};
-
-static VALUE
-splat_array_body(VALUE argp)
-{
-    struct splat_args *p = (struct splat_args *)argp;
-    VALUE tmp;
-    if (NIL_P(p->ary)) return rb_ary_new();
-    tmp = check_to_array(p->ary);
-    if (NIL_P(tmp)) return rb_ary_new3(1, p->ary);
-    if (p->flag) return rb_ary_dup(tmp);
-    return tmp;
-}
-
-uintptr_t
-rpyyarv_splat_array(uintptr_t ary, int flag, int *state)
-{
-    struct splat_args a;
-    a.ary = (VALUE)ary;
-    a.flag = flag;
-    *state = 0;
-    VALUE r = rpyyarv_protect_guest(splat_array_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
-struct concat_args {
-    VALUE ary1, ary2;
-    int   to;
-};
-
-static VALUE
-concat_array_body(VALUE argp)
-{
-    struct concat_args *p = (struct concat_args *)argp;
-    VALUE tmp1, tmp2;
-    if (p->to) {
-        if (NIL_P(p->ary2)) return p->ary1;
-        tmp2 = check_to_array(p->ary2);
-        if (NIL_P(tmp2)) return rb_ary_push(p->ary1, p->ary2);
-        return rb_ary_concat(p->ary1, tmp2);
-    }
-    tmp1 = check_to_array(p->ary1);
-    tmp2 = check_to_array(p->ary2);
-    if (NIL_P(tmp1)) tmp1 = rb_ary_new3(1, p->ary1);
-    if (tmp1 == p->ary1) tmp1 = rb_ary_dup(p->ary1);
-    if (NIL_P(tmp2)) return rb_ary_push(tmp1, p->ary2);
-    return rb_ary_concat(tmp1, tmp2);
-}
-
-uintptr_t
-rpyyarv_concat_array(uintptr_t ary1, uintptr_t ary2, int to, int *state)
-{
-    struct concat_args a;
-    a.ary1 = (VALUE)ary1;
-    a.ary2 = (VALUE)ary2;
-    a.to = to;
-    *state = 0;
-    VALUE r = rpyyarv_protect_guest(concat_array_body, (VALUE)&a, state);
-    if (*state) return (uintptr_t)Qnil;
-    return (uintptr_t)r;
-}
-
 extern VALUE rb_mRubyVMFrozenCore;
 
 struct arity_args {
@@ -2877,59 +2739,6 @@ rpyyarv_range_part(uintptr_t range, int which)
       case RPYYARV_RANGE_EXCL: return (uintptr_t)RANGE_EXCL(r);
       default: return (uintptr_t)Qundef;
     }
-}
-
-static VALUE
-struct_arity_body(VALUE k)
-{
-    VALUE members = rb_struct_s_members(k);
-    VALUE m;
-    if (RTEST(rb_funcall(k, rb_intern("keyword_init?"), 0))) return Qnil;
-    if (!RB_TYPE_P(members, T_ARRAY)) return Qnil;
-    m = rb_funcall(k, rb_intern("method"), 1, ID2SYM(rb_intern("new")));
-    if (!NIL_P(rb_funcall(m, rb_intern("source_location"), 0))) return Qnil;
-    return LONG2NUM(RARRAY_LEN(members));
-}
-
-long
-rpyyarv_struct_arity(uintptr_t klass)
-{
-    VALUE k = (VALUE)klass;
-    int state = 0;
-    VALUE n;
-    if (SPECIAL_CONST_P(k) || !RB_TYPE_P(k, T_CLASS)
-        || RCLASS_SINGLETON_P(k) || !RCLASS_INITIALIZED_P(k)
-        || rb_get_alloc_func(k) == 0)
-        return -1;
-    n = protect_keeping_errinfo(struct_arity_body, k, &state);
-    if (state) {
-        return -1;
-    }
-    if (!RB_INTEGER_TYPE_P(n)) return -1;
-    return NUM2LONG(n);
-}
-
-static VALUE
-class_le_body(VALUE argp)
-{
-    struct owner_args *p = (struct owner_args *)argp;
-    return rb_funcall(p->klass, rb_intern("<="), 1, (VALUE)p->id);
-}
-
-int
-rpyyarv_class_le(uintptr_t klass, uintptr_t target)
-{
-    struct owner_args a;
-    int state = 0;
-    VALUE r;
-    a.klass = (VALUE)klass;
-    a.id = (ID)target;
-    r = protect_keeping_errinfo(class_le_body, (VALUE)&a, &state);
-    if (state) {
-        return -1;
-    }
-    if (NIL_P(r)) return 0;
-    return RTEST(r) ? 1 : 0;
 }
 
 uintptr_t
@@ -3640,7 +3449,7 @@ scoped_call_body(VALUE argp)
 
 uintptr_t
 rpyyarv_scoped_call(uintptr_t self, uintptr_t recv, uintptr_t mid,
-                    uintptr_t refs, void *cref, int argc,
+                    uintptr_t refs, const void *cref, int argc,
                     const uintptr_t *argv, uintptr_t proc, int flags,
                     int *state)
 {

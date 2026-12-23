@@ -135,9 +135,9 @@ rb_responds = _ext('rpyyarv_responds', [VALUE, VALUE], rffi.INT,
                    reenters=True, raises=False)
 
 
-rb_class_le = _ext('rpyyarv_class_le', [VALUE, VALUE], rffi.INT,
-                   reenters=True, raises=False)
-
+class_le = shim('class_le', 'VALUE klass, VALUE target', 'int',
+                'RTEST(rb_funcall(klass, rb_intern("<="), 1, target))',
+                otherwise='-1')
 
 const_defined = shim('const_defined', 'VALUE klass, ID rid, int inherit',
                      'bool', '''
@@ -159,10 +159,6 @@ method_defined = shim('method_defined',
     VALUE r = rb_check_funcall(obj, rb_intern("respond_to_missing?"), 2, args);
     return !UNDEF_P(r) && RTEST(r);''',
                       protect='defined?')
-
-
-def class_le(klass, target):
-    return rffi.cast(lltype.Signed, rb_class_le(_v(klass), _v(target)))
 
 
 def responds(klass, sym):

@@ -30,7 +30,7 @@ def str_bytesize(v):
         return -1
     return _value.str_len(v)
 
-rb_str_ptr = shim('str_ptr', 'VALUE v', 'cstr', 'RSTRING_PTR(v)',
+rb_str_ptr = shim('str_ptr', 'VALUE v', 'str', 'RSTRING_PTR(v)',
                   reenters=False, gc=False, raw=True)
 
 rb_str_new = shim('str_new', 'str s, long n', 'VALUE', 'rb_str_new(s, n)',

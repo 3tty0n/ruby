@@ -3,7 +3,6 @@ from __future__ import absolute_import
 from rpython.rlib.objectmodel import not_rpython
 from rpython.rtyper.lltypesystem import lltype, rffi
 
-from rpyyarv.boot import _shim
 from rpyyarv.boot._core import _ext, VALUE
 from rpyyarv.boot._shim import shim
 from rpyyarv.value import Q_UNDEF
@@ -11,7 +10,7 @@ from rpyyarv.value import Q_UNDEF
 _MAX = 64
 _entries = []
 
-_shim._c_defs.append('static void *rpyyarv_native_funcs[%d];\n' % _MAX)
+shim.definitions.append('static void *rpyyarv_native_funcs[%d];\n' % _MAX)
 
 
 @not_rpython
@@ -32,10 +31,9 @@ def native(cls, mid, argc, body=None, guard=None, gc=True, variadic=False,
                 ', '.join(['VALUE'] * len(names)), f, ', '.join(names))
         elif ';' not in body:
             body = 'return %s;' % body
-        if guard is not None:
-            body = 'if (!(%s)) return Qundef;\n    %s' % (guard, body)
         fn = shim('native_%d' % i, ', '.join('VALUE ' + n for n in names),
                   'VALUE', body, protect=mid if reenters else None,
+                  before=guard and 'if (!(%s)) return Qundef;' % guard,
                   reenters=reenters, gc=gc)
     _entries.append((cls, mid, argc, fn))
     return i
@@ -119,13 +117,10 @@ rpyyarv_native_index(uintptr_t klass_v, uintptr_t mid_v)
 @not_rpython
 def finish():
     n = len(_entries)
-    _shim._c_defs.append(_C % {
+    shim.definitions.append(_C % {
         'n': n, 'limit': _MAX,
         'mids': ', '.join('"%s"' % e[1] for e in _entries),
         'classes': ', '.join(e[0] for e in _entries)})
-    _shim._c_protos.append('void rpyyarv_natives_init(void);')
-    _shim._c_protos.append(
-        'long rpyyarv_native_index(uintptr_t klass, uintptr_t mid);')
     lines = ['def call(i, recv, argc, a0, a1):']
     ns = {'Q_UNDEF': Q_UNDEF}
     first = {}

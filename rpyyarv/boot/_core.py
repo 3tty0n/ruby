@@ -14,6 +14,7 @@ from rpyyarv import host_effects
 from rpyyarv import symbols
 from rpyyarv.error import GuestExit, RubyException
 from rpyyarv.hostconsts import TAG_RAISE
+from rpyyarv.host_stubs import c_names, prototype
 from rpyyarv.rlib import always_inline
 
 
@@ -76,11 +77,15 @@ TRAMP_HOOK = lltype.Ptr(lltype.FuncType(
 
 MAX_ARGC = 256
 
+_C_NAMES = c_names('VALUE', VALUE)
+prototypes = []
+
 
 def _ext(name, args, result, reenters=True, releasegil=False, gc=True,
          raises=True):
     effect = host_effects.classify(reenters, gc)
     host_effects.check_exits(name, effect, raises, INTP in args)
+    prototypes.append(prototype(name, args, result, _C_NAMES))
     fn = rffi.llexternal(name, args, result, compilation_info=eci,
                          releasegil=releasegil,
                          random_effects_on_gcobjs=effect == host_effects.REENTRANT,
@@ -294,6 +299,10 @@ def _leave_argv_at(nesting, p):
 class RubyError(Exception):
     def __init__(self, mid):
         self.mid = mid
+
+
+def _refuse(name):
+    raise RubyError(name)
 
 
 class ForeignJump(GuestExit):

@@ -6,7 +6,7 @@ from rpyyarv.boot._core import _v, RubyError
 from rpyyarv.boot._shim import shim
 
 
-rb_sym_cstr = shim('sym_cstr', 'VALUE sym', 'cstr', '''
+rb_sym_cstr = shim('sym_cstr', 'VALUE sym', 'str', '''
     if (!SYMBOL_P(sym)) return NULL;
     return rb_id2name(SYM2ID(sym));''', raw=True, raises=False)
 
@@ -34,7 +34,7 @@ name_id = shim('name_id', 'VALUE v', 'long', '''
         rb_enc_str_coderange(v) == ENC_CODERANGE_BROKEN) return 0;
     return (long)rb_check_id(&name);''', reenters=False)
 
-id_name = shim('id_name', 'ID r', 'cstr', 'rb_id2name(r)', raises=False)
+id_name = shim('id_name', 'ID r', 'str', 'rb_id2name(r)', raises=False)
 
 id_string = shim('id_string', 'ID r', 'VALUE', 'rb_id2str(r)', raises=False)
 

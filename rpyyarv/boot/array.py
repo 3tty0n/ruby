@@ -84,18 +84,42 @@ rb_ary_new_filled = _ext('rpyyarv_ary_new_filled', [rffi.LONG, VALUE, INTP],
                          VALUE, reenters=True)
 
 
-rb_ary_cat = _ext('rpyyarv_ary_cat', [VALUE, rffi.INT, VALUEP, INTP],
-                  lltype.Void, reenters=True)
+ary_cat = shim('ary_cat', 'VALUE ary, VALUES elems', 'void',
+               'rb_ary_cat(ary, elems, nelems)', protect='Array#concat',
+               before="""
+    if (RB_TYPE_P(ary, T_ARRAY) && !OBJ_FROZEN(ary)) {
+        rb_ary_cat(ary, elems, nelems);
+        return 0;
+    }""")
 
 
 rb_ary_flatten_bang1 = _ext('rpyyarv_ary_flatten_bang1', [VALUE], VALUE,
                             reenters=False)
 
 
-rb_splat_array = _ext('rpyyarv_splat_array', [VALUE, rffi.INT, INTP], VALUE, reenters=True)
+splat_array = shim('splat_array', 'VALUE ary, flag dup', 'VALUE', """
+    VALUE tmp;
+    if (NIL_P(ary)) return rb_ary_new();
+    tmp = check_to_array(ary);
+    if (NIL_P(tmp)) return rb_ary_new3(1, ary);
+    return dup ? rb_ary_dup(tmp) : tmp;""", protect='to_a')
 
 
-rb_concat_array = _ext('rpyyarv_concat_array', [VALUE, VALUE, rffi.INT, INTP], VALUE, reenters=True)
+concat_array = shim('concat_array', 'VALUE ary1, VALUE ary2, flag to',
+                    'VALUE', """
+    VALUE tmp1, tmp2;
+    if (to) {
+        if (NIL_P(ary2)) return ary1;
+        tmp2 = check_to_array(ary2);
+        if (NIL_P(tmp2)) return rb_ary_push(ary1, ary2);
+        return rb_ary_concat(ary1, tmp2);
+    }
+    tmp1 = check_to_array(ary1);
+    tmp2 = check_to_array(ary2);
+    if (NIL_P(tmp1)) tmp1 = rb_ary_new3(1, ary1);
+    if (tmp1 == ary1) tmp1 = rb_ary_dup(ary1);
+    if (NIL_P(tmp2)) return rb_ary_push(tmp1, ary2);
+    return rb_ary_concat(tmp1, tmp2);""", protect='to_a')
 
 
 def ary_new(values):
@@ -120,17 +144,7 @@ def _ary_new_chunked(values):
         count = n - at
         if count > MAX_ARGC:
             count = MAX_ARGC
-        with lltype.scoped_alloc(rffi.CArray(VALUE), count + 1) as buf:
-            i = 0
-            while i < count:
-                buf[i] = rffi.cast(VALUE, values[at + i])
-                i += 1
-            state = _enter_status()
-            rb_ary_cat(rffi.cast(VALUE, ary), rffi.cast(rffi.INT, count),
-                       buf, state)
-            failed = _leave_status(state)
-        if failed:
-            _failed('Array#concat')
+        ary_cat(ary, [values[at + i] for i in range(count)])
         at += count
     return ary
 
@@ -149,22 +163,3 @@ def ary_flatten_bang1(v):
     return rffi.cast(lltype.Signed, rb_ary_flatten_bang1(_v(v)))
 
 
-def splat_array(ary, flag):
-    state = _enter_status()
-    v = rb_splat_array(_v(ary), rffi.cast(rffi.INT, flag), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('to_a')
-    return ret
-
-
-def concat_array(ary1, ary2, to):
-    state = _enter_status()
-    v = rb_concat_array(_v(ary1), _v(ary2), rffi.cast(rffi.INT, 1 if to else 0),
-                        state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        _failed('to_a')
-    return ret

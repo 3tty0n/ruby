@@ -12,9 +12,12 @@ rb_getspecial = _ext('rpyyarv_getspecial', [rffi.INT, INTP], VALUE,
                      reenters=True)
 
 
-rb_toregexp = _ext('rpyyarv_toregexp',
-                   [rffi.INT, rffi.INT, VALUEP, INTP], VALUE,
-                   reenters=True)
+toregexp = shim('toregexp', 'int opt, VALUES parts', 'VALUE', """
+    VALUE src;
+    if (nparts == 0) rb_raise(rb_eArgError, "no arguments given");
+    src = rb_str_new3(parts[0]);
+    for (int i = 1; i < nparts; i++) rb_str_buf_append(src, parts[i]);
+    return rb_obj_freeze(rb_reg_new_str(src, opt));""", protect='toregexp')
 
 
 rb_str_gsub2 = _ext('rpyyarv_str_gsub2', [VALUE, VALUE, VALUE, VALUE, INTP],
@@ -82,26 +85,6 @@ def getspecial(type):
     ret = rffi.cast(lltype.Signed, v)
     if failed:
         _failed('$~')
-    return ret
-
-
-def toregexp(opt, parts):
-    n = len(parts)
-    if n > MAX_ARGC:
-        raise RubyError('toregexp')
-    buf = _enter_argv(n)
-    i = 0
-    while i < n:
-        buf[i] = rffi.cast(VALUE, parts[i])
-        i += 1
-    state = _enter_status()
-    out = rb_toregexp(rffi.cast(rffi.INT, opt), rffi.cast(rffi.INT, n),
-                      buf, state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, out)
-    _leave_argv(buf)
-    if failed:
-        _failed('toregexp')
     return ret
 
 

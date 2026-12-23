@@ -104,8 +104,17 @@ rb_range_part = _ext('rpyyarv_range_part', [VALUE, rffi.INT], VALUE,
                      reenters=False, gc=False)
 
 
-rb_struct_arity = _ext('rpyyarv_struct_arity', [VALUE], rffi.LONG,
-                       reenters=True, raises=False)
+struct_arity = shim('struct_arity', 'VALUE klass', 'long', """
+    VALUE members = rb_struct_s_members(klass), m;
+    if (RTEST(rb_funcall(klass, rb_intern("keyword_init?"), 0))) return -1;
+    if (!RB_TYPE_P(members, T_ARRAY)) return -1;
+    m = rb_funcall(klass, rb_intern("method"), 1, ID2SYM(rb_intern("new")));
+    if (!NIL_P(rb_funcall(m, rb_intern("source_location"), 0))) return -1;
+    return RARRAY_LEN(members);""", otherwise='-1', before="""
+    if (SPECIAL_CONST_P(klass) || !RB_TYPE_P(klass, T_CLASS)
+        || RCLASS_SINGLETON_P(klass) || !RCLASS_INITIALIZED_P(klass)
+        || rb_get_alloc_func(klass) == 0)
+        return -1;""")
 
 
 def inspect(v):
@@ -123,10 +132,6 @@ RANGE_EXCL = 2
 def range_part(v, which):
     return rffi.cast(lltype.Signed,
                      rb_range_part(_v(v), rffi.cast(rffi.INT, which)))
-
-
-def struct_arity(klass):
-    return rffi.cast(lltype.Signed, rb_struct_arity(_v(klass)))
 
 
 def shape_iv_index(shape_id, rid):

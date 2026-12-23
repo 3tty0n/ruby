@@ -190,8 +190,8 @@ def install():
         rstack._stack_too_big_slowpath(llop.stack_current(lltype.Signed))
     anchors.main_end = raw_word(anchors.end_adr, 0)
     anchors.main_length = raw_word(anchors.length_adr, 0)
-    base_slot = rffi.cast(rffi.VOIDP,
+    base_slot = rffi.cast(rffi.VOIDPP,
                           llop.gc_adr_of_root_stack_base(llmemory.Address))
-    top_slot = rffi.cast(rffi.VOIDP,
+    top_slot = rffi.cast(rffi.VOIDPP,
                          llop.gc_adr_of_root_stack_top(llmemory.Address))
     boot.set_fiber_hooks(park, unpark, born, died, mark, base_slot, top_slot)
