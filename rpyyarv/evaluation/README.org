@@ -229,28 +229,19 @@ make link                    # librpyyarv_boot, used by make test
 =CRUBY_JIT_CONFIGURE_ARGS= (default =--enable-yjit --enable-zjit=); extra
 flags go in =CRUBY_CONFIGURE_ARGS=.  It stops early if =rustc= is missing.
 
-** RPython and its patches
+** The RPython fork
 
 #+begin_src sh
-make pypy-patch              # fetches ./pypy at the pinned commit, then patches
+make pypy-checkout           # puts ./pypy at the pinned commit of the fork
 make build-interp            # rpyyarv       (default translation options)
 make build-jit               # rpyyarv-jit   (-Ojit)
 #+end_src
 
-=./pypy= is a shallow fetch of =PYPY_COMMIT= (=4eeb73ca9598=).
-=pypy-patch= applies every =pypy-patches/*.patch= and fails if one does not
-apply.  Running it again is a no-op while the patch set is unchanged.  When
-the set changes, it first resets =./pypy= with =git checkout -- .= and
-=git clean -fd=, which discards uncommitted edits there; save those first.
-=PYPY_PATCH_SKIP=0002= leaves one patch out for the build-only ablations.
-Both translations depend on =pypy-patch=, so =make build= does all of this.
-On the reference machine the translations take 1 min (=rpyyarv=) and 4 min
-(=rpyyarv-jit=).
+RPyYARV is translated with the branch =rpyyarv= of [[https://github.com/3tty0n/pypy][our PyPy fork]]; the section "Layer 1" of =framework.org= lists its commits. =pypy-checkout= makes =./pypy= a shallow checkout of =PYPY_COMMIT=. It moves an existing =./pypy= that is at another commit, fetching only if the commit is absent, and stops if tracked files have local changes there. Uncommitted changes at the right commit are built as they are. A checkout given with =PYPY=path= is used as it is and never touched. Both translations depend on =pypy-checkout=, so =make build= does all of this. On the reference machine the translations take 1 min (=rpyyarv=) and 4 min (=rpyyarv-jit=).
 
 The paper's binaries were built at =1313bdb9d6= with patches 0001 to 0004,
 applied on every architecture; the aarch64-only ones do nothing on x86-64.
-Check out that commit to reproduce them.  The current tree has more patches
-and =pypy-patch= applies them all.  The table covers the paper's four.
+Check out that commit to reproduce them.  The table covers those four patches; "Old patch numbers" in =framework.org= names the commits of the fork that replaced them.
 
 | Patch | Files | aarch64 | x86-64 |
 |-------+-------+---------+--------|
@@ -455,8 +446,9 @@ Every =evaluation/results/STAMP-KIND-PID/manifest.json= records:
 - =git=: repository commit, =dirty=, and the changed paths
 - =host=: =RUBY_DESCRIPTION=, platform and =uname -a=
 - =build=: SHA-256 of =libruby= (=.dylib=, or =libruby.so.X.Y.Z=), the
-  RPython base commit (=git rev-parse HEAD= in =./pypy=), the SHA-256 of each
-  =pypy-patches= file, and the translation options scraped from the Makefile
+  commit, dirty state and changed paths of =./pypy=, and the translation options
+  scraped from the Makefile (runs from before the move to the fork have the
+  RPython base commit and the SHA-256 of each patch file instead)
 - =benchmarks=: the AWFY and ruby-bench benchmark lists and the ruby-bench
   commit and dirty state (runs from before =0176a34ebb= lack this)
 - =engine_binaries=: path and SHA-256 of each engine (most experiments)
@@ -624,8 +616,9 @@ all three from an existing =raw.json= without rerunning any benchmark.
 VALUE-direct ablations use the existing extra-engine protocol.  A variant
 binary passed as =--engine NAME=PATH= is added to =comparisons.csv= and gets
 its own ratio and scatter plots; the VM under active development needs no
-evaluation-only switch.  The build-only ablations (=PYPY_PATCH_SKIP=0002=,
-=0004=) need their own =make build-jit=; =EVAL=ablate= prints the recipes.
+evaluation-only switch.  The build-only ablations revert named commits on a
+branch of the RPython fork and need their own =make build-jit=; =EVAL=ablate=
+prints the recipes.
 
 Successful performance runs produce publication-ready SVG files:
 

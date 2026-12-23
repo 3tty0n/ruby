@@ -28,9 +28,9 @@ module RPyYARVEvaluation
     [out.strip, status.success?]
   end
 
-  def git_metadata
-    commit, = capture("git", "rev-parse", "HEAD", chdir: TOP)
-    status, = capture("git", "status", "--porcelain=v1", chdir: TOP)
+  def git_metadata(dir = TOP)
+    commit, = capture("git", "rev-parse", "HEAD", chdir: dir)
+    status, = capture("git", "status", "--porcelain=v1", chdir: dir)
     { "commit" => commit, "dirty" => !status.empty?,
       "changed_paths" => status.lines.map(&:strip) }
   end
@@ -47,13 +47,11 @@ module RPyYARVEvaluation
                File.join(build_dir, "libruby.so.*")]
     libs = libs.reject { |path| File.symlink?(path) }.sort
     pypy = File.join(ROOT, "pypy")
-    base, = capture("git", "rev-parse", "HEAD", chdir: pypy) if Dir.exist?(pypy)
-    patches = Dir[File.join(ROOT, "pypy-patches", "*.patch")].sort
+    rpython = git_metadata(pypy) if Dir.exist?(pypy)
     makefile = File.read(File.join(ROOT, "Makefile")) rescue ""
     options = makefile.scan(/\$\(RPYTHON\)(.*?)--output=(\S+)/)
     { "libruby" => libs.to_h { |path| [path, sha256(path)] },
-      "rpython_base" => base,
-      "pypy_patches" => patches.to_h { |p| [File.basename(p), sha256(p)] },
+      "rpython" => rpython,
       "translation" => options.to_h do |opts, out|
         [out, opts.strip.empty? ? "default" : opts.strip]
       end }

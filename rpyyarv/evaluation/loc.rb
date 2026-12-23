@@ -204,20 +204,20 @@ module Loc
       rows << row("rpyyarv", "other", "python", files, lines,
                   remaining.sort.join(" "))
     end
-    rows + [patch_row]
+    rows + [rpython_row]
   end
 
-  def patch_row
-    patches = Dir.glob(File.join(RPYYARV, "pypy-patches", "*.patch")).sort
-    added = patches.sum do |patch|
-      File.readlines(patch).count do |line|
-        line.start_with?("+") && !line.start_with?("+++")
-      end
-    end
-    arch = patches.count { |p| arch_specific?(File.basename(p)) }
-    row("rpyyarv", "RPython toolchain patches", "diff", patches.length, added,
-        "#{arch} of #{patches.length} patches are architecture specific",
-        arch: arch.positive?)
+  def rpython_row
+    base = File.read(File.join(RPYYARV, "Makefile"))[/^PYPY_BASE\s*:=\s*(\h+)/, 1]
+    changes = git(File.join(RPYYARV, "pypy"), "diff", "--numstat", base, "HEAD")
+      .to_s.lines.map { |line| line.chomp.split("\t", 3) }
+    added = changes.sum { |change| change[0].to_i }
+    removed = changes.sum { |change| change[1].to_i }
+    arch = changes.count { |change| arch_specific?(change[2]) }
+    row("rpyyarv", "RPython fork", "diff", changes.length, added + removed,
+        "diff #{base[0, 12]}..HEAD, #{arch} of #{changes.length} files are " \
+        "architecture specific",
+        arch: arch.positive?, added: added, removed: removed)
   end
 
   def jit_hint_lines

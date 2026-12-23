@@ -32,10 +32,13 @@ module EvaluationConfig
   DEFAULT_ABLATIONS = (ABLATIONS.keys - ["gc-stress"]).freeze
 
   BUILD_ABLATIONS = {
-    "no-patch-0002" =>
-      "make build-jit PYPY_PATCH_SKIP=0002 (gc mark forces vables)",
-    "no-patch-0004" =>
-      "make build-jit PYPY_PATCH_SKIP=0004 (extern forces virtualizable)",
+    "mark-forces-virtualizables" =>
+      "make build-jit PYPY=FORK, with FORK a branch of the RPython fork that " \
+      "reverts \"jit: let a collector's mark hook read a virtualizable " \
+      "without forcing it\"",
+    "externals-do-not-force" =>
+      "make build-jit PYPY=FORK, with FORK a branch of the RPython fork that " \
+      "reverts \"Derive forcing a virtualizable from the host collection\"",
     "no-quasiimmut" => "debug build with quasi-immutable fields disabled"
   }.freeze
 

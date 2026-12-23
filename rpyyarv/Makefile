@@ -46,9 +46,9 @@ endif
 
 SHIM    := librpyyarv_boot.$(SOEXT)
 PYPY    ?= ./pypy
-# The RPython base the paper's binaries were translated from.
-PYPY_REPO   ?= https://github.com/pypy/pypy
-PYPY_COMMIT ?= 4eeb73ca9598d4743be0c8e452bf7850b7a17630
+PYPY_REPO   ?= https://github.com/3tty0n/pypy
+PYPY_COMMIT ?= 1393c0a16189b9be39aa81077b79aa21b7cfd32d
+PYPY_BASE   := 51fcfcc75264fd8622874ab84ad282bbbad94577
 RUBY_BENCH ?= $(CURDIR)/ruby-bench
 RUBY_BENCH_REPO ?= https://github.com/ruby/ruby-bench
 RUBY_BENCH_COMMIT ?= 09b76c8b0f94c8182080cdae01e95151f0e22dd9
@@ -96,7 +96,7 @@ BIN       ?= .
 .PHONY: boxcheck ractorcheck purgecheck coveragecompactcheck hugepagecheck
 .PHONY: ae-smoke ae-quick ae-full
 .PHONY: build build-cruby build-interp build-jit link clean
-.PHONY: pypy-patch host
+.PHONY: pypy-checkout host
 
 build: build-cruby build-interp build-jit
 
@@ -385,38 +385,28 @@ hugepagecheck:
 	   RPYYARV_HUGE_PAGES=$$h $(BIN)/$$e test/huge_pages.rb || exit 1; \
 	 done; done
 
-build-interp: pypy-patch
+build-interp: pypy-checkout
 	RPYYARV_BUILD=$(BUILD) PYTHONPATH=$(PYTHONPATH) $(RPYTHON) --output=rpyyarv targetrpyyarv.py $(RPYYARV_TRANSLATION_FLAGS)
 	$(call fix_install_name,rpyyarv)
 
-build-jit: pypy-patch
+build-jit: pypy-checkout
 	RPYYARV_BUILD=$(BUILD) PYTHONPATH=$(PYTHONPATH) $(RPYTHON) -Ojit --output=rpyyarv-jit targetrpyyarv.py $(RPYYARV_TRANSLATION_FLAGS)
 	$(call fix_install_name,rpyyarv-jit)
 
-# Clone does not re-run once ./pypy exists; apply any patch that is still
-# missing. PYPY_PATCH_SKIP=0002 (a patch file's number prefix) leaves that
-# one file unapplied, for a reproducible no-patch ablation build.
-pypy-patch: | $(PYPY)
-	@want=`(echo "skip=$(PYPY_PATCH_SKIP)"; for p in $(CURDIR)/pypy-patches/*.patch; do \
-	  [ -z "$(PYPY_PATCH_SKIP)" ] || case "$$(basename $$p)" in \
-	    $(PYPY_PATCH_SKIP)*) continue;; \
-	  esac; \
-	  sha256sum "$$p"; \
-	done) | sha256sum`; \
-	if [ -f "$(PYPY)/.rpyyarv-patches-stamp" ] && [ "$$(cat "$(PYPY)/.rpyyarv-patches-stamp")" = "$$want" ]; then \
-	  exit 0; \
+pypy-checkout:
+ifeq ($(origin PYPY),file)
+	@[ -e $(PYPY)/.git ] || git init -q $(PYPY)
+	@cd $(PYPY) || exit 1; \
+	[ "`git rev-parse -q --verify HEAD`" != $(PYPY_COMMIT) ] || exit 0; \
+	if git status --porcelain -uno | grep .; then \
+	  echo "error: $(PYPY) has these local changes and is not at PYPY_COMMIT"; \
+	  echo "commit or restore them, or build your own checkout with PYPY=path"; \
+	  exit 1; \
 	fi; \
-	(cd $(PYPY) && git checkout -- . && git clean -fd) >/dev/null 2>&1; \
-	for p in $(CURDIR)/pypy-patches/*.patch; do \
-	  [ -z "$(PYPY_PATCH_SKIP)" ] || case "$$(basename $$p)" in \
-	    $(PYPY_PATCH_SKIP)*) continue;; \
-	  esac; \
-	  (cd $(PYPY) && git apply "$$p") || exit 1; \
-	done; \
-	printf '%s\n' "$$want" > "$(PYPY)/.rpyyarv-patches-stamp"
-
-$(PYPY):
-	$(call fetch_pinned,$@,$(PYPY_REPO),$(PYPY_COMMIT))
+	git cat-file -e $(PYPY_COMMIT) 2>/dev/null || \
+	  git fetch -q --depth=1 $(PYPY_REPO) $(PYPY_COMMIT) $(PYPY_BASE) || exit 1; \
+	git checkout -q --detach $(PYPY_COMMIT)
+endif
 
 clean:
 	rm -f $(PROBE) $(SHIM) boot_gen.h boot_gen.inc rpyyarv rpyyarv-jit
