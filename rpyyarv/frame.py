@@ -112,6 +112,15 @@ class Frame(object):
         self.sp = sp
         return v
 
+    def below(self, n):
+        at = self.sp - n
+        assert at >= 0
+        return at
+
+    def peek(self, n):
+        at = self.below(n)
+        return self.slots[at]
+
     def reset_sp(self, sp):
         while self.sp > sp:
             self.pop()

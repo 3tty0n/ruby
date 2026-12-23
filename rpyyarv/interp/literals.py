@@ -2,7 +2,6 @@ from __future__ import absolute_import
 
 from rpyyarv import boot, debug, dispatch, helpers, insns, optable
 from rpyyarv import rubycall, translation, value
-from rpyyarv.error import UnsupportedOperation
 from rpyyarv.host import arrays
 from rpyyarv.virtual import make_virtual_sequence, make_template_consumer, make_read_executor
 from rpyyarv.rlib import ovfcheck, unroll_safe, we_are_jitted
@@ -105,9 +104,7 @@ def put_string(frame, iseq, pc, literal, chilled):
 def _borrow_string(frame, op, literal):
     if op != insns.OPT_EQ and op != insns.OPT_LTLT:
         return False
-    top = frame.sp - 1
-    if top < 0:
-        return False
+    top = frame.below(1)
     recv = frame.slots[top]
     if not value.is_plain_string(recv):
         return False
@@ -126,9 +123,7 @@ def _borrow_string(frame, op, literal):
 
 
 def new_array(frame, iseq, pc, n):
-    at = frame.sp - n
-    if at < 0 or n < 0:
-        raise UnsupportedOperation('newarray %d underflows the stack' % n)
+    at = frame.below(n)
     if _can_fuse() and n <= MAX_VIRTUAL_ITEMS:
         return _consume_array(frame, iseq, pc, ArrayProxy.from_stack(at, n))
     result = ArrayProxy.allocate(frame, at, n)
@@ -243,10 +238,9 @@ def dup_array_send(frame, template, mid):
 
 def new_array_send(frame, n, meth):
     argc = optable.NEWARRAY_SEND_ARGC[meth - 1]
-    at = frame.sp - n
+    at = frame.below(n)
     count = n - argc
-    if at < 0 or count < 0:
-        raise UnsupportedOperation('opt_newarray_send %d underflows the stack' % n)
+    assert count >= 0
     mid = NEWARRAY_SEND_MID[meth - 1]
     if count == 2 and (mid == helpers.MAX or mid == helpers.MIN):
         bit = helpers.B_ARY_MAX if mid == helpers.MAX else helpers.B_ARY_MIN

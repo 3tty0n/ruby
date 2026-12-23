@@ -143,22 +143,13 @@ def zero_arg_native(recv, klass, mid):
 @unroll_safe
 def invoke(frame, w_ci, w_block=None):
     if w_ci.blockarg:
-        top = frame.sp - 1
-        if top < 0:
-            raise UnsupportedOperation(
-                "call to '%s' passes a &block the stack does not hold"
-                % symbols.name_of(w_ci.mid))
-        w_block = _blockarg(frame, top)
+        w_block = _blockarg(frame, frame.below(1))
     mid = w_ci.mid
     argc = w_ci.argc
     how = _how(w_ci.fcall)
     if mid == rubycall.REQUIRE_RELATIVE:
         rubycall.relative.path = frame.w_iseq.path
-    recv_at = frame.sp - argc - 1
-    if recv_at < 0:
-        raise UnsupportedOperation(
-            "call to '%s' with %d argument(s) underflows the stack"
-            % (symbols.name_of(mid), argc))
+    recv_at = frame.below(argc + 1)
     kw_splat = False
     if not w_ci.simple:
         if len(w_ci.kw_names) == 0 and not w_ci.kw_splat and not w_ci.splat:
@@ -1525,8 +1516,7 @@ def _refine(frame, recv, recv_at, w_block):
 
 @unroll_safe
 def _opt_send(frame, mid, argc, how=EXPLICIT):
-    recv_at = frame.sp - argc - 1
-    assert recv_at >= 0
+    recv_at = frame.below(argc + 1)
     rubycall.gc_stress_point()
     recv = frame.slots[recv_at]
     klass = promote(value.class_of(recv))

@@ -385,29 +385,13 @@ def _execute(iseq, frame, pc):
                                            % value.repr_of(v_val))
             frame.push(v_str)
         elif opcode == insns.CONCATSTRINGS:
-            n = code[pc + 1]
-            at = frame.sp - n
-            assert at >= 0
-            parts = [0] * n
-            i = 0
-            while i < n:
-                parts[i] = frame.slots[at + i]
-                i += 1
-            v_str = _concat(parts)
+            at = frame.below(code[pc + 1])
+            v_str = _concat(_words_from(frame, at))
             _drop(frame, at)
             frame.push(v_str)
         elif opcode == insns.TOREGEXP:
-            n = code[pc + 2]
-            at = frame.sp - n
-            if at < 0:
-                raise UnsupportedOperation(
-                    'toregexp with %d part(s) underflows the stack' % n)
-            parts = [0] * n
-            i = 0
-            while i < n:
-                parts[i] = frame.slots[at + i]
-                i += 1
-            regexp = boot.toregexp(code[pc + 1], parts)
+            at = frame.below(code[pc + 2])
+            regexp = boot.toregexp(code[pc + 1], _words_from(frame, at))
             _drop(frame, at)
             frame.push(regexp)
         elif opcode == insns.INTERN:
@@ -471,19 +455,13 @@ def _execute(iseq, frame, pc):
                     frame, code[pc + 1], w_body, cbase, super_v, flags))
         elif opcode == insns.OPT_NEW:
             w_ci = iseq.callinfos[code[pc + 1]]
-            at = frame.sp - w_ci.argc - 1
-            below = at - 1
-            if below < 0:
-                raise UnsupportedOperation(
-                    'opt_new with %d argument(s) underflows the stack'
-                    % w_ci.argc)
-            assert at >= 1
-            assert below >= 0
+            at = frame.below(w_ci.argc + 1)
             obj = 0 if _refined_op(frame, NEW) else _opt_new_alloc(frame.slots[at], w_ci)
             if obj == 0:
                 next_pc = code[pc + 2]
             else:
                 frame.slots[at] = obj
+                below = frame.below(w_ci.argc + 2)
                 frame.slots[below] = obj
         elif opcode == insns.DEFINEMETHOD:
             w_body = iseq.iseqs[code[pc + 2]]
@@ -507,8 +485,7 @@ def _execute(iseq, frame, pc):
             frame.push(invoke_block(frame, iseq.callinfos[code[pc + 1]]))
         elif opcode == insns.SENDFORWARD:
             w_ci = iseq.callinfos[code[pc + 1]]
-            at = frame.sp - 1 - w_ci.argc
-            assert at >= 0
+            at = frame.below(w_ci.argc + 1)
             frame.push(_splat_invoke(frame, w_ci, at, w_ci.argc, frame.block,
                                      w_ci.mid))
         elif opcode == insns.INVOKESUPERFORWARD:
@@ -557,23 +534,15 @@ def _execute(iseq, frame, pc):
             gcroots.settle_returning(frame)
             return v
         elif opcode == insns.SETN:
-            n = code[pc + 1]
-            at = frame.sp - 1 - n
-            top = frame.sp - 1
-            if at < 0:
-                raise UnsupportedOperation('setn %d underflows the stack' % n)
-            assert top >= 0
-            frame.slots[at] = frame.slots[top]
+            at = frame.below(code[pc + 1] + 1)
+            v = frame.peek(1)
+            frame.slots[at] = v
         elif opcode == insns.TOPN:
-            n = code[pc + 1]
-            at = frame.sp - 1 - n
-            if at < 0:
-                raise UnsupportedOperation('topn %d underflows the stack' % n)
-            frame.push(frame.slots[at])
+            frame.push(frame.peek(code[pc + 1] + 1))
         elif opcode == insns.DUPN:
             _dupn(frame, code[pc + 1])
         elif opcode == insns.ADJUSTSTACK:
-            _adjuststack(frame, code[pc + 1])
+            _drop(frame, frame.below(code[pc + 1]))
         elif opcode == insns.OPT_REVERSE:
             _reverse(frame, code[pc + 1])
         elif opcode == insns.NEWARRAY:
@@ -688,9 +657,9 @@ from rpyyarv.interp.blocks import _to_proc, blocks, invoke_block
 from rpyyarv.interp.callbacks import (install_run_block, install_run_method,
                                       set_entry_params)
 from rpyyarv.interp.throws import _throw, _unwind
-from rpyyarv.interp.stackops import (_adjuststack, _concat, _drop, _dupn, _expand,
-                                      _get_local, _local_frame, _newhash,
-                                      _pushtoarray, _reverse, _set_local)
+from rpyyarv.interp.stackops import (_concat, _drop, _dupn, _expand, _get_local,
+                                      _local_frame, _newhash, _pushtoarray,
+                                      _reverse, _set_local, _words_from)
 from rpyyarv.interp.consts import _cbase, _checkmatch, _const_base, _const_lexical, _const_path, _cvar_get, _cvar_set, _defineclass, _defined, _definesingletonclass, _opt_new_alloc, _run_once
 
 from rpyyarv.interp import literals

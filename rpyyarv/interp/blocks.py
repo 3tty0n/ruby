@@ -449,10 +449,7 @@ def invoke_block(frame, w_ci):
         raise _local_jump_error('no block given (yield)', value.Q_NIL,
                                 optable.TAG_NONE)
     argc = w_ci.argc
-    at = frame.sp - argc
-    if at < 0:
-        raise UnsupportedOperation(
-            'yield with %d argument(s) underflows the stack' % argc)
+    at = frame.below(argc)
     if w_ci.kw_splat:
         _kw_splat_hash(frame, at + argc - 1)
     if w_ci.splat:

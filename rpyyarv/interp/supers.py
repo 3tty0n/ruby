@@ -126,18 +126,11 @@ def invoke_super(frame, w_ci, w_block=None, has_block=False):
     if entry is None:
         return boot.refuse_super()
     if w_ci.blockarg:
-        top = frame.sp - 1
-        if top < 0:
-            raise UnsupportedOperation(
-                "super passes a &block the stack does not hold")
-        w_block = _blockarg(frame, top)
+        w_block = _blockarg(frame, frame.below(1))
         has_block = True
     blk = w_block if has_block else frame.block
     argc = w_ci.argc
-    recv_at = frame.sp - argc - 1
-    if recv_at < 0:
-        raise UnsupportedOperation(
-            "super with %d argument(s) underflows the stack" % argc)
+    recv_at = frame.below(argc + 1)
     if not w_ci.simple and len(w_ci.kw_names) == 0 and not w_ci.kw_splat \
             and not w_ci.splat:
         raise UnsupportedOperation(

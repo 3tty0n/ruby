@@ -5,7 +5,6 @@ from rpyyarv.host import arrays
 from rpyyarv import optable
 from rpyyarv import rubycall
 from rpyyarv import value
-from rpyyarv.error import UnsupportedOperation
 from rpyyarv.rlib import dont_look_inside, unroll_safe
 
 
@@ -41,12 +40,8 @@ def _drop(frame, sp):
 
 @unroll_safe
 def _pushtoarray(frame, n):
-    at = frame.sp - n
-    if at < 1:
-        raise UnsupportedOperation('pushtoarray %d underflows the stack' % n)
-    below = at - 1
-    assert below >= 0
-    ary = frame.slots[below]
+    at = frame.below(n)
+    ary = frame.peek(n + 1)
     base = _ary_len(ary)
     i = 0
     while i < n:
@@ -57,6 +52,16 @@ def _pushtoarray(frame, n):
     _drop(frame, at)
 
 
+@unroll_safe
+def _words_from(frame, at):
+    words = [0] * (frame.sp - at)
+    i = 0
+    while i < len(words):
+        words[i] = frame.slots[at + i]
+        i += 1
+    return words
+
+
 @dont_look_inside
 def _concat(parts):
     return boot.str_concat(parts)
@@ -64,9 +69,7 @@ def _concat(parts):
 
 @unroll_safe
 def _newhash(frame, n):
-    at = frame.sp - n
-    if at < 0 or n % 2 != 0:
-        raise UnsupportedOperation('newhash %d underflows the stack' % n)
+    at = frame.below(n)
     h = rubycall.hash_new(n // 2)
     i = 0
     while i < n:
@@ -78,9 +81,7 @@ def _newhash(frame, n):
 
 @unroll_safe
 def _dupn(frame, n):
-    at = frame.sp - n
-    if at < 0:
-        raise UnsupportedOperation('dupn %d underflows the stack' % n)
+    at = frame.below(n)
     i = 0
     while i < n:
         frame.push(frame.slots[at + i])
@@ -88,20 +89,8 @@ def _dupn(frame, n):
 
 
 @unroll_safe
-def _adjuststack(frame, n):
-    if frame.sp - n < 0:
-        raise UnsupportedOperation('adjuststack %d underflows the stack' % n)
-    i = 0
-    while i < n:
-        frame.pop()
-        i += 1
-
-
-@unroll_safe
 def _reverse(frame, n):
-    at = frame.sp - n
-    if at < 0:
-        raise UnsupportedOperation('opt_reverse %d underflows the stack' % n)
+    at = frame.below(n)
     i = 0
     while i < n // 2:
         lo = at + i
