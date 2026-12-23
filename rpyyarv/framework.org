@@ -54,7 +54,7 @@ functions. Owned and derived systems have it.
 | | Contribution | Done [fact] | Not done |
 |-+--------------+-------------+----------|
 | a | host contract: effects, roots, exits, change signals, lifetimes | all five in use on CRuby; effects declared and witnessed | [proposal] one declaration for all five (=host_contract.org=) |
-| b | meta-compiler extensions and mechanisms that keep optimizations across the boundary | 15 patches, 21 modules, each with a host-free target | [proposal] effect bits, counting roots |
+| b | meta-compiler extensions and mechanisms that keep optimizations across the boundary | 15 patches, 22 modules, each with a host-free target | [proposal] effect bits, counting roots |
 | c | an interpreter design method that composes them: the call pipeline | the stages exist, unassembled | [proposal] the factory (=call_pipeline.org=); a prototype is in progress |
 | d | evidence at Rails scale, and what each contract item buys | performance runs; roots ablated, signals coarsened | [open] the other items, and the cost of adding a second host |
 
@@ -114,7 +114,7 @@ cite, by commit or date, and is no argument for novelty.
 | 3 call pipeline | resolve, specialize, bind, enter, return | no module; spread over =interp/= and =dispatch/= | stage bindings |
 | 4 guest definition | operator rows, call shapes, lookup rules, value semantics | =interp/= and =dispatch/=, about 9,300 lines | everything |
 
-[fact] The mechanism library (21 modules, about 1,900 lines) serves
+[fact] The mechanism library (22 modules, about 1,900 lines) serves
 layers 2 and 3 but does not compose them: the call protocol "is Ruby
 policy, not portable as is" (=interp_definition.org=).
 
@@ -167,7 +167,7 @@ as an opcode or a status code. A primitive that marks a result as open
 would let it record =int_eq= and =guard_true= instead, and the rule would
 no longer rest on the interpreter's author.
 
-** Layers 2 and 3: the 21 mechanism modules
+** Layers 2 and 3: the 22 mechanism modules
 
 | Module | Layer | Role |
 |--------+-------+------|
@@ -178,6 +178,7 @@ no longer rest on the interpreter's author.
 | =site_resolution=, =host_callee= | 3 resolve | typed Target under epochs |
 | =scoped_dispatch= | 3 resolve | lexically scoped answers |
 | =memo= | 3 resolve | red-key answers |
+| =visibility= | 3 resolve | who may call the answer |
 | =residency= | 3 resolve | who runs the callee |
 | =specialization= | 3 specialize | ladder of promoted keys |
 | =continuation= | 3 specialize | bounded key as a green |
@@ -192,7 +193,7 @@ no longer rest on the interpreter's author.
 
 ** Leaked assumptions
 
-[fact] All 21 import only =rpyyarv.rlib=, apart from =host_callee.py:4=,
+[fact] All 22 import only =rpyyarv.rlib=, apart from =host_callee.py:4=,
 which imports =site_resolution=. That does not make them independent.
 Leaks found by reading:
 
@@ -203,7 +204,7 @@ Leaks found by reading:
 | =leaf_callee.py:35-60= | bodies are matched in YARV's stack-code shape, including the =@x ||= y= form | pass patterns, or classify in the loader |
 | =leaf_callee.py:83-85= | a setter answers its argument | Ruby attr_writer; Python's answers None |
 | =packed.py:11-16= | one argument binds itself, none binds nil, many are packed | Ruby =|a|= under several yields |
-| =residency.py:29-37= | one visibility bit, tested for an explicit receiver | constant true for a guest without visibility |
+| =visibility.py= | three visibilities in the two low bits of an aligned owner word | constant =PUBLIC= for a guest without visibility; a side field for unaligned owners |
 | =host_effects.py:5-8,14-21= | effects are a chain: whatever raises also re-enters | false for a host that reports errors by value |
 | =virtual.py:26-36= | operands leave the marked stack before the host call | needs a host that scans C frames conservatively; breaks counting |
 | =virtual.py:8,29,45=, =site_cases.py:18= | a short call has three words, absent ones 0 | make the width a parameter; never read past =count= |

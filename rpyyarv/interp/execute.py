@@ -161,7 +161,7 @@ def _keep_hook_fields():
         dummy.entry_jitcell = as_gcref(dummy)
         shape = eagerness.count - 1
         dummy.keep_entry(as_gcref(dummy), shape)
-        dispatch.MethodEntry(dummy, False).keep_entry(as_gcref(dummy), shape)
+        dispatch.MethodEntry(dummy).keep_entry(as_gcref(dummy), shape)
         if dummy.has_backedge or dummy.has_block_send or dummy.entry_jitcell:
             dummy.entry_jitcell = NULL_GCREF
 
@@ -654,7 +654,7 @@ def _execute(iseq, frame, pc):
             at = frame.sp - 1 - w_ci.argc
             assert at >= 0
             frame.push(_splat_invoke(frame, w_ci, at, w_ci.argc, frame.block,
-                                     w_ci.mid, w_ci.fcall))
+                                     w_ci.mid))
         elif opcode == insns.INVOKESUPERFORWARD:
             idx = code[pc]
             pc += 2

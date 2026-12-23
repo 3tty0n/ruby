@@ -37,7 +37,8 @@ def identity_op(recv, mid):
         return False
     if mid == NEQ:
         return (dispatch.owns_identity(klass, NEQ)
-                and dispatch.owns_identity(klass, EQ))
+                and dispatch.owner_of(klass, EQ)
+                == value.core_class(value.C_BASIC_OBJECT))
     return dispatch.owns_identity(klass, mid)
 
 
@@ -329,7 +330,7 @@ def nil_p(recv):
         return value.Q_UNDEF
     if dispatch.lookup(klass, NIL_P) is not None:
         return value.Q_UNDEF
-    if dispatch.owner_of(klass, NIL_P) != modules.kernel:
+    if not dispatch.publicly(klass, NIL_P, modules.kernel):
         return value.Q_UNDEF
     return value.Q_FALSE
 

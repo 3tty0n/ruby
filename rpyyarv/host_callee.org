@@ -41,8 +41,8 @@ The table is separate from =owners.tab= because its value is a host
 handle with a different lifetime. Everything else is reused: the version
 cells, the invalidation edges, =gcroots.register_class=, =pin_forever=
 and the pinned name IDs (=rubycall.rid=). =resolve= takes no call mode:
-the handle does not depend on it, and the host entry checks visibility
-per call from the mode word.
+the handle does not depend on it. Who may call is settled before the
+site asks for a callee ([[file:visibility.org]]).
 
 The send site is a few lines. It asks the policy, then either uses
 =_callee_send= or the existing =_host_send=. Both are
@@ -96,49 +96,8 @@ token that adapter passes through unchanged is the =Callee=.
   check). The ISeq path is =vm_call0_cc=, as =rb_call0= would run it.
   =method_missing= cannot happen on a hit: an undefined, refined,
   aliased, zsuper, attr, bmethod or optimized entry is never handed
-  out, and a private entry with an explicit receiver declines to the
-  generic send (Visibility, below).
-
-* Visibility
-
-RPyYARV's generic host send (=rubycall._invoke=, =rb_funcallv=) is
-=CALL_FCALL= for every send with no RPyYARV entry, so an explicit
-receiver reaches a private C method that CRuby would refuse with
-NoMethodError: =Object.new.puts("x")= prints =x=, and so does
-=o.public_send(:puts, "x")=, which RPyYARV turns into an explicit-receiver
-send of =puts=. That leniency is a pre-existing divergence, and the
-callee path deliberately does not change it. When =rb_rpyyarv_call_entry= finds a private entry and an
-explicit receiver, it declines before doing anything guest-visible and
-performs exactly that generic send (=rb_funcallv_scope= with
-=CALL_FCALL=, or =rb_call0= with =CALL_FCALL_KW= for keywords).
-
-Why: making only this path strict unmasked another divergence that
-the leniency hides. A string =eval("def m ...")= inside an
-=instance_exec= block RPyYARV runs compiles against CRuby's toplevel
-cref, so =m= lands on Object as a private method instead of on the
-receiver's singleton class. =test/instanceeval.rb= then raised on
-=e.via_eval=. Fixing that needs the eval to see RPyYARV's cref, which
-is feature work. The repros, kept from the integration as
-=int/probes/ie2.rb= and =int/probes/pv.rb=:
-
-#+begin_src ruby
-# ie2.rb: CRuby prints [:via_eval], false, 1. RPyYARV, with or without the
-# callee path: [], true, 1 (strict entry: NoMethodError).
-class Box; end
-e = Box.new
-e.instance_exec { eval("def via_eval = 1") }
-p e.singleton_methods, Object.private_method_defined?(:via_eval)
-p((e.via_eval rescue $!.class))
-
-# pv.rb: CRuby raises NoMethodError; RPyYARV prints x.
-begin; Object.new.puts("x"); rescue NoMethodError => e; p e.message; end
-#+end_src
-
-The CRuby-conformant check stays available: build libruby with
-=-DRPYYARV_CALLEE_STRICT_VISIBILITY=1= (=vm_eval.c=). A hit with an
-explicit receiver then takes =rb_funcallv_public='s path to
-NoMethodError or =method_missing=. It should become the default
-together with a strict generic send, once the eval cref is fixed.
+  out, and a send the method's visibility refuses never reaches the
+  callee ([[file:visibility.org]]).
 
 * Conditions for reuse
 
@@ -160,13 +119,11 @@ A second guest language or host runtime has to supply:
 
 Ruby- and CRuby-specific, not portable: the policy that only sends
 without an RPyYARV entry or a block may ask, the names excluded by
-=has_send_policy=, the weak singleton rule, and the explicit-receiver
-visibility rule. These are policy, not part of the mechanism. They
+=has_send_policy= and the weak singleton rule. These are policy, not part of the mechanism. They
 stay in =interp/sends.py=, =rubycall.py= and =vm_eval.c=.
 
-Not covered: splat sends, a block passed as a Proc (=&blk=), =send= /
-=public_send= with a name the trace does not know, and protected
-methods called with an explicit receiver (still an fcall, as before).
+Not covered: splat sends, a block passed as a Proc (=&blk=), and =send= /
+=public_send= with a name the trace does not know.
 These keep using =rb_funcallv= or =rb_call=. Super into a host method
 has its own request kind ([[file:site_resolution.org]]).
 
@@ -178,9 +135,7 @@ policy as =_host_callee=, plus no debug tracing and no Proc passed as
 itself). =rpyyarv_call_with_block= then takes the Target's class and
 entry: its body builds the handle Proc exactly as before and, in place
 of =rb_call='s lookup, calls =rb_rpyyarv_enter_entry=. That is
-=rpyyarv_call_entry_body= with the Proc as the passed block handler and
-=with_recv= 0, because the block path was already an fcall (as
-=rb_block_call=). Stale, the body performs that same fcall with the
+=rpyyarv_call_entry_body= with the Proc as the passed block handler. Stale, the body performs that same fcall with the
 Proc still passed, so a miss and a decline both observe the old path.
 =Ractor.new= and a native-ISeq block never take the entry.
 
@@ -215,7 +170,7 @@ iteration, below the run-to-run noise of =ab4.sh=. Not built.
 | Symbol | Where | Role |
 |--------+-------+------|
 | =rb_rpyyarv_send_entry(klass, mid)= | =vm_eval.c=, =rpyyarv.h= | resolve: a CFUNC or ISEQ cme, or NULL |
-| =rb_rpyyarv_call_entry(recv, mid, klass, cme, argc, argv, with_recv, kw_splat, pstate)= | =vm_eval.c=, =rpyyarv.h= | protect and enter, falling back to =rb_funcallv_scope= / =rb_call0= |
+| =rb_rpyyarv_call_entry(recv, mid, klass, cme, argc, argv, kw_splat, pstate)= | =vm_eval.c=, =rpyyarv.h= | protect and enter, falling back to =rb_funcallv_scope= / =rb_call0= |
 | =rpyyarv_call_entry3=, =rpyyarv_call_entryv= | =boot_shim.c=, =boot_shim.h= | scalar and vector ABI, =absorb_unwind= |
 | =rpyyarv_send_entry= | generated shim (=boot/klass.py=) | resolve wrapper |
 

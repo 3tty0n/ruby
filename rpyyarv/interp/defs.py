@@ -7,6 +7,7 @@ from rpyyarv import helpers
 from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import value
+from rpyyarv import visibility
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.rlib import dont_look_inside, unroll_safe
 from rpyyarv.virtual import copy_slots
@@ -26,16 +27,17 @@ def define_method(frame, mid, w_iseq):
     node = _cref_of(frame)
     if _is_toplevel(node):
         dispatch.define(value.core_class(value.C_OBJECT), mid, w_iseq,
-                        not _in_method_body(frame), 0, node)
+                        visibility.PUBLIC if _in_method_body(frame)
+                        else visibility.PRIVATE, 0, node)
     elif frame.module_func:
         node = _materialize(node)
-        dispatch.define(node.klass, mid, w_iseq, True, node.klass, node)
+        dispatch.define(node.klass, mid, w_iseq, visibility.PRIVATE,
+                        node.klass, node)
         dispatch.define_singleton(node.klass, mid, w_iseq, node.klass, node)
     else:
         node = _materialize(node)
-        dispatch.define(node.klass, mid, w_iseq, frame.private_pragma,
-                        node.klass, node, 0, 0, frame.protected_pragma,
-                        frame.block_only_pragma)
+        dispatch.define(node.klass, mid, w_iseq, frame.visibility_pragma,
+                        node.klass, node, 0, 0, frame.block_only_pragma)
 
 
 @unroll_safe
@@ -43,13 +45,16 @@ def _define_attrs(frame, mid, klass, recv_at, argc):
     args = copy_slots(frame, recv_at + 1, argc)
     _drop(frame, recv_at)
     ret = rubycall.call(klass, mid, args)
-    private = frame.private_pragma
-    if private:
-        names = _attr_method_names(mid, args)
-        if len(names) > 0:
-            rubycall.call(klass, PRIVATE, names)
-    _install_attrs(klass, mid, args, private)
+    _show_in_host(klass, _attr_method_names(mid, args),
+                  frame.visibility_pragma)
+    _install_attrs(klass, mid, args, frame.visibility_pragma)
     return ret
+
+
+def _show_in_host(klass, names, shown):
+    if shown != visibility.PUBLIC and len(names) > 0:
+        rubycall.call(klass, PRIVATE if shown == visibility.PRIVATE
+                      else PROTECTED, names)
 
 
 def _attr_method_names(mid, args):
@@ -66,7 +71,7 @@ def _attr_method_names(mid, args):
 
 
 @dont_look_inside
-def _install_attrs(klass, mid, args, private=False):
+def _install_attrs(klass, mid, args, shown):
     for i in range(len(args)):
         name = _attr_name(args[i])
         if name == '':
@@ -74,10 +79,10 @@ def _install_attrs(klass, mid, args, private=False):
         ivar = symbols.intern('@' + name)
         if mid != ATTR_WRITER:
             dispatch.define_attr(klass, symbols.intern(name), ivar,
-                                 dispatch.KIND_ATTR_READER, private)
+                                 dispatch.KIND_ATTR_READER, shown)
         if mid != ATTR_READER:
             dispatch.define_attr(klass, symbols.intern(name + '='), ivar,
-                                 dispatch.KIND_ATTR_WRITER, private)
+                                 dispatch.KIND_ATTR_WRITER, shown)
 
 
 def _attr_name(v):
@@ -101,8 +106,9 @@ def _as_lambda(w_block):
 
 
 @unroll_safe
-def _define_bmethod(frame, mid, recv, recv_at, w_block, private_pragma=False):
-    private_pragma = private_pragma and recv == frame.self_val
+def _define_bmethod(frame, mid, recv, recv_at, w_block):
+    shown = frame.visibility_pragma if recv == frame.self_val \
+        else visibility.PUBLIC
     name_v = frame.slots[recv_at + 1]
     _drop(frame, recv_at)
     ret = _call_with_block(recv, mid, [name_v], w_block)
@@ -118,10 +124,8 @@ def _define_bmethod(frame, mid, recv, recv_at, w_block, private_pragma=False):
         owner = dispatch.owner_of(search, returned_mid)
     if value.is_immediate(owner) or owner == value.Q_NIL:
         return ret
-    if private_pragma:
-        rubycall.call(owner, PRIVATE, [ret])
-    dispatch.define_bmethod(owner, returned_mid, _as_lambda(w_block),
-                            private_pragma)
+    _show_in_host(owner, [ret], shown)
+    dispatch.define_bmethod(owner, returned_mid, _as_lambda(w_block), shown)
     return ret
 
 
@@ -147,7 +151,8 @@ def _define_bmethod_modfunc(frame, mid, recv, recv_at, w_block):
     rubycall.call(recv, MODULE_FUNCTION, [ret])
     returned_mid = symbols.intern(boot.sym_of(ret))
     lambda_block = _as_lambda(w_block)
-    dispatch.define_bmethod(recv, returned_mid, lambda_block, True)
+    dispatch.define_bmethod(recv, returned_mid, lambda_block,
+                            visibility.PRIVATE)
     dispatch.define_singleton_bmethod(recv, returned_mid, lambda_block)
     return ret
 
@@ -203,6 +208,7 @@ def _in_body_of(frame, recv):
 def _module_function(frame, recv, recv_at, argc):
     if argc == 0:
         frame.module_func = True
+        frame.visibility_pragma = visibility.PRIVATE
         _drop(frame, recv_at)
         return recv
     args = copy_slots(frame, recv_at + 1, argc)
@@ -224,10 +230,16 @@ def _private_class_method(frame, recv, recv_at, argc):
     return ret
 
 
+def _named_visibility(mid):
+    if mid == PRIVATE:
+        return visibility.PRIVATE
+    return visibility.PROTECTED if mid == PROTECTED else visibility.PUBLIC
+
+
 @unroll_safe
 def _visibility_pragma(frame, mid, recv, recv_at):
-    frame.private_pragma = (mid == PRIVATE)
-    frame.protected_pragma = (mid == PROTECTED)
+    frame.visibility_pragma = _named_visibility(mid)
+    frame.module_func = False
     _drop(frame, recv_at)
     return recv
 
@@ -238,18 +250,20 @@ def _visibility_names(frame, mid, recv, recv_at, argc):
     _drop(frame, recv_at)
     entries = _own_entries(recv, args)
     ret = rubycall.call(recv, mid, args)
-    _mark_visibility(recv, args, entries, mid == PRIVATE, mid == PROTECTED)
+    _mark_visibility(recv, args, entries, _named_visibility(mid))
+    if not _in_body_of(frame, recv):
+        helpers.refresh()
     return ret
 
 
 @dont_look_inside
-def _mark_visibility(klass, args, entries, private, prot=False):
+def _mark_visibility(klass, args, entries, shown):
     i = 0
     while i < len(args):
         entry = entries[i]
         if entry is not None:
             dispatch.set_visibility(klass, symbols.intern(_attr_name(args[i])),
-                                    entry, private, prot)
+                                    entry, shown)
         i += 1
 
 
@@ -282,8 +296,8 @@ def _hide_on_singleton(klass, args, entries):
         if entry is None or entry.kind != dispatch.KIND_ISEQ:
             continue
         mid = symbols.intern(_attr_name(args[i]))
-        dispatch.define(klass, mid, entry.w_iseq, True, entry.cref,
-                        entry.lexical)
+        dispatch.define(klass, mid, entry.w_iseq, visibility.PRIVATE,
+                        entry.cref, entry.lexical)
 
 
 @dont_look_inside
@@ -293,8 +307,8 @@ def _copy_to_singleton(klass, args, entries):
         if entry is None or entry.kind != dispatch.KIND_ISEQ:
             continue
         mid = symbols.intern(_attr_name(args[i]))
-        dispatch.define(klass, mid, entry.w_iseq, True, entry.cref,
-                        entry.lexical)
+        dispatch.define(klass, mid, entry.w_iseq, visibility.PRIVATE,
+                        entry.cref, entry.lexical)
         dispatch.define_singleton(klass, mid, entry.w_iseq, entry.cref,
                                   entry.lexical)
 
@@ -318,9 +332,9 @@ def _core_method(frame, mid, recv, recv_at, argc):
     entry = dispatch.alias_source(cbase, old)
     if entry is not None and entry.kind == dispatch.KIND_ISEQ \
             and (not entry.block_only or frame.block_only_pragma):
-        dispatch.define(cbase, name, entry.w_iseq, entry.private,
+        dispatch.define(cbase, name, entry.w_iseq, entry.visibility,
                         entry.cref, entry.lexical, entry.mid, entry.owner,
-                        entry.prot, entry.block_only)
+                        entry.block_only)
         _drop(frame, recv_at)
         return value.Q_NIL
     args = [cbase, frame.slots[recv_at + 2], frame.slots[recv_at + 3]]
@@ -340,10 +354,10 @@ def _realias(klass, name, entry):
         return
     if _is_attr_kind(entry.kind):
         dispatch.define_attr(klass, name, entry.ivar, entry.kind,
-                             entry.private, entry.prot)
+                             entry.visibility)
     elif entry.kind == dispatch.KIND_BMETHOD and entry.w_block is not None:
-        dispatch.define_bmethod(klass, name, entry.w_block, entry.private,
-                                entry.prot, entry.mid, entry.owner)
+        dispatch.define_bmethod(klass, name, entry.w_block,
+                                entry.visibility, entry.mid, entry.owner)
 
 
 def _alias_method(frame, recv, recv_at):
@@ -357,9 +371,9 @@ def _alias_method(frame, recv, recv_at):
         entry = dispatch.alias_source(recv, old)
         if entry is not None and entry.kind == dispatch.KIND_ISEQ \
                 and (not entry.block_only or frame.block_only_pragma):
-            dispatch.define(recv, name, entry.w_iseq, entry.private,
+            dispatch.define(recv, name, entry.w_iseq, entry.visibility,
                             entry.cref, entry.lexical, entry.mid,
-                            entry.owner, entry.prot, entry.block_only)
+                            entry.owner, entry.block_only)
             _drop(frame, recv_at)
             return new_v
     args = [frame.slots[recv_at + 1], frame.slots[recv_at + 2]]

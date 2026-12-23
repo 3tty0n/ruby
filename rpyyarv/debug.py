@@ -241,9 +241,8 @@ def _report_declines():
         sites[label] = sites.get(label, 0) + n
     for label, n in _ranked_items(sites, 60):
         note('  decline site: %s %d' % (label, n))
-    note('decline at entry: class %d, invalidated %d, private %d'
-         % (boot.call_entry_declines(0), boot.call_entry_declines(1),
-            boot.call_entry_declines(2)))
+    note('decline at entry: class %d, invalidated %d'
+         % (boot.call_entry_declines(0), boot.call_entry_declines(1)))
 
 
 def _ranked_items(table, limit):

@@ -1,6 +1,7 @@
 from rpython.rlib import jit
 
 from rpyyarv import value
+from rpyyarv import visibility
 from rpyyarv.rlib import hint
 
 PENDING_NONE = 0
@@ -28,8 +29,7 @@ class Frame(object):
 
     module_func = False
 
-    private_pragma = False
-    protected_pragma = False
+    visibility_pragma = visibility.PUBLIC
     block_only_pragma = 0
 
     dead = False

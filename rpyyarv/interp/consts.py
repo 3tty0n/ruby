@@ -14,6 +14,7 @@ from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
 from rpyyarv.rlib import dont_look_inside, elidable, isconstant, promote
+from rpyyarv.visibility import PUBLIC, shown_in
 
 from rpyyarv.interp.consts_ids import EQQ, NEW, ROOT_CBASE
 from rpyyarv.interp.cref import _cref_class, _cref_klass, _cref_of, _push_cref
@@ -188,7 +189,8 @@ def _opt_new_alloc(klass, site):
     if isconstant(klass):
         meta = promote(meta)
     if dispatch.cruby_attr(meta, NEW) == \
-            dispatch.NATIVE_BASE - natives.STR_S_NEW * 4:
+            dispatch.NATIVE_BASE - natives.STR_S_NEW and \
+            shown_in(dispatch.answer_of(meta, NEW)) == PUBLIC:
         if klass == value.core_class(value.C_STRING) \
                 or dispatch.is_known_class(klass):
             return objects.alloc(klass)
@@ -197,7 +199,7 @@ def _opt_new_alloc(klass, site):
         return 0
     if helpers.ary_new_pristine(klass):
         return 0
-    if dispatch.owner_of(meta, NEW) != value.core_class(value.C_CLASS):
+    if dispatch.answer_of(meta, NEW) != value.core_class(value.C_CLASS):
         return 0
     return objects.alloc(klass)
 

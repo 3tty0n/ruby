@@ -47,16 +47,16 @@ Two causes, both reproduced in =test/residency.rb=:
 
 | Layer | Owns |
 |-------+------|
-| =residency.py= (mechanism, imports only =rpyyarv.rlib=) | =make_residency(own_impl, guest_of, open_to)=: a =reside= hook for the site resolver and =resident(target, explicit)= |
+| =residency.py= (mechanism, imports only =rpyyarv.rlib=) | =make_residency(own_impl, guest_of)=: a =reside= hook for the site resolver and =resident(target)= |
 | =site_resolution.py= | =make_site_resolver(resolve, retain, reside)=: a Target carries the immutable =resident= computed once at fill |
-| =dispatch/caches.py= (Ruby policy) | =_guest_of=: same name, entry chosen by =trampoline_entry=; =resident_entry= (send sites, after =site_class=), =resident_for= (=opt_send=), =resident_super= |
+| =dispatch/caches.py= (Ruby policy) | =_guest_of=: same name, entry chosen by =trampoline_entry=; =resident_entry= (every send, after =site_class=), =resident_super= |
 | =dispatch/trampoline.py= | =trampoline_entry=: the one selection shared by the trampoline and residency, so the native call runs what the round trip would have run; =guest_named= gate |
 | =interp/sends.py=, =interp/supers.py= | after a guest lookup miss, a resident entry goes to =_call_entry= (kw, splat, block and break handling reused) |
 | =boot/klass.py= (CRuby ABI) | =entry_guest_def= (CFUNC whose function is =rpyyarv_trampoline=), =entry_owner=, =entry_original_id=, =entry_public= |
 
-Visibility comes from the host entry, not from the guest entry's flags,
-which may be stale: an explicit-receiver send takes a resident only when
-the host entry is public; protected and private ones keep the crossing.
+Visibility is settled before residency is asked, from the host's answer
+for the class and name ([[file:visibility.org]]), so a resident serves private
+and protected methods as well.
 A name the guest never defined (=guest_named=, elidable per name
 version) asks nothing, so sends answered by natives pay no resolution.
 
@@ -77,8 +77,7 @@ A second guest needs a way to recognise its own implementation behind
 a host handle (here the trampoline function pointer and the definition
 pointer it registered) and an entry point that can take the site's
 arguments directly. A second host needs to expose, per resolved method,
-the implementation pointer, the owner, the original name and the
-visibility.
+the implementation pointer, the owner and the original name.
 
 * Counters
 
@@ -160,7 +159,7 @@ the rows only. It does not depend on which classes the guest has recorded
   =method_added= that removes or redefines the method is seen.
 - *Visibility of an inherited method.* =public :m= in a subclass makes
   the host store a visibility-only entry (ZSUPER). The guest stores
-  nothing: =_fill_owner= derives an entry with the host's visibility and
+  nothing: =_fill_answer= derives an entry with the host's visibility and
   the row of the class that owns the body (=rb_rpyyarv_body_owner=, which
   skips every visibility-only entry in between). Its owner stays the class
   of the body, so =super= starts there. The derived entry (=owners.shown=) lives and dies

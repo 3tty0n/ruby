@@ -35,13 +35,13 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
             and len(args) <= 2 and not helpers.bops.disabled:
         got = dispatch.cruby_attr(dispatch.super_owner(klass, owner, mid), mid)
         if got <= dispatch.NATIVE_BASE:
-            v = natives.call((dispatch.NATIVE_BASE - got) >> 2, recv,
+            v = natives.call(dispatch.NATIVE_BASE - got, recv,
                              len(args), args[0] if len(args) > 0 else 0,
                              args[1] if len(args) > 1 else 0)
             if v != value.Q_UNDEF:
                 _drop(frame, recv_at)
                 return v
-            if (dispatch.NATIVE_BASE - got) >> 2 == natives.HASH_AREF \
+            if dispatch.NATIVE_BASE - got == natives.HASH_AREF \
                     and len(args) == 1:
                 v = hash_default.aref_tail(frame, recv_at, recv, args[0], v)
                 if v != value.Q_UNDEF:
@@ -113,12 +113,10 @@ def _super_missing_args(frame, mid, recv_at, args, kw_splat, kw_names,
     _drop(frame, recv_at)
     kw = kw_splat or len(kw_names) > 0
     proc_v = _to_proc(w_block)
-    boot.super_missing()
+    boot.missing(boot.MISSING_SUPER)
     if proc_v != value.Q_NIL:
         return rubycall.call_with_proc(recv, METHOD_MISSING, full, proc_v, kw)
-    if kw:
-        return rubycall.call_kw(recv, METHOD_MISSING, full)
-    return rubycall.call(recv, METHOD_MISSING, full)
+    return rubycall.call(recv, METHOD_MISSING, full, kw)
 
 
 def invoke_super_block(frame, w_ci, w_block):

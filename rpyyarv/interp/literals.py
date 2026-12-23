@@ -6,6 +6,7 @@ from rpyyarv.error import UnsupportedOperation
 from rpyyarv.host import arrays
 from rpyyarv.virtual import make_virtual_sequence, make_template_consumer, make_read_executor
 from rpyyarv.rlib import ovfcheck, unroll_safe, we_are_jitted
+from rpyyarv.visibility import ON_SELF
 from rpyyarv.interp.consts_ids import BUFFER, FIRST, LAST
 from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp.sends import _opt_send, send_owners
@@ -213,7 +214,7 @@ def _compare_pair(frame, a, b, mid):
     gcroots.hold(a)
     gcroots.hold(b)
     try:
-        cmp = _opt_send(frame, helpers.SPACESHIP, 1)
+        cmp = _opt_send(frame, helpers.SPACESHIP, 1, ON_SELF)
         if not value.is_fixnum(cmp):
             cmp = boot.cmp_sign(cmp, b, a)
         sign = value.fix2int(cmp)
@@ -318,7 +319,7 @@ def _pack_buffer(recv, fmt, buffer):
         gcroots.hold(kwargs)
         try:
             boot.hash_aset_fast(kwargs, key, buffer)
-            return rubycall.call_kw(recv, helpers.PACK, [fmt, kwargs])
+            return rubycall.call(recv, helpers.PACK, [fmt, kwargs], True)
         finally:
             gcroots.release(kwargs)
     finally:

@@ -29,7 +29,7 @@ def _compile(source):
 
 
 def run(source, owned=False):
-    w_iseq = loader.load_strict(bootiseq.load(_compile(source)))
+    w_iseq = loader.load_strict(bootiseq.load(_compile(source)), owned)
     if owned:
         iteration.mark_owned(w_iseq)
     interp.execute(w_iseq, Frame(w_iseq, boot.top_self()))

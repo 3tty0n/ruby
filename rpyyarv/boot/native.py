@@ -87,8 +87,6 @@ rpyyarv_leaf(const rb_method_definition_t *def, int fill, VALUE *operand)
     return LEAF_NONE;
 }
 
-/* i * 4 + 1 when klass resolves mid to entry i's function; + 1 if
-   private, + 2 if protected; 0 for none. */
 long
 rpyyarv_native_index(uintptr_t klass_v, uintptr_t mid_v)
 {
@@ -103,18 +101,16 @@ rpyyarv_native_index(uintptr_t klass_v, uintptr_t mid_v)
     if (owner == klass && def && def->type == VM_METHOD_TYPE_ISEQ) {
         VALUE ignored;
         if (mid <= (LONG_MAX / 4 - %(limit)d - 1) &&
-            rb_method_boundp(klass, mid, 3) &&
             rpyyarv_leaf(def, 1, &ignored) != LEAF_NONE)
-            return ((long)mid + %(limit)d) * 4 + 1;
+            return (long)mid + %(limit)d + 1;
         return 0;
     }
     while (def && def->type == VM_METHOD_TYPE_ALIAS)
         def = def->body.alias.original_me->def;
     if (!def || def->type != VM_METHOD_TYPE_CFUNC) return 0;
     for (i = 0; i < %(n)d; i++) {
-        if (rpyyarv_native_funcs[i] != (void *)def->body.cfunc.func) continue;
-        if (rb_method_boundp(klass, mid, 3)) return i * 4 + 1;
-        return i * 4 + (rb_method_boundp(klass, mid, 1) ? 3 : 2);
+        if (rpyyarv_native_funcs[i] == (void *)def->body.cfunc.func)
+            return i + 1;
     }
     return 0;
 }

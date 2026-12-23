@@ -66,8 +66,9 @@ super_owner = shim('super_owner', 'VALUE klass, VALUE owner, ID rid', 'VALUE',
 super_method = shim('super_method', 'VALUE klass, VALUE owner, ID rid',
                     'VALUE', 'rb_rpyyarv_super_method(klass, owner, rid)')
 
-super_missing = shim('super_missing', '', 'void', 'rb_rpyyarv_super_missing();',
-                     reenters=False, gc=False)
+MISSING_SUPER = 3
+missing = shim('missing', 'int refusal', 'void', 'rb_rpyyarv_missing(refusal);',
+               reenters=False, gc=False)
 
 innermost_visibility = shim('innermost_visibility', 'VALUE klass, ID rid',
                             'int',
@@ -106,10 +107,6 @@ entry_arity = shim(
     'entry_arity', 'VALUE cme', 'int',
     '((const rb_callable_method_entry_t *)cme)->def->body.cfunc.argc',
     reenters=False, gc=False)
-entry_private = shim(
-    'entry_private', 'VALUE cme', 'bool',
-    'METHOD_ENTRY_VISI((const rb_callable_method_entry_t *)cme) == '
-    'METHOD_VISI_PRIVATE', reenters=False, gc=False)
 entry_owner = shim('entry_owner', 'VALUE cme', 'VALUE',
                    '((const rb_callable_method_entry_t *)cme)->owner',
                    reenters=False, gc=False)
@@ -117,10 +114,6 @@ entry_original_id = shim(
     'entry_original_id', 'VALUE cme', 'VALUE',
     '(VALUE)((const rb_callable_method_entry_t *)cme)->def->original_id',
     reenters=False, gc=False)
-entry_public = shim(
-    'entry_public', 'VALUE cme', 'bool',
-    'METHOD_ENTRY_VISI((const rb_callable_method_entry_t *)cme) == '
-    'METHOD_VISI_PUBLIC', reenters=False, gc=False)
 call_entry_declines = shim('call_entry_declines', 'int which', 'long',
                            'rb_rpyyarv_call_entry_declines(which)',
                            reenters=False, gc=False)
@@ -137,9 +130,8 @@ attr_ivar = shim('attr_ivar', 'VALUE klass, ID mid, int writer', 'long', '''
     if (!def || def->type !=
             (writer ? VM_METHOD_TYPE_ATTRSET : VM_METHOD_TYPE_IVAR))
         return 0;
-    if (rb_method_boundp(klass, mid, 3)) return (long)def->body.attr.id;
-    if (!rb_method_boundp(klass, mid, 1)) return -(long)def->body.attr.id;
-    return 0;''')
+    return (long)def->body.attr.id;''',
+                 reenters=False, gc=False)
 
 rb_responds = _ext('rpyyarv_responds', [VALUE, VALUE], rffi.INT,
                    reenters=True)

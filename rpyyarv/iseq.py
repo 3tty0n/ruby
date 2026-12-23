@@ -1,7 +1,7 @@
 from rpyyarv import symbols
 from rpyyarv.entry_portal import EntryTarget
 from rpyyarv.lexical_split import NO_LOCAL_MAP
-from rpyyarv.rlib import NULL_GCREF
+from rpyyarv.rlib import NULL_GCREF, elidable
 
 NO_BLOCK_ISEQ = -1
 
@@ -23,6 +23,7 @@ class W_Catch(object):
 
 
 NO_READS = []
+NO_SELF_OPS = []
 
 
 class W_ISeq(EntryTarget):
@@ -41,7 +42,8 @@ class W_ISeq(EntryTarget):
                           'local_names[*]', 'read_plans[*]', 'block_start', 'native', 'r2k?',
                           'iterates', 'forwards', 'key_table',
                           'packs_values', 'forward_base', 'forward_width',
-                          'leaf_kind', 'leaf_operand', 'no_gc_frame']
+                          'leaf_kind', 'leaf_operand', 'no_gc_frame',
+                          'self_ops[*]']
 
     iterates = False
     forwards = False
@@ -116,9 +118,14 @@ class W_ISeq(EntryTarget):
         self.catches = catches if catches is not None else []
         self.paths = paths if paths is not None else []
         self.path_sites = path_sites if path_sites is not None else []
+        self.self_ops = NO_SELF_OPS
         self.once_cache = [0x24] * len(self.iseqs)
         self.once_slots = [-1] * len(self.iseqs)
         self.case_tables = case_tables if case_tables is not None else []
+
+    @elidable
+    def operates_on_self(self, pc):
+        return pc in self.self_ops
 
     def line_for(self, pc):
         found = 0

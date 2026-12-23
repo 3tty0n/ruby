@@ -694,7 +694,7 @@ index 6679ad1588..831ff97878 100644
  
 diff --git a/rpyyarv.h b/rpyyarv.h
 new file mode 100644
-index 0000000000..02b40a10d0
+index 0000000000..2421f03597
 --- /dev/null
 +++ b/rpyyarv.h
 @@ -0,0 +1,119 @@
@@ -735,14 +735,14 @@ index 0000000000..02b40a10d0
 +const void *rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid);
 +VALUE rb_rpyyarv_super_owner(VALUE klass, VALUE owner, ID mid);
 +VALUE rb_rpyyarv_super_method(VALUE klass, VALUE owner, ID mid);
-+void rb_rpyyarv_super_missing(void);
++void rb_rpyyarv_missing(int refusal);
 +VALUE rb_rpyyarv_body_owner(VALUE klass, ID mid);
 +int rb_rpyyarv_innermost_visibility(VALUE klass, ID mid);
 +int rb_rpyyarv_method_visibility(VALUE klass, ID mid);
 +int rb_rpyyarv_basic_method_p(VALUE klass, ID mid);
 +VALUE rb_rpyyarv_enter_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
-+                             int argc, const VALUE *argv, int with_recv,
-+                             int kw_splat, VALUE block);
++                             int argc, const VALUE *argv, int kw_splat,
++                             VALUE block);
 +VALUE rb_rpyyarv_enter_super(VALUE recv, ID mid, VALUE klass, const void *cme,
 +                             int argc, const VALUE *argv, int kw_splat,
 +                             VALUE block);
@@ -775,8 +775,8 @@ index 0000000000..02b40a10d0
 +VALUE rb_rpyyarv_alloc_with(VALUE klass, const void *func);
 +VALUE rb_rpyyarv_obj_alloc(VALUE klass);
 +VALUE rb_rpyyarv_call_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
-+                            int argc, const VALUE *argv, int with_recv,
-+                            int kw_splat, int *pstate);
++                            int argc, const VALUE *argv, int kw_splat,
++                            int *pstate);
 +const void *rb_rpyyarv_frame_method_def(void);
 +int rb_rpyyarv_frame_bmethod(VALUE *owner_out, ID *mid_out, VALUE *proc_out);
 +const void *rb_rpyyarv_method_def(VALUE klass, ID mid);
@@ -792,7 +792,7 @@ index 0000000000..02b40a10d0
 +                               int kw_splat, VALUE block_self);
 +VALUE rb_rpyyarv_call_with_proc_kw(VALUE obj, ID mid, int argc,
 +                                   const VALUE *argv, VALUE proc,
-+                                   int kw_splat);
++                                   int kw_splat, int refusal);
 +VALUE rb_rpyyarv_proc_from_iseq(const void *iseq, const void *cref);
 +void rb_rpyyarv_proc_rebind(VALUE procval);
 +const void *rb_rpyyarv_add_cfunc(VALUE klass, ID mid, VALUE (*func)(ANYARGS),
@@ -1198,7 +1198,7 @@ index b4ad304429..0bd2d13185 100644
          if (block->type != block_type_symbol) rb_raise(rb_eRuntimeError, "not supported yet");
  
 diff --git a/vm_eval.c b/vm_eval.c
-index 34560d704a..b1b7116445 100644
+index 34560d704a..c36cb0beac 100644
 --- a/vm_eval.c
 +++ b/vm_eval.c
 @@ -29,7 +29,7 @@ static VALUE rb_eUncaughtThrow;
@@ -1252,7 +1252,7 @@ index 34560d704a..b1b7116445 100644
  }
  
  /*
-@@ -1566,6 +1572,460 @@ rb_block_call(VALUE obj, ID mid, int argc, const VALUE * argv,
+@@ -1566,6 +1572,462 @@ rb_block_call(VALUE obj, ID mid, int argc, const VALUE * argv,
      return rb_block_call_kw(obj, mid, argc, argv, bl_proc, data2, RB_NO_KEYWORDS);
  }
  
@@ -1266,12 +1266,19 @@ index 34560d704a..b1b7116445 100644
 +    return rb_call(obj, mid, argc, argv, kw_splat ? CALL_FCALL_KW : CALL_FCALL);
 +}
 +
++static enum method_missing_reason rpyyarv_missing_reason(int refusal);
++
 +VALUE
 +rb_rpyyarv_call_with_proc_kw(VALUE obj, ID mid, int argc, const VALUE *argv,
-+                             VALUE proc, int kw_splat)
++                             VALUE proc, int kw_splat, int refusal)
 +{
++    rb_execution_context_t *ec = GET_EC();
 +    if (!NIL_P(proc)) {
-+        vm_passed_block_handler_set(GET_EC(), proc);
++        vm_passed_block_handler_set(ec, proc);
++    }
++    if (refusal) {
++        return method_missing(ec, obj, mid, argc, argv,
++                              rpyyarv_missing_reason(refusal), kw_splat);
 +    }
 +    return rb_call(obj, mid, argc, argv, kw_splat ? CALL_FCALL_KW : CALL_FCALL);
 +}
@@ -1366,10 +1373,19 @@ index 34560d704a..b1b7116445 100644
 +    return cme;
 +}
 +
-+void
-+rb_rpyyarv_super_missing(void)
++static enum method_missing_reason
++rpyyarv_missing_reason(int refusal)
 +{
-+    GET_EC()->method_missing_reason = MISSING_SUPER;
++    static const enum method_missing_reason reasons[] = {
++        MISSING_NOENTRY, MISSING_PRIVATE, MISSING_PROTECTED, MISSING_SUPER
++    };
++    return reasons[refusal];
++}
++
++void
++rb_rpyyarv_missing(int refusal)
++{
++    GET_EC()->method_missing_reason = rpyyarv_missing_reason(refusal);
 +}
 +
 +int
@@ -1396,36 +1412,26 @@ index 34560d704a..b1b7116445 100644
 +    return 0;
 +}
 +
-+static long rpyyarv_entry_declines[3];
++static long rpyyarv_entry_declines[2];
 +
 +long
 +rb_rpyyarv_call_entry_declines(int which)
 +{
-+    return which >= 0 && which < 3 ? rpyyarv_entry_declines[which] : 0;
++    return which >= 0 && which < 2 ? rpyyarv_entry_declines[which] : 0;
 +}
 +
-+#ifndef RPYYARV_CALLEE_STRICT_VISIBILITY
-+#define RPYYARV_CALLEE_STRICT_VISIBILITY 0
-+#endif
 +static VALUE
 +rpyyarv_call_entry_body(rb_execution_context_t *ec, VALUE recv, ID mid,
 +                        VALUE klass, const rb_callable_method_entry_t *cme,
-+                        int argc, const VALUE *argv, int with_recv, int kw_splat)
++                        int argc, const VALUE *argv, int kw_splat)
 +{
-+    if (UNLIKELY(CLASS_OF(recv) != klass || METHOD_ENTRY_INVALIDATED(cme) ||
-+                 (with_recv && METHOD_ENTRY_VISI(cme) == METHOD_VISI_PRIVATE))) {
-+        call_type scope = CALL_FCALL;
-+        rpyyarv_entry_declines[CLASS_OF(recv) != klass ? 0 :
-+                               METHOD_ENTRY_INVALIDATED(cme) ? 1 : 2]++;
-+        if (RPYYARV_CALLEE_STRICT_VISIBILITY && with_recv &&
-+            !METHOD_ENTRY_INVALIDATED(cme) && CLASS_OF(recv) == klass) {
-+            scope = CALL_PUBLIC;
-+        }
++    if (UNLIKELY(CLASS_OF(recv) != klass || METHOD_ENTRY_INVALIDATED(cme))) {
++        rpyyarv_entry_declines[CLASS_OF(recv) != klass ? 0 : 1]++;
 +        if (kw_splat) {
-+            scope = scope == CALL_PUBLIC ? CALL_PUBLIC_KW : CALL_FCALL_KW;
-+            return rb_call0(ec, recv, mid, argc, argv, scope, ec->cfp->self);
++            return rb_call0(ec, recv, mid, argc, argv, CALL_FCALL_KW,
++                            ec->cfp->self);
 +        }
-+        return rb_funcallv_scope(recv, mid, argc, argv, scope);
++        return rb_funcallv_scope(recv, mid, argc, argv, CALL_FCALL);
 +    }
 +    const struct rb_callcache cc =
 +        VM_CC_ON_STACK(Qundef, vm_call_general, {{ 0 }}, cme);
@@ -1452,8 +1458,7 @@ index 34560d704a..b1b7116445 100644
 +
 +VALUE
 +rb_rpyyarv_call_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
-+                      int argc, const VALUE *argv, int with_recv, int kw_splat,
-+                      int *pstate)
++                      int argc, const VALUE *argv, int kw_splat, int *pstate)
 +{
 +    volatile VALUE result = Qnil;
 +    volatile enum ruby_tag_type state;
@@ -1464,7 +1469,7 @@ index 34560d704a..b1b7116445 100644
 +    EC_PUSH_TAG(ec);
 +    if ((state = EC_EXEC_TAG()) == TAG_NONE) {
 +        result = rpyyarv_call_entry_body(ec, recv, mid, klass, cme, argc, argv,
-+                                         with_recv, kw_splat);
++                                         kw_splat);
 +    }
 +    else {
 +        rb_vm_rewind_cfp(ec, cfp);
@@ -1478,13 +1483,12 @@ index 34560d704a..b1b7116445 100644
 +
 +VALUE
 +rb_rpyyarv_enter_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
-+                       int argc, const VALUE *argv, int with_recv,
-+                       int kw_splat, VALUE block)
++                       int argc, const VALUE *argv, int kw_splat, VALUE block)
 +{
 +    rb_execution_context_t *ec = GET_EC();
 +    if (!NIL_P(block)) vm_passed_block_handler_set(ec, block);
 +    return rpyyarv_call_entry_body(ec, recv, mid, klass, cme, argc, argv,
-+                                   with_recv, kw_splat);
++                                   kw_splat);
 +}
 +
 +VALUE
@@ -1497,7 +1501,7 @@ index 34560d704a..b1b7116445 100644
 +        return Qundef;
 +    }
 +    if (!NIL_P(block)) vm_passed_block_handler_set(ec, block);
-+    return rpyyarv_call_entry_body(ec, recv, mid, klass, me, argc, argv, 0,
++    return rpyyarv_call_entry_body(ec, recv, mid, klass, me, argc, argv,
 +                                   kw_splat);
 +}
 +
@@ -1565,7 +1569,7 @@ index 34560d704a..b1b7116445 100644
 +{
 +    rb_control_frame_t *const cfp = ec->cfp;
 +    const VALUE saved = ec->errinfo;
-+    int with_recv = mode & 1, kw_splat = (mode & 2) != 0;
++    int kw_splat = (mode & 2) != 0;
 +    volatile VALUE result = Qundef;
 +    enum ruby_tag_type state;
 +
@@ -1576,14 +1580,12 @@ index 34560d704a..b1b7116445 100644
 +            result = rpyyarv_cross_code(ec, recv, cme, code, argc, argv, 0);
 +        }
 +        else if (LIKELY(CLASS_OF(recv) == klass && !METHOD_ENTRY_INVALIDATED(cme) &&
-+                   cme->def->type == VM_METHOD_TYPE_CFUNC &&
-+                   !(with_recv && METHOD_ENTRY_VISI(cme) == METHOD_VISI_PRIVATE))) {
++                   cme->def->type == VM_METHOD_TYPE_CFUNC)) {
 +            result = rpyyarv_cross_cfunc(ec, recv, cme, argc, argv, kw_splat);
 +        }
 +        else {
 +            result = rpyyarv_call_entry_body(ec, recv, cme->called_id, klass,
-+                                             cme, argc, argv, with_recv,
-+                                             kw_splat);
++                                             cme, argc, argv, kw_splat);
 +        }
 +    }
 +    else {
@@ -1713,7 +1715,7 @@ index 34560d704a..b1b7116445 100644
  VALUE
  rb_block_call_kw(VALUE obj, ID mid, int argc, const VALUE * argv,
                rb_block_call_func_t bl_proc, VALUE data2, int kw_splat)
-@@ -1980,6 +2440,8 @@ eval_make_iseq(VALUE src, VALUE fname, int line,
+@@ -1980,6 +2442,8 @@ eval_make_iseq(VALUE src, VALUE fname, int line,
      return iseq;
  }
  
@@ -1722,7 +1724,7 @@ index 34560d704a..b1b7116445 100644
  static VALUE
  eval_string_with_cref(VALUE self, VALUE src, rb_cref_t *cref, VALUE file, int line)
  {
-@@ -1987,6 +2449,16 @@ eval_string_with_cref(VALUE self, VALUE src, rb_cref_t *cref, VALUE file, int li
+@@ -1987,6 +2451,16 @@ eval_string_with_cref(VALUE self, VALUE src, rb_cref_t *cref, VALUE file, int li
      struct rb_block block;
      const rb_iseq_t *iseq;
      rb_control_frame_t *cfp = rb_vm_get_ruby_level_next_cfp(ec, ec->cfp);

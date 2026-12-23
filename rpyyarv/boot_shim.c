@@ -823,13 +823,9 @@ static VALUE
 funcallv_body(VALUE argp)
 {
     struct funcallv_args *a = (struct funcallv_args *)argp;
-    int pub = a->flags & RPYYARV_CALL_PUBLIC;
     if (a->flags & RPYYARV_CALL_KW)
-        return pub ? rb_funcallv_public_kw(a->recv, a->mid, a->argc, a->argv,
-                                           RB_PASS_KEYWORDS)
-                   : rb_funcallv_kw(a->recv, a->mid, a->argc, a->argv,
-                                    RB_PASS_KEYWORDS);
-    if (pub) return rb_funcallv_public(a->recv, a->mid, a->argc, a->argv);
+        return rb_funcallv_kw(a->recv, a->mid, a->argc, a->argv,
+                              RB_PASS_KEYWORDS);
     return rb_funcallv(a->recv, a->mid, a->argc, a->argv);
 }
 
@@ -884,7 +880,6 @@ call_entry_buf(VALUE recv, ID mid, VALUE klass, const void *cme, int argc,
     rpyyarv_maybe_flush_classes_gone();
     *state = 0;
     r = rb_rpyyarv_call_entry(recv, mid, klass, cme, argc, buf,
-                              (flags & RPYYARV_CALL_PUBLIC) != 0,
                               (flags & RPYYARV_CALL_KW) != 0, state);
     absorb_unwind(state);
     rpyyarv_maybe_flush_classes_gone();
@@ -2260,16 +2255,16 @@ call_with_block_body(VALUE argp)
             a->native_iseq) {
         VALUE proc = native_proc_for(a->native_iseq, a->native_cref);
         return rb_rpyyarv_call_with_proc_kw(a->recv, a->mid, a->argc,
-                                            a->argv, proc, a->kw_splat);
+                                            a->argv, proc, a->kw_splat, 0);
     }
     a->proc = lend_handle_proc(a->handle, !a->ractor_new, &a->owner);
     if (a->cme && !a->ractor_new) {
         return rb_rpyyarv_enter_entry(a->recv, a->mid, a->klass, a->cme,
-                                      a->argc, a->argv, 0, a->kw_splat,
+                                      a->argc, a->argv, a->kw_splat,
                                       a->proc);
     }
     return rb_rpyyarv_call_with_proc_kw(a->recv, a->mid, a->argc, a->argv,
-                                        a->proc, a->kw_splat);
+                                        a->proc, a->kw_splat, 0);
 }
 
 struct proccall_args {
@@ -2279,6 +2274,7 @@ struct proccall_args {
     const VALUE *argv;
     VALUE proc;
     int   kw_splat;
+    int   refusal;
 };
 
 static VALUE
@@ -2286,13 +2282,13 @@ call_with_proc_body(VALUE argp)
 {
     struct proccall_args *a = (struct proccall_args *)argp;
     return rb_rpyyarv_call_with_proc_kw(a->recv, a->mid, a->argc, a->argv,
-                                        a->proc, a->kw_splat);
+                                        a->proc, a->kw_splat, a->refusal);
 }
 
 uintptr_t
 rpyyarv_call_with_proc(uintptr_t recv, uintptr_t mid, int argc,
                        const uintptr_t *argv, uintptr_t proc, int kw,
-                       int *state)
+                       int refusal, int *state)
 {
     VALUE buf[RPYYARV_MAX_ARGC];
     struct proccall_args a;
@@ -2310,6 +2306,7 @@ rpyyarv_call_with_proc(uintptr_t recv, uintptr_t mid, int argc,
     a.argv = buf;
     a.proc = proc ? (VALUE)proc : Qnil;
     a.kw_splat = kw ? RB_PASS_KEYWORDS : RB_NO_KEYWORDS;
+    a.refusal = refusal;
 
     rpyyarv_maybe_flush_classes_gone();
     *state = 0;
@@ -2983,9 +2980,11 @@ rpyyarv_bop_mask(int *count)
     uintptr_t mask = 0;
     int i = 0;
 
-#define BOP(klass, name)                                              \
+#define BOP(klass, name) BOP_SHOWN(klass, name, 0)
+#define BOP_SHOWN(klass, name, shown)                                 \
     do {                                                              \
         if (!rb_method_basic_definition_p((klass), rb_intern(name)) || \
+            rb_rpyyarv_method_visibility((klass), rb_intern(name)) != (shown) || \
             rb_rpyyarv_refined_p((klass), rb_intern(name)))           \
             mask |= ((uintptr_t)1 << i);                              \
         i++;                                                          \
@@ -3025,7 +3024,7 @@ rpyyarv_bop_mask(int *count)
     BOP(rb_cFloat, "==");
     BOP(CLASS_OF(rb_mMath), "sqrt");
     BOP(CLASS_OF(rb_cArray), "new");
-    BOP(rb_cArray, "initialize");
+    BOP_SHOWN(rb_cArray, "initialize", 1);
     BOP(rb_cNilClass, "nil?");
     BOP(rb_cString, "freeze");
     BOP(rb_cString, "==");
@@ -3056,6 +3055,7 @@ rpyyarv_bop_mask(int *count)
     BOP(rb_cInteger, "<=>");
     BOP(rb_cFloat, "<=>");
 #undef BOP
+#undef BOP_SHOWN
 
     *count = i;
     return mask;

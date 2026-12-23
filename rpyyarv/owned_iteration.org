@@ -252,7 +252,7 @@ No new exported symbol, shim or =host.patch= line. Existing primitives
 reused: =__rpyyarv_array_length__=, =__rpyyarv_array_entry__=,
 =__rpyyarv_bsearch_sign__=. New names: =__rpyyarv_block_only__= and
 =__rpyyarv_block_each_only__= (bare calls in the prelude's class bodies; they
-set =frame.block_only_pragma=, as =private= does for =private_pragma=).
+set =frame.block_only_pragma=, as =private= does for =visibility_pragma=).
 Interpreter hunks outside =prelude.rb=:
 
 | File | Hunk | Why |

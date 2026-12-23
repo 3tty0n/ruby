@@ -9,6 +9,7 @@ from rpyyarv import helpers
 from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import value
+from rpyyarv import visibility
 from rpyyarv.boot import native as natives
 from rpyyarv.error import RubyException, UnsupportedOperation
 from rpyyarv.frame import Frame
@@ -16,6 +17,7 @@ from rpyyarv.leaf_callee import LEAF_NONE, make_leaf_callee
 from rpyyarv import threading
 from rpyyarv.site_cases import ANY, CONTEXT, TAKE, Case, Group, make_case_table
 from rpyyarv.virtual import make_stack_call, copy_slots
+from rpyyarv.visibility import ANONYMOUS, EXPLICIT, ON_SELF, owner_in
 from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, specialize, unroll_safe, we_are_jitted
 
 from rpyyarv.interp.consts_ids import (ARRAY_ENTRY_PRIM, ARRAY_LENGTH_PRIM,
@@ -148,7 +150,7 @@ def invoke(frame, w_ci, w_block=None):
         w_block = _blockarg(frame, top)
     mid = w_ci.mid
     argc = w_ci.argc
-    fcall = w_ci.fcall
+    how = _how(w_ci.fcall)
     if mid == rubycall.REQUIRE_RELATIVE:
         rubycall.relative.path = frame.w_iseq.path
     recv_at = frame.sp - argc - 1
@@ -165,7 +167,7 @@ def invoke(frame, w_ci, w_block=None):
         if w_ci.kw_splat:
             _kw_splat_hash(frame, recv_at + argc)
         if w_ci.splat:
-            return _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall)
+            return _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid)
         kw_splat = w_ci.kw_splat
         if kw_splat:
             at = recv_at + argc
@@ -179,7 +181,7 @@ def invoke(frame, w_ci, w_block=None):
     klass = value.class_of(recv)
     while mid == SEND or mid == SEND2 or mid == PUBLIC_SEND:
         klass = dispatch.site_class(w_ci, klass)
-        public = mid == PUBLIC_SEND
+        asked = _how_sent(mid)
         target = _send_target(frame, klass, mid, argc - len(w_ci.kw_names),
                               recv_at)
         if target == rubycall.NO_MID:
@@ -187,82 +189,87 @@ def invoke(frame, w_ci, w_block=None):
         _shift_off(frame, recv_at)
         argc -= 1
         mid = target
-        fcall = not public
+        how = asked
     target_r = None
     if dispatch.refined.active:
         if dispatch.refined_name(mid):
             target_r = _site_target(frame, klass, mid)
         if target_r is None and _scope_sensitive(mid) and w_ci.simple \
                 and _site_refinements(frame) is not None:
-            return _scoped_invoke(frame, recv, recv_at, argc, mid, fcall,
-                                  w_block, w_ci.blockarg)
+            return _scoped_invoke(frame, recv, recv_at, argc, mid,
+                                  how == ON_SELF, w_block, w_ci.blockarg)
     if target_r is not None:
-        entry = target_r.entry
-    else:
-        entry = dispatch.site_lookup(w_ci, klass, mid)
-        if entry is not None and dispatch.skips_send(entry, klass,
-                                                     w_block is not None):
-            entry = None
-        if entry is None:
-            r = dispatch.resident_entry(w_ci, klass, mid, not fcall,
-                                        w_block is not None)
-            if r is not None:
-                return _call_entry(frame, r, recv, recv_at, argc, mid,
-                                   w_block, w_ci.blockarg, w_ci.kw_names,
-                                   kw_splat)
-    if _protected_ok(frame, entry, fcall):
-        fcall = True
-    if entry is not None and (fcall or not (entry.private or entry.prot)):
+        return _refined_invoke(frame, target_r, recv, recv_at, argc, mid, how,
+                               w_block, w_ci.blockarg, w_ci.kw_names,
+                               kw_splat)
+    entry, klass, answer = _who_answers(w_ci, klass, mid, w_block is not None)
+    refusal = dispatch.refusal(answer, how, frame.self_val)
+    if refusal != visibility.PUBLIC:
+        return _refused(frame, klass, recv, recv_at, argc, mid, refusal,
+                        w_block, w_ci.blockarg, w_ci.kw_names, kw_splat)
+    if entry is not None:
         return _call_entry(frame, entry, recv, recv_at, argc, mid, w_block,
                            w_ci.blockarg, w_ci.kw_names, kw_splat)
-    if target_r is not None:
-        if not w_ci.simple:
-            return _refined_kw_foreign(frame, w_ci, recv, recv_at, argc, mid,
-                                       fcall, w_block, kw_splat)
-        return _refined_invoke(frame, target_r, recv, recv_at, argc, mid,
-                               fcall, w_block, w_ci.blockarg)
-    klass = dispatch.site_class(w_ci, klass)
     if not w_ci.simple:
         return _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid,
-                            argc, fcall, entry, kw_splat)
+                            argc, kw_splat)
     return _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid,
-                            argc, fcall, entry)
+                            argc, how == ON_SELF, answer)
+
+
+@always_inline
+def _how(on_self):
+    return ON_SELF if on_self else EXPLICIT
+
+
+@always_inline
+def _how_sent(mid):
+    return ANONYMOUS if mid == PUBLIC_SEND else ON_SELF
+
+
+@always_inline
+def _who_answers(w_ci, klass, mid, has_block):
+    entry = dispatch.site_lookup(w_ci, klass, mid)
+    if entry is not None and not dispatch.skips_send(entry, klass, has_block):
+        return entry, klass, entry.answer()
+    klass = dispatch.site_class(w_ci, klass)
+    return dispatch.resident_entry(klass, mid, has_block), klass, \
+        dispatch.answer_of(klass, mid)
 
 
 @unroll_safe
 def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
-                     fcall, entry):
+                     fcall, answer):
     v = _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
-                     fcall, entry)
+                     fcall)
     if v != value.Q_UNDEF:
         return v
-    if entry is None:
-        if w_block is None and not dispatch.site_declines_class(w_ci):
-            v = _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, fcall)
-            if v != value.Q_UNDEF:
-                return v
-        v = _fallback_cases(mid, argc, w_ci, frame, recv_at,
-                            (w_block, recv, klass))
+    if w_block is None and not dispatch.site_declines_class(w_ci):
+        v = _cruby_attr_send(frame, recv, recv_at, klass, mid, argc)
         if v != value.Q_UNDEF:
             return v
-        v = _method_missing(frame, klass, recv, recv_at, argc, mid, w_block,
-                            w_ci.blockarg)
+    v = _fallback_cases(mid, argc, w_ci, frame, recv_at,
+                        (w_block, recv, klass))
+    if v != value.Q_UNDEF:
+        return v
+    if owner_in(answer) == value.Q_NIL:
+        v = _method_missing(frame, klass, recv, recv_at, argc, mid,
+                            visibility.PUBLIC, w_block, w_ci.blockarg)
         if v != value.Q_UNDEF:
             return v
-    public_only = entry is not None and not fcall
     if w_block is None and not debug.state.enabled:
-        callee = _host_callee(klass, mid, entry)
+        callee = _host_callee(klass, mid)
         if callee is not None:
             ret = _callee_send(frame, recv, recv_at, callee, argc,
-                               rubycall.callee_mode(not fcall, False))
+                               rubycall.callee_mode(False))
         else:
-            note_generic('', mid, recv, entry, None, False)
-            ret = _host_send(frame, recv, recv_at, mid, argc, public_only)
+            note_generic('', mid, recv, None, False)
+            ret = _host_send(frame, recv, recv_at, mid, argc, False)
         _check_block_error()
         return ret
-    target = _block_callee(klass, mid, entry, w_block)
+    target = _block_callee(klass, mid, w_block)
     if target is None:
-        note_generic('', mid, recv, entry, w_block, w_ci.blockarg)
+        note_generic('', mid, recv, w_block, w_ci.blockarg)
     args = copy_slots(frame, recv_at + 1, argc)
     _drop(frame, recv_at)
     if w_block is not None:
@@ -275,7 +282,7 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
                 raise
             return e.value
     debug.trace_enter(mid, args)
-    ret = rubycall.call(recv, mid, args, public_only)
+    ret = rubycall.call(recv, mid, args)
     _check_block_error()
     debug.trace_leave(mid, ret)
     return ret
@@ -289,62 +296,60 @@ def _answered(frame, recv_at, v):
 
 
 @unroll_safe
-def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
-                 entry):
-    if mid == USING and fcall and argc == 1 and w_block is None \
-            and entry is None:
+def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall):
+    if mid == USING and fcall and argc == 1 and w_block is None:
         v = _using(frame, recv, recv_at, klass)
         if v != value.Q_UNDEF:
             return v
     if mid == REFINE and fcall and argc == 1 and w_block is not None \
             and not w_ci.blockarg and w_block.kind == block_mod.KIND_ISEQ \
-            and entry is None and _in_body_of(frame, recv) \
+            and _in_body_of(frame, recv) \
             and not boot.is_refinement(recv) \
             and dispatch.owner_of(klass, REFINE) == \
             value.core_class(value.C_MODULE):
         return _refine(frame, recv, recv_at, w_block)
     v = _send_cases(mid, argc, w_ci, frame, recv_at,
-                    (w_ci, w_block, recv, klass, fcall, entry))
+                    (w_ci, w_block, recv, klass))
     if v != value.Q_UNDEF:
         return v
-    if entry is None and argc == 1 and mid == ENC_FIND \
+    if argc == 1 and mid == ENC_FIND \
             and encodings.value != 0 and recv == encodings.value:
         v = _encoding_find(frame, recv, recv_at)
         if v != value.Q_UNDEF:
             return v
-    if entry is None and argc == 0 and mid == helpers.LAST_MATCH \
+    if argc == 0 and mid == helpers.LAST_MATCH \
             and regexp_class.value != 0 and recv == regexp_class.value:
         v = helpers.last_match0()
         return _answered(frame, recv_at, v)
-    if entry is None and argc == 1 and mid == helpers.LAST_MATCH \
+    if argc == 1 and mid == helpers.LAST_MATCH \
             and regexp_class.value != 0 and recv == regexp_class.value:
         v = helpers.last_match1(frame.slots[recv_at + 1])
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    if entry is None and argc == 1 and mid == helpers.ESCAPE_HTML_MID \
+    if argc == 1 and mid == helpers.ESCAPE_HTML_MID \
             and recv == dispatch.const_at(value.core_class(value.C_OBJECT),
                                           CGI_CONST):
         v = helpers.cgi_escape_html(frame.slots[recv_at + 1])
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    if entry is None and argc == 2 and mid == helpers.BYTESLICE:
+    if argc == 2 and mid == helpers.BYTESLICE:
         v = helpers.str_byteslice(recv, frame.slots[recv_at + 1],
                                   frame.slots[recv_at + 2])
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    if entry is None and argc == 2 and mid == helpers.TR:
+    if argc == 2 and mid == helpers.TR:
         v = helpers.str_tr(recv, frame.slots[recv_at + 1],
                            frame.slots[recv_at + 2])
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    if entry is None and argc == 2 and w_block is None \
+    if argc == 2 and w_block is None \
             and (mid == helpers.GSUB or mid == helpers.GSUB_BANG
                  or mid == helpers.SUB or mid == helpers.SUB_BANG):
         v = helpers.str_gsub2(recv, frame.slots[recv_at + 1],
                               frame.slots[recv_at + 2], mid)
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    if entry is None and fcall and w_block is None and argc >= 2 \
+    if fcall and w_block is None and argc >= 2 \
             and argc - 1 <= boot.MAX_ARGC \
             and (mid == helpers.FORMAT_MID or mid == helpers.SPRINTF_MID):
         fmt = frame.slots[recv_at + 1]
@@ -356,41 +361,41 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         v = helpers.kernel_format(recv, fmt, args, mid)
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    if entry is None and argc == 1 and w_block is None \
+    if argc == 1 and w_block is None \
             and mid == helpers.MATCH_MID:
         v = helpers.str_match(recv, frame.slots[recv_at + 1])
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    if entry is None and argc == 2 and mid == helpers.ASET:
+    if argc == 2 and mid == helpers.ASET:
         v = helpers.hash_aset(recv, frame.slots[recv_at + 1],
                               frame.slots[recv_at + 2])
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    if entry is None and argc == 3 and mid == helpers.ASET:
+    if argc == 3 and mid == helpers.ASET:
         v = helpers.ary_splice_set(recv, frame.slots[recv_at + 1],
                                    frame.slots[recv_at + 2],
                                    frame.slots[recv_at + 3])
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    if entry is None and mid == BINDING and fcall and argc == 0 \
+    if mid == BINDING and fcall and argc == 0 \
             and w_block is None \
             and dispatch.owner_of(klass, BINDING) == send_owners.binding:
         v = _binding_rpy(frame)
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    if entry is None and mid == EVAL and fcall \
+    if mid == EVAL and fcall \
             and (argc == 1 or (argc == 3 \
                               and frame.slots[recv_at + 2] == value.Q_NIL)):
         v = _eval_rpy(frame, klass, recv, frame.slots[recv_at + 1])
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    if entry is None and mid == EVAL and fcall and argc >= 1 \
+    if mid == EVAL and fcall and argc >= 1 \
             and (argc == 1 or frame.slots[recv_at + 2] == value.Q_NIL) \
             and dispatch.owner_of(klass, EVAL) == send_owners.eval \
             and not _is_toplevel(_cref_of(frame)):
         return _scoped_invoke(frame, recv, recv_at, argc, mid, fcall, w_block,
                               w_ci.blockarg)
-    if entry is None and (mid == CLASS_EVAL or mid == MODULE_EVAL) and \
+    if (mid == CLASS_EVAL or mid == MODULE_EVAL) and \
             w_block is None and argc >= 1 and argc <= 3 and \
             _eval_receiver(recv):
         v = _module_eval_rpy(frame, recv, frame.slots[recv_at + 1],
@@ -399,7 +404,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
                              frame.slots[recv_at + 3] if argc >= 3 else 0)
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    if mid == NEW and w_block is not None and entry is None and argc <= 1 \
+    if mid == NEW and w_block is not None and argc <= 1 \
             and w_block.kind == block_mod.KIND_ISEQ \
             and (recv == value.core_class(value.C_CLASS)
                  or (argc == 0
@@ -408,19 +413,19 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             value.core_class(value.C_CLASS):
         return _class_new_block(frame, recv, recv_at, argc, w_block,
                                 w_ci.blockarg)
-    if mid == NEW and w_block is not None and entry is None \
+    if mid == NEW and w_block is not None \
             and w_block.kind == block_mod.KIND_ISEQ \
             and send_owners.struct_class != 0 \
             and recv == send_owners.struct_class:
         return _class_new_block(frame, recv, recv_at, argc, w_block,
                                 w_ci.blockarg)
-    if mid == DEFINE and w_block is not None and entry is None \
+    if mid == DEFINE and w_block is not None \
             and w_block.kind == block_mod.KIND_ISEQ \
             and send_owners.data_class != 0 \
             and recv == send_owners.data_class:
         return _class_new_block(frame, recv, recv_at, argc, w_block,
                                 w_ci.blockarg, DEFINE)
-    if w_block is not None and entry is None:
+    if w_block is not None:
         v = _eval_block(frame, klass, mid, recv, recv_at, argc, w_block,
                         w_ci.blockarg)
         if v != value.Q_UNDEF:
@@ -433,8 +438,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             and w_block is not None and w_block.kind == block_mod.KIND_ISEQ \
             and not frame.module_func \
             and _attr_name(frame.slots[recv_at + 1]) != '':
-        return _define_bmethod(frame, mid, recv, recv_at, w_block,
-                               frame.private_pragma)
+        return _define_bmethod(frame, mid, recv, recv_at, w_block)
     if mid == DEFINE_SINGLETON_METHOD and argc == 1 \
             and w_block is not None and w_block.kind == block_mod.KIND_ISEQ \
             and not value.is_immediate(recv) \
@@ -447,7 +451,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         _drop(frame, recv_at)
         return value.newbool(frame.block is not None)
     if (mid == METHOD_UNDERSCORE or mid == CALLEE_UNDERSCORE) \
-            and fcall and argc == 0 and entry is None:
+            and fcall and argc == 0:
         _drop(frame, recv_at)
         debug.count_native()
         return _running_method(frame)
@@ -520,7 +524,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         init = dispatch.lookup(promote(recv), INITIALIZE)
         if init is not None and init.kind == dispatch.KIND_ISEQ:
             return _new_with_block(frame, init, recv, recv_at, argc, w_block)
-    if w_block is not None and entry is None and argc == 0 \
+    if w_block is not None and argc == 0 \
             and value.is_plain_array(recv) and value.ary_len(recv) == 0 \
             and dispatch.owner_of(klass, mid) == value.core_class(value.C_ARRAY):
         if mid == REVERSE_EACH:
@@ -530,7 +534,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             _drop(frame, recv_at)
             return value.Q_NIL
     if w_block is not None and mid == EACH_SLICE and argc == 1 and \
-            entry is None and value.is_plain_array(recv) and \
+            value.is_plain_array(recv) and \
             dispatch.owner_of(klass, EACH_SLICE) == \
             send_owners.array_each_slice:
         size = frame.slots[recv_at + 1]
@@ -542,11 +546,11 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
                 if e.w_block is not w_block:
                     raise
                 return e.value
-    if mid == PARAMETERS and argc == 0 and entry is None and w_block is None:
+    if mid == PARAMETERS and argc == 0 and w_block is None:
         v = _parameters_of(recv)
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    if mid == NEW and entry is None and w_block is None \
+    if mid == NEW and w_block is None \
             and send_owners.struct_class != 0 \
             and dispatch.owner_of(promote(recv), INITIALIZE) == \
             send_owners.struct_class:
@@ -554,7 +558,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         if v != value.Q_UNDEF:
             debug.count_native()
             return v
-    if w_block is not None and mid == STEP and entry is None \
+    if w_block is not None and mid == STEP \
             and (argc == 1 or argc == 2) and value.is_fixnum(recv) \
             and send_owners.integer_step != 0 \
             and dispatch.owner_of(klass, STEP) == send_owners.integer_step:
@@ -570,7 +574,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
                     raise
                 return e.value
     if w_block is not None and mid == EACH_WITH_INDEX and argc == 0 and \
-            entry is None and value.is_plain_array(recv) and \
+            value.is_plain_array(recv) and \
             dispatch.owner_of(klass, EACH_WITH_INDEX) == \
             send_owners.array_each_with_index:
         _drop(frame, recv_at)
@@ -580,7 +584,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
             if e.w_block is not w_block:
                 raise
             return e.value
-    if entry is None and w_block is None and not value.is_immediate(recv) \
+    if w_block is None and not value.is_immediate(recv) \
             and value.heap_type(recv) == value.T_STRUCT:
         writer = _is_setter(mid)
         if (argc == 1 and writer) or (argc == 0 and not writer):
@@ -602,7 +606,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
         if w_own is not None:
             return _block_send(frame, mid, recv_at, argc, w_own,
                                passed=w_block)
-    if w_block is not None and entry is None and fcall and argc == 0 \
+    if w_block is not None and fcall and argc == 0 \
             and not w_ci.blockarg \
             and (mid == CORE_LAMBDA or mid == KERNEL_PROC) \
             and w_block.kind == block_mod.KIND_ISEQ \
@@ -642,7 +646,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
                 return v
     if mid == CORE_ALIAS or mid == CORE_UNDEF:
         return _core_method(frame, mid, recv, recv_at, argc)
-    if mid == ALIAS_METHOD and argc == 2 and entry is None \
+    if mid == ALIAS_METHOD and argc == 2 \
             and not value.is_immediate(recv) and boot.is_class(recv) \
             and dispatch.owner_of(klass, mid) == \
             value.core_class(value.C_MODULE):
@@ -684,29 +688,62 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall,
     return value.Q_UNDEF
 
 
+@specialize.argtype(4)
 @unroll_safe
-def _method_missing(frame, klass, recv, recv_at, argc, mid, w_block,
-                    blockarg):
-    if dispatch.owner_of(klass, mid) != value.Q_NIL:
-        return value.Q_UNDEF
+def _method_missing(frame, klass, recv, recv_at, given, mid, refusal, w_block,
+                    blockarg, kw_names=NO_KEYWORDS, kw_splat=False):
     mm = dispatch.lookup(klass, METHOD_MISSING)
     if mm is None or mm.kind != dispatch.KIND_ISEQ:
         return value.Q_UNDEF
+    argc = _count(given)
     args = [0] * (argc + 1)
     args[0] = rubycall.sym_value(mid)
     i = 0
     while i < argc:
-        args[i + 1] = frame.slots[recv_at + 1 + i]
+        args[i + 1] = _arg(frame, given, recv_at, i)
         i += 1
+    boot.missing(refusal)
     return _call_entry(frame, mm, recv, recv_at, args, METHOD_MISSING,
-                       w_block, blockarg)
+                       w_block, blockarg, kw_names, kw_splat)
 
 
-def _protected_ok(frame, entry, fcall):
-    if fcall or entry is None or not entry.prot:
-        return False
-    return dispatch.kind_of(promote(value.class_of(frame.self_val)),
-                            entry.shown_by) == 1
+@specialize.argtype(4)
+def _refused(frame, klass, recv, recv_at, given, mid, refusal, w_block,
+             blockarg, kw_names=NO_KEYWORDS, kw_splat=False):
+    v = _method_missing(frame, klass, recv, recv_at, given, mid, refusal,
+                        w_block, blockarg, kw_names, kw_splat)
+    if v != value.Q_UNDEF:
+        return v
+    args = _host_args(frame, given, recv_at, kw_names)
+    _drop(frame, recv_at)
+    kw = kw_splat or len(kw_names) > 0
+    if w_block is None or blockarg:
+        return refuse_now(recv, mid, args, refusal, w_block, kw)
+    try:
+        return refuse_now(recv, mid, args, refusal, w_block, kw)
+    except block_mod.BlockBreak, e:
+        if e.w_block is not w_block:
+            raise
+        return e.value
+
+
+@dont_look_inside
+def refuse_now(recv, mid, args, refusal, w_block=None, kw=False):
+    try:
+        ret = rubycall.refuse(recv, mid, args, refusal, _to_proc(w_block), kw)
+    except RubyException:
+        _check_block_error()
+        raise
+    _check_block_error()
+    return ret
+
+
+@specialize.argtype(1)
+def _host_args(frame, given, recv_at, kw_names):
+    args = _arg_list(frame, given, recv_at)
+    if len(kw_names) == 0:
+        return args
+    return _kw_to_positional(args, kw_names)
 
 
 @elidable
@@ -935,35 +972,28 @@ def _native_binop(recv, arg, mid):
     return _binary_natives(mid, 1, None, None, 0, (recv, arg))
 
 
-def _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, fcall):
+def _cruby_attr_send(frame, recv, recv_at, klass, mid, argc):
     if argc > 2 or helpers.bops.disabled or debug.state.enabled:
         return value.Q_UNDEF
     got = dispatch.cruby_attr(klass, mid)
     if got <= dispatch.NATIVE_BASE:
         n = dispatch.NATIVE_BASE - got
-        if n & 1 and not fcall:
-            return value.Q_UNDEF
-        if n & 2 and not fcall and dispatch.kind_of(
-                promote(value.class_of(frame.self_val)),
-                dispatch.owner_of(klass, mid)) != 1:
-            return value.Q_UNDEF
         v = natives.call_from_send(
-            n >> 2, recv, argc,
+            n, recv, argc,
             frame.slots[recv_at + 1] if argc > 0 else 0,
             frame.slots[recv_at + 2] if argc > 1 else 0)
         if v != value.Q_UNDEF:
             _drop(frame, recv_at)
             debug.count_native()
-        elif n >> 2 == natives.HASH_AREF and argc == 1:
+        elif n == natives.HASH_AREF and argc == 1:
             v = hash_default.aref_tail(frame, recv_at, recv,
                                        frame.slots[recv_at + 1], v)
         return v
     if argc > 1 or value.is_immediate(recv):
         return value.Q_UNDEF
-    if got == dispatch.ATTR_NONE or argc != (got & 1) \
-            or (got & 2 and not fcall):
+    if got == dispatch.ATTR_NONE or argc != (got & 1):
         return value.Q_UNDEF
-    ivar = got >> 2
+    ivar = got >> 1
     debug.count_native()
     if argc == 0:
         _drop(frame, recv_at)
@@ -1134,8 +1164,8 @@ def _makes_class(recv, mid):
 
 @unroll_safe
 def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
-                 fcall, entry, kw_splat):
-    if entry is None and w_block is None and argc == 2 and mid == UNPACK1 \
+                 kw_splat):
+    if w_block is None and argc == 2 and mid == UNPACK1 \
             and len(w_ci.kw_names) == 1 and w_ci.kw_names[0] == OFFSET \
             and send_owners.string_unpack1 != 0 \
             and dispatch.owner_of(klass, UNPACK1) == \
@@ -1144,7 +1174,7 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
                                 frame.slots[recv_at + 2])
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    if entry is None and w_block is None and argc == 2 \
+    if w_block is None and argc == 2 \
             and mid == helpers.PACK \
             and len(w_ci.kw_names) == 1 and w_ci.kw_names[0] == BUFFER \
             and send_owners.array_pack != 0 \
@@ -1184,32 +1214,25 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
         frame.slots[base + n] = h
         argc = n + 1
     if w_block is None:
-        public_only = entry is not None and not fcall
-        callee = _host_callee(klass, mid, entry)
+        callee = _host_callee(klass, mid)
         if callee is not None:
             ret = _callee_send(frame, recv, recv_at, callee, argc,
-                               rubycall.callee_mode(not fcall, pass_kw))
-        elif pass_kw:
-            note_generic('kw', mid, recv, entry, None, False)
-            ret = _host_send_kw(frame, recv, recv_at, mid, argc, public_only)
+                               rubycall.callee_mode(pass_kw))
         else:
-            note_generic('', mid, recv, entry, None, False)
-            ret = _host_send(frame, recv, recv_at, mid, argc, public_only)
+            note_generic('kw' if pass_kw else '', mid, recv, None, False)
+            ret = _host_send(frame, recv, recv_at, mid, argc, pass_kw)
         _check_block_error()
         return ret
-    target = _block_callee(klass, mid, entry, w_block)
+    target = _block_callee(klass, mid, w_block)
     if target is None:
-        note_generic('kw' if pass_kw else '', mid, recv, entry, w_block,
+        note_generic('kw' if pass_kw else '', mid, recv, w_block,
                      w_ci.blockarg)
     args = copy_slots(frame, base, argc)
     _drop(frame, recv_at)
-    if entry is None and not w_ci.blockarg \
+    if not w_ci.blockarg \
             and w_block.kind == block_mod.KIND_ISEQ \
             and _makes_class(recv, mid):
-        if pass_kw:
-            made = rubycall.call_kw(recv, mid, args)
-        else:
-            made = rubycall.call(recv, mid, args)
+        made = rubycall.call(recv, mid, args, pass_kw)
         return _exec_on_made(frame, made, w_block, False)
     if w_ci.blockarg:
         return _call_with_block(recv, mid, args, w_block, pass_kw, target)
@@ -1296,8 +1319,9 @@ def _splat_kw(args, kw_splat, trailing):
 
 
 @unroll_safe
-def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
+def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid):
     assert recv_at >= 0
+    how = _how(w_ci.fcall)
     kw_names = w_ci.kw_names
     nkw = len(kw_names)
     trailing = 1 if w_ci.kw_splat else nkw
@@ -1312,42 +1336,28 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
     klass = value.class_of(recv)
     while mid == SEND or mid == SEND2 or mid == PUBLIC_SEND:
         klass = promote(klass)
-        public = mid == PUBLIC_SEND
         if len(args) - trailing < 1:
             break
         target = _send_target_of(klass, mid, args[0])
         if target == rubycall.NO_MID:
             break
         args = args[1:]
+        how = _how_sent(mid)
         mid = target
-        fcall = not public
     target_r = None
     if dispatch.refined_name(mid):
         target_r = _site_target(frame, klass, mid)
     if target_r is not None:
-        entry = target_r.entry
-    else:
-        entry = dispatch.site_lookup(w_ci, klass, mid)
-        if entry is not None and dispatch.skips_send(entry, klass,
-                                                     w_block is not None):
-            entry = None
-        if entry is None:
-            r = dispatch.resident_entry(w_ci, klass, mid, not fcall,
-                                        w_block is not None)
-            if r is not None:
-                return _call_entry(frame, r, recv, recv_at, args, mid,
-                                   w_block, w_ci.blockarg, kw_names, kw_splat)
-    if _protected_ok(frame, entry, fcall):
-        fcall = True
-    if entry is not None and (fcall or not (entry.private or entry.prot)):
+        return _refined_invoke(frame, target_r, recv, recv_at, args, mid, how,
+                               w_block, w_ci.blockarg, kw_names, kw_splat)
+    entry, klass, answer = _who_answers(w_ci, klass, mid, w_block is not None)
+    refusal = dispatch.refusal(answer, how, frame.self_val)
+    if refusal != visibility.PUBLIC:
+        return _refused(frame, klass, recv, recv_at, args, mid, refusal,
+                        w_block, w_ci.blockarg, kw_names, kw_splat)
+    if entry is not None:
         return _call_entry(frame, entry, recv, recv_at, args, mid, w_block,
                            w_ci.blockarg, kw_names, kw_splat)
-    if target_r is not None:
-        if nkw > 0:
-            args = _kw_to_positional(args, kw_names)
-        _drop(frame, recv_at)
-        return _refined_foreign(frame, recv, mid, args, w_block,
-                                w_ci.blockarg, fcall, kw_splat or nkw > 0)
     klass = promote(klass)
     if proxy.value != 0 and recv == proxy.value:
         return _block_send_args(mid, frame.block, args, kw_names,
@@ -1358,14 +1368,14 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
             return _block_send_args(mid, w_proc, args, kw_names, kw_splat,
                                     w_block, frame, recv_at)
     pass_kw = kw_splat or nkw > 0
-    if w_block is not None and entry is None and not pass_kw:
+    if w_block is not None and not pass_kw:
         v = _eval_block(frame, klass, mid, recv, recv_at, args, w_block,
                         w_ci.blockarg)
         if v != value.Q_UNDEF:
             return v
     if debug.coverage.enabled:
         reason = 'splat block' if w_block is not None else 'splat'
-        if _host_callee(klass, mid, entry) is None:
+        if _host_callee(klass, mid) is None:
             reason += ' (unresolvable)'
         debug.count_decline(reason, mid, recv)
     if nkw > 0:
@@ -1381,11 +1391,7 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid, fcall):
             if e.w_block is not w_block:
                 raise
             return e.value
-    public_only = entry is not None and not fcall
-    if pass_kw:
-        ret = rubycall.call_kw(recv, mid, args, public_only)
-    else:
-        ret = rubycall.call(recv, mid, args, public_only)
+    ret = rubycall.call(recv, mid, args, pass_kw)
     _check_block_error()
     return ret
 
@@ -1481,59 +1487,28 @@ def _scope_sensitive(mid):
     return mid in _SCOPE_SENSITIVE
 
 
+@specialize.argtype(4)
 @unroll_safe
-def _refined_invoke(frame, target, recv, recv_at, argc, mid, fcall, w_block,
-                    blockarg):
+def _refined_invoke(frame, target, recv, recv_at, given, mid, how, w_block,
+                    blockarg, kw_names=NO_KEYWORDS, kw_splat=False):
     entry = target.entry
-    if entry is not None:
-        if _protected_ok(frame, entry, fcall):
-            fcall = True
-        if fcall or not (entry.private or entry.prot):
-            return _call_entry(frame, entry, recv, recv_at, argc, mid,
-                               w_block, blockarg)
-    args = _arg_list(frame, argc, recv_at)
+    if entry is not None and dispatch.refusal(entry.answer(), how,
+                                              frame.self_val) == visibility.PUBLIC:
+        return _call_entry(frame, entry, recv, recv_at, given, mid, w_block,
+                           blockarg, kw_names, kw_splat)
+    args = _host_args(frame, given, recv_at, kw_names)
     _drop(frame, recv_at)
-    return _refined_foreign(frame, recv, mid, args, w_block, blockarg, fcall,
-                            False)
+    return _refined_foreign(frame, recv, mid, args, w_block, blockarg, how,
+                            kw_splat or len(kw_names) > 0)
 
 
-@unroll_safe
-def _refined_kw_foreign(frame, w_ci, recv, recv_at, argc, mid, fcall,
-                        w_block, kw_splat):
-    kw_names = w_ci.kw_names
-    nkw = len(kw_names)
-    n = argc - nkw
-    base = recv_at + 1
-    assert base >= 0
-    assert n >= 0
-    args = []
-    i = 0
-    while i < n:
-        args.append(frame.slots[base + i])
-        i += 1
-    if nkw > 0:
-        rubycall.rid(mid)
-        i = 0
-        while i < nkw:
-            rubycall.sym_value(kw_names[i])
-            i += 1
-        h = rubycall.hash_new(nkw)
-        i = 0
-        while i < nkw:
-            rubycall.hash_aset(h, rubycall.sym_value(kw_names[i]),
-                               frame.slots[base + n + i])
-            i += 1
-        args.append(h)
-    _drop(frame, recv_at)
-    return _refined_foreign(frame, recv, mid, args, w_block, w_ci.blockarg,
-                            fcall, kw_splat or nkw > 0)
-
-
-def _refined_foreign(frame, recv, mid, args, w_block, blockarg, fcall, kw):
+def _refined_foreign(frame, recv, mid, args, w_block, blockarg, how, kw):
     debug.count_decline('refined, CRuby method', mid, recv)
     refs = _site_refinements(frame)
-    flags = (boot.SCOPED_FCALL if fcall else 0) | (boot.SCOPED_KW if kw else 0)
-    return _scoped_call(frame, recv, mid, args, w_block, blockarg, refs.hash,
+    flags = (boot.SCOPED_FCALL if how == ON_SELF else 0) | \
+        (boot.SCOPED_KW if kw else 0)
+    caller = value.Q_UNDEF if how == ANONYMOUS else frame.self_val
+    return _scoped_call(caller, recv, mid, args, w_block, blockarg, refs.hash,
                         None, flags)
 
 
@@ -1543,17 +1518,17 @@ def _scoped_invoke(frame, recv, recv_at, argc, mid, fcall, w_block, blockarg):
     args = _arg_list(frame, argc, recv_at)
     _drop(frame, recv_at)
     flags = boot.SCOPED_UNDER_CREF | (boot.SCOPED_FCALL if fcall else 0)
-    return _scoped_call(frame, recv, mid, args, w_block, blockarg, 0,
+    return _scoped_call(frame.self_val, recv, mid, args, w_block, blockarg, 0,
                         _cref_of(frame), flags)
 
 
-def _scoped_call(frame, recv, mid, args, w_block, blockarg, refs_hash, cref,
+def _scoped_call(caller, recv, mid, args, w_block, blockarg, refs_hash, cref,
                  flags):
     if w_block is None or blockarg:
-        return _scoped_call_now(frame.self_val, recv, mid, args, w_block,
+        return _scoped_call_now(caller, recv, mid, args, w_block,
                                 refs_hash, cref, flags)
     try:
-        return _scoped_call_now(frame.self_val, recv, mid, args, w_block,
+        return _scoped_call_now(caller, recv, mid, args, w_block,
                                 refs_hash, cref, flags)
     except block_mod.BlockBreak, e:
         if e.w_block is not w_block:
@@ -1634,7 +1609,7 @@ def _refine(frame, recv, recv_at, w_block):
 
 
 @unroll_safe
-def _opt_send(frame, mid, argc):
+def _opt_send(frame, mid, argc, how=EXPLICIT):
     recv_at = frame.sp - argc - 1
     assert recv_at >= 0
     rubycall.gc_stress_point()
@@ -1644,43 +1619,49 @@ def _opt_send(frame, mid, argc):
         target_r = _site_target(frame, klass, mid)
         if target_r is not None:
             return _refined_invoke(frame, target_r, recv, recv_at, argc, mid,
-                                   False, None, False)
+                                   _how_operated(frame, how), None, False)
     entry = dispatch.lookup(klass, mid)
-    if entry is not None and dispatch.skips_send(entry, klass, False):
-        entry = None
-    if entry is None:
-        r = dispatch.resident_for(klass, mid, True, False)
-        if r is not None:
-            return _call_entry(frame, r, recv, recv_at, argc, mid, None,
-                               False)
-    if entry is not None and not entry.private:
+    if entry is not None and not dispatch.skips_send(entry, klass, False):
+        answer = entry.answer()
+    else:
+        entry = dispatch.resident_entry(klass, mid, False)
+        answer = dispatch.answer_of(klass, mid)
+    refusal = dispatch.refusal(answer, how, frame.self_val)
+    if refusal != visibility.PUBLIC and _how_operated(frame, how) != ON_SELF:
+        return _refused(frame, klass, recv, recv_at, argc, mid, refusal, None,
+                        False)
+    if entry is not None:
         return _call_entry(frame, entry, recv, recv_at, argc, mid, None, False)
-    if entry is None and argc <= 1:
+    if argc <= 1:
         if argc == 1:
             v = _native_binop(recv, frame.slots[recv_at + 1], mid)
         else:
             v = helpers.zero_arg(recv, mid)
         if v != value.Q_UNDEF:
             return _answered(frame, recv_at, v)
-    if not helpers.bops.disabled and entry is None and argc == 1 \
+    if not helpers.bops.disabled and argc == 1 \
             and (mid == helpers.LT or mid == helpers.GT
                  or mid == helpers.LE or mid == helpers.GE) \
             and send_owners.comparable != 0 \
             and dispatch.owner_of(klass, mid) == send_owners.comparable:
         return _comparable_op(frame, mid, recv_at)
-    if entry is None:
-        v = _cruby_attr_send(frame, recv, recv_at, klass, mid, argc, False)
-        if v != value.Q_UNDEF:
-            return v
-    callee = _host_callee(klass, mid, entry)
+    v = _cruby_attr_send(frame, recv, recv_at, klass, mid, argc)
+    if v != value.Q_UNDEF:
+        return v
+    callee = _host_callee(klass, mid)
     if callee is not None:
         return _callee_send(frame, recv, recv_at, callee, argc,
-                            rubycall.callee_mode(False, False))
-    note_generic('', mid, recv, entry, None, False)
+                            rubycall.callee_mode(False))
+    note_generic('', mid, recv, None, False)
     return _host_send(frame, recv, recv_at, mid, argc, False)
 
 
-def note_generic(shape, mid, recv, entry, w_block, blockarg):
+@always_inline
+def _how_operated(frame, how):
+    return ON_SELF if frame.w_iseq.operates_on_self(frame.pc) else how
+
+
+def note_generic(shape, mid, recv, w_block, blockarg):
     if not debug.coverage.enabled:
         return
     if w_block is not None:
@@ -1692,8 +1673,6 @@ def note_generic(shape, mid, recv, entry, w_block, blockarg):
             reason = 'block'
     elif debug.state.enabled:
         reason = 'debug'
-    elif entry is not None:
-        reason = 'rpyyarv entry not callable here'
     elif rubycall.has_send_policy(mid):
         reason = 'send policy'
     else:
@@ -1703,17 +1682,17 @@ def note_generic(shape, mid, recv, entry, w_block, blockarg):
     debug.count_decline(reason, mid, recv)
 
 
-def _host_callee(klass, mid, entry):
-    if entry is not None or rubycall.has_send_policy(mid):
+def _host_callee(klass, mid):
+    if rubycall.has_send_policy(mid):
         return None
     return dispatch.host_callee(klass, mid)
 
 
-def _block_callee(klass, mid, entry, w_block):
+def _block_callee(klass, mid, w_block):
     if w_block is None or w_block.kind == block_mod.KIND_PROC \
             or debug.state.enabled:
         return None
-    return _host_callee(klass, mid, entry)
+    return _host_callee(klass, mid)
 
 
 from rpyyarv.interp.builtins import _iseq_parameters, _array_each_slice, _array_each_with_index, _integer_step, _array_new, _array_new_block, _backtrace, _comparable_op, _dir_of, _encoding_find, _r1_collect, _r1_stats, _running_method, encodings, proxy, regexp_class, vm_core
@@ -1728,21 +1707,18 @@ from rpyyarv.interp import hash_default
 from rpyyarv.interp.execute import execute
 
 _host_send = make_stack_call(_drop, rubycall.call, rubycall.calln)
-_host_send_kw = make_stack_call(_drop, rubycall.call_kw, rubycall.call_kw_words)
 _callee_send = make_stack_call(_drop, dispatch.callees.call_vector,
                                dispatch.callees.call_words)
 
 
-S_NO_ENTRY, S_NO_BLOCK, S_BASIC, S_KEEPS_CLASS, S_PLAIN_ARRAY = range(1, 6)
+S_NO_BLOCK, S_BASIC, S_KEEPS_CLASS, S_PLAIN_ARRAY = range(1, 5)
 SO_KERNEL, SO_ARRAY, SO_UNPACK1, SO_COMPARABLE = range(1, 5)
 
 
 @always_inline
 @specialize.arg(0)
 def _send_holds(code, ctx):
-    w_ci, w_block, recv, klass, fcall, entry = ctx
-    if code == S_NO_ENTRY:
-        return entry is None
+    w_ci, w_block, recv, klass = ctx
     if code == S_NO_BLOCK:
         return w_block is None
     if code == S_BASIC:
@@ -1756,7 +1732,7 @@ def _send_holds(code, ctx):
 @always_inline
 @specialize.arg(0, 1)
 def _send_owned(name, owner, ctx):
-    w_ci, w_block, recv, klass, fcall, entry = ctx
+    w_ci, w_block, recv, klass = ctx
     if owner == SO_KERNEL:
         return dispatch.owner_of(klass, name) == send_owners.kernel
     if owner == SO_ARRAY:
@@ -1814,19 +1790,19 @@ def _comparable(frame, recv_at, ctx, name):
 
 
 def _compare(name):
-    return Case(name, _comparable, argc=1, needs=[S_BASIC, S_NO_ENTRY],
+    return Case(name, _comparable, argc=1, needs=[S_BASIC],
                 owner=SO_COMPARABLE, reads=CONTEXT, kind=TAKE, sure=True)
 
 
 SEND_CASES = [
     Case(ITSELF, _itself, argc=0, owner=SO_KERNEL, sure=True),
-    Case(ANY, _zero_natives, argc=0, needs=[S_NO_ENTRY, S_NO_BLOCK],
+    Case(ANY, _zero_natives, argc=0, needs=[S_NO_BLOCK],
          reads=CONTEXT),
-    Case(SLICE, _ary_slice, argc=2, needs=[S_BASIC, S_NO_ENTRY, S_PLAIN_ARRAY],
+    Case(SLICE, _ary_slice, argc=2, needs=[S_BASIC, S_PLAIN_ARRAY],
          owner=SO_ARRAY, then=_fixnum_pair, sure=True),
-    Case(UNPACK1, _unpack1, argc=1, needs=[S_BASIC, S_NO_ENTRY, S_NO_BLOCK],
+    Case(UNPACK1, _unpack1, argc=1, needs=[S_BASIC, S_NO_BLOCK],
          owner=SO_UNPACK1),
-    Group([S_NO_ENTRY, S_KEEPS_CLASS],
+    Group([S_KEEPS_CLASS],
           [Case(ANY, _native_binop, argc=1, named=True),
            Case(ANY, helpers.zero_arg, argc=0, named=True)], atmost=1),
     _compare(helpers.LT),
@@ -1874,7 +1850,7 @@ def _respond_via_missing(frame, recv_at, ctx, name):
         return value.Q_UNDEF
     rtm = dispatch.lookup(klass, RESPOND_TO_MISSING)
     if rtm is None:
-        rtm = dispatch.resident_for(klass, RESPOND_TO_MISSING, False, False)
+        rtm = dispatch.resident_entry(klass, RESPOND_TO_MISSING, False)
     if rtm is None:
         return value.Q_UNDEF
     v = _call_entry(frame, rtm, recv, recv_at, [sym, value.Q_FALSE],

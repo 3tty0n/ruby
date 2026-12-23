@@ -298,9 +298,11 @@ _projections = []
 def _watch(klass, names):
     start = len(_projections)
     for name in names:
-        _projections.append('((rb_method_basic_definition_p(rb_c%s, rb_intern("%s")) && '
-                            '!rb_rpyyarv_refined_p(rb_c%s, rb_intern("%s"))) << %d)'
-                            % (klass, name, klass, name, len(_projections)))
+        key = 'rb_c%s, rb_intern("%s")' % (klass, name)
+        _projections.append('((rb_method_basic_definition_p(%s) && '
+                            '!rb_rpyyarv_method_visibility(%s) && '
+                            '!rb_rpyyarv_refined_p(%s)) << %d)'
+                            % (key, key, key, len(_projections)))
     return start
 
 

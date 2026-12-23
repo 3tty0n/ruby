@@ -14,7 +14,8 @@ from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
 from rpyyarv.host import arrays
 from rpyyarv.packed import make_packed_binding
-from rpyyarv.rlib import dont_look_inside, promote, specialize, unroll_safe
+from rpyyarv.rlib import always_inline, dont_look_inside, promote, specialize, unroll_safe
+from rpyyarv.visibility import ANONYMOUS, PUBLIC
 
 from rpyyarv.interp.consts_ids import AREF, ARITY, CALL, EQQ_, LAMBDA_P, TO_PROC, YIELD
 from rpyyarv.interp.args import NO_KEYWORDS, _iseq_arity, _kw_to_positional, setup_params
@@ -208,7 +209,7 @@ def _block_send_args(mid, w_block, args, kw_names=NO_KEYWORDS,
     proc = _to_proc(w_block)
     _drop_caller(caller, caller_sp)
     if len(kw_names) > 0 or kw_splat:
-        return rubycall.call_kw(proc, mid, args)
+        return rubycall.call(proc, mid, args, True)
     return rubycall.call(proc, mid, args)
 
 
@@ -409,7 +410,7 @@ def _call_foreign_block_kw(w_block, args, kw_names, kw_splat):
         end = len(args) - 1
         assert end >= 0
         return rubycall.call(w_block.proc_value, CALL, args[:end])
-    return rubycall.call_kw(w_block.proc_value, CALL, args)
+    return rubycall.call(w_block.proc_value, CALL, args, True)
 
 
 @dont_look_inside
@@ -442,6 +443,9 @@ def _sym_send(recv, mid, args, refs=None):
     entry = dispatch.lookup(klass, mid)
     if entry is not None and dispatch.skips_send(entry, klass, False):
         entry = None
+    refusal = dispatch.refusal(dispatch.answer_of(klass, mid), ANONYMOUS, recv)
+    if refusal != PUBLIC:
+        return refuse_now(recv, mid, args, refusal)
     if entry is None:
         v = value.Q_UNDEF
         if len(args) == 0:
@@ -453,51 +457,46 @@ def _sym_send(recv, mid, args, refs=None):
         if v != value.Q_UNDEF:
             debug.count_native()
             return v
-    elif not (entry.private or entry.prot):
-        if entry.kind == dispatch.KIND_ATTR_READER and len(args) == 0:
-            debug.count_native()
-            return objects.ivar_get(recv, entry.ivar)
-        if entry.kind == dispatch.KIND_ISEQ and entry.w_iseq.simple_params \
-                and len(args) == entry.w_iseq.nparams:
-            callee = Frame(entry.w_iseq, recv, None, entry)
-            i = 0
-            while i < len(args):
-                callee.local_set(i, args[i])
-                i += 1
-            debug.count_native()
-            return execute(entry.w_iseq, callee, 0)
-    return _sym_send_foreign(recv, mid, args)
+    else:
+        v = _sym_enter(recv, entry, args)
+        if v != value.Q_UNDEF:
+            return v
+    return rubycall.call(recv, mid, args)
+
+
+@always_inline
+@unroll_safe
+def _sym_enter(recv, entry, args):
+    if entry.kind == dispatch.KIND_ATTR_READER and len(args) == 0:
+        debug.count_native()
+        return objects.ivar_get(recv, entry.ivar)
+    if entry.kind == dispatch.KIND_ISEQ and entry.w_iseq.simple_params \
+            and len(args) == entry.w_iseq.nparams:
+        callee = Frame(entry.w_iseq, recv, None, entry)
+        i = 0
+        while i < len(args):
+            callee.local_set(i, args[i])
+            i += 1
+        debug.count_native()
+        return execute(entry.w_iseq, callee, 0)
+    return value.Q_UNDEF
 
 
 def _sym_send_refined(recv, mid, args, target, refs):
     entry = target.entry
-    if entry is not None and not (entry.private or entry.prot):
-        if entry.kind == dispatch.KIND_ATTR_READER and len(args) == 0:
-            debug.count_native()
-            return objects.ivar_get(recv, entry.ivar)
-        if entry.kind == dispatch.KIND_ISEQ and entry.w_iseq.simple_params \
-                and len(args) == entry.w_iseq.nparams:
-            callee = Frame(entry.w_iseq, recv, None, entry)
-            i = 0
-            while i < len(args):
-                callee.local_set(i, args[i])
-                i += 1
-            debug.count_native()
-            return execute(entry.w_iseq, callee, 0)
+    if entry is not None and entry.visibility == PUBLIC:
+        v = _sym_enter(recv, entry, args)
+        if v != value.Q_UNDEF:
+            return v
     return _sym_send_refined_foreign(recv, mid, args, refs)
 
 
 @dont_look_inside
 def _sym_send_refined_foreign(recv, mid, args, refs):
-    ret = boot.scoped_call(recv, recv, rubycall.rid(mid), refs.hash, 0, args,
-                           value.Q_NIL, mid, 0)
+    ret = boot.scoped_call(value.Q_UNDEF, recv, rubycall.rid(mid), refs.hash,
+                           0, args, value.Q_NIL, mid, 0)
     _check_block_error()
     return ret
-
-
-@dont_look_inside
-def _sym_send_foreign(recv, mid, args):
-    return rubycall.call(recv, mid, args, True)
 
 
 @dont_look_inside
@@ -575,8 +574,8 @@ from rpyyarv import optable
 from rpyyarv.interp.throws import _local_jump_error
 from rpyyarv.interp.builtins import proxy
 from rpyyarv.interp.sends import (_kw_splat_hash, _name_mid, _native_binop,
-                                  _refined_call_now,
-                                  _splat_args, zero_arg_native)
+                                  _refined_call_now, _splat_args, refuse_now,
+                                  zero_arg_native)
 from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp.execute import execute
 from rpyyarv.interp.callbacks import _check_block_error

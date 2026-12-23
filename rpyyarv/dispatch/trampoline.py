@@ -5,6 +5,7 @@ from rpyyarv import gcroots
 from rpyyarv import value
 from rpyyarv import rubycall
 from rpyyarv.error import RubyException
+from rpyyarv.visibility import PUBLIC
 from rpyyarv.rlib import dont_look_inside, elidable, intmask
 from rpyyarv.dispatch.core import (registry, record_class, own_lookup,
                                    MAX_ANCESTORS, MethodEntry, KIND_BMETHOD,
@@ -120,7 +121,7 @@ def bmethod_identity(owner, mid, w_block):
     entry = _bmethod_idents.get(key, None)
     if entry is None or entry.w_block is not w_block:
         gcroots.register_class(owner)
-        entry = MethodEntry(None, False, owner, mid, 0, KIND_BMETHOD, 0,
+        entry = MethodEntry(None, PUBLIC, owner, mid, 0, KIND_BMETHOD, 0,
                             None, w_block)
         _bmethod_idents[key] = entry
     return entry

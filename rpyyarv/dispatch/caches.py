@@ -16,8 +16,10 @@ from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv import rubycall
 from rpyyarv import threading
+from rpyyarv import visibility
 from rpyyarv.rlib import (always_inline, dont_look_inside, elidable,
-                          isconstant, not_in_trace, specialize, we_are_jitted)
+                          isconstant, not_in_trace, promote, specialize,
+                          we_are_jitted)
 from rpyyarv.dispatch.refine import note_refined_name, bump_refinements
 from rpyyarv.dispatch.core import (lookup, lookup_opaque, own_lookup, registry, MethodEntry, Version,
                                    bump_name, name_version,
@@ -126,8 +128,6 @@ def _refinement_changed(rid):
 
 
 OWNER_UNKNOWN = -1
-VISI_PRIVATE = 1
-VISI_PROTECTED = 2
 
 
 def _note_key(index, name, klass):
@@ -137,8 +137,8 @@ def _note_key(index, name, klass):
         index[name] = [klass]
 
 
-LOOKUP_PENDING = MethodEntry(None, False)
-LOOKUP_MISS = MethodEntry(None, False)
+LOOKUP_PENDING = MethodEntry(None)
+LOOKUP_MISS = MethodEntry(None)
 
 
 @elidable
@@ -156,7 +156,7 @@ target_memo = make_memo(6, 14)()
 known_memo = make_memo(8, 10, False)()
 name_memo = make_memo(8, 10, False)()
 entry_memos = make_partitioned_memo(3, 7, True)()
-owner_memos = make_partitioned_memo(3, 7, False)()
+answer_memos = make_partitioned_memo(3, 7, False)()
 site_memos = make_partitioned_memo(3, 7, True)()
 attr_memos = make_partitioned_memo(3, 7, False)()
 
@@ -164,7 +164,7 @@ attr_memos = make_partitioned_memo(3, 7, False)()
 def memo_stats():
     return [('target', target_memo.stats()),
             ('known', known_memo.stats()), ('name', name_memo.stats()),
-            ('entry', entry_memos.stats()), ('owner', owner_memos.stats()),
+            ('entry', entry_memos.stats()), ('owner', answer_memos.stats()),
             ('site', site_memos.stats()), ('attr', attr_memos.stats())]
 
 
@@ -177,7 +177,7 @@ def keep_memo_census():
 def memo_shapes():
     return [('target', target_memo.shape()),
             ('known', known_memo.shape()), ('name', name_memo.shape()),
-            ('entry', entry_memos.shape()), ('owner', owner_memos.shape()),
+            ('entry', entry_memos.shape()), ('owner', answer_memos.shape()),
             ('site', site_memos.shape()), ('attr', attr_memos.shape())]
 
 
@@ -198,7 +198,7 @@ def forget_memos():
     known_memo.forget_all()
     name_memo.forget_all()
     entry_memos.forget_all()
-    owner_memos.forget_all()
+    answer_memos.forget_all()
     site_memos.forget_all()
     attr_memos.forget_all()
 
@@ -457,7 +457,7 @@ def invalidate_for(mid, only=0):
     owners.skipped += 1
     _respond_protocol_changed(mid)
     entry_memos.forget_part(mid, only)
-    owner_memos.forget_part(mid, only)
+    answer_memos.forget_part(mid, only)
     site_memos.forget_part(mid, only)
     attr_memos.forget_part(mid, only)
     if mid in owners.res_by_mid or mid in owners.by_mid:
@@ -549,40 +549,45 @@ def invalidate_owners():
 
 
 @elidable
-def _owner_of(klass, mid, version, nversion, cversion):
+def _answer_of(klass, mid, version, nversion, cversion):
     return owners.tab.get((klass, mid), OWNER_UNKNOWN)
 
 
 @dont_look_inside
-def _fill_owner(klass, mid):
+def _fill_answer(klass, mid):
     settle_memos()
     got = owners.tab.get((klass, mid), OWNER_UNKNOWN)
     if got != OWNER_UNKNOWN:
         return got
-    owner = boot.method_owner(klass, rubycall.rid(mid))
+    rid = rubycall.rid(mid)
+    owner = boot.method_owner(klass, rid)
+    shown = visibility.PUBLIC
+    if owner != value.Q_NIL:
+        shown = boot.method_visibility(klass, rid)
+    answer = visibility.answer(owner, shown)
     gcroots.register_class(klass)
     gcroots.register_class(owner)
-    owners.tab[(klass, mid)] = owner
+    owners.tab[(klass, mid)] = answer
     _note_key(owners.by_mid, mid, klass)
-    if own_lookup(owner, mid) is None:
-        _fill_shown(klass, mid, owner)
-    return owner
-
-
-def _fill_shown(klass, mid, owner):
-    rid = rubycall.rid(mid)
-    entry = own_lookup(boot.body_owner(klass, rid), mid)
+    entry = own_lookup(owner, mid)
     if entry is None:
-        return
-    owners.shown[(klass, mid)] = _shown_as(
-        entry, boot.method_visibility(klass, rid), owner)
+        _fill_shown(klass, mid, owner, shown)
+    elif entry.visibility != shown:
+        entry.visibility = shown
+    return answer
 
 
-def _shown_as(entry, visibility, owner):
+def _fill_shown(klass, mid, owner, shown):
+    entry = own_lookup(boot.body_owner(klass, rubycall.rid(mid)), mid)
+    if entry is not None:
+        owners.shown[(klass, mid)] = _shown_as(entry, shown, owner)
+
+
+def _shown_as(entry, shown, owner):
     return MethodEntry(
-        entry.w_iseq, visibility == VISI_PRIVATE, entry.owner, entry.mid,
-        entry.cref, entry.kind, entry.ivar, entry.lexical, entry.w_block,
-        visibility == VISI_PROTECTED, entry.block_only, owner)
+        entry.w_iseq, shown, entry.owner, entry.mid, entry.cref,
+        entry.kind, entry.ivar, entry.lexical, entry.w_block,
+        entry.block_only, owner)
 
 
 @dont_look_inside
@@ -628,11 +633,11 @@ def core_intact(klass, mid):
 @not_in_trace
 def _fill_untraced(klass, mid):
     if rubycall.rid_known(mid):
-        _fill_owner(klass, mid)
+        _fill_answer(klass, mid)
 
 
 @dont_look_inside
-def _memo_owner(klass, mid):
+def _memo_answer(klass, mid):
     if target_memo.due:
         return OWNER_UNKNOWN
     e = target_memo.find(klass, mid, _HAVE_OWNER)
@@ -645,41 +650,45 @@ def _memo_owner(klass, mid):
 
 
 @dont_look_inside
-def _miss_owner_memo(memo, klass, mid):
+def _miss_answer_memo(memo, klass, mid):
     got = owners.tab.get((klass, mid), OWNER_UNKNOWN)
     if got == OWNER_UNKNOWN:
-        got = _fill_owner(klass, mid)
+        got = _fill_answer(klass, mid)
     if klass != 0:
         memo.keep_int(klass, got)
     return got
 
 
 @dont_look_inside
-def _probe_owner_memo(memo, klass, mid):
+def _probe_answer_memo(memo, klass, mid):
     slot = memo.probe(klass)
     if slot >= 0:
         return memo.int_at(slot)
-    return _miss_owner_memo(memo, klass, mid)
+    return _miss_answer_memo(memo, klass, mid)
 
 
 @always_inline
-def owner_memo_lookup(klass, mid):
-    return _probe_owner_memo(owner_memos.for_key(mid), klass, mid)
+def answer_memo_lookup(klass, mid):
+    return _probe_answer_memo(answer_memos.for_key(mid), klass, mid)
+
+
+def answer_of(klass, mid):
+    if we_are_jitted() and not isconstant(klass):
+        if isconstant(mid):
+            return answer_memo_lookup(klass, mid)
+        got = _memo_answer(klass, mid)
+        if got == OWNER_UNKNOWN:
+            got = _fill_answer(klass, mid)
+        return got
+    got = _answer_of(klass, mid, registry.version, name_version(mid),
+                     class_version(klass))
+    if got == OWNER_UNKNOWN:
+        got = _fill_answer(klass, mid)
+    return got
 
 
 def owner_of(klass, mid):
-    if we_are_jitted() and not isconstant(klass):
-        if isconstant(mid):
-            return owner_memo_lookup(klass, mid)
-        got = _memo_owner(klass, mid)
-        if got == OWNER_UNKNOWN:
-            got = _fill_owner(klass, mid)
-        return got
-    got = _owner_of(klass, mid, registry.version, name_version(mid),
-                    class_version(klass))
-    if got == OWNER_UNKNOWN:
-        got = _fill_owner(klass, mid)
-    return got
+    return visibility.owner_in(answer_of(klass, mid))
 
 
 RESPONDS_UNKNOWN = -2
@@ -820,6 +829,14 @@ def kind_of(klass, target):
     return got
 
 
+@always_inline
+def _is_kin(caller, owner):
+    return kind_of(promote(value.class_of(caller)), owner) == 1
+
+
+refusal = visibility.make_refusal(_is_kin)
+
+
 class _StructSlots(object):
     def __init__(self):
         self.tab = {}
@@ -854,7 +871,7 @@ def struct_member_index(klass, mid):
 
 
 ATTR_NONE = -1
-NATIVE_BASE = -4
+NATIVE_BASE = -2
 
 
 @elidable
@@ -871,9 +888,9 @@ def _fill_cruby_attr(klass, mid):
     r = boot.attr_ivar(klass, rubycall.rid(mid), 1 if writer else 0)
     got = ATTR_NONE
     if r != 0:
-        ivar = rubycall.intern_rid(r if r > 0 else -r)
+        ivar = rubycall.intern_rid(r)
         if ivar != rubycall.NO_MID:
-            got = ivar * 4 + (2 if r < 0 else 0) + (1 if writer else 0)
+            got = ivar * 2 + (1 if writer else 0)
     else:
         n = native.index(klass, rubycall.rid(mid))
         if n != 0:
@@ -973,13 +990,11 @@ def _guest_of(kind, key, name, qual, handle, token):
     if found != name or entry is None:
         debug.note_round_trip(key, name, kind, 'no guest entry')
         return None
-    debug.note_round_trip(key, name, kind, 'resident' if
-                          boot.entry_public(handle) else 'resident private')
+    debug.note_round_trip(key, name, kind, 'resident')
     return entry
 
 
-_reside, residency = make_residency(boot.entry_guest_def, _guest_of,
-                                    boot.entry_public)
+_reside, residency = make_residency(boot.entry_guest_def, _guest_of)
 sites = make_site_resolver(_resolve_method_site, _retain_method_site,
                            _reside, boot.callee_code)
 callees = make_host_entry(rubycall.call_entry_words,
@@ -1022,17 +1037,10 @@ def super_callee(klass, owner, mid):
 
 
 @always_inline
-def resident_entry(site, klass, mid, explicit, has_block):
-    if not guest_named(mid):
-        return None
-    return resident_for(site_class(site, klass), mid, explicit, has_block)
-
-
-@always_inline
-def resident_for(klass, mid, explicit, has_block):
+def resident_entry(klass, mid, has_block):
     if not guest_named(mid) or rubycall.has_send_policy(mid):
         return None
-    entry = residency.resident(host_callee(klass, mid), explicit)
+    entry = residency.resident(host_callee(klass, mid))
     if entry is not None and skips_send(entry, klass, has_block):
         return None
     if entry is not None:
@@ -1044,7 +1052,7 @@ def resident_for(klass, mid, explicit, has_block):
 def resident_super(klass, owner, mid, has_block):
     if not guest_named(mid):
         return None
-    entry = residency.resident(super_callee(klass, owner, mid), False)
+    entry = residency.resident(super_callee(klass, owner, mid))
     if entry is not None and skips_send(entry, klass, has_block):
         return None
     if entry is not None:

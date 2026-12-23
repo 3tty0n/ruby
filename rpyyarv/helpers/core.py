@@ -347,17 +347,17 @@ START_WITH_P = symbols.intern('start_with?')
 def _owned_by_core(recv, klass_i, mid):
     klass = value.core_class(klass_i)
     return (not bops.disabled
-            and dispatch.owner_of(promote(value.class_of(recv)), mid) == klass
+            and dispatch.publicly(promote(value.class_of(recv)), mid, klass)
             and dispatch.core_intact(klass, mid))
 
 
 def _int_owns(mid):
     klass = value.core_class(value.C_INTEGER)
-    return (not bops.disabled and dispatch.owner_of(klass, mid) == klass
+    return (not bops.disabled and dispatch.publicly(klass, mid, klass)
             and dispatch.lookup_core(klass, mid) is None)
 
 
 def _flt_owns(mid):
     klass = value.core_class(value.C_FLOAT)
-    return (not bops.disabled and dispatch.owner_of(klass, mid) == klass
+    return (not bops.disabled and dispatch.publicly(klass, mid, klass)
             and dispatch.lookup_core(klass, mid) is None)

@@ -36,7 +36,6 @@ uintptr_t rpyyarv_toregexp(int opt, int n, const uintptr_t *parts,
 
 #define RPYYARV_MAX_ARGC 256
 
-#define RPYYARV_CALL_PUBLIC   1
 #define RPYYARV_CALL_KW       2
 #define RPYYARV_CALL_BLOCKING 4
 
@@ -230,7 +229,7 @@ uintptr_t rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
                                   uintptr_t klass, uintptr_t cme, int *state);
 uintptr_t rpyyarv_call_with_proc(uintptr_t recv, uintptr_t mid, int argc,
                                  const uintptr_t *argv, uintptr_t proc, int kw,
-                                 int *state);
+                                 int refusal, int *state);
 
 #define RPYYARV_SCOPED_KW 1
 #define RPYYARV_SCOPED_FCALL 2

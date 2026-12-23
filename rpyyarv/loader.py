@@ -69,7 +69,8 @@ class LoadResult(object):
 
 
 class Loader(object):
-    def __init__(self, program):
+    def __init__(self, program, as_host=False):
+        self.as_host = as_host
         self.program = program
         self.w_iseqs = {}
         self.reasons = []
@@ -305,9 +306,25 @@ class Loader(object):
         if len(catches) == 0 and not w_iseq.catches_return and \
                 not shares and raw.block_start < 0:
             w_iseq.no_gc_frame = frame_elision_classify(code)
+        self_ops = self.self_ops(opcodes, operands, starts)
+        if len(self_ops) > 0:
+            w_iseq.self_ops = [at for at in self_ops]
         gcroots.register_literals(consts)
         gcroots.register_cache(w_iseq.once_cache)
         return w_iseq
+
+    def on_self(self, flags):
+        return self.as_host or (flags & optable.CALL_FLAG_FCALL) != 0
+
+    def self_ops(self, opcodes, operands, starts):
+        found = []
+        for i in range(len(opcodes)):
+            types = insns.OPERAND_TYPES[opcodes[i]]
+            for pos in range(len(types)):
+                if types[pos] == insns.T_CALL_DATA and \
+                        self.on_self(operands[i][pos].flag):
+                    found.append(starts[i])
+        return found
 
     RETURN_TARGETS = ['method', 'top', 'main']
 
@@ -761,7 +778,7 @@ class Loader(object):
                 kw_names.append(symbols.intern(name))
         return W_CallInfo(symbols.intern(operand.strval),
                           operand.intval + len(kw_names) + argc_extra,
-                          simple, (flags & optable.CALL_FLAG_FCALL) != 0,
+                          simple, self.on_self(flags),
                           (flags & optable.CALL_FLAG_SUPER) != 0, blockarg,
                           [m for m in kw_names], kw_splat, splat)
 
@@ -854,12 +871,12 @@ frame_elision_classify = make_frame_elision_classifier(FrameElisionOps(
     insns.OPT_GT, insns.OPT_GE, optable.NUM_OPERANDS))
 
 
-def load(program):
-    return Loader(program).load()
+def load(program, as_host=False):
+    return Loader(program, as_host).load()
 
 
-def load_strict(program):
-    result = load(program)
+def load_strict(program, as_host=False):
+    result = load(program, as_host)
     if len(result.reasons) > 0:
         raise UnsupportedOperation('; '.join(result.reasons))
     return result.w_iseq

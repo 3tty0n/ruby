@@ -577,3 +577,9 @@ GCSCRIPTS += test/entry_portal.rb
 GCSCRIPTS += test/iseq_roots.rb
 
 GCSCRIPTS += test/definition_homes.rb
+
+test-visibility:
+	PYTHONPATH=$(TOP) $(PYTHON) test/target_visibility.py
+	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_visibility.py --jit
+
+test: test-visibility

@@ -280,7 +280,7 @@ coverage on):
   - =invoke_super= (=interp/supers.py=);
   - =&:sym= sends (=_sym_send=, =interp/blocks.py=);
   - =scoped_dispatch='s refinement scope;
-  - the self-class promotes in =_protected_ok= and =_cruby_attr_send=;
+  - the self-class promotes in =_is_kin= (protected methods) and =_cruby_attr_send=;
   - helpers reached from opt_* instructions, which have no ladder site.
   Each can take the ladder when a profile shows it.
 - The list of sites behind =census= and =busiest= is kept only after

@@ -1582,12 +1582,19 @@ rb_rpyyarv_block_call_kw(VALUE obj, ID mid, int argc, const VALUE *argv,
     return rb_call(obj, mid, argc, argv, kw_splat ? CALL_FCALL_KW : CALL_FCALL);
 }
 
+static enum method_missing_reason rpyyarv_missing_reason(int refusal);
+
 VALUE
 rb_rpyyarv_call_with_proc_kw(VALUE obj, ID mid, int argc, const VALUE *argv,
-                             VALUE proc, int kw_splat)
+                             VALUE proc, int kw_splat, int refusal)
 {
+    rb_execution_context_t *ec = GET_EC();
     if (!NIL_P(proc)) {
-        vm_passed_block_handler_set(GET_EC(), proc);
+        vm_passed_block_handler_set(ec, proc);
+    }
+    if (refusal) {
+        return method_missing(ec, obj, mid, argc, argv,
+                              rpyyarv_missing_reason(refusal), kw_splat);
     }
     return rb_call(obj, mid, argc, argv, kw_splat ? CALL_FCALL_KW : CALL_FCALL);
 }
@@ -1682,10 +1689,19 @@ rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid)
     return cme;
 }
 
-void
-rb_rpyyarv_super_missing(void)
+static enum method_missing_reason
+rpyyarv_missing_reason(int refusal)
 {
-    GET_EC()->method_missing_reason = MISSING_SUPER;
+    static const enum method_missing_reason reasons[] = {
+        MISSING_NOENTRY, MISSING_PRIVATE, MISSING_PROTECTED, MISSING_SUPER
+    };
+    return reasons[refusal];
+}
+
+void
+rb_rpyyarv_missing(int refusal)
+{
+    GET_EC()->method_missing_reason = rpyyarv_missing_reason(refusal);
 }
 
 int
@@ -1712,36 +1728,26 @@ rb_rpyyarv_send_entry_why(VALUE klass, ID mid)
     return 0;
 }
 
-static long rpyyarv_entry_declines[3];
+static long rpyyarv_entry_declines[2];
 
 long
 rb_rpyyarv_call_entry_declines(int which)
 {
-    return which >= 0 && which < 3 ? rpyyarv_entry_declines[which] : 0;
+    return which >= 0 && which < 2 ? rpyyarv_entry_declines[which] : 0;
 }
 
-#ifndef RPYYARV_CALLEE_STRICT_VISIBILITY
-#define RPYYARV_CALLEE_STRICT_VISIBILITY 0
-#endif
 static VALUE
 rpyyarv_call_entry_body(rb_execution_context_t *ec, VALUE recv, ID mid,
                         VALUE klass, const rb_callable_method_entry_t *cme,
-                        int argc, const VALUE *argv, int with_recv, int kw_splat)
+                        int argc, const VALUE *argv, int kw_splat)
 {
-    if (UNLIKELY(CLASS_OF(recv) != klass || METHOD_ENTRY_INVALIDATED(cme) ||
-                 (with_recv && METHOD_ENTRY_VISI(cme) == METHOD_VISI_PRIVATE))) {
-        call_type scope = CALL_FCALL;
-        rpyyarv_entry_declines[CLASS_OF(recv) != klass ? 0 :
-                               METHOD_ENTRY_INVALIDATED(cme) ? 1 : 2]++;
-        if (RPYYARV_CALLEE_STRICT_VISIBILITY && with_recv &&
-            !METHOD_ENTRY_INVALIDATED(cme) && CLASS_OF(recv) == klass) {
-            scope = CALL_PUBLIC;
-        }
+    if (UNLIKELY(CLASS_OF(recv) != klass || METHOD_ENTRY_INVALIDATED(cme))) {
+        rpyyarv_entry_declines[CLASS_OF(recv) != klass ? 0 : 1]++;
         if (kw_splat) {
-            scope = scope == CALL_PUBLIC ? CALL_PUBLIC_KW : CALL_FCALL_KW;
-            return rb_call0(ec, recv, mid, argc, argv, scope, ec->cfp->self);
+            return rb_call0(ec, recv, mid, argc, argv, CALL_FCALL_KW,
+                            ec->cfp->self);
         }
-        return rb_funcallv_scope(recv, mid, argc, argv, scope);
+        return rb_funcallv_scope(recv, mid, argc, argv, CALL_FCALL);
     }
     const struct rb_callcache cc =
         VM_CC_ON_STACK(Qundef, vm_call_general, {{ 0 }}, cme);
@@ -1768,8 +1774,7 @@ rpyyarv_call_entry_body(rb_execution_context_t *ec, VALUE recv, ID mid,
 
 VALUE
 rb_rpyyarv_call_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
-                      int argc, const VALUE *argv, int with_recv, int kw_splat,
-                      int *pstate)
+                      int argc, const VALUE *argv, int kw_splat, int *pstate)
 {
     volatile VALUE result = Qnil;
     volatile enum ruby_tag_type state;
@@ -1780,7 +1785,7 @@ rb_rpyyarv_call_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
     EC_PUSH_TAG(ec);
     if ((state = EC_EXEC_TAG()) == TAG_NONE) {
         result = rpyyarv_call_entry_body(ec, recv, mid, klass, cme, argc, argv,
-                                         with_recv, kw_splat);
+                                         kw_splat);
     }
     else {
         rb_vm_rewind_cfp(ec, cfp);
@@ -1794,13 +1799,12 @@ rb_rpyyarv_call_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
 
 VALUE
 rb_rpyyarv_enter_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
-                       int argc, const VALUE *argv, int with_recv,
-                       int kw_splat, VALUE block)
+                       int argc, const VALUE *argv, int kw_splat, VALUE block)
 {
     rb_execution_context_t *ec = GET_EC();
     if (!NIL_P(block)) vm_passed_block_handler_set(ec, block);
     return rpyyarv_call_entry_body(ec, recv, mid, klass, cme, argc, argv,
-                                   with_recv, kw_splat);
+                                   kw_splat);
 }
 
 VALUE
@@ -1813,7 +1817,7 @@ rb_rpyyarv_enter_super(VALUE recv, ID mid, VALUE klass, const void *cme,
         return Qundef;
     }
     if (!NIL_P(block)) vm_passed_block_handler_set(ec, block);
-    return rpyyarv_call_entry_body(ec, recv, mid, klass, me, argc, argv, 0,
+    return rpyyarv_call_entry_body(ec, recv, mid, klass, me, argc, argv,
                                    kw_splat);
 }
 
@@ -1881,7 +1885,7 @@ rpyyarv_cross(rb_execution_context_t *ec, VALUE recv, VALUE klass,
 {
     rb_control_frame_t *const cfp = ec->cfp;
     const VALUE saved = ec->errinfo;
-    int with_recv = mode & 1, kw_splat = (mode & 2) != 0;
+    int kw_splat = (mode & 2) != 0;
     volatile VALUE result = Qundef;
     enum ruby_tag_type state;
 
@@ -1892,14 +1896,12 @@ rpyyarv_cross(rb_execution_context_t *ec, VALUE recv, VALUE klass,
             result = rpyyarv_cross_code(ec, recv, cme, code, argc, argv, 0);
         }
         else if (LIKELY(CLASS_OF(recv) == klass && !METHOD_ENTRY_INVALIDATED(cme) &&
-                   cme->def->type == VM_METHOD_TYPE_CFUNC &&
-                   !(with_recv && METHOD_ENTRY_VISI(cme) == METHOD_VISI_PRIVATE))) {
+                   cme->def->type == VM_METHOD_TYPE_CFUNC)) {
             result = rpyyarv_cross_cfunc(ec, recv, cme, argc, argv, kw_splat);
         }
         else {
             result = rpyyarv_call_entry_body(ec, recv, cme->called_id, klass,
-                                             cme, argc, argv, with_recv,
-                                             kw_splat);
+                                             cme, argc, argv, kw_splat);
         }
     }
     else {

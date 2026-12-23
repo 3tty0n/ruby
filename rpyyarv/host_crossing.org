@@ -92,9 +92,8 @@ most those 2.7 ns to win.
   reads =GET_EC()= once and pops from that context. A Fiber switch
   inside the C method runs on another context with its own tag chain.
   When control comes back here, it is this fiber again.
-- A miss has performed no guest-visible work. A stale class or entry,
-  a private entry with an explicit receiver and a non-CFUNC entry all
-  take =rpyyarv_call_entry_body=, the generic path, inside the same
+- A miss has performed no guest-visible work. A stale class or entry
+  and a non-CFUNC entry take =rpyyarv_call_entry_body=, the generic path, inside the same
   tag. The trace guards its class and folds the entry under the
   method-state epochs, so on trace the stale checks only back up those
   signals.
@@ -118,7 +117,7 @@ has already folded the entry, so it can fold what the entry says.
 
 =site_resolution.Target= carries an optional =code=, made by
 =code_of(handle)= when the answer is resolved. RPyYARV's is
-=boot.CalleeCode=: function, invoker, arity, private. =host_callee=
+=boot.CalleeCode=: function, invoker, arity. =host_callee=
 calls =call_code= when =code.takes(count, mode)= holds and the old
 entry otherwise. In a trace both the choice and the words fold to
 constants. At a polymorphic site they are loads from the Target, which
@@ -140,8 +139,7 @@ Contract:
   changed it. A =c_call= hook that redefines the method still sees this
   call finish with the old function, as in CRuby.
 - =takes= accepts only calls the entry would make without a decision:
-  the arity fits, no keywords, no explicit receiver on a private
-  method. Everything else, including every error, goes the old way.
+  the arity fits, no keywords. Everything else, including every error, goes the old way.
 - The entry still compares the receiver's class, which is a load the
   C function makes anyway. It no longer tests
   =METHOD_ENTRY_INVALIDATED=. That test was a backup and is weaker than
@@ -191,8 +189,7 @@ unwind exception, the lent handle Proc, and which sends qualify.
 | =rb_rpyyarv_cross_take_state()= | same | read and clear the cause |
 | =rpyyarv_cross_entry3=, =rpyyarv_cross_code3=, =rpyyarv_cross_block3=, =rpyyarv_cross_fault= | =boot_shim.c=, =boot_shim.h= | scalar ABI, lend and settle, =absorb_unwind= |
 
-=mode= is =RPYYARV_CALL_PUBLIC= (explicit receiver) and =RPYYARV_CALL_KW=
-in the low byte and =argc= above it. The name's host ID is
+=mode= is =RPYYARV_CALL_KW= in the low byte and =argc= above it. The name's host ID is
 =cme->called_id= (=rb_rpyyarv_send_entry= hands out only entries whose
 called id is the name), so it is no longer passed.
 

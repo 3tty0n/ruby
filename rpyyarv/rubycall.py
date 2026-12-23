@@ -170,7 +170,7 @@ def _restore_errinfo(prev):
 
 
 @always_inline
-def _invoke(recv, mid, args, argc, a0, a1, a2, public_only, kw):
+def _invoke(recv, mid, args, argc, a0, a1, a2, kw):
     first = value.Q_UNDEF
     if not kw and argc == 1:
         first = a0 if args is None else args[0]
@@ -188,8 +188,8 @@ def _invoke(recv, mid, args, argc, a0, a1, a2, public_only, kw):
     try:
         if args is None:
             return boot.funcalln(recv, rid(mid), a0, a1, a2, argc, mid,
-                                 public_only, blocking, kw)
-        return boot.funcallv(recv, rid(mid), args, mid, public_only, blocking, kw)
+                                 blocking, kw)
+        return boot.funcallv(recv, rid(mid), args, mid, blocking, kw)
     finally:
         _restore_errinfo(prev)
         if native_wait:
@@ -197,24 +197,13 @@ def _invoke(recv, mid, args, argc, a0, a1, a2, public_only, kw):
 
 
 @dont_look_inside
-def call(recv, mid, args, public_only=False):
-    return _invoke(recv, mid, args, len(args), 0, 0, 0, public_only, False)
+def call(recv, mid, args, kw=False):
+    return _invoke(recv, mid, args, len(args), 0, 0, 0, kw)
 
 
 @dont_look_inside
-def calln(recv, mid, a0, a1, a2, argc, public_only=False):
-    return _invoke(recv, mid, None, argc, a0, a1, a2, public_only, False)
-
-
-@dont_look_inside
-def call_kw_words(recv, mid, a0, a1, a2, argc, public_only):
-    assert argc > 0
-    return _invoke(recv, mid, None, argc, a0, a1, a2, public_only, True)
-
-
-@dont_look_inside
-def call_kw(recv, mid, args, public_only=False):
-    return _invoke(recv, mid, args, len(args), 0, 0, 0, public_only, True)
+def calln(recv, mid, a0, a1, a2, argc, kw=False):
+    return _invoke(recv, mid, None, argc, a0, a1, a2, kw)
 
 
 def has_send_policy(mid):
@@ -222,8 +211,8 @@ def has_send_policy(mid):
             or mid == RACTOR_VALUE or mid == RACTOR_TAKE)
 
 
-def callee_mode(explicit, kw):
-    return boot.callee_flags(explicit, kw)
+def callee_mode(kw):
+    return boot.CALL_KW if kw else 0
 
 
 _cross_entry = host_crossing.make_crossing(
@@ -247,7 +236,7 @@ def call_block_entry(recv, mid, klass, cme, args, kw, handle):
     a0 = args[0] if argc > 0 else 0
     a1 = args[1] if argc > 1 else 0
     a2 = args[2] if argc > 2 else 0
-    mode = callee_mode(False, kw) | (argc << 8)
+    mode = callee_mode(kw) | (argc << 8)
     return _cross_block(mid, recv, klass, cme, mode, a0, a1, a2, handle)
 
 
@@ -326,6 +315,11 @@ def call_super_lent(target, m, recv, mid, args, kw, handle):
 def call_with_proc(recv, mid, args, proc, kw=False):
     debug.count_foreign_site(mid, recv, value.Q_UNDEF, 'proc ')
     return boot.call_with_proc(recv, rid(mid), args, proc, mid, kw)
+
+
+@dont_look_inside
+def refuse(recv, mid, args, refusal, proc, kw):
+    return boot.call_with_proc(recv, rid(mid), args, proc, mid, kw, refusal)
 
 
 @dont_look_inside

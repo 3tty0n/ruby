@@ -4,11 +4,12 @@ from rpyyarv import boot
 from rpyyarv import gcroots
 from rpyyarv import symbols
 from rpyyarv import value
+from rpyyarv import visibility
 from rpyyarv import rubycall
 from rpyyarv.entry_portal import EntryTarget
 from rpyyarv.error import UnsupportedOperation
-from rpyyarv.rlib import (elidable, dont_look_inside, isconstant, promote,
-                          we_are_jitted)
+from rpyyarv.rlib import (always_inline, elidable, dont_look_inside, isconstant,
+                          promote, we_are_jitted)
 
 
 MAX_ANCESTORS = 64
@@ -127,33 +128,36 @@ KIND_BMETHOD = 3
 
 
 class MethodEntry(EntryTarget):
-    _immutable_fields_ = ['w_iseq', 'private?', 'prot?', 'owner', 'mid',
+    _immutable_fields_ = ['w_iseq', 'visibility?', 'owner', 'mid',
                           'cref', 'kind', 'ivar', 'lexical', 'w_block',
                           'block_only', 'shown_by']
 
-    def __init__(self, w_iseq, private, owner=0, mid=0, cref=0,
-                 kind=KIND_ISEQ, ivar=0, lexical=None, w_block=None,
-                 prot=False, block_only=0, shown_by=0):
+    def __init__(self, w_iseq, visibility=visibility.PUBLIC, owner=0, mid=0,
+                 cref=0, kind=KIND_ISEQ, ivar=0, lexical=None, w_block=None,
+                 block_only=0, shown_by=0):
         self.w_iseq = w_iseq
         self.kind = kind
         self.ivar = ivar
         self.cref = cref
         self.lexical = lexical
-        self.private = private
-        self.prot = prot
+        self.visibility = visibility
         self.owner = owner
         self.mid = mid
         self.w_block = w_block
         self.block_only = block_only
         self.shown_by = shown_by if shown_by != 0 else owner
 
+    @always_inline
+    def answer(self):
+        return visibility.answer(self.shown_by, self.visibility)
+
 
 BLOCK_ONLY = 1
 BLOCK_EACH_ONLY = 2
 EACH_MID = symbols.intern('each')
 
-OWNER_PENDING = MethodEntry(None, False)
-HOST_REPLACED = MethodEntry(None, False)
+OWNER_PENDING = MethodEntry(None)
+HOST_REPLACED = MethodEntry(None)
 
 
 class _Definitions(object):
@@ -226,35 +230,32 @@ def _put_row(klass, mid, entry):
     invalidate_for(mid, heirless(klass))
 
 
-def define(klass, mid, w_iseq, private, cref=0, lexical=None,
-           orig_mid=0, orig_owner=0, prot=False, block_only=0):
-    entry = MethodEntry(w_iseq, private,
+def define(klass, mid, w_iseq, visibility, cref=0, lexical=None,
+           orig_mid=0, orig_owner=0, block_only=0):
+    entry = MethodEntry(w_iseq, visibility,
                         orig_owner if orig_owner != 0 else klass,
                         orig_mid if orig_mid != 0 else mid,
-                        cref, KIND_ISEQ, 0, lexical, None, prot, block_only)
+                        cref, KIND_ISEQ, 0, lexical, None, block_only)
     before = own_lookup(klass, mid)
     _put_row(klass, mid, entry)
-    _install_trampoline(klass, mid, 2 if prot else (1 if private else 0),
-                        entry, before)
+    _install_trampoline(klass, mid, visibility, entry, before)
 
 
-def set_visibility(klass, mid, entry, private, prot):
-    entry.private = private
-    entry.prot = prot
+def set_visibility(klass, mid, entry, visibility):
+    entry.visibility = visibility
     _put_row(klass, mid, entry)
 
 
-def define_attr(klass, mid, ivar, kind, private=False, prot=False):
-    _put_row(klass, mid, MethodEntry(None, private, klass, mid, 0, kind,
-                                     ivar, None, None, prot))
+def define_attr(klass, mid, ivar, kind, visibility):
+    _put_row(klass, mid, MethodEntry(None, visibility, klass, mid, 0, kind,
+                                     ivar))
 
 
-def define_bmethod(klass, mid, w_block, private, prot=False, orig_mid=0,
-                   orig_owner=0):
-    _put_row(klass, mid, MethodEntry(None, private,
+def define_bmethod(klass, mid, w_block, visibility, orig_mid=0, orig_owner=0):
+    _put_row(klass, mid, MethodEntry(None, visibility,
                                      orig_owner if orig_owner != 0 else klass,
                                      orig_mid if orig_mid != 0 else mid, 0,
-                                     KIND_BMETHOD, 0, None, w_block, prot))
+                                     KIND_BMETHOD, 0, None, w_block))
     gcroots.register_bmethod(w_block)
 
 
@@ -266,7 +267,7 @@ def define_singleton(obj, mid, w_iseq, cref=0, lexical=None):
             "'%s' cannot be given a singleton method" % value.repr_of(obj))
     if klass not in registry.supers:
         _record_ancestry(klass)
-    define(klass, mid, w_iseq, False, cref, lexical)
+    define(klass, mid, w_iseq, visibility.PUBLIC, cref, lexical)
 
 
 @dont_look_inside
@@ -277,7 +278,7 @@ def define_singleton_bmethod(obj, mid, w_block):
             "'%s' cannot be given a singleton method" % value.repr_of(obj))
     if klass not in registry.supers:
         _record_ancestry(klass)
-    define_bmethod(klass, mid, w_block, False)
+    define_bmethod(klass, mid, w_block, visibility.PUBLIC)
 
 
 def own_lookup(klass, mid):
@@ -337,10 +338,10 @@ def _guest_names_it(klass, mid):
 def _lookup(klass, mid, version, nversion, cversion):
     if not registry.module_owned and not _guest_names_it(klass, mid):
         return None
-    owner = owners.tab.get((klass, mid), OWNER_UNKNOWN)
-    if owner == OWNER_UNKNOWN:
+    answer = owners.tab.get((klass, mid), OWNER_UNKNOWN)
+    if answer == OWNER_UNKNOWN:
         return OWNER_PENDING
-    entry = own_lookup(owner, mid)
+    entry = own_lookup(visibility.owner_in(answer), mid)
     if entry is None and (klass, mid) in owners.shown:
         return owners.shown[(klass, mid)]
     return entry
@@ -366,7 +367,7 @@ def lookup(klass, mid):
         entry = _lookup(klass, mid, registry.version, name_version(mid),
                         class_version(klass))
     if entry is OWNER_PENDING:
-        _fill_owner(klass, mid)
+        _fill_answer(klass, mid)
         entry = _lookup(klass, mid, registry.version, name_version(mid),
                         class_version(klass))
         if entry is OWNER_PENDING:
@@ -429,14 +430,18 @@ def skips_send(entry, klass, has_block):
     return lookup(promote(klass), EACH_MID) is None
 
 
+def publicly(klass, mid, owner):
+    return answer_of(klass, mid) == visibility.answer(owner, visibility.PUBLIC)
+
+
 def owns_identity(klass, mid):
-    return owner_of(klass, mid) == value.core_class(value.C_BASIC_OBJECT)
+    return publicly(klass, mid, value.core_class(value.C_BASIC_OBJECT))
 
 
 from rpyyarv.dispatch.caches import (LOOKUP_MISS, LOOKUP_PENDING, keep_resolved,
                                      resolved, core_resolved, keep_core,
-                                     invalidate_for, heirless, invalidate_owners, owner_of, owners, core_intact,
-                                     _fill_owner, _fill_untraced, OWNER_UNKNOWN,
+                                     invalidate_for, heirless, invalidate_owners, answer_of, owner_of, owners, core_intact,
+                                     _fill_answer, _fill_untraced, OWNER_UNKNOWN,
                                      memo_lookup, entry_memo_lookup, memo_known, forget_memos,
                                      settle_memos)
 from rpyyarv.dispatch.trampoline import (flush_trampoline_cache,

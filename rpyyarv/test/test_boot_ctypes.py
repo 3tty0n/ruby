@@ -21,6 +21,7 @@ SIGNATURES = {
     "rb_eval_string_protect": ([ctypes.c_char_p, INTP], VALUE),
     "rb_intern": ([ctypes.c_char_p], VALUE),
     "rpyyarv_native_index": ([VALUE, VALUE], ctypes.c_long),
+    "rb_rpyyarv_method_visibility": ([VALUE, VALUE], ctypes.c_int),
     "rpyyarv_leaf_value": ([VALUE, VALUE], VALUE),
     "rpyyarv_boot": ([ctypes.c_int, ctypes.POINTER(ctypes.c_char_p), INTP,
                       ctypes.c_int], ctypes.c_void_p),
@@ -187,11 +188,14 @@ def check_host_leaves(lib):
         end
         BootLeaf
     """)
-    for name in (b'secret', b'hidden', b'optional', b'effect'):
+    for name in (b'optional', b'effect'):
         assert not lib.rpyyarv_native_index(klass, lib.rb_intern(name)), name
     tag, memo = lib.rb_intern(b'tag'), lib.rb_intern(b'memo')
     assert lib.rpyyarv_native_index(klass, tag)
     assert lib.rpyyarv_native_index(klass, memo)
+    for name, shown in ((b'tag', 0), (b'secret', 1), (b'hidden', 2)):
+        assert lib.rb_rpyyarv_method_visibility(
+            klass, lib.rb_intern(name)) == shown, name
     obj = evaluate(b'$boot_leaf = BootLeaf.new')
     read = lib.rpyyarv_leaf_value
     assert read(obj, tag) == evaluate(b':text')

@@ -15,7 +15,7 @@ from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
                                 _failed, _failed_mid, RubyError,
                                 ForeignJump, FOREIGN_TAG)
 from rpyyarv.boot._shim import shim
-from rpyyarv.boot.klass import entry_arity, entry_code, entry_private
+from rpyyarv.boot.klass import entry_arity, entry_code
 
 
 is_proc = shim('is_proc', 'VALUE v', 'bool', 'rb_obj_is_proc(v) == Qtrue',
@@ -34,7 +34,7 @@ kw_hash_dup = shim('kw_hash_dup', 'VALUE v', 'VALUE', '''
 rb_call0 = _ext('rpyyarv_call0', [VALUE, rffi.CCHARP, INTP], VALUE, reenters=True)
 
 
-CALL_PUBLIC, CALL_KW, CALL_BLOCKING = 1, 2, 4
+CALL_KW, CALL_BLOCKING = 2, 4
 rb_funcallv_id = _ext('rpyyarv_funcallv_id',
                       [VALUE, VALUE, rffi.INT, VALUEP, rffi.INT, INTP], VALUE,
                       reenters=True)
@@ -76,7 +76,7 @@ rb_call_with_block = _ext('rpyyarv_call_with_block',
 
 rb_call_with_proc = _ext('rpyyarv_call_with_proc',
                          [VALUE, VALUE, rffi.INT, VALUEP, VALUE,
-                          rffi.INT, INTP], VALUE, reenters=True)
+                          rffi.INT, rffi.INT, INTP], VALUE, reenters=True)
 
 
 rb_scoped_call = _ext('rpyyarv_scoped_call',
@@ -185,24 +185,19 @@ def call0(recv, mid):
         return rffi.cast(lltype.Signed, v)
 
 
-def _call_flags(public_only, blocking, kw):
-    flags = CALL_PUBLIC if public_only else 0
-    if blocking:
-        flags |= CALL_BLOCKING
-    if kw:
-        flags |= CALL_KW
-    return flags
+def _call_flags(blocking, kw):
+    return (CALL_BLOCKING if blocking else 0) | (CALL_KW if kw else 0)
 
 
-def funcallv(recv, rid, args, mid, public_only=False, blocking=False, kw=False):
+def funcallv(recv, rid, args, mid, blocking=False, kw=False):
     argc = len(args)
     if kw and argc == 0:
         raise RubyError(symbols.name_of(mid))
     if argc <= 3:
         return funcalln(recv, rid, args[0] if argc else 0,
                         args[1] if argc > 1 else 0, args[2] if argc > 2 else 0,
-                        argc, mid, public_only, blocking, kw)
-    flags = _call_flags(public_only, blocking, kw)
+                        argc, mid, blocking, kw)
+    flags = _call_flags(blocking, kw)
     nesting = _current_nesting()
     argv = _begin_call(nesting, args, mid)
     state = _enter_status_at(nesting)
@@ -211,10 +206,9 @@ def funcallv(recv, rid, args, mid, public_only=False, blocking=False, kw=False):
     return _finish_call(nesting, argv, state, v, mid)
 
 
-def funcalln(recv, rid, a0, a1, a2, argc, mid, public_only=False,
-             blocking=False, kw=False):
+def funcalln(recv, rid, a0, a1, a2, argc, mid, blocking=False, kw=False):
     assert 0 <= argc <= 3
-    flags = _call_flags(public_only, blocking, kw)
+    flags = _call_flags(blocking, kw)
     nesting = _current_nesting()
     state = _enter_status_at(nesting)
     v = rb_funcall3_id(_v(recv), _v(rid), rffi.cast(rffi.INT, argc),
@@ -223,17 +217,16 @@ def funcalln(recv, rid, a0, a1, a2, argc, mid, public_only=False,
 
 
 class CalleeCode(object):
-    _immutable_fields_ = ['func', 'invoker', 'arity', 'private']
+    _immutable_fields_ = ['func', 'invoker', 'arity']
 
-    def __init__(self, func, invoker, arity, private):
+    def __init__(self, func, invoker, arity):
         self.func = func
         self.invoker = invoker
         self.arity = arity
-        self.private = private
 
     @always_inline
     def takes(self, count, mode):
-        if mode & CALL_KW or (self.private and mode & CALL_PUBLIC):
+        if mode & CALL_KW:
             return False
         return self.arity < 0 or self.arity == count
 
@@ -242,12 +235,7 @@ def callee_code(cme):
     func = entry_code(cme, 0)
     if func == 0:
         return None
-    return CalleeCode(func, entry_code(cme, 1), entry_arity(cme),
-                      entry_private(cme))
-
-
-def callee_flags(explicit, kw):
-    return _call_flags(explicit, False, kw)
+    return CalleeCode(func, entry_code(cme, 1), entry_arity(cme))
 
 
 @always_inline
@@ -292,14 +280,15 @@ def call_entryv(recv, rid, klass, cme, args, mid, flags):
     return _finish_call(nesting, argv, state, v, mid)
 
 
-def call_with_proc(recv, rid, args, proc, mid, kw=False):
+def call_with_proc(recv, rid, args, proc, mid, kw=False, refusal=0):
     argc = len(args)
     nesting = _current_nesting()
     argv = _begin_call(nesting, args, mid)
     state = _enter_status_at(nesting)
     v = rb_call_with_proc(_v(recv), _v(rid),
                           rffi.cast(rffi.INT, argc), argv, _v(proc),
-                          rffi.cast(rffi.INT, 1 if kw else 0), state)
+                          rffi.cast(rffi.INT, 1 if kw else 0),
+                          rffi.cast(rffi.INT, refusal), state)
     return _finish_call(nesting, argv, state, v, mid)
 
 

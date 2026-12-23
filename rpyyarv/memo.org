@@ -73,7 +73,7 @@ apart from their smallest table, so the binary no longer carries
   Symbol. Its authority, =sym_names=, is only ever filled, so its
   copies never go stale, but it is flushed with the others.
 - Growth runs in =settle_memos()=, called at the top of the slow paths
-  =lookup_opaque=, =_fill_owner= and =_fill_sym_name=, which already
+  =lookup_opaque=, =_fill_answer= and =_fill_sym_name=, which already
   allocate and may raise. While a memo is due, =memo_lookup=,
   =_memo_owner= and =_memo_sym_name= answer "not known" (=LOOKUP_PENDING=,
   =OWNER_UNKNOWN=, 0) without probing, so the next probe takes the slow

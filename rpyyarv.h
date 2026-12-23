@@ -35,14 +35,14 @@ int rb_rpyyarv_send_entry_why(VALUE klass, ID mid);
 const void *rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid);
 VALUE rb_rpyyarv_super_owner(VALUE klass, VALUE owner, ID mid);
 VALUE rb_rpyyarv_super_method(VALUE klass, VALUE owner, ID mid);
-void rb_rpyyarv_super_missing(void);
+void rb_rpyyarv_missing(int refusal);
 VALUE rb_rpyyarv_body_owner(VALUE klass, ID mid);
 int rb_rpyyarv_innermost_visibility(VALUE klass, ID mid);
 int rb_rpyyarv_method_visibility(VALUE klass, ID mid);
 int rb_rpyyarv_basic_method_p(VALUE klass, ID mid);
 VALUE rb_rpyyarv_enter_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
-                             int argc, const VALUE *argv, int with_recv,
-                             int kw_splat, VALUE block);
+                             int argc, const VALUE *argv, int kw_splat,
+                             VALUE block);
 VALUE rb_rpyyarv_enter_super(VALUE recv, ID mid, VALUE klass, const void *cme,
                              int argc, const VALUE *argv, int kw_splat,
                              VALUE block);
@@ -75,8 +75,8 @@ const void *rb_rpyyarv_alloc_entry(VALUE klass);
 VALUE rb_rpyyarv_alloc_with(VALUE klass, const void *func);
 VALUE rb_rpyyarv_obj_alloc(VALUE klass);
 VALUE rb_rpyyarv_call_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
-                            int argc, const VALUE *argv, int with_recv,
-                            int kw_splat, int *pstate);
+                            int argc, const VALUE *argv, int kw_splat,
+                            int *pstate);
 const void *rb_rpyyarv_frame_method_def(void);
 int rb_rpyyarv_frame_bmethod(VALUE *owner_out, ID *mid_out, VALUE *proc_out);
 const void *rb_rpyyarv_method_def(VALUE klass, ID mid);
@@ -92,7 +92,7 @@ VALUE rb_rpyyarv_block_call_kw(VALUE obj, ID mid, int argc, const VALUE *argv,
                                int kw_splat, VALUE block_self);
 VALUE rb_rpyyarv_call_with_proc_kw(VALUE obj, ID mid, int argc,
                                    const VALUE *argv, VALUE proc,
-                                   int kw_splat);
+                                   int kw_splat, int refusal);
 VALUE rb_rpyyarv_proc_from_iseq(const void *iseq, const void *cref);
 void rb_rpyyarv_proc_rebind(VALUE procval);
 const void *rb_rpyyarv_add_cfunc(VALUE klass, ID mid, VALUE (*func)(ANYARGS),
