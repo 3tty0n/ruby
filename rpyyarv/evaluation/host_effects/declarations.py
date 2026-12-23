@@ -3,27 +3,25 @@ from __future__ import print_function
 import json
 import sys
 
-from rpython.rtyper.lltypesystem import rffi
+from rpython.rlib.hoststubs import HostFunctions
 
 from rpyyarv import host_effects
 
 
 def record():
     entries = {}
-    last = []
-    check_exits, llexternal = host_effects.check_exits, rffi.llexternal
+    declare = HostFunctions.__call__
 
-    def checked(name, effect, raises):
-        last[:] = [(host_effects.NAMES[effect], bool(raises))]
-        return check_exits(name, effect, raises)
+    def recorded(self, name, args, result, random_effects_on_gcobjs=True,
+                 host_collects=True, raises=True, definition=None):
+        effect = host_effects.classify(random_effects_on_gcobjs,
+                                       host_collects)
+        entries[name] = {'class': host_effects.NAMES[effect],
+                         'raises': bool(raises)}
+        return declare(self, name, args, result, random_effects_on_gcobjs,
+                       host_collects, raises, definition)
 
-    def external(name, *args, **kwargs):
-        if last:
-            effect, raises = last.pop()
-            entries[name] = {'class': effect, 'raises': raises}
-        return llexternal(name, *args, **kwargs)
-
-    host_effects.check_exits, rffi.llexternal = checked, external
+    HostFunctions.__call__ = recorded
     return entries
 
 

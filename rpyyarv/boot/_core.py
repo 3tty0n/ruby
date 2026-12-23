@@ -4,6 +4,7 @@ import sys
 
 from rpython.rlib import jit
 from rpython.rtyper.lltypesystem import lltype, rffi
+from rpython.rlib.hoststubs import HostFunctions
 from rpython.rlib.objectmodel import not_rpython
 from rpython.rlib.rthread import ThreadLocalReference
 from rpython.tool.sourcetools import func_with_new_name
@@ -13,7 +14,6 @@ from rpyyarv import host
 from rpyyarv import host_effects
 from rpyyarv.error import GuestExit, RubyException
 from rpyyarv.hostconsts import TAG_RAISE
-from rpyyarv.host_stubs import c_names, prototype
 from rpyyarv.rlib import always_inline
 
 
@@ -76,22 +76,34 @@ TRAMP_HOOK = lltype.Ptr(lltype.FuncType(
 
 MAX_ARGC = 256
 
-_C_NAMES = c_names('VALUE', VALUE)
 prototypes = []
+definitions = []
+
+
+class _Functions(HostFunctions):
+    @not_rpython
+    def compilation_info(self, prototype, definition):
+        prototypes.append(prototype)
+        if definition:
+            definitions.append(definition)
+        return self.eci
+
+    @not_rpython
+    def __call__(self, name, *args, **options):
+        fn = HostFunctions.__call__(self, name, *args, **options)
+        entry = host_effects.bind_entry(fn, name, host_effects.classify(
+            options['random_effects_on_gcobjs'], options['host_collects']))
+        if entry is fn:
+            return fn
+        return func_with_new_name(entry, name)
+
+
+functions = _Functions(eci, ('VALUE', VALUE))
 
 
 def _ext(name, args, result, reenters=True, gc=True, raises=True):
-    effect = host_effects.classify(reenters, gc)
-    host_effects.check_exits(name, effect, raises)
-    prototypes.append(prototype(name, args, result, _C_NAMES))
-    fn = rffi.llexternal(name, args, result, compilation_info=eci,
-                         releasegil=False,
-                         random_effects_on_gcobjs=effect == host_effects.REENTRANT,
-                         host_collects=host_effects.may_collect(effect))
-    entry = host_effects.bind_entry(fn, name, effect)
-    if entry is fn:
-        return fn
-    return func_with_new_name(entry, name)
+    return functions(name, args, result, random_effects_on_gcobjs=reenters,
+                     host_collects=reenters or gc, raises=raises)
 
 
 HANDLE_MARK_HOOK = lltype.Ptr(lltype.FuncType([lltype.Signed], lltype.Void))

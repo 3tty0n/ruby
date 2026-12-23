@@ -16,12 +16,6 @@ def classify(reenters, gc):
     return MARKED if gc else LEAF
 
 
-def check_exits(name, effect, raises):
-    if effect == REENTRANT and raises:
-        raise ValueError('%s runs guest code: protect it, or declare '
-                         'raises=False' % name)
-
-
 REENTRIES = 0
 COLLECTIONS = 1
 INVALIDATIONS = 2

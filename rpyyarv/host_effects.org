@@ -33,9 +33,9 @@ and 96 leaf. None releases the runtime lock.
 |-------+------|
 | =host_effects.py= | The chain, the witness |
 | RPython (patch 0036) | What a declaration means for the JIT and the GC; the check that a function marked =@rgc.no_host_collect= reaches no collection |
-| =host_stubs.py= | From one declaration: the C wrapper, the prototype, the copy of an array argument, the catch, the drains and the RPython caller. It names nothing of the host |
-| =boot/_core.py= | =_ext= maps the flags onto a class, records the prototype and declares the entry to RPython |
-| =boot/_shim.py= | =shim=: =HostStubs= with the value type, protect functions, drain and failure of CRuby |
+| RPython (=rlib/hoststubs.py=) | From one declaration: the C wrapper, the prototype, the copy of an array argument, the catch, the drains and the RPython caller. It names nothing of the host |
+| =boot/_core.py= | =functions=: =HostFunctions= with the witness, which collects prototypes and wrappers for =boot_gen.*=; =_ext= translates =reenters= and =gc= to RPython's =random_effects_on_gcobjs= and =host_collects= |
+| =boot/_shim.py= | =shim=: =HostStubs= in the words =reenters= and =gc=, with the value type, protect functions, drain and failure of CRuby |
 | =boot/*.py=, =boot/native.py= | One declaration per entry; the proof obligation sits next to its C body |
 | =interp/callbacks.py=, =gcroots.py=, =dispatch/caches.py=, =dispatch/consts.py= | Reporting re-entry, collection and invalidation to the witness |
 | =targetrpyyarv.py= | Enabling the witness from =RPYYARV_CHECK_HOST_EFFECTS= and reporting at exit |
@@ -43,7 +43,7 @@ and 96 leaf. None releases the runtime lock.
 =host_effects.py= imports only =rpyyarv.rlib=. It names no Ruby class,
 no C type and no CRuby function.
 
-A declaration says how its entry can end, and =shim= and =check_exits= refuse
+A declaration says how its entry can end, and =HostFunctions= refuses
 a reentrant entry that does not:
 
 | Declared | An exit of the C code |
@@ -302,10 +302,9 @@ leave a later call from the same place in the same frame; here it may not.
 
 ** Declarations
 
-A declaration cannot be silent about raising. =check_exits= refuses a
-reentrant entry that has neither =protect= nor a status argument, unless it
-says =raises=False=: the body catches everything itself, or no path can
-raise. Leaf and marked entries must not raise at all. An entry that writes to
+A declaration cannot be silent about raising. =HostFunctions= refuses a
+reentrant entry that does not say how its exits are caught, unless it
+says =raises=False=: no path can raise. Leaf and marked entries must not raise at all. An entry that writes to
 a String tests =RPYYARV_STR_WRITABLE= first and declines a frozen, locked or
 chilled one, because the last calls =Warning.warn=.
 
@@ -368,7 +367,7 @@ return from guest code (136 programs, JIT):
 
 It cannot follow every indirect call; it lists those entries apart.
 
-The guards are elsewhere. =check_exits= refuses a declaration that may raise
+The guards are elsewhere. =HostFunctions= refuses a declaration that may raise
 without a protect, and =test/exit_*.rb= and =test/jump_*.rb= run the exits.
 
 * Conditions for reuse

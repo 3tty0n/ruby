@@ -3,14 +3,14 @@ from __future__ import absolute_import
 from rpython.rlib.objectmodel import not_rpython
 from rpython.rtyper.lltypesystem import lltype, rffi
 
-from rpyyarv.boot._core import _ext, VALUE
+from rpyyarv.boot._core import _ext, definitions, VALUE
 from rpyyarv.boot._shim import shim
 from rpyyarv.value import Q_UNDEF
 
 _MAX = 64
 _entries = []
 
-shim.definitions.append('static void *rpyyarv_native_funcs[%d];\n' % _MAX)
+definitions.append('static void *rpyyarv_native_funcs[%d];\n' % _MAX)
 
 
 @not_rpython
@@ -117,7 +117,7 @@ rpyyarv_native_index(uintptr_t klass_v, uintptr_t mid_v)
 @not_rpython
 def finish():
     n = len(_entries)
-    shim.definitions.append(_C % {
+    definitions.append(_C % {
         'n': n, 'limit': _MAX,
         'mids': ', '.join('"%s"' % e[1] for e in _entries),
         'classes': ', '.join(e[0] for e in _entries)})
