@@ -3,36 +3,22 @@ from __future__ import absolute_import
 from rpyyarv.rlib import dont_look_inside, oswrite, raw_counters
 
 LEAF = 1
-UNMARKED = 2
-MARKED = 3
-REENTRANT = 4
+MARKED = 2
+REENTRANT = 3
 
-NAMES = {LEAF: 'leaf', UNMARKED: 'unmarked', MARKED: 'marked',
-         REENTRANT: 'reentrant'}
+NAMES = {LEAF: 'leaf', MARKED: 'marked', REENTRANT: 'reentrant'}
 
 
-def classify(reenters, gc, marks):
+def classify(reenters, gc):
     if reenters:
         return REENTRANT
-    if not gc:
-        return LEAF
-    if marks is None or marks:
-        return MARKED
-    return UNMARKED
+    return MARKED if gc else LEAF
 
 
 def check_exits(name, effect, raises, has_status):
     if effect == REENTRANT and raises and not has_status:
         raise ValueError('%s runs guest code: protect it, or declare '
                          'raises=False' % name)
-
-
-def extern_flags(effect):
-    if effect == REENTRANT:
-        return True, False
-    if effect == MARKED:
-        return False, True
-    return False, False
 
 
 REENTRIES = 0
@@ -47,7 +33,7 @@ def seen(event):
 
 
 def may_collect(effect):
-    return effect >= UNMARKED
+    return effect >= MARKED
 
 
 class Witness(object):
@@ -105,41 +91,17 @@ class Witness(object):
 witness = Witness()
 
 
-def _noop_enter():
-    return 0
+def bind_entry(fn, name, effect, raw=False):
+    if raw or effect == REENTRANT:
+        return fn
 
-
-def _noop_leave(token):
-    pass
-
-
-def make_entry_binder(marked_enter, marked_leave, unmarked_enter,
-                      unmarked_leave):
-    def bind(fn, name, effect, raw=False):
-        if raw or effect == REENTRANT:
-            return fn
-        if effect == MARKED:
-            enter, leave = marked_enter, marked_leave
-        elif effect == UNMARKED:
-            enter, leave = unmarked_enter, unmarked_leave
-        else:
-            enter, leave = _noop_enter, _noop_leave
-
-        def call(*args):
-            if enter is not None:
-                token = enter()
-            else:
-                token = 0
-            if witness.checking:
-                r = seen(REENTRIES)
-                c = seen(COLLECTIONS)
-                i = seen(INVALIDATIONS)
-                res = fn(*args)
-                witness.verify(name, effect, r, c, i)
-            else:
-                res = fn(*args)
-            if leave is not None:
-                leave(token)
-            return res
-        return call
-    return bind
+    def call(*args):
+        if not witness.checking:
+            return fn(*args)
+        r = seen(REENTRIES)
+        c = seen(COLLECTIONS)
+        i = seen(INVALIDATIONS)
+        res = fn(*args)
+        witness.verify(name, effect, r, c, i)
+        return res
+    return call

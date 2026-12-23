@@ -7,31 +7,6 @@ from rpyyarv import host_effects as he
 from rpyyarv.rlib import JitDriver
 
 
-class FakeHost(object):
-
-    def __init__(self):
-        self.nocollect = 0
-        self.may_allocate = True
-        self.log = []
-
-    def marked_enter(self):
-        self.nocollect += 1
-        return 0
-
-    def marked_leave(self, token):
-        self.nocollect -= 1
-
-    def unmarked_enter(self):
-        prev = self.may_allocate
-        self.may_allocate = False
-        self.nocollect += 1
-        return 1 if prev else 0
-
-    def unmarked_leave(self, token):
-        self.nocollect -= 1
-        self.may_allocate = token != 0
-
-
 def check(cond, what):
     if not cond:
         print('FAIL', what)
@@ -40,37 +15,18 @@ def check(cond, what):
 
 
 def main():
-    host = FakeHost()
-    bind = he.make_entry_binder(host.marked_enter, host.marked_leave,
-                                host.unmarked_enter, host.unmarked_leave)
+    bind = he.bind_entry
 
-    check(he.classify(True, True, None) == he.REENTRANT, 'default reenters')
-    check(he.classify(False, False, None) == he.LEAF, 'gc=False is a leaf')
-    check(he.classify(False, True, None) == he.MARKED, 'gc defaults marked')
-    check(he.classify(False, True, False) == he.UNMARKED, 'marks=False')
-    check(he.extern_flags(he.REENTRANT) == (True, False), 'reentrant flags')
-    check(he.extern_flags(he.MARKED) == (False, True), 'marked flags')
-    check(he.extern_flags(he.LEAF) == (False, False), 'leaf flags')
+    check(he.classify(True, True) == he.REENTRANT, 'default reenters')
+    check(he.classify(False, False) == he.LEAF, 'gc=False is a leaf')
+    check(he.classify(False, True) == he.MARKED, 'gc defaults marked')
 
-    seen = []
-
-    def body_marked(x):
-        seen.append((host.nocollect, host.may_allocate))
+    def body(x):
         return x + 1
-    f = bind(body_marked, 'marked_fn', he.MARKED)
-    check(f(1) == 2 and seen[-1] == (1, True) and host.nocollect == 0,
-          'marked: collector guard held during the call only')
-    bind_none = he.make_entry_binder(
-        None, None, host.unmarked_enter, host.unmarked_leave)
-    f_none = bind_none(body_marked, 'marked_noop_fn', he.MARKED)
-    check(f_none(1) == 2 and seen[-1] == (0, True) and host.nocollect == 0,
-          'marked with None hooks: zero wrapper state changes')
-    f = bind(body_marked, 'unmarked_fn', he.UNMARKED)
-    check(f(1) == 2 and seen[-1] == (1, False) and host.may_allocate,
-          'unmarked: hooks may not allocate during the call only')
-    check(bind(body_marked, 'r', he.REENTRANT) is body_marked,
+    check(bind(body, 'marked_fn', he.MARKED)(1) == 2, 'marked: called through')
+    check(bind(body, 'r', he.REENTRANT) is body,
           'reentrant: the extern itself, no wrapper')
-    check(bind(body_marked, 'g', he.LEAF, raw=True) is body_marked,
+    check(bind(body, 'g', he.LEAF, raw=True) is body,
           'lock-releasing: the extern itself')
 
     def lying_leaf():
@@ -86,7 +42,6 @@ def main():
     def collects():
         he.witness.note(he.COLLECTIONS)
     bind(collects, 'collects_marked', he.MARKED)()
-    bind(collects, 'collects_unmarked', he.UNMARKED)()
 
     def calls_back():
         he.witness.note(he.REENTRIES)
@@ -140,10 +95,9 @@ def host_entry(i):
 def make_loop():
     from rpython.rtyper.lltypesystem import lltype, rffi
     driver = JitDriver(greens=[], reds=['i', 'n'])
-    bind = he.make_entry_binder(None, None, None, None)
-    entry = bind(rffi.llexternal('host_entry', [lltype.Signed], lltype.Signed,
+    entry = he.bind_entry(rffi.llexternal('host_entry', [lltype.Signed], lltype.Signed,
                                  _callable=host_entry, _nowrapper=True,
-                                 random_effects_on_gcobjs=False),
+                                 host_collects=False),
                  'lying', he.LEAF)
 
     def loop(n):

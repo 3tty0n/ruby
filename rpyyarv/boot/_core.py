@@ -13,7 +13,7 @@ from rpyyarv import host
 from rpyyarv import host_effects
 from rpyyarv import symbols
 from rpyyarv.error import RubyException
-from rpyyarv.rlib import always_inline, gc_mark_state, raw_counters
+from rpyyarv.rlib import always_inline
 from rpyyarv.value import Q_NIL
 
 
@@ -98,36 +98,15 @@ TRAMP_HOOK = lltype.Ptr(lltype.FuncType(
 MAX_ARGC = 256
 
 
-nocollect = raw_counters(1)
-
-
-def _unmarked_enter():
-    prev = gc_mark_state.may_allocate
-    gc_mark_state.may_allocate = False
-    nocollect[0] += 1
-    return 1 if prev else 0
-
-
-def _unmarked_leave(token):
-    nocollect[0] -= 1
-    gc_mark_state.may_allocate = token != 0
-
-
-_bind_entry = host_effects.make_entry_binder(
-    None, None, _unmarked_enter, _unmarked_leave)
-
-
-def _ext(name, args, result, reenters=True, marks=None, releasegil=False,
-         gc=True, raises=True):
-    effect = host_effects.classify(reenters, gc, marks)
+def _ext(name, args, result, reenters=True, releasegil=False, gc=True,
+         raises=True):
+    effect = host_effects.classify(reenters, gc)
     host_effects.check_exits(name, effect, raises, INTP in args)
-    assert not marks or (gc and not reenters), name
-    random_effects, forces = host_effects.extern_flags(effect)
     fn = rffi.llexternal(name, args, result, compilation_info=eci,
                          releasegil=releasegil,
-                         random_effects_on_gcobjs=random_effects,
-                         forces_virtualizable=forces)
-    entry = _bind_entry(fn, name, effect, raw=releasegil)
+                         random_effects_on_gcobjs=effect == host_effects.REENTRANT,
+                         host_collects=host_effects.may_collect(effect))
+    entry = host_effects.bind_entry(fn, name, effect, raw=releasegil)
     if entry is fn:
         return fn
     return func_with_new_name(entry, name)

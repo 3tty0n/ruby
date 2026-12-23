@@ -2,8 +2,7 @@ from __future__ import absolute_import
 
 from rpython.rtyper.lltypesystem import lltype, rffi
 
-from rpyyarv.boot._core import (_ext, _v, VALUE, MARK_HOOK, HANDLE_MARK_HOOK,
-                                nocollect)
+from rpyyarv.boot._core import _ext, _v, VALUE, MARK_HOOK, HANDLE_MARK_HOOK
 
 
 rb_gc_set_mark_hook = _ext('rpyyarv_gc_set_mark_hook', [MARK_HOOK],
@@ -42,9 +41,8 @@ CLASSES_GONE_HOOK = lltype.Ptr(lltype.FuncType([lltype.Signed], lltype.Void))
 
 
 rb_set_classes_gone_hook = _ext('rpyyarv_set_classes_gone_hook',
-                                [CLASSES_GONE_HOOK,
-                                 lltype.Ptr(rffi.CArray(lltype.Signed))],
-                                lltype.Void, reenters=True, raises=False)
+                                [CLASSES_GONE_HOOK], lltype.Void,
+                                reenters=True, raises=False)
 
 
 rb_gone_class = _ext('rpyyarv_gone_class', [lltype.Signed], VALUE,
@@ -131,7 +129,7 @@ def weak_class_add(v):
 
 
 def set_classes_gone_hook(fn):
-    rb_set_classes_gone_hook(fn, nocollect)
+    rb_set_classes_gone_hook(fn)
 
 
 def gone_class(i):

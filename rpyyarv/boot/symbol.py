@@ -12,7 +12,7 @@ rb_sym_cstr = shim('sym_cstr', 'VALUE sym', 'cstr', '''
 
 rb_intern_ = shim('intern', 'str name', 'VALUE', '''
     return rb_intern3(name, strlen(name), rb_utf8_encoding());''',
-                  reenters=False, marks=False, raw=True)
+                  reenters=False, raw=True)
 
 id_symbol = shim('id_symbol', 'ID r', 'VALUE', 'ID2SYM(r)', raises=False)
 

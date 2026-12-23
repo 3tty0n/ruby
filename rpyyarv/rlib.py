@@ -97,6 +97,7 @@ try:
         os.write(fd, s)
 
     from rpython.rlib import rgc
+    from rpython.rlib.rgc import no_host_collect
     from rpython.rlib.rtime import time as _clock
 
     def clock_ns():
@@ -244,6 +245,9 @@ except ImportError:
 
     def raw_counters(count):
         return [0] * count
+
+    def no_host_collect(func):
+        return func
 
     def raw_short(addr, index):
         raise NotImplementedError('raw_short needs the RPython backend')

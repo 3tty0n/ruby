@@ -854,7 +854,7 @@ leaf_classify = make_leaf_classifier(LeafOps(
     insns.PUTNIL, insns.PUTOBJECT, insns.PUTSELF, insns.GETLOCAL,
     insns.GETINSTANCEVARIABLE, insns.SETINSTANCEVARIABLE, insns.DUP,
     insns.BRANCHIF, insns.LEAVE))
-frame_elision_classify = make_frame_elision_classifier(FrameElisionOps(
+frame_elision_ops = FrameElisionOps(
     insns.NOP, insns.PUTNIL, insns.PUTSELF, insns.PUTOBJECT,
     insns.GETLOCAL, insns.SETLOCAL, optable.LOCAL_SLOT_MASK,
     insns.DUP, insns.POP, insns.SWAP, insns.TOPN, insns.SETN,
@@ -863,7 +863,8 @@ frame_elision_classify = make_frame_elision_classifier(FrameElisionOps(
     insns.LEAVE, insns.CHECKKEYWORD, insns.GETINSTANCEVARIABLE,
     insns.DEFINEDIVAR, insns.OPT_NIL_P, insns.OPT_NOT,
     insns.OPT_EQ, insns.OPT_NEQ, insns.OPT_LT, insns.OPT_LE,
-    insns.OPT_GT, insns.OPT_GE, optable.NUM_OPERANDS))
+    insns.OPT_GT, insns.OPT_GE, optable.NUM_OPERANDS)
+frame_elision_classify = make_frame_elision_classifier(frame_elision_ops)
 
 
 def load(program, as_host=False):

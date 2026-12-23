@@ -5,36 +5,36 @@
 The interpreter calls host C code for objects, collection and methods.
 The meta-tracer cannot see into it. What it keeps around each call
 therefore depends on what the call is declared to do. Each entry has
-one of four effect classes. They form a chain. A stronger declaration
+one of three effect classes. They form a chain. A stronger declaration
 is always safe. A weaker one removes work from the trace and must be
 proved against the C code.
 
-| Class | Extern flags | Kept around the call in the optimized trace | Dropped relative to the class above |
+| Class | Extern declaration | Kept around the call in the optimized trace | Dropped relative to the class above |
 |-------+--------------+----------------------------------------------+-------------------------------------|
-| reentrant | random effects | frame commit (below); every heap fact forgotten; guard_not_invalidated again before the next quasi-immutable use | — |
-| marked | forces the virtualizable | collector guard (raw counter increment and decrement); frame commit: once per inlined frame a virtual_ref published as the top of the frame chain (=new_with_vtable=, two =setfield_gc=, =Registry.inst_top=), then force_token, vable_token store, call_may_force, guard_not_forced, guard_no_exception | forgetting GC heap facts; the second guard_not_invalidated |
-| unmarked | none | collector guard plus the may-allocate flag save and restore; a plain call | the frame commit: vref publication, force_token, vable_token, guard_not_forced, guard_no_exception |
-| leaf | none | a plain call | the collector guard and flag |
+| reentrant | =random_effects_on_gcobjs=True= | frame commit (below); every heap fact forgotten; guard_not_invalidated again before the next quasi-immutable use | — |
+| marked | =host_collects=True= | frame commit: once per inlined frame a virtual_ref published as the top of the frame chain (=new_with_vtable=, two =setfield_gc=, =Registry.inst_top=), then force_token, vable_token store, call_may_force, guard_not_forced, guard_no_exception | forgetting GC heap facts; the second guard_not_invalidated |
+| leaf | =host_collects=False= | a plain call | the frame commit: vref publication, force_token, vable_token, guard_not_forced, guard_no_exception |
 
 Header facts (patch 0010) are forgotten at every call, whatever its
 class. In railsbench traces reentrant entries carry EF=7, marked ones
-EF=6, and unmarked and leaf ones EF=2. A marked =String#dup= in
+EF=6, and leaf ones EF=2. A marked =String#dup= in
 =zc.rb= shows the frame commit. The first escaping call of an inlined
 block frame creates and publishes its vref. The next marked call
-(=Symbol#to_s=) only stores the vable_token. A fifth class could keep
+(=Symbol#to_s=) only stores the vable_token. A fourth class could keep
 header facts. It would need a proof that the C code writes no header
 word, and a way to tell the heap pass. This is not implemented.
 
-The CRuby build declares 261 entries: 125 reentrant, 63 marked,
-1 unmarked and 72 leaf. None currently releases the runtime lock
+The CRuby build declares 318 entries: 143 reentrant, 68 marked
+and 107 leaf. None currently releases the runtime lock
 through =_ext=. Such an entry would be called raw, outside this scheme.
 
 * Division of responsibilities
 
 | Layer | Owns |
 |-------+------|
-| =host_effects.py= | The chain, extern flags per class, wrapper selection, the witness |
-| =boot/_core.py= | CRuby's collector guards bound once (=_bind_entry=); =_ext= maps the historical flags onto a class |
+| =host_effects.py= | The chain, the witness |
+| RPython (=pypy-patches/0036=) | What a declaration means for the JIT and the GC; the check that a function marked =@rgc.no_host_collect= reaches no collection |
+| =boot/_core.py= | =_ext= maps the historical flags onto a class and declares it to RPython |
 | =boot/_shim.py=, =boot/*.py=, =boot/native.py= | One declaration per C entry; the proof obligation sits next to its C body |
 | =interp/callbacks.py=, =gcroots.py=, =dispatch/caches.py=, =dispatch/consts.py= | Reporting re-entry, collection and invalidation to the witness |
 | =targetrpyyarv.py= | Enabling the witness from =RPYYARV_CHECK_HOST_EFFECTS= and reporting at exit |
@@ -53,10 +53,6 @@ mechanism.
   (method tables, constants, anything signalled through invalidation
   hooks). Reads of host memory are allowed. So are writes that need
   no allocation, such as a stored value and its write barrier.
-- unmarked: a leaf that may allocate and collect. Every guest value
-  live across the call is rooted outside the interpreter frame.
-  Collector hooks run while it is active and must not allocate in the
-  interpreter heap.
 - marked: may allocate and collect, and the collector reads the live
   words of the interpreter frame. The frame is committed before the
   call. No guest code, no raise, no invalidation.
@@ -65,7 +61,7 @@ mechanism.
 - Every class may write host memory without allocating. Header facts
   are therefore never kept across a call.
 - The binder runs at translation time. With the witness off, the
-  wrapper folds to the bare call plus the collector guard of its class.
+  wrapper folds to the bare call.
 
 * Classifying a host function
 
@@ -85,8 +81,7 @@ guard admits.
    method state. Yes: reentrant.
 4. Can it allocate in the host heap, or start a collection? Object or
    string creation, table growth, inline caches, ID or Symbol
-   creation, a lazy conversion. Yes: marked, or unmarked if every live
-   guest value is rooted elsewhere.
+   creation, a lazy conversion. Yes: marked.
 5. None of the above: leaf.
 
 A second host runtime applies the same questions. It maps "guest code"
@@ -108,7 +103,7 @@ method-state and constant-cache hooks report =invalidated()=. With
 entry compares the counts before and after the call:
 
 - leaf: none may change.
-- marked or unmarked: only collections.
+- marked: only collections.
 
 The witness notes each offending entry once. It writes nothing during
 the call, because an elidable caller must not gain random effects. At
@@ -122,6 +117,8 @@ sends. So a primitive tried in such a frame must not collect on any path,
 the cache misses included. =operators.py= compares the collection count
 around each primitive while the frame has no root (=verify_unrooted=) and
 reports =operator <name id>=.
+
+The translation checks the same contract. =mark_unrooted= gives =@rgc.no_host_collect= to the primitive of every operator and instance variable read that the frame classifier admits, taken from the classifier's own opcode groups. The translation stops when one of them can reach an entry that may collect, and it prints the call path. The check covers paths that no test takes. The witness covers wrong declarations.
 
 What decides this for the questions about methods is how the host is
 asked. A callable method entry (=rb_callable_method_entry=,
@@ -360,17 +357,13 @@ without a protect, and =test/exit_*.rb= and =test/jump_*.rb= run the exits.
 
 * Conditions for reuse
 
-- Supply =make_entry_binder= with the host's guards for marked and
-  unmarked entries. Each =enter()= returns a token that =leave()=
-  restores.
 - Report re-entry at every callback entry, collection at the
   root-marking hook and invalidation at every hook that changes
   assumptions. Missing a report only makes the witness blind.
 - Declare each foreign function with a class proved by the criteria
   above. Default to reentrant.
-- RPython specifics: reentrant needs random effects; marked needs patch
-  0004, so that the extern forces the virtualizable without random
-  effects. Elidable callers forbid I/O in the wrapper.
+- RPython specifics: marked needs patches 0004 and 0036, so that the
+  extern forces the virtualizable without random effects. Elidable callers forbid I/O in the wrapper.
 
 * Host surface
 

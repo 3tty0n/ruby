@@ -7,9 +7,10 @@ from rpyyarv import debug
 from rpyyarv import dispatch
 from rpyyarv import gcroots
 from rpyyarv import threading
-from rpyyarv.frame_elision import make_frame_elision_guard
+from rpyyarv.frame_elision import make_frame_elision_guard, mark_unrooted
 from rpyyarv import helpers
 from rpyyarv import insns
+from rpyyarv import loader
 from rpyyarv import optable
 from rpyyarv.operators import make_operator_dispatch
 import os
@@ -20,8 +21,8 @@ from rpyyarv.error import RubyException, UnsupportedOperation
 from rpyyarv.frame import Frame, PENDING_BREAK, PENDING_FOREIGN, PENDING_NEXT, PENDING_RAISE, PENDING_RETURN
 from rpyyarv.iseq import NO_BLOCK_ISEQ, W_ISeq
 from rpyyarv.rlib import (JitDriver, NULL_GCREF, always_inline, as_gcref, clock_ns,
-                          dont_look_inside, promote, set_user_param,
-                          we_are_jitted)
+                          dont_look_inside, no_host_collect, promote,
+                          set_user_param, we_are_jitted)
 
 from rpyyarv.interp.consts_ids import BANG, TO_S, BINDING, DUP, EACH_SLICE, EACH_WITH_INDEX, EVAL, MATCH, NEW, SEND, SEND2, STEP, SUCC, UNPACK1
 from rpyyarv.interp.cref import _cref_of
@@ -214,6 +215,7 @@ def install():
 
 
 @always_inline
+@no_host_collect
 def _refined_op(frame, mid):
     if not dispatch.refined_name(mid):
         return False
@@ -947,6 +949,12 @@ OPERATORS = [
     (insns.OPT_SUCC, SUCC, _succ, 1, True),
     (insns.OPT_REGEXPMATCH2, MATCH, None, 2, False),
 ]
+
+unrooted_primitives = {insns.GETINSTANCEVARIABLE: objects.peek_ivar,
+                       insns.DEFINEDIVAR: objects.peek_ivar}
+for _row in OPERATORS:
+    unrooted_primitives[_row[0]] = _row[2]
+mark_unrooted(loader.frame_elision_ops, unrooted_primitives)
 
 run_operator = make_operator_dispatch(OPERATORS, _refined_op,
                                       _rooted(_opt_send), value.Q_UNDEF)

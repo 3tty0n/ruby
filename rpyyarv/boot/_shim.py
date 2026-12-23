@@ -157,7 +157,7 @@ def _make_caller(name, params, ret, fn, protect, fail_arg):
 
 @not_rpython
 def shim(name, sig, ret, body, protect=None, fail_arg=None, raw=False,
-         reenters=True, gc=True, marks=None, releasegil=False, raises=True):
+         reenters=True, gc=True, releasegil=False, raises=True):
     assert protect is None or (reenters and not raw), name
     params = _params(sig)
     _emit_c(name, params, ret, body, protect, reenters=reenters)
@@ -168,7 +168,7 @@ def shim(name, sig, ret, body, protect=None, fail_arg=None, raw=False,
         if ret == 'void':
             ll_ret = rffi.INT
     fn = _ext('rpyyarv_' + name, ll_args, ll_ret, reenters=reenters,
-              marks=marks, releasegil=releasegil, gc=gc, raises=raises)
+              releasegil=releasegil, gc=gc, raises=raises)
     if raw:
         return fn
     return _make_caller(name, params, ret, fn, protect, fail_arg)

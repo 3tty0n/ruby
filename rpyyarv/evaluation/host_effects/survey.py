@@ -8,7 +8,6 @@ from ir import Module
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONTRADICTS = {
     'leaf': ('collect', 'guest', RAISE, 'invalidate'),
-    'unmarked': ('guest', RAISE, 'invalidate'),
     'marked': ('guest', RAISE, 'invalidate'),
 }
 

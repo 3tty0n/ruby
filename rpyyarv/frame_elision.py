@@ -1,6 +1,6 @@
 from __future__ import absolute_import
 
-from rpyyarv.rlib import always_inline
+from rpyyarv.rlib import always_inline, no_host_collect
 
 FRAME_NORMAL = 0
 FRAME_PURE = 1
@@ -35,16 +35,9 @@ class FrameElisionOps(object):
         self.branchnil = branchnil
         self.leave = leave
         self.checkkeyword = checkkeyword
-        self.getivar = getivar
-        self.definedivar = definedivar
-        self.opt_nil_p = opt_nil_p
-        self.opt_not = opt_not
-        self.opt_eq = opt_eq
-        self.opt_neq = opt_neq
-        self.opt_lt = opt_lt
-        self.opt_le = opt_le
-        self.opt_gt = opt_gt
-        self.opt_ge = opt_ge
+        self.host_reads = [getivar, definedivar]
+        self.guarded_operators = [opt_nil_p, opt_not, opt_eq, opt_neq,
+                                  opt_lt, opt_le, opt_gt, opt_ge]
         self.operand_counts = operand_counts
 
 
@@ -53,16 +46,15 @@ def make_frame_elision_classifier(ops):
     max_op = len(counts)
     pure = [False] * max_op
     guarded = [False] * max_op
-    for op in (ops.nop, ops.putnil, ops.putself, ops.putobject,
+    for op in [ops.nop, ops.putnil, ops.putself, ops.putobject,
                ops.dup, ops.pop, ops.swap, ops.topn, ops.setn, ops.dupn,
                ops.adjuststack, ops.opt_reverse, ops.jump, ops.branchif,
-               ops.branchunless, ops.branchnil, ops.leave, ops.checkkeyword,
-               ops.getivar, ops.definedivar):
+               ops.branchunless, ops.branchnil, ops.leave,
+               ops.checkkeyword] + ops.host_reads:
         if op >= 0:
             pure[op] = True
             guarded[op] = True
-    for op in (ops.opt_nil_p, ops.opt_not, ops.opt_eq, ops.opt_neq,
-               ops.opt_lt, ops.opt_le, ops.opt_gt, ops.opt_ge):
+    for op in ops.guarded_operators:
         if op >= 0:
             guarded[op] = True
     getlocal = ops.getlocal
@@ -92,6 +84,12 @@ def make_frame_elision_classifier(ops):
         return kind
 
     return classify
+
+
+def mark_unrooted(ops, primitives):
+    for op in ops.host_reads + ops.guarded_operators:
+        if op >= 0:
+            no_host_collect(primitives[op])
 
 
 def make_frame_elision_guard(ready):

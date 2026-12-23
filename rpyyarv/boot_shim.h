@@ -103,7 +103,7 @@ long rpyyarv_perm_root_count(int unbarriered);
 
 int rpyyarv_weak_class_p(uintptr_t v);
 void rpyyarv_weak_class_add(uintptr_t v);
-void rpyyarv_set_classes_gone_hook(void (*fn)(long), long *nocollect_count);
+void rpyyarv_set_classes_gone_hook(void (*fn)(long));
 uintptr_t rpyyarv_gone_class(long i);
 extern long rpyyarv_classes_gone_pending;
 void rpyyarv_flush_classes_gone(void);

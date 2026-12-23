@@ -1068,7 +1068,6 @@ static long draining_len, draining_capa;
 static int classes_gone_draining;
 long rpyyarv_classes_gone_pending;
 static void (*classes_gone_hook)(long);
-static long *nocollect;
 static VALUE pin_probe = Qnil;
 static VALUE sym_major_by;
 static ID id_marked, id_pinned;
@@ -1137,7 +1136,7 @@ rpyyarv_atomic_mark_epoch(void)
 static int
 weak_classes_held_p(void)
 {
-    if (!gc_major_p() || !rb_rpyyarv_gc_hooks_run_p() || *nocollect) return 1;
+    if (!gc_major_p() || !rb_rpyyarv_gc_hooks_run_p()) return 1;
     rb_gc_mark(pin_probe);
     return gc_flag_p(pin_probe, id_pinned);
 }
@@ -1230,11 +1229,10 @@ rpyyarv_gone_class(long i)
 }
 
 void
-rpyyarv_set_classes_gone_hook(void (*fn)(long), long *nocollect_count)
+rpyyarv_set_classes_gone_hook(void (*fn)(long))
 {
     VALUE tp;
     classes_gone_hook = fn;
-    nocollect = nocollect_count;
     if (!NIL_P(pin_probe)) return;
     pin_probe = rb_obj_alloc(rb_cObject);
     rb_gc_register_mark_object(pin_probe);

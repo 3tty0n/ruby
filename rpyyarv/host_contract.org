@@ -90,7 +90,7 @@ extern('rpyyarv_cross_entry3',
 
 ** Effects
 
-The four classes are a chain: leaf, unmarked, marked, reentrant. The
+The three classes are a chain: leaf, marked, reentrant. The
 chain is a property of CRuby. There a raise unwinds with =longjmp= and
 records a backtrace, so whatever can raise is declared reentrant, and
 =shim= asserts it (=boot/_shim.py:156=). A host that returns errors by

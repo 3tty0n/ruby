@@ -48,11 +48,11 @@ alloc_entry = shim('alloc_entry', 'VALUE klass', 'VALUE',
 
 obj_alloc_checked = shim('obj_alloc_checked', 'VALUE klass', 'VALUE',
                          'rb_rpyyarv_obj_alloc(klass)',
-                         marks=True, reenters=False)
+                         reenters=False)
 
 alloc_with = shim('alloc_with', 'VALUE klass, VALUE func', 'VALUE',
                   'rb_rpyyarv_alloc_with(klass, (const void *)func)',
-                  marks=True, reenters=False)
+                  reenters=False)
 
 struct_get = shim('struct_get', 'VALUE obj, int index', 'VALUE', '''
     if (SPECIAL_CONST_P(obj) || !RB_TYPE_P(obj, T_STRUCT) ||
@@ -101,7 +101,7 @@ rb_core_classes = _ext('rpyyarv_core_classes', [VALUEP], lltype.Void,
                        reenters=False, gc=False)
 
 
-rb_obj_alloc = _ext('rpyyarv_obj_alloc', [VALUE, INTP], VALUE, marks=True,
+rb_obj_alloc = _ext('rpyyarv_obj_alloc', [VALUE, INTP], VALUE,
                     reenters=False)
 
 
