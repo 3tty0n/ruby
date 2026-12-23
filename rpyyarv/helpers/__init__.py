@@ -16,7 +16,6 @@ from rpyyarv.helpers.core import (
     _str_eq_op, _sym_op)
 from rpyyarv.helpers.string import _str_eq
 from rpyyarv.helpers.array import _ary_eq_false
-from rpyyarv.helpers.hash import _hash_key_cannot_reenter
 from rpyyarv.helpers.symbol import _sym_eq
 from rpyyarv.helpers.numeric import _both_positive, _fdiv
 from rpyyarv.helpers.object import _real_class_of

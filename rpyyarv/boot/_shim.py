@@ -5,7 +5,8 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 from rpython.rlib.objectmodel import not_rpython
 
 from rpyyarv.boot import _core
-from rpyyarv.boot._core import _ext, VALUE, INTP, _HERE
+from rpyyarv.boot._core import _ext, VALUE, _HERE
+from rpyyarv.value import FAILED
 
 
 _ARGS = {
@@ -24,6 +25,12 @@ _RETS = {
     'long': ('long', 'long', rffi.LONG),
     'cstr': ('const char *', 'const char *', rffi.CCHARP),
     'void': ('void', 'void', lltype.Void),
+}
+
+_GUARDED = {
+    'VALUE': ('return %s;', '(uintptr_t)r', 'RPYYARV_FAILED', FAILED),
+    'bool': ('return %s ? Qtrue : Qfalse;', 'r == Qtrue', '-1', -1),
+    'void': ('%s; return Qnil;', '((void)r, 0)', '-1', -1),
 }
 
 _c_defs = []
@@ -83,13 +90,15 @@ def _emit_c(name, params, ret, body, protect, reenters=False):
             body_s = stmt
         _c_defs.append('%s\n{\n    %s\n}\n' % (proto, body_s))
     else:
-        assert ret in ('VALUE', 'void'), 'protected shims return VALUE/void'
+        assert ret in _GUARDED, 'a protected shim cannot return ' + ret
+        box, unbox, failed, _ = _GUARDED[ret]
+        if ret == 'void':
+            c_ret = 'int'
         proto = '%s rpyyarv_%s(%s)' % (c_ret, name,
-                                       ', '.join(exported + ['int *state']))
+                                       ', '.join(exported) or 'void')
         fields = ''.join('    %s %s;\n' % (_ARGS[k][1], n) for k, n in params)
         unpack = ', '.join('p->%s' % n for k, n in params)
-        result = ('%s(%s); return Qnil;' if ret == 'void'
-                  else 'return %s(%s);') % (impl, unpack)
+        result = box % ('%s(%s)' % (impl, unpack))
         _c_defs.append(
             'struct %s_args {\n%s    char unused;\n};\n\n'
             'static VALUE\n%s_body(VALUE argp)\n{\n'
@@ -97,14 +106,13 @@ def _emit_c(name, params, ret, body, protect, reenters=False):
             % (impl, fields, impl, impl, impl, result))
         init = ''.join('    a.%s = (%s)%s;\n' % (n, _ARGS[k][1], n)
                        for k, n in params)
-        call = 'rpyyarv_protect_guest(%s_body, (VALUE)&a, state);' % impl
-        tail = ('    %s\n' % call if ret == 'void' else
-                '    VALUE r = %s\n'
-                '    return *state ? (uintptr_t)Qnil : (uintptr_t)r;\n' % call)
         _c_defs.append('%s\n{\n    struct %s_args a;\n%s'
-                       '    *state = 0;\n'
-                       '    rpyyarv_maybe_flush_classes_gone();\n%s}\n'
-                       % (proto, impl, init, tail))
+                       '    int state = 0;\n'
+                       '    rpyyarv_maybe_flush_classes_gone();\n'
+                       '    VALUE r = rpyyarv_protect_guest(%s_body, '
+                       '(VALUE)&a, &state);\n'
+                       '    return state ? %s : %s;\n}\n'
+                       % (proto, impl, init, impl, failed, unbox))
     _c_protos.append(proto + ';')
 
 
@@ -114,7 +122,7 @@ def _make_caller(name, params, ret, fn, protect, fail_arg):
     lines = ['def %s(%s):' % (name, ', '.join(names))]
     ind = '    '
     if protect is not None:
-        lines.append(ind + 'state = _enter_status()')
+        lines.append(ind + 'depth = _open_crossing()')
     args = []
     for k, n in params:
         if k == 'str':
@@ -124,13 +132,13 @@ def _make_caller(name, params, ret, fn, protect, fail_arg):
             args.append('c_%s' % n)
         else:
             args.append('rffi.cast(_T_%s, %s)' % (n, n))
-    if protect is not None:
-        args.append('state')
     lines.append(ind + 'res = _fn(%s)' % ', '.join(args))
     ind = '    '
     if protect is not None:
         label = fail_arg if fail_arg is not None else repr(protect)
-        lines.append(ind + 'if _leave_status(state):')
+        lines.append(ind + '_close_crossing(depth)')
+        lines.append(ind + 'if rffi.cast(lltype.Signed, res) == %d:'
+                     % _GUARDED[ret][3])
         lines.append(ind + '    _failed(%s)' % label)
     if ret == 'VALUE' or ret in ('int', 'long'):
         lines.append(ind + 'return rffi.cast(lltype.Signed, res)')
@@ -139,8 +147,8 @@ def _make_caller(name, params, ret, fn, protect, fail_arg):
     elif ret == 'cstr':
         lines.append(ind + "return rffi.charp2str(res) if res else ''")
     ns = {'rffi': rffi, 'lltype': lltype, '_fn': fn,
-          '_enter_status': _core._enter_status,
-          '_leave_status': _core._leave_status, '_failed': _core._failed}
+          '_open_crossing': _core.open_crossing,
+          '_close_crossing': _core.close_crossing, '_failed': _core._failed}
     for k, n in params:
         ns['_T_%s' % n] = _ARGS[k][2]
     exec('\n'.join(lines) + '\n', ns)
@@ -149,15 +157,18 @@ def _make_caller(name, params, ret, fn, protect, fail_arg):
 
 @not_rpython
 def shim(name, sig, ret, body, protect=None, fail_arg=None, raw=False,
-         reenters=True, gc=True, marks=None, releasegil=False):
-    assert protect is None or reenters, 'a protected call re-enters Ruby'
+         reenters=True, gc=True, marks=None, releasegil=False, raises=True):
+    assert protect is None or (reenters and not raw), name
     params = _params(sig)
     _emit_c(name, params, ret, body, protect, reenters=reenters)
     ll_args = [_ARGS[k][2] for k, n in params]
+    ll_ret = _RETS[ret][2]
     if protect is not None:
-        ll_args.append(INTP)
-    fn = _ext('rpyyarv_' + name, ll_args, _RETS[ret][2], reenters=reenters,
-              marks=marks, releasegil=releasegil, gc=gc)
+        raises = False
+        if ret == 'void':
+            ll_ret = rffi.INT
+    fn = _ext('rpyyarv_' + name, ll_args, ll_ret, reenters=reenters,
+              marks=marks, releasegil=releasegil, gc=gc, raises=raises)
     if raw:
         return fn
     return _make_caller(name, params, ret, fn, protect, fail_arg)

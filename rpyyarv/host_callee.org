@@ -87,8 +87,7 @@ token that adapter passes through unchanged is the =Callee=.
 - Raise, re-entry and non-local exit: the operands are dropped before
   the call, exactly as for =_host_send=. The host entry runs under its
   own tag. It rewinds the control frame on any jump and reports the
-  tag through the same status cell, which =absorb_unwind=, =ForeignJump=
-  and =_failed_mid= translate. A raise or a throw leaves the table
+  tag through the same status cell, which =_failed_mid= translates. A raise or a throw leaves the table
   unchanged. A callee that redefines methods or calls back into
   RPyYARV triggers the ordinary invalidation.
 - Observation: the CFUNC path is =vm_call0_cfunc_with_frame= (frame
@@ -171,7 +170,7 @@ iteration, below the run-to-run noise of =ab4.sh=. Not built.
 |--------+-------+------|
 | =rb_rpyyarv_send_entry(klass, mid)= | =vm_eval.c=, =rpyyarv.h= | resolve: a CFUNC or ISEQ cme, or NULL |
 | =rb_rpyyarv_call_entry(recv, mid, klass, cme, argc, argv, kw_splat, pstate)= | =vm_eval.c=, =rpyyarv.h= | protect and enter, falling back to =rb_funcallv_scope= / =rb_call0= |
-| =rpyyarv_call_entry3=, =rpyyarv_call_entryv= | =boot_shim.c=, =boot_shim.h= | scalar and vector ABI, =absorb_unwind= |
+| =rpyyarv_call_entry3=, =rpyyarv_call_entryv= | =boot_shim.c=, =boot_shim.h= | scalar and vector ABI, =note_failure= |
 | =rpyyarv_send_entry= | generated shim (=boot/klass.py=) | resolve wrapper |
 
 =host/v4_0/host.patch= carries the =vm_eval.c= and =rpyyarv.h= hunks.

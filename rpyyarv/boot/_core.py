@@ -118,8 +118,9 @@ _bind_entry = host_effects.make_entry_binder(
 
 
 def _ext(name, args, result, reenters=True, marks=None, releasegil=False,
-         gc=True):
+         gc=True, raises=True):
     effect = host_effects.classify(reenters, gc, marks)
+    host_effects.check_exits(name, effect, raises, INTP in args)
     assert not marks or (gc and not reenters), name
     random_effects, forces = host_effects.extern_flags(effect)
     fn = rffi.llexternal(name, args, result, compilation_info=eci,
@@ -147,7 +148,7 @@ FIBER_BORN_HOOK = lltype.Ptr(lltype.FuncType(
 FIBER_KEY_HOOK = lltype.Ptr(lltype.FuncType([lltype.Signed], lltype.Void))
 
 
-rb_swap_errinfo = _ext('rpyyarv_swap_errinfo', [VALUE], VALUE)
+rb_swap_errinfo = _ext('rpyyarv_swap_errinfo', [VALUE], VALUE, raises=False)
 
 
 def _v(n):
@@ -295,26 +296,6 @@ def _enter_status_at(nesting):
     return p
 
 
-FOREIGN_TAG = -2
-
-
-class ForeignJump(Exception):
-    pass
-
-
-def _leave_status_code(p):
-    return _leave_status_code_at(_current_nesting(), p)
-
-
-def _leave_status_code_at(nesting, p):
-    d = nesting.status - 1
-    nesting.status = d
-    code = rffi.cast(lltype.Signed, p[0])
-    if d >= SHIM_DEPTH:
-        lltype.free(p, flavor='raw')
-    return code
-
-
 def _leave_status(p):
     return _leave_status_at(_current_nesting(), p)
 
@@ -357,12 +338,46 @@ class RubyError(Exception):
         self.mid = mid
 
 
+TAG_RAISE = 6
+UNWOUND = -1
+
+
+class ForeignJump(Exception):
+    def __init__(self, tag, value):
+        self.tag = tag
+        self.value = value
+
+
+class Unwinding(object):
+    def resume(self):
+        pass
+
+
+class _Failures(object):
+    def __init__(self):
+        self.unwinding = Unwinding()
+
+
+failures = _Failures()
+
+_take_failure = _ext('rpyyarv_take_failure', [], rffi.INT, reenters=False,
+                     gc=False)
+_take_errinfo = _ext('rpyyarv_take_errinfo', [], VALUE, reenters=False,
+                     gc=False)
+
+
 def take_errinfo():
-    return rffi.cast(lltype.Signed, rb_swap_errinfo(_v(Q_NIL)))
+    return rffi.cast(lltype.Signed, _take_errinfo())
 
 
 def _failed(name):
-    raise RubyException(take_errinfo(), name)
+    tag = rffi.cast(lltype.Signed, _take_failure())
+    v = take_errinfo()
+    if tag > 0 and tag != TAG_RAISE:
+        raise ForeignJump(tag, v)
+    if tag == UNWOUND:
+        failures.unwinding.resume()
+    raise RubyException(v, name)
 
 
 def _failed_mid(mid):

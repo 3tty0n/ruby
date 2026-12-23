@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #define RPYYARV_DECLINED ((uintptr_t)Qundef | 0x10)
+#define RPYYARV_FAILED ((uintptr_t)Qundef | 0x40)
 
 #ifdef __cplusplus
 extern "C" {
@@ -125,6 +126,7 @@ uintptr_t rpyyarv_str_upcase(uintptr_t s);
 uintptr_t rpyyarv_str_upcase_bang(uintptr_t s);
 uintptr_t rpyyarv_str_tr1(uintptr_t str, uintptr_t from, uintptr_t to);
 uintptr_t rpyyarv_str_index_of(uintptr_t str, uintptr_t needle);
+uintptr_t rpyyarv_str_match_p_fast(uintptr_t str, uintptr_t re);
 uintptr_t rpyyarv_str_match_p(uintptr_t str, uintptr_t re, int *state);
 uintptr_t rpyyarv_str_eq_tilde(uintptr_t a, uintptr_t b, int *state);
 uintptr_t rpyyarv_reg_eqq(uintptr_t re, uintptr_t str, int *state);
@@ -143,11 +145,8 @@ uintptr_t rpyyarv_pack_double_into(uintptr_t ary, uintptr_t fmt, uintptr_t buf);
 uintptr_t rpyyarv_sprintf(int argc, const uintptr_t *argv, uintptr_t fmt,
                           int *state);
 uintptr_t rpyyarv_cgi_escape_html(uintptr_t str);
-uintptr_t rpyyarv_str_match_p_fast(uintptr_t str, uintptr_t re);
 
-uintptr_t rpyyarv_fiber_killed_value(void);
 
-int rpyyarv_rethrow_if_fiber_kill(uintptr_t v);
 
 typedef void *(*rpyyarv_fiber_save_fn)(long key);
 typedef void *(*rpyyarv_fiber_arrive_fn)(long key, long stack_base, long stack_size);
@@ -216,7 +215,6 @@ void rpyyarv_array_layout(int *out);
 void rpyyarv_struct_layout(int *out);
 
 uintptr_t rpyyarv_ary_new_filled(long len, uintptr_t val, int *state);
-uintptr_t rpyyarv_ary_new_filled_fast(long len, uintptr_t val);
 void rpyyarv_ary_cat(uintptr_t ary, int n, const uintptr_t *elems, int *state);
 typedef uintptr_t (*rpyyarv_block_fn)(long handle, int argc,
                                       uintptr_t *argv, uintptr_t sub_self,
@@ -239,15 +237,20 @@ uintptr_t rpyyarv_scoped_call(uintptr_t self, uintptr_t recv, uintptr_t mid,
                               const uintptr_t *argv, uintptr_t proc,
                               int flags, int *state);
 
-void rpyyarv_set_block_unwind(void);
-void rpyyarv_set_block_jumptag(void);
-void rpyyarv_set_block_raise(uintptr_t exc);
+void rpyyarv_set_block_exit(int status, uintptr_t v);
+int rpyyarv_take_failure(void);
+uintptr_t rpyyarv_take_errinfo(void);
 
 #define RPYYARV_TRAMP_OK          0
 #define RPYYARV_TRAMP_RAISE       1
 #define RPYYARV_TRAMP_UNSUPPORTED 2
 #define RPYYARV_TRAMP_UNWIND      3
-#define RPYYARV_TRAMP_JUMPTAG     4
+#define RPYYARV_TRAMP_JUMP        4
+
+#define RPYYARV_UNWOUND (-1)
+
+#define RPYYARV_STR_WRITABLE(s) \
+    (!FL_ANY_RAW((s), FL_FREEZE | FL_USER7 | STR_CHILLED))
 
 typedef uintptr_t (*rpyyarv_tramp_fn)(uintptr_t self, uintptr_t mid,
                                       uintptr_t owner, uintptr_t defkey,

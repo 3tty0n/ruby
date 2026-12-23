@@ -115,54 +115,41 @@ def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
                                         self_val, None, override))
     except RubyException, e:
         _note_block_exit('raised RubyException')
-        boot.rethrow_if_fiber_kill(e.value)
         gcroots.hold(e.value)
         blocks.park().exc.append(e.value)
-        return _park_raise(e.value)
-    except block_mod.ForeignTag:
-        return _park_jumptag()
+        return _leave_block(TRAMP_RAISE, e.value)
+    except block_mod.ForeignTag, e:
+        return _leave_block(TRAMP_JUMP + e.tag, e.value)
     except block_mod.BlockJump, e:
         _note_block_exit('raised BlockJump')
         _park_jump(e)
-        return _park_unwind()
+        return _leave_block(TRAMP_UNWIND)
     except RPyYarvError, e:
         _note_block_exit('failed: %s' % e.msg)
         blocks.park().error = e
-        return _park_unwind()
+        return _leave_block(TRAMP_UNWIND)
     except StackOverflow:
         _note_block_exit('hit StackOverflow')
         debug.dump_frames('block')
         check_stack_overflow()
         blocks.park().error = UnsupportedOperation(STACK_TOO_DEEP)
-        return _park_unwind()
+        return _leave_block(TRAMP_UNWIND)
 
 
 STACK_TOO_DEEP = 'the call is nested too deeply for RPyYARV\'s stack'
-
-
-@dont_look_inside
-def _park_jumptag():
-    boot.set_block_jumptag()
-    return boot.as_value(value.Q_NIL)
-
-
-@dont_look_inside
-def _park_raise(v):
-    boot.set_block_raise(v)
-    return boot.as_value(value.Q_NIL)
-
-
-@dont_look_inside
-def _park_unwind():
-    boot.set_block_unwind()
-    return boot.as_value(value.Q_NIL)
 
 
 TRAMP_OK = 0
 TRAMP_RAISE = 1
 TRAMP_UNSUPPORTED = 2
 TRAMP_UNWIND = 3
-TRAMP_JUMPTAG = 4
+TRAMP_JUMP = 4
+
+
+@dont_look_inside
+def _leave_block(status, v=value.Q_NIL):
+    boot.set_block_exit(status, v)
+    return boot.as_value(value.Q_NIL)
 
 
 def trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
@@ -202,13 +189,14 @@ def _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
                                              True))
         return boot.as_value(enter_method(n, entry, recv, argv, w_block))
     except block_mod.BlockBreak, e:
-        if e.w_block is not w_block:
-            raise
-        return boot.as_value(e.value)
-    except block_mod.ForeignTag:
-        boot.store_int(statusp, TRAMP_JUMPTAG)
+        if e.w_block is w_block:
+            return boot.as_value(e.value)
+        _park_jump(e)
+        boot.store_int(statusp, TRAMP_UNWIND)
+    except block_mod.ForeignTag, e:
+        boot.store_int(statusp, TRAMP_JUMP + e.tag)
+        boot.store_value(errp, e.value)
     except RubyException, e:
-        boot.rethrow_if_fiber_kill(e.value)
         boot.store_int(statusp, TRAMP_RAISE)
         boot.store_value(errp, e.value)
     except block_mod.BlockJump, e:
@@ -298,11 +286,8 @@ def _call_with_block(recv, mid, args, w_block, kw=False, target=None):
 
 def _lend_block(recv, mid, args, w_block, kw, target):
     if w_block.kind == block_mod.KIND_PROC:
-        try:
-            return rubycall.call_with_proc(recv, mid, args,
-                                           w_block.proc_value, kw)
-        except boot.ForeignJump:
-            raise block_mod.ForeignTag()
+        return rubycall.call_with_proc(recv, mid, args, w_block.proc_value,
+                                       kw)
     handle = _alloc_handle(w_block)
     try:
         native = 0
@@ -339,6 +324,14 @@ def _check_block_error():
         pending = blocks.pending
         if pending is not None:
             _raise_block_error(pending)
+
+
+class _BlockUnwinding(boot.Unwinding):
+    def resume(self):
+        _check_block_error()
+
+
+boot.failures.unwinding = _BlockUnwinding()
 
 
 def _raise_block_error(pending):

@@ -2,13 +2,12 @@ from __future__ import absolute_import
 
 from rpython.rtyper.lltypesystem import lltype, rffi
 
-from rpyyarv.boot._core import (_ext, _v, VALUE, INTP, _enter_status,
-                                _leave_status, take_errinfo)
+from rpyyarv.boot._core import _ext, _v, VALUE
 from rpyyarv.boot._shim import shim
 
 
 rb_patch_method_equality = _ext('rpyyarv_patch_method_equality', [], lltype.Void,
-                                reenters=True)
+                                reenters=True, raises=False)
 
 
 define_class = shim('define_class', 'VALUE cbase, ID rid, VALUE super_v',
@@ -19,9 +18,9 @@ define_module = shim('define_module', 'VALUE cbase, ID rid', 'VALUE',
                      'rb_define_module_id_under(cbase, rid)',
                      protect='Module.new')
 
-rb_class_superclass = shim('class_superclass', 'VALUE klass', 'VALUE',
-                           'rb_class_superclass(klass)',
-                           protect='class_superclass', raw=True)
+class_superclass = shim('class_superclass', 'VALUE klass', 'VALUE', '''
+    if (!RCLASS_SUPERCLASSES(klass) && klass != rb_cBasicObject) return 0;
+    return rb_class_superclass(klass);''', reenters=False, gc=False)
 
 singleton_class = shim('singleton_class', 'VALUE obj', 'VALUE',
                        'rb_singleton_class(obj)', protect='singleton_class')
@@ -31,7 +30,7 @@ method_owner = shim('method_owner', 'VALUE klass, ID rid', 'VALUE',
                     reenters=False, gc=False)
 
 method_def = shim('method_def', 'VALUE klass, ID rid', 'VALUE',
-                  '(VALUE)rb_rpyyarv_method_def(klass, rid)')
+                  '(VALUE)rb_rpyyarv_method_def(klass, rid)', raises=False)
 
 basic_method_p = shim('basic_method_p', 'VALUE klass, ID rid', 'bool',
                       'rb_rpyyarv_basic_method_p(klass, rid)',
@@ -52,19 +51,21 @@ struct_accessor = shim('struct_accessor', 'VALUE klass, ID rid', 'long', '''
     if (def->body.optimized.type != OPTIMIZED_METHOD_TYPE_STRUCT_AREF &&
         def->body.optimized.type != OPTIMIZED_METHOD_TYPE_STRUCT_ASET)
         return -1;
-    return (long)def->body.optimized.index;''')
+    return (long)def->body.optimized.index;''', raises=False)
 
 send_entry = shim('send_entry', 'VALUE klass, ID rid', 'VALUE',
-                  '(VALUE)rb_rpyyarv_send_entry(klass, rid)')
+                  '(VALUE)rb_rpyyarv_send_entry(klass, rid)', raises=False)
 
 super_entry = shim('super_entry', 'VALUE klass, VALUE owner, ID rid', 'VALUE',
-                   '(VALUE)rb_rpyyarv_super_entry(klass, owner, rid)')
+                   '(VALUE)rb_rpyyarv_super_entry(klass, owner, rid)',
+                   raises=False)
 
 super_owner = shim('super_owner', 'VALUE klass, VALUE owner, ID rid', 'VALUE',
-                   'rb_rpyyarv_super_owner(klass, owner, rid)')
+                   'rb_rpyyarv_super_owner(klass, owner, rid)', raises=False)
 
 super_method = shim('super_method', 'VALUE klass, VALUE owner, ID rid',
-                    'VALUE', 'rb_rpyyarv_super_method(klass, owner, rid)')
+                    'VALUE', 'rb_rpyyarv_super_method(klass, owner, rid)',
+                    raises=False)
 
 MISSING_SUPER = 3
 missing = shim('missing', 'int refusal', 'void', 'rb_rpyyarv_missing(refusal);',
@@ -80,10 +81,10 @@ body_owner = shim('body_owner', 'VALUE klass, ID rid', 'VALUE',
                   reenters=False, gc=False)
 
 cvar_holder = shim('cvar_holder', 'VALUE klass, ID rid', 'VALUE',
-                   'rb_rpyyarv_cvar_holder(klass, rid)')
+                   'rb_rpyyarv_cvar_holder(klass, rid)', raises=False)
 
 send_entry_why = shim('send_entry_why', 'VALUE klass, ID rid', 'int',
-                      'rb_rpyyarv_send_entry_why(klass, rid)')
+                      'rb_rpyyarv_send_entry_why(klass, rid)', raises=False)
 entry_guest_def = shim('entry_guest_def', 'VALUE cme', 'VALUE', '''
     const rb_callable_method_entry_t *e = (const rb_callable_method_entry_t *)cme;
     if (!e || e->def->type != VM_METHOD_TYPE_CFUNC) return 0;
@@ -134,11 +135,11 @@ attr_ivar = shim('attr_ivar', 'VALUE klass, ID mid, int writer', 'long', '''
                  reenters=False, gc=False)
 
 rb_responds = _ext('rpyyarv_responds', [VALUE, VALUE], rffi.INT,
-                   reenters=True)
+                   reenters=True, raises=False)
 
 
 rb_class_le = _ext('rpyyarv_class_le', [VALUE, VALUE], rffi.INT,
-                   reenters=True)
+                   reenters=True, raises=False)
 
 
 const_defined = shim('const_defined', 'VALUE klass, ID rid, int inherit',
@@ -146,11 +147,18 @@ const_defined = shim('const_defined', 'VALUE klass, ID rid, int inherit',
     if (inherit == 2) return rb_const_defined_from(klass, rid) ? 1 : 0;
     return (inherit ? rb_const_defined(klass, rid)
                     : rb_const_defined_at(klass, rid)) ? 1 : 0;''',
-                     reenters=False)
+                     protect='defined?')
 
 method_defined = shim('method_defined',
                       'VALUE obj, ID rid, int include_private', 'bool',
-                      'rb_obj_respond_to(obj, rid, include_private)')
+                      '''
+    if (include_private) return rb_obj_respond_to(obj, rid, 1);
+    VALUE args[2] = {ID2SYM(rid), Qfalse};
+    if (rb_method_boundp(CLASS_OF(obj), rid, 3)) return 1;
+    if (rb_method_boundp(CLASS_OF(obj), rid, 0)) return 0;
+    VALUE r = rb_check_funcall(obj, rb_intern("respond_to_missing?"), 2, args);
+    return !UNDEF_P(r) && RTEST(r);''',
+                      protect='defined?')
 
 
 def class_le(klass, target):
@@ -159,17 +167,6 @@ def class_le(klass, target):
 
 def responds(klass, sym):
     return rffi.cast(lltype.Signed, rb_responds(_v(klass), _v(sym)))
-
-
-def class_superclass(klass):
-    state = _enter_status()
-    v = rb_class_superclass(_v(klass), state)
-    failed = _leave_status(state)
-    ret = rffi.cast(lltype.Signed, v)
-    if failed:
-        take_errinfo()
-        return 0
-    return ret
 
 
 using_refinements = shim('using_refinements', 'VALUE refs, VALUE module',
@@ -181,7 +178,8 @@ refine_setup = shim('refine_setup', 'VALUE module, VALUE klass', 'VALUE',
 
 activated_refinements = shim(
     'activated_refinements', 'VALUE module', 'VALUE',
-    'rb_attr_get(module, rb_intern("__activated_refinements__"))')
+    'rb_attr_get(module, rb_intern("__activated_refinements__"))',
+                             raises=False)
 
 refinement_names = shim('refinement_names', 'VALUE refs', 'VALUE',
                         'refinement_names_ary(refs)',
@@ -194,14 +192,14 @@ is_refinement = shim('is_refinement', 'VALUE klass', 'bool',
 
 refined_def = shim('refined_def', 'VALUE klass, ID rid, VALUE refs', 'long', '''
     const rb_method_entry_t *me = rb_rpyyarv_refined_method(klass, rid, refs);
-    return me ? (long)me->def : 0;''')
+    return me ? (long)me->def : 0;''', raises=False)
 
 refined_owner = shim('refined_owner', 'VALUE klass, ID rid, VALUE refs',
                      'VALUE', '''
     const rb_method_entry_t *me = rb_rpyyarv_refined_method(klass, rid, refs);
-    return me ? me->owner : Qnil;''')
+    return me ? me->owner : Qnil;''', raises=False)
 
 refined_visi = shim('refined_visi', 'VALUE klass, ID rid, VALUE refs', 'long',
                     '''
     const rb_method_entry_t *me = rb_rpyyarv_refined_method(klass, rid, refs);
-    return me ? (long)METHOD_ENTRY_VISI(me) : -1;''')
+    return me ? (long)METHOD_ENTRY_VISI(me) : -1;''', raises=False)

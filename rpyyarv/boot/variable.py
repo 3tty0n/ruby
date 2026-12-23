@@ -45,7 +45,7 @@ cvar_set = shim('cvar_set', 'VALUE klass, ID id, VALUE val', 'void',
                 'rb_cvar_set(klass, id, val)', protect='class variable')
 
 cvar_defined = shim('cvar_defined', 'VALUE klass, ID id', 'bool',
-                    'rb_cvar_defined(klass, id)')
+                    'rb_cvar_defined(klass, id)', raises=False)
 
 class_ivar_get = shim('class_ivar_get', 'VALUE obj, ID id', 'VALUE', '''
     if (SPECIAL_CONST_P(obj) ||

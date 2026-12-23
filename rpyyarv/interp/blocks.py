@@ -392,12 +392,7 @@ def _run_bmethod(entry, recv, args, kw_names=NO_KEYWORDS, kw_splat=False,
 def _yield_in_frame(w_block, args, kw):
     if w_block.at_depth < 0 or w_block.at_depth != boot.nesting_depth():
         return value.Q_UNDEF
-    v, state = boot.yield_values(args, kw)
-    if state == boot.YIELD_BREAK:
-        raise block_mod.BlockBreak(w_block, v)
-    if state == boot.YIELD_TAG:
-        raise block_mod.ForeignTag()
-    return v
+    return boot.yield_values(args, kw)
 
 
 @dont_look_inside

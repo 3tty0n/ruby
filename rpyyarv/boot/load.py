@@ -19,7 +19,8 @@ absolute_path = shim('absolute_path', 'VALUE fname, VALUE base', 'VALUE',
                      protect='File.absolute_path')
 
 
-rb_dir_of = _ext('rpyyarv_dir_of', [VALUE], VALUE, reenters=True)
+rb_dir_of = _ext('rpyyarv_dir_of', [VALUE], VALUE, reenters=True,
+                 raises=False)
 
 
 def dir_of(path):

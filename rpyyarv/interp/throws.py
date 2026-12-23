@@ -30,8 +30,8 @@ def _rethrow(throw):
         raise block_mod.BlockReturn(throw.target, throw.value)
     if throw.kind == PENDING_RETRY:
         raise block_mod.BlockRetry()
-    if throw.kind == PENDING_FOREIGN:
-        raise block_mod.ForeignTag()
+    if throw.kind > PENDING_FOREIGN:
+        raise block_mod.ForeignTag(throw.kind - PENDING_FOREIGN, throw.value)
     raise block_mod.BlockNext(throw.value)
 
 
@@ -98,20 +98,14 @@ def _throw(frame, throw_state, v):
         'throw with tag %d (redo) is not supported' % tag)
 
 
-def _is_fiber_kill(throw):
-    return throw.kind == PENDING_RAISE and throw.value == fiber_kill.value \
-        and fiber_kill.value != 0
-
-
-def _catch_for(iseq, epc, kind, fatal=False):
+def _catch_for(iseq, epc, kind):
     catches = iseq.catches
     i = 0
     while i < len(catches):
         entry = catches[i]
         if entry.start < epc and epc <= entry.end:
             if entry.kind == CATCH_ENSURE or \
-                    (entry.kind == CATCH_RESCUE and kind == PENDING_RAISE
-                     and not fatal) or \
+                    (entry.kind == CATCH_RESCUE and kind == PENDING_RAISE) or \
                     (entry.kind == CATCH_RETRY and kind == PENDING_RETRY):
                 return entry
         i += 1
@@ -126,13 +120,11 @@ def _run_catch(frame, entry, throw):
     callee.own_block = frame.own_block
     if w_iseq.nlocals > 0:
         callee.local_set(0, throw.value if throw.kind == PENDING_RAISE
-                         and not _is_fiber_kill(throw) else value.Q_NIL)
+                         else value.Q_NIL)
     callee.pending_kind = throw.kind
     callee.pending_value = throw.value
     callee.pending_block = throw.w_block
     callee.pending_frame = throw.target
-    if throw.kind == PENDING_FOREIGN:
-        return execute(w_iseq, callee)
     return _run_with_errinfo(w_iseq, callee, callee.local_get(0)
                              if w_iseq.nlocals > 0 else value.Q_NIL)
 
@@ -147,8 +139,7 @@ def _run_with_errinfo(w_iseq, callee, errinfo):
 
 def _unwind(iseq, frame, throw, epc):
     while True:
-        entry = _catch_for(iseq, epc, throw.kind,
-                           _is_fiber_kill(throw))
+        entry = _catch_for(iseq, epc, throw.kind)
         if entry is None:
             _rethrow(throw)
         frame.reset_sp(entry.sp)
@@ -167,8 +158,8 @@ def _unwind(iseq, frame, throw, epc):
             throw = Throw(PENDING_NEXT, e.value)
         except block_mod.BlockRetry:
             throw = Throw(PENDING_RETRY, value.Q_NIL)
-        except block_mod.ForeignTag:
-            throw = Throw(PENDING_FOREIGN, value.Q_NIL)
+        except block_mod.ForeignTag, e:
+            throw = Throw(PENDING_FOREIGN + e.tag, e.value)
         else:
             frame.reset_sp(entry.sp)
             frame.push(result)
@@ -176,5 +167,4 @@ def _unwind(iseq, frame, throw, epc):
         epc = entry.cont
 
 
-from rpyyarv.interp.builtins import fiber_kill
 from rpyyarv.interp.execute import execute

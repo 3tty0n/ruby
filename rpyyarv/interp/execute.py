@@ -178,7 +178,6 @@ def install():
     boot.install_trampoline_callback(trampoline_callback)
     gcroots.register_blocks(blocks)
     proxy.value = boot.sym_new(PROXY_NAME)
-    fiber_kill.value = boot.fiber_killed_value()
     send_owners.kernel = dispatch.owner_of(
         value.core_class(value.C_OBJECT), SEND)
     helpers.modules.kernel = send_owners.kernel
@@ -355,8 +354,8 @@ def _execute_guarded(iseq, frame, pc):
             throw = Throw(PENDING_RETURN, e.value, None, 'return', e.frame)
         except block_mod.BlockNext, e:
             throw = Throw(PENDING_NEXT, e.value)
-        except block_mod.ForeignTag:
-            throw = Throw(PENDING_FOREIGN, value.Q_NIL)
+        except block_mod.ForeignTag, e:
+            throw = Throw(PENDING_FOREIGN + e.tag, e.value)
         return _execute_unwinding(iseq, frame, throw)
     finally:
         gcroots.pop(frame, ref)
@@ -375,8 +374,8 @@ def _execute_unwinding(iseq, frame, throw):
             throw = Throw(PENDING_RETURN, e.value, None, 'return', e.frame)
         except block_mod.BlockNext, e:
             throw = Throw(PENDING_NEXT, e.value)
-        except block_mod.ForeignTag:
-            throw = Throw(PENDING_FOREIGN, value.Q_NIL)
+        except block_mod.ForeignTag, e:
+            throw = Throw(PENDING_FOREIGN + e.tag, e.value)
 
 
 def _execute(iseq, frame, pc):
@@ -884,7 +883,7 @@ def run_in_cruby():
     return boot.run_node()
 
 
-from rpyyarv.interp.builtins import _vm_core, encodings, fiber_kill, proxy, regexp_class
+from rpyyarv.interp.builtins import _vm_core, encodings, proxy, regexp_class
 from rpyyarv.interp.sends import _opt_send, _splat_invoke, invoke, method_classes, send_owners
 from rpyyarv.interp.supers import invoke_super, invoke_super_block
 from rpyyarv.interp.defs import define_method

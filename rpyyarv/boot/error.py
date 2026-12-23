@@ -9,7 +9,7 @@ from rpyyarv.boot._shim import shim
 
 cleanup_with_error = shim('cleanup_with_error', 'VALUE v', 'int', '''
     rb_set_errinfo(v);
-    return ruby_cleanup(6);''')
+    return ruby_cleanup(6);''', raises=False)
 
 
 rb_arity_error = _ext('rpyyarv_arity_error',

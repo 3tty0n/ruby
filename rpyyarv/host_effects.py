@@ -21,6 +21,12 @@ def classify(reenters, gc, marks):
     return UNMARKED
 
 
+def check_exits(name, effect, raises, has_status):
+    if effect == REENTRANT and raises and not has_status:
+        raise ValueError('%s runs guest code: protect it, or declare '
+                         'raises=False' % name)
+
+
 def extern_flags(effect):
     if effect == REENTRANT:
         return True, False

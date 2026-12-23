@@ -20,7 +20,7 @@ flags to an effect class in =host_effects.py=. The rest is spread out:
 | value word, immediates, header layout | =value.py=, =host/hostconsts.c=, a boot check |
 | roots | =gcroots.py=, =boot/gc.py=, the mark hook and =perm_roots= in =boot_shim.c= |
 | effects | the =reenters=, =gc= and =marks= flags of each entry |
-| non-local exit | =protect=, =_leave_status=, =host_crossing.py=, =absorb_unwind= |
+| non-local exit | =protect=, =_failed=, =host_crossing.py=, =ForeignJump= |
 | signals | =rb_rpyyarv_*_changed= in =host.patch=, =dispatch/caches.py=, =dispatch/consts.py= |
 | handle lifetime | =retain= in the resolvers, =weak_classes= and =classes_gone= in =boot_shim.c= |
 | callback envelope | hand-written in =rpyyarv_trampoline= and =block_yielder= |
@@ -150,8 +150,8 @@ changes the cost of =permanent= and =hold=, not this interface.
 
 | Form | Meaning | Today |
 |------+---------+-------|
-| =STATUS(label)= | the wrapper catches and sets a status cell | =protect= in =shim= |
-| =INBAND(sentinel, fault)= | the entry catches and returns the sentinel; =fault= reads the cause | =make_crossing= |
+| =STATUS(label)= | the wrapper catches and sets a status cell | hand-written entries |
+| =INBAND(sentinel, fault)= | the entry catches and returns the sentinel; =fault= reads the cause | =make_crossing=, =protect= in =shim= |
 | =ERROR(word, take)= | the host returns an error word itself, nothing unwinds | not needed by CRuby |
 | =NEVER= | proved | leaf and marked entries |
 
@@ -228,7 +228,7 @@ callbacks above could not arise.
 | C wrapper, prototype, extern, caller | =entry= | yes, =shim= |
 | extern flags | effect bits | yes, from the class |
 | witness registration | effect bits | yes, =make_entry_binder= |
-| status or in-band exit path | =exit= | =STATUS= yes, =INBAND= by hand |
+| status or in-band exit path | =exit= | =INBAND= yes, =STATUS= by hand |
 | drains around =GUEST= entries | =signal.before= | generated entries only |
 | callback prologue and epilogue | =callback= | no |
 | holding and counting code | =roots=, =args=, =result= | no |
@@ -246,7 +246,7 @@ class is right. =host.patch= stays handwritten too.
 | leaf or marked entry runs guest code | witness (=RPYYARV_CHECK_HOST_EFFECTS=1=) | paths not taken |
 | leaf entry collects | witness | a collection that marks no guest root |
 | non-reentrant entry fires a signal | witness | a change with no hook |
-| unprotected raise | a crash in any run | paths not taken |
+| unprotected raise | =check_exits= refuses a reentrant declaration without a protect unless it says =raises=False=; a crash in any run | a wrong =raises=False= or a wrong class, on paths not taken |
 | missing root | =gccheck=, =purgecheck= | words still on the C stack |
 | handle or key moved | =compactcheck=, =stresscompactcheck= | pinned by accident |
 | address reused after death | =test/singletongc.rb=, =test/purgegc.rb= | reuse is rare; no forced-reuse mode |

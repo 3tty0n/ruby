@@ -6,9 +6,10 @@ from rpyyarv.boot._core import _ext, VALUE, INTP
 from rpyyarv.boot._shim import shim
 
 
-int2inum = shim('int2inum', 'long n', 'VALUE', 'rb_int2inum(n)')
+int2inum = shim('int2inum', 'long n', 'VALUE', 'rb_int2inum(n)', raises=False)
 
-float_new = shim('float_new', 'double d', 'VALUE', 'rb_float_new(d)')
+float_new = shim('float_new', 'double d', 'VALUE', 'rb_float_new(d)',
+                 raises=False)
 
 rb_float_layout = _ext('rpyyarv_float_layout', [INTP], lltype.Void,
                        reenters=False, gc=False)

@@ -37,7 +37,8 @@ def native(cls, mid, argc, body=None, guard=None, gc=True, variadic=False,
         if guard is not None:
             body = 'if (!(%s)) return Qundef;\n    %s' % (guard, body)
         fn = shim('native_%d' % i, ', '.join('VALUE ' + n for n in names),
-                  'VALUE', body, reenters=reenters, gc=gc)
+                  'VALUE', body, protect=mid if reenters else None,
+                  reenters=reenters, gc=gc)
     _entries.append((cls, mid, argc, fn, fast))
     return i
 
@@ -198,9 +199,10 @@ native('rb_cHash', 'empty?', 0, gc=False)
 native('rb_cString', 'b', 0)
 native('rb_cString', '+@', 0)
 native('rb_cString', 'valid_encoding?', 0, gc=False)
+_MUTABLE = 'RPYYARV_STR_WRITABLE(recv)'
 native('rb_cString', 'initialize', 1, '''
     rb_str_replace(recv, a0);
-    return recv;''', guard='RB_TYPE_P(a0, T_STRING) && !OBJ_FROZEN(recv)')
+    return recv;''', guard='RB_TYPE_P(a0, T_STRING) && ' + _MUTABLE)
 STR_S_NEW = native('rb_singleton_class(rb_cString)', 'new', -1)
 native('rb_cNilClass', 'to_s', 0, gc=False)
 native('rb_cInteger', '==', 1, 'recv == a0 ? Qtrue : Qfalse',
@@ -218,7 +220,6 @@ native('rb_mKernel', 'freeze', 0,
        'SPECIAL_CONST_P(recv) ? recv : rb_obj_freeze(recv)')
 native('rb_cSet', 'include?', 1, 'rb_set_lookup(recv, a0) ? Qtrue : Qfalse',
        guard=_KEY, reenters=True)
-_MUTABLE = '!FL_ANY_RAW(recv, FL_FREEZE | FL_USER7 | STR_CHILLED)'
 native('rb_cString', 'getbyte', 1, '''
     long i = FIX2LONG(a0), len = RSTRING_LEN(recv);
     if (i < 0) i += len;
@@ -280,8 +281,9 @@ native('rb_cClass', 'allocate', 0, 'rb_obj_alloc(recv)',
        'rb_get_alloc_func(recv) == rb_get_alloc_func(rb_cObject)')
 
 call = finish()
-init = _ext('rpyyarv_natives_init', [], lltype.Void)
-_index = _ext('rpyyarv_native_index', [VALUE, VALUE], rffi.LONG)
+init = _ext('rpyyarv_natives_init', [], lltype.Void, raises=False)
+_index = _ext('rpyyarv_native_index', [VALUE, VALUE], rffi.LONG,
+              raises=False)
 
 
 def index(klass, rid):

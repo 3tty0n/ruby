@@ -39,9 +39,8 @@ _c_is_class = shim('is_class', 'VALUE v', 'bool', '''
 from rpyyarv.value import is_array, is_symbol, is_string, is_hash
 from rpyyarv.value import is_class_or_module as is_class
 
-num2long = shim('num2long', 'VALUE v', 'long', '''
-    if (!RB_INTEGER_TYPE_P(v)) return 0;
-    return NUM2LONG(v);''')
+num2long = shim('num2long', 'VALUE v', 'long',
+                'FIXNUM_P(v) ? FIX2LONG(v) : 0', reenters=False, gc=False)
 
 alloc_entry = shim('alloc_entry', 'VALUE klass', 'VALUE',
                    '(VALUE)rb_rpyyarv_alloc_entry(klass)',
@@ -67,11 +66,12 @@ struct_alloc = shim('struct_alloc', 'VALUE klass', 'VALUE', '''
     if (SPECIAL_CONST_P(klass) || !RB_TYPE_P(klass, T_CLASS)
         || RCLASS_SINGLETON_P(klass) || !RCLASS_INITIALIZED_P(klass))
         return Qundef;
-    return rb_obj_alloc(klass);''')
+    return rb_obj_alloc(klass);''', raises=False)
 
 
 
-rb_inspect_cstr = _ext('rpyyarv_inspect_cstr', [VALUE], rffi.CCHARP, reenters=True)
+rb_inspect_cstr = _ext('rpyyarv_inspect_cstr', [VALUE], rffi.CCHARP, reenters=True,
+                       raises=False)
 
 
 
@@ -136,7 +136,7 @@ rb_struct_layout = _ext('rpyyarv_struct_layout', [INTP], lltype.Void,
 
 
 rb_struct_arity = _ext('rpyyarv_struct_arity', [VALUE], rffi.LONG,
-                       reenters=True)
+                       reenters=True, raises=False)
 
 
 

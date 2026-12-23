@@ -36,7 +36,6 @@ str_layout = shim('str_layout', 'int i', 'long', '''
       case 7: return RHASH_PASS_AS_KEYWORDS;
       case 8: return T_MASK;
       case 9: return RHASH_ST_TABLE_FLAG;
-      case 10: return RHASH_LEV_MASK;
     }
     return -1;''', reenters=False, gc=False)
 
@@ -46,7 +45,7 @@ def check_string_layout():
     want = [_value.T_STRING, _value.T_HASH, _value.T_SYMBOL,
             _value.STR_NOEMBED, _value.STR_LEN_WORD, _value.STR_HEAP_PTR_WORD,
             _value.STR_EMBED_BYTE, _value.HASH_PASS_AS_KEYWORDS,
-            _value.T_MASK, _value.HASH_ST_TABLE, _value.HASH_LEV_MASK]
+            _value.T_MASK, _value.HASH_ST_TABLE]
     i = 0
     while i < len(want):
         if str_layout(i) != want[i]:
@@ -59,7 +58,7 @@ rb_str_ptr = shim('str_ptr', 'VALUE v', 'cstr', 'RSTRING_PTR(v)',
                   reenters=False, gc=False, raw=True)
 
 rb_str_new = shim('str_new', 'str s, long n', 'VALUE', 'rb_str_new(s, n)',
-                  raw=True)
+                  raw=True, raises=False)
 
 str_push = shim('str_push', 'VALUE string, VALUE other', 'VALUE', '''
     if (!RB_TYPE_P(string, T_STRING) || !RB_TYPE_P(other, T_STRING))
@@ -175,13 +174,13 @@ rb_str_byteslice2 = _ext('rpyyarv_str_byteslice2', [VALUE, VALUE, VALUE],
 
 
 rb_unpack1_double = _ext('rpyyarv_unpack1_double', [VALUE, VALUE, VALUE],
-                         VALUE, reenters=True)
+                         VALUE, reenters=True, raises=False)
 
 
 
 
 rb_pack_double_into = _ext('rpyyarv_pack_double_into', [VALUE, VALUE, VALUE],
-                           VALUE, reenters=True)
+                           VALUE, reenters=True, raises=False)
 
 
 rb_sprintf_ = _ext('rpyyarv_sprintf', [rffi.INT, VALUEP, VALUE, INTP], VALUE,
@@ -193,7 +192,7 @@ rb_cgi_escape_html = _ext('rpyyarv_cgi_escape_html', [VALUE], VALUE,
 
 
 rb_str_append = _ext('rpyyarv_str_append', [VALUE, VALUE], VALUE,
-                     reenters=True)
+                     reenters=False)
 
 
 

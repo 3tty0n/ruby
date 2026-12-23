@@ -25,7 +25,7 @@ void rb_rpyyarv_set_method_hook(void (*fn)(VALUE, VALUE));
 void rb_rpyyarv_set_iseq_hook(const void *(*fn)(const void *));
 const void *rb_rpyyarv_def_iseq(const void *def);
 void rb_rpyyarv_set_fiber_hooks(const rb_rpyyarv_fiber_hooks_t *hooks);
-void rb_rpyyarv_fiber_kill_rethrow(void);
+void rb_rpyyarv_resume_jump(int tag, VALUE errinfo);
 VALUE rb_rpyyarv_frame_owner(void);
 void *rb_rpyyarv_current_ec(void);
 VALUE rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate);

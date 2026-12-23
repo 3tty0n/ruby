@@ -26,7 +26,8 @@ rb_set_handle_mark = _ext('rpyyarv_set_handle_mark_callback',
                           [HANDLE_MARK_HOOK], lltype.Void, reenters=False)
 
 
-rb_gc_start = _ext('rpyyarv_gc_start', [], lltype.Void, reenters=True)
+rb_gc_start = _ext('rpyyarv_gc_start', [], lltype.Void, reenters=True,
+                   raises=False)
 
 
 rb_weak_class_p = _ext('rpyyarv_weak_class_p', [VALUE], rffi.INT,
@@ -43,7 +44,7 @@ CLASSES_GONE_HOOK = lltype.Ptr(lltype.FuncType([lltype.Signed], lltype.Void))
 rb_set_classes_gone_hook = _ext('rpyyarv_set_classes_gone_hook',
                                 [CLASSES_GONE_HOOK,
                                  lltype.Ptr(rffi.CArray(lltype.Signed))],
-                                lltype.Void, reenters=True)
+                                lltype.Void, reenters=True, raises=False)
 
 
 rb_gone_class = _ext('rpyyarv_gone_class', [lltype.Signed], VALUE,
@@ -58,7 +59,8 @@ rb_unpin_load_trees = _ext('rpyyarv_unpin_load_trees', [], lltype.Void,
                            reenters=False)
 
 
-rb_gc_register = _ext('rpyyarv_gc_register_mark_object', [VALUE], lltype.Void, reenters=True)
+rb_gc_register = _ext('rpyyarv_gc_register_mark_object', [VALUE], lltype.Void, reenters=True,
+                      raises=False)
 
 
 rb_obj_written = _ext('rb_gc_writebarrier', [VALUE, VALUE], lltype.Void,

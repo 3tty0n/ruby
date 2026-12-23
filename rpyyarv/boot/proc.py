@@ -7,13 +7,10 @@ from rpyyarv.rlib import always_inline, unroll_safe
 from rpyyarv.value import Q_NIL
 from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
                                 BLOCK_HOOK, TRAMP_HOOK, _enter_status,
-                                _leave_status,
-                                _current_nesting,
-                                _leave_status_code_at,
-                                _enter_status_at,
-                                _enter_argv_at, _leave_argv_at,
-                                _failed, _failed_mid, RubyError,
-                                ForeignJump, FOREIGN_TAG)
+                                _leave_status, _current_nesting,
+                                _leave_status_at, _enter_status_at,
+                                _enter_argv_at, _leave_argv_at, _failed,
+                                _failed_mid, RubyError)
 from rpyyarv.boot._shim import shim
 from rpyyarv.boot.klass import entry_arity, entry_code
 
@@ -50,15 +47,15 @@ rb_call_entryv = _ext('rpyyarv_call_entryv',
 
 rb_cross_entry3 = _ext('rpyyarv_cross_entry3',
                        [VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE],
-                       VALUE, reenters=True)
+                       VALUE, reenters=True, raises=False)
 
 rb_cross_code3 = _ext('rpyyarv_cross_code3',
                       [VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE,
-                       VALUE, VALUE], VALUE, reenters=True)
+                       VALUE, VALUE], VALUE, reenters=True, raises=False)
 
 rb_cross_block3 = _ext('rpyyarv_cross_block3',
                        [VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE,
-                        rffi.LONG], VALUE, reenters=True)
+                        rffi.LONG], VALUE, reenters=True, raises=False)
 
 rb_cross_fault = _ext('rpyyarv_cross_fault', [], rffi.INT, reenters=False,
                       gc=False)
@@ -106,7 +103,8 @@ rb_dead_handle_count = _ext('rpyyarv_dead_handle_count', [], rffi.LONG,
                             reenters=False, gc=False)
 
 
-rb_block_sentinel = _ext('rpyyarv_block_sentinel', [], VALUE, reenters=True)
+rb_block_sentinel = _ext('rpyyarv_block_sentinel', [], VALUE, reenters=True,
+                         raises=False)
 
 
 rb_proc_handle = _ext('rpyyarv_proc_handle', [VALUE], rffi.LONG,
@@ -118,10 +116,7 @@ rb_yield_values = _ext('rpyyarv_yield_values',
                        reenters=True)
 
 
-YIELD_OK = 0
-YIELD_BREAK = 1
-YIELD_RAISE = 2
-YIELD_TAG = 3
+YIELD = symbols.intern('yield')
 
 
 def _pack(nesting, args):
@@ -141,30 +136,21 @@ def _begin_call(nesting, args, mid):
 
 @always_inline
 def _finish_call(nesting, argv, state, result, mid):
-    code = _leave_status_code_at(nesting, state)
+    failed = _leave_status_at(nesting, state)
     if argv:
         _leave_argv_at(nesting, argv)
-    if code == FOREIGN_TAG:
-        raise ForeignJump()
-    if code != 0:
+    if failed:
         _failed_mid(mid)
     return rffi.cast(lltype.Signed, result)
 
 
 def yield_values(args, kw):
-    argc = len(args)
-    if argc > MAX_ARGC:
-        raise RubyError('yield')
     nesting = _current_nesting()
-    argv = _pack(nesting, args)
-    st = _enter_status_at(nesting)
-    v = rb_yield_values(rffi.cast(rffi.INT, argc), argv,
-                        rffi.cast(rffi.INT, 1 if kw else 0), st)
-    state = _leave_status_code_at(nesting, st)
-    _leave_argv_at(nesting, argv)
-    if state == YIELD_RAISE:
-        _failed('yield')
-    return rffi.cast(lltype.Signed, v), state
+    argv = _begin_call(nesting, args, YIELD)
+    state = _enter_status_at(nesting)
+    v = rb_yield_values(rffi.cast(rffi.INT, len(args)), argv,
+                        rffi.cast(rffi.INT, 1 if kw else 0), state)
+    return _finish_call(nesting, argv, state, v, YIELD)
 
 
 rb_call_super_method = _ext('rpyyarv_call_super_method',
@@ -177,10 +163,7 @@ def call0(recv, mid):
         state[0] = rffi.cast(rffi.INT, 0)
         with rffi.scoped_str2charp(mid) as c_mid:
             v = rb_call0(_v(recv), c_mid, state)
-        code = rffi.cast(lltype.Signed, state[0])
-        if code == FOREIGN_TAG:
-            raise ForeignJump()
-        if code != 0:
+        if rffi.cast(lltype.Signed, state[0]) != 0:
             raise RubyError(mid)
         return rffi.cast(lltype.Signed, v)
 
@@ -260,10 +243,7 @@ def cross_block3(recv, klass, cme, mode, a0, a1, a2, handle):
 
 
 def cross_fault(mid):
-    code = rffi.cast(lltype.Signed, rb_cross_fault())
-    if code == FOREIGN_TAG:
-        raise ForeignJump()
-    if code != 0:
+    if rffi.cast(lltype.Signed, rb_cross_fault()) != 0:
         _failed_mid(mid)
     return Q_NIL
 

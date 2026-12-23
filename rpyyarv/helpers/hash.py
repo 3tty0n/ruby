@@ -17,7 +17,7 @@ def hash_measure(recv, mid):
     return value.int2fix(n)
 
 
-def _hash_key_cannot_reenter(key):
+def _has_builtin_hash(key):
     return value.is_immediate(key) or value.is_plain_string(key)
 
 
@@ -49,8 +49,8 @@ def hash_aref(recv, key):
             return v
         if v == value.Q_UNDEF:
             return hash_miss(recv)
-    if _hash_key_cannot_reenter(key):
-        v = boot.hash_lookup_fast(recv, key)
+    if _has_builtin_hash(key):
+        v = boot.hash_lookup(recv, key)
         if v != value.Q_UNDEF:
             return v
         return hash_miss(recv)
@@ -65,9 +65,6 @@ def hash_aset(recv, key, val):
     if (key & value.SYMBOL_MASK) == value.SYMBOL_FLAG \
             and value.hash_ar_table(recv) \
             and boot.hash_store_sym(recv, key, val) != 0:
-        return val
-    if _hash_key_cannot_reenter(key) and value.hash_writable(recv):
-        boot.hash_aset_fast(recv, key, val)
         return val
     boot.hash_aset(recv, key, val)
     return val

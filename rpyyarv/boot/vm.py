@@ -18,12 +18,12 @@ ractor_p = shim('ractor_p', 'VALUE v', 'bool',
                 'rb_obj_is_kind_of(v, rb_cRactor)',
                 reenters=False, gc=False)
 
-vm_core = shim('vm_core', '', 'VALUE', 'rb_mRubyVMFrozenCore')
+vm_core = shim('vm_core', '', 'VALUE', 'rb_mRubyVMFrozenCore', raises=False)
 
 vmcore_merge_ptr_in_place = shim('vmcore_merge_ptr_in_place', '', 'bool', '''
     VALUE args[3] = { rb_hash_new(), ID2SYM(rb_intern("k")), Qnil };
     return rb_funcallv(rb_mRubyVMFrozenCore, rb_intern("core#hash_merge_ptr"),
-                       3, args) == args[0];''')
+                       3, args) == args[0];''', raises=False)
 
 
 rb_set_thread_callbacks = _ext('rpyyarv_set_thread_callbacks',
@@ -33,7 +33,7 @@ reenters=False)
 
 
 rb_activate_threads = _ext('rpyyarv_activate_threads', [], lltype.Void,
-                           reenters=True)
+                           reenters=True, raises=False)
 
 
 rb_ractor_callback_p = _ext('rpyyarv_ractor_callback_p', [], rffi.INT,
@@ -45,17 +45,19 @@ rb_native_ractors_p = _ext('rpyyarv_native_ractors_p', [], rffi.INT,
 
 
 rb_native_ractors_poll = _ext('rpyyarv_native_ractors_poll', [VALUE],
-                              lltype.Void, reenters=True)
+                              lltype.Void, reenters=True, raises=False)
 
 
 rb_boot = _ext('rpyyarv_boot', [rffi.INT, rffi.CCHARPP, INTP, rffi.INT],
                VOIDP, reenters=False)
 
 
-rb_cleanup = _ext('rpyyarv_cleanup', [rffi.INT], rffi.INT, reenters=True)
+rb_cleanup = _ext('rpyyarv_cleanup', [rffi.INT], rffi.INT, reenters=True,
+                  raises=False)
 
 
-rb_run_node = _ext('rpyyarv_run_node', [VOIDP], rffi.INT, reenters=True)
+rb_run_node = _ext('rpyyarv_run_node', [VOIDP], rffi.INT, reenters=True,
+                   raises=False)
 
 
 rb_iseqw_new = _ext('rpyyarv_iseqw_new', [VOIDP], VALUE, reenters=False)
@@ -65,7 +67,7 @@ rb_iseqw_iseq = _ext('rpyyarv_iseqw_iseq', [VALUE], VALUE, reenters=False)
 
 
 rb_iseq_children = _ext('rpyyarv_iseq_children', [VALUE], VALUE,
-                        reenters=True)
+                        reenters=True, raises=False)
 
 
 rb_cref_new = _ext('rb_rpyyarv_cref_new', [VOIDP, VALUE, rffi.INT], VOIDP,
@@ -90,14 +92,6 @@ rb_set_const_hook = _ext('rpyyarv_set_const_hook', [CONST_HOOK], lltype.Void,
                          reenters=False)
 
 
-rb_fiber_killed_value = _ext('rpyyarv_fiber_killed_value', [], VALUE,
-                             reenters=False, gc=False)
-
-
-rb_rethrow_if_fiber_kill = _ext('rpyyarv_rethrow_if_fiber_kill', [VALUE],
-                                rffi.INT, reenters=False)
-
-
 rb_set_fiber_hooks = _ext('rpyyarv_set_fiber_hooks',
                           [FIBER_SAVE_HOOK, FIBER_ARRIVE_HOOK, FIBER_BORN_HOOK,
                            FIBER_KEY_HOOK, FIBER_KEY_HOOK, VOIDP, VOIDP],
@@ -117,23 +111,15 @@ rb_set_alloc_hook = _ext('rpyyarv_set_alloc_hook', [THREAD_HOOK],
                          lltype.Void, reenters=False)
 
 
-rb_set_block_unwind = _ext('rpyyarv_set_block_unwind', [], lltype.Void,
-                           reenters=False)
-
-
-rb_set_block_jumptag = _ext('rpyyarv_set_block_jumptag', [], lltype.Void,
-                            reenters=False)
-
-
-rb_set_block_raise = _ext('rpyyarv_set_block_raise', [VALUE], lltype.Void,
-                          reenters=False)
+rb_set_block_exit = _ext('rpyyarv_set_block_exit', [rffi.INT, VALUE],
+                         lltype.Void, reenters=False)
 
 
 rb_bop_mask = _ext('rpyyarv_bop_mask', [INTP], VALUE, reenters=True)
 
 
 rb_current_receiver = _ext('rpyyarv_current_receiver', [], VALUE,
-                           reenters=True)
+                           reenters=True, raises=False)
 
 
 def top_self():
@@ -176,16 +162,8 @@ def current_receiver():
     return rffi.cast(lltype.Signed, rb_current_receiver())
 
 
-def set_block_unwind():
-    rb_set_block_unwind()
-
-
-def set_block_jumptag():
-    rb_set_block_jumptag()
-
-
-def set_block_raise(exc):
-    rb_set_block_raise(_v(exc))
+def set_block_exit(status, v):
+    rb_set_block_exit(rffi.cast(rffi.INT, status), _v(v))
 
 
 def set_thread_callbacks(enter, leave, acquire, release):
@@ -213,14 +191,6 @@ def bop_mask():
         count[0] = rffi.cast(rffi.INT, 0)
         v = rffi.cast(lltype.Signed, rb_bop_mask(count))
         return rffi.cast(lltype.Signed, count[0]), v
-
-
-def fiber_killed_value():
-    return rffi.cast(lltype.Signed, rb_fiber_killed_value())
-
-
-def rethrow_if_fiber_kill(v):
-    rb_rethrow_if_fiber_kill(_v(v))
 
 
 def set_fiber_hooks(park, unpark, born, died, mark, base_slot, top_slot):
@@ -311,7 +281,8 @@ STRING_MEASURE = _watch('String', _measurements)
 HASH_MEASURE = _watch('Hash', _measurements)
 ARRAY_FIRST = _watch('Array', ['first'])
 ARRAY_LAST = _watch('Array', ['last'])
-projection_mask = shim('projection_mask', '', 'int', ' | '.join(_projections))
+projection_mask = shim('projection_mask', '', 'int', ' | '.join(_projections),
+                       raises=False)
 
 host_caller = shim('host_caller', '', 'VALUE', '''
     const rb_thread_t *th = (const rb_thread_t *)RTYPEDDATA_GET_DATA(rb_thread_current());

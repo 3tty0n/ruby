@@ -8,12 +8,13 @@ from rpyyarv.boot._shim import shim
 
 rb_sym_cstr = shim('sym_cstr', 'VALUE sym', 'cstr', '''
     if (!SYMBOL_P(sym)) return NULL;
-    return rb_id2name(SYM2ID(sym));''', raw=True)
+    return rb_id2name(SYM2ID(sym));''', raw=True, raises=False)
 
 rb_intern_ = shim('intern', 'str name', 'VALUE', 'rb_intern(name)',
                   reenters=False, marks=False, raw=True)
 
-sym_new = shim('sym_new', 'str name', 'VALUE', 'ID2SYM(rb_intern(name))')
+sym_new = shim('sym_new', 'str name', 'VALUE', 'ID2SYM(rb_intern(name))',
+               raises=False)
 
 str_intern = shim('str_intern', 'VALUE v', 'VALUE', 'rb_str_intern(v)',
                   protect='intern')
@@ -24,9 +25,9 @@ sym_to_s = shim('sym_to_s', 'VALUE v', 'VALUE', '''
 
 sym_name = shim('sym_name', 'VALUE sym', 'VALUE', '''
     if (!RB_STATIC_SYM_P(sym)) return Qundef;
-    return rb_sym2str(sym);''')
+    return rb_sym2str(sym);''', raises=False)
 
-id_name = shim('id_name', 'ID r', 'cstr', 'rb_id2name(r)')
+id_name = shim('id_name', 'ID r', 'cstr', 'rb_id2name(r)', raises=False)
 
 
 def sym_of(v):

@@ -1544,8 +1544,6 @@ def _scoped_call_now(self_v, recv, mid, args, w_block, refs_hash, cref,
     try:
         ret = boot.scoped_call(self_v, recv, rubycall.rid(mid), refs_hash,
                                native, args, proc, mid, flags)
-    except boot.ForeignJump:
-        raise block_mod.ForeignTag()
     except RubyException:
         _check_block_error()
         raise

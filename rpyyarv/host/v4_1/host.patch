@@ -46,11 +46,11 @@ index 9c29d50929..860cf7bf08 100644
 +
 +// rpyyarv raises a fiber kill so ensures run; here it is fatal again.
 +void
-+rb_rpyyarv_fiber_kill_rethrow(void)
++rb_rpyyarv_resume_jump(int tag, VALUE errinfo)
 +{
 +    rb_execution_context_t *ec = GET_EC();
-+    ec->errinfo = RUBY_FATAL_FIBER_KILLED;
-+    EC_JUMP_TAG(ec, TAG_FATAL);
++    ec->errinfo = errinfo;
++    EC_JUMP_TAG(ec, tag);
 +}
 +
  #define RB_PAGE_SIZE (pagesize)
@@ -302,7 +302,7 @@ index 0000000000..da387acc30
 +void rb_rpyyarv_set_iseq_hook(const void *(*fn)(const void *));
 +const void *rb_rpyyarv_def_iseq(const void *def);
 +void rb_rpyyarv_set_fiber_hooks(const rb_rpyyarv_fiber_hooks_t *hooks);
-+void rb_rpyyarv_fiber_kill_rethrow(void);
++void rb_rpyyarv_resume_jump(int tag, VALUE errinfo);
 +VALUE rb_rpyyarv_frame_owner(void);
 +const void *rb_rpyyarv_frame_method_def(void);
 +int rb_rpyyarv_frame_bmethod(VALUE *owner_out, ID *mid_out, VALUE *proc_out);

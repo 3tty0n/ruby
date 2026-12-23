@@ -9,13 +9,10 @@ from rpyyarv.boot._shim import shim
 
 hash_aref = shim('hash_aref', 'VALUE hash_v, str key', 'VALUE', '''
     if (!RB_TYPE_P(hash_v, T_HASH)) return Qnil;
-    return rb_hash_aref(hash_v, ID2SYM(rb_intern(key)));''')
+    return rb_hash_aref(hash_v, ID2SYM(rb_intern(key)));''', raises=False)
 
 hash_new = shim('hash_new_capa', 'long capa', 'VALUE',
                 'rb_hash_new_capa(capa)', protect='Hash.new')
-
-hash_new_capa_fast = shim('hash_new_capa_fast', 'long capa', 'VALUE',
-                          'rb_hash_new_capa(capa)')
 
 hash_aset = shim('hash_aset', 'VALUE hash_v, VALUE key, VALUE val', 'void',
                  'rb_hash_aset(hash_v, key, val)', protect='Hash#[]=')
@@ -31,11 +28,6 @@ hash_lookup = shim('hash_lookup', 'VALUE hash_v, VALUE key', 'VALUE',
 
 hash_aref_value = shim('hash_aref_v', 'VALUE hash_v, VALUE key', 'VALUE',
                        'rb_hash_aref(hash_v, key)', protect='Hash#[]')
-
-
-
-hash_lookup_fast = shim('hash_lookup_fast', 'VALUE hash_v, VALUE key',
-                        'VALUE', 'rb_hash_lookup2(hash_v, key, Qundef)')
 
 hash_scan_sym = shim('hash_scan_sym', 'VALUE hash_v, VALUE key', 'VALUE',
                      '''
@@ -83,10 +75,6 @@ hash_store_sym = shim('hash_store_sym', 'VALUE hash_v, VALUE key, VALUE val',
         if (!UNDEF_P(pair->key) && !SYMBOL_P(pair->key)) return 0;
     }
     return 0;''', reenters=False, gc=False)
-
-hash_aset_fast = shim('hash_aset_fast',
-                      'VALUE hash_v, VALUE key, VALUE val', 'VALUE',
-                      'rb_hash_aset(hash_v, key, val)')
 
 hash_empty_p = shim('hash_empty_p', 'VALUE v', 'VALUE', '''
     if (!RB_TYPE_P(v, T_HASH)) return Qundef;

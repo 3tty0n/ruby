@@ -23,17 +23,18 @@ cmp_sign = shim('cmp_sign', 'VALUE cmp, VALUE lhs, VALUE rhs', 'VALUE', """
 ary_new_short = shim('ary_new_short', 'int n, VALUE a, VALUE b, VALUE c',
                      'VALUE', """
     const VALUE values[3] = {a, b, c};
-    return rb_ary_new_from_values(n, values);""")
+    return rb_ary_new_from_values(n, values);""", raises=False)
 
 
 ary_len = shim('ary_len', 'VALUE v', 'long', '''
     if (!RB_TYPE_P(v, T_ARRAY)) return -1;
     return RARRAY_LEN(v);''', reenters=False, gc=False)
 
-ary_entry = shim('ary_entry', 'VALUE v, long i', 'VALUE', 'rb_ary_entry(v, i)')
+ary_entry = shim('ary_entry', 'VALUE v, long i', 'VALUE', 'rb_ary_entry(v, i)',
+                 raises=False)
 
 ary_subseq = shim('ary_subseq', 'VALUE v, long beg, long length', 'VALUE',
-                  'rb_ary_subseq(v, beg, length)')
+                  'rb_ary_subseq(v, beg, length)', raises=False)
 
 ary_resurrect = shim('ary_resurrect', 'VALUE ary', 'VALUE',
                      'rb_ary_resurrect(ary)', protect='Array#dup')
@@ -42,13 +43,13 @@ ary_store = shim('ary_store', 'VALUE ary, long idx, VALUE val', 'void',
                  'rb_ary_store(ary, idx, val)', protect='Array#[]=')
 
 ary_store_fresh = shim('ary_store_fresh', 'VALUE ary, long idx, VALUE val',
-                       'void', 'rb_ary_store(ary, idx, val)')
+                       'void', 'rb_ary_store(ary, idx, val)', raises=False)
 
 ary_new_capa = shim('ary_new_capa', 'long capa', 'VALUE',
                     'rb_ary_new_capa(capa)', protect='Array.new')
 
 ary_new_capa_fast = shim('ary_new_capa_fast', 'long capa', 'VALUE',
-                         'rb_ary_new_capa(capa)')
+                         'rb_ary_new_capa(capa)', raises=False)
 
 ary_pop = shim('ary_pop_fast', 'VALUE v', 'VALUE', '''
     if (!RB_TYPE_P(v, T_ARRAY) || OBJ_FROZEN(v)) return Qundef;
@@ -82,7 +83,8 @@ ary_to_ary = shim('ary_to_ary', 'VALUE obj', 'VALUE', 'rb_ary_to_ary(obj)',
 
 
 
-rb_ary_new = _ext('rpyyarv_ary_new', [rffi.INT, VALUEP], VALUE, reenters=True)
+rb_ary_new = _ext('rpyyarv_ary_new', [rffi.INT, VALUEP], VALUE, reenters=True,
+                  raises=False)
 
 
 rb_array_layout = _ext('rpyyarv_array_layout', [INTP], lltype.Void,
@@ -97,10 +99,6 @@ rb_array_layout = _ext('rpyyarv_array_layout', [INTP], lltype.Void,
 
 
 
-
-
-rb_ary_new_filled_fast = _ext('rpyyarv_ary_new_filled_fast', [rffi.LONG, VALUE],
-                              VALUE, reenters=True)
 
 
 rb_ary_new_filled = _ext('rpyyarv_ary_new_filled', [rffi.LONG, VALUE, INTP],
@@ -169,11 +167,6 @@ def _ary_new_chunked(values):
             _failed('Array#concat')
         at += count
     return ary
-
-
-def ary_new_filled_fast(n, val):
-    return rffi.cast(lltype.Signed,
-                     rb_ary_new_filled_fast(rffi.cast(rffi.LONG, n), _v(val)))
 
 
 def ary_new_filled(n, val):

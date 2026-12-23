@@ -56,7 +56,7 @@ def new_capa(capa):
 
 @dont_look_inside
 def new_filled(n, val):
-    return boot.ary_new_filled_fast(n, val)
+    return boot.ary_new_filled(n, val)
 
 
 def store(ary, index, v):

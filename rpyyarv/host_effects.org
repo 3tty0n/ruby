@@ -139,7 +139,10 @@ Limits. The witness sees only events that reach a hook. A collection
 that marks no interpreter roots goes unseen. So does a raise through
 an unprotected entry, which crashes anyway. Untaken paths are never
 checked. It therefore complements the proof per entry; it does not
-replace it.
+replace it. The counters are raw words. As object fields they were cached in
+compiled loops across calls declared leaf, and after one wrong entry every
+later entry of the loop was blamed (297 re-entries, 18,700 reports).
+=test/target_host_effects.py --jit= checks the count.
 
 Result. Over the 191 test/*.rb scripts it found one wrong declaration:
 rpyyarv_cleanup was declared marked, but ruby_cleanup runs at_exit blocks
@@ -181,8 +184,9 @@ CRuby-specific and not portable.
 ~Hash#[]~, ~Hash#key?~ and ~Hash#[]=~ with a static Symbol key previously used
 =rb_hash_lookup2= through a reentrant entry. =rb_any_cmp= reaches
 =rb_eql= when a key with a matching hint is not a Symbol. =rb_eql= can
-dispatch =eql?=, and a call-cache miss allocates. That is why
-=hash_lookup_fast= stays reentrant.
+dispatch =eql?=, and a call-cache miss allocates. A new key can also make
+the table call =hash= on every stored key. So =hash_lookup= and =hash_aset=
+are reentrant and protected for every key.
 
 =hash_scan_sym= and =hash_store_sym= are leaves. They
 scan an ar table in index order and compare keys by identity. If they
@@ -209,6 +213,38 @@ and, under a modular GC, an immediate value. It then runs only
 =RB_OBJ_WRITE=. An st table, a mixed table or a new key falls back to
 the reentrant path. This is Ruby and CRuby policy and not portable.
 The portable part is the classification above.
+
+* How an entry exits
+
+A host body can end in five ways besides a return: a raise, a =throw=, a
+non-local =return= or =break= through host frames, a Fiber or Thread kill,
+and the interpreter's own unwind exception. A protected entry catches all
+of them. One path resumes them:
+
+| Step | Where |
+|------+-------|
+| catch, record the tag, flush dead classes | =rpyyarv_protect_guest= |
+| return the sentinel =FAILED= (=VALUE=) or -1 (=bool=, =void=) | generated wrapper |
+| take the tag and the error value, once | =_failed= in =boot/_core.py= |
+| raise =RubyException=, =ForeignJump(tag, value)=, or resume the parked jump | =_failed=, =Unwinding.resume= |
+| continue a foreign jump in the host | =rb_rpyyarv_resume_jump(tag, value)= |
+
+A foreign jump owns its tag and value while it travels through the
+interpreter. An =ensure= body may therefore call the host, raise, or
+throw without losing it. =_catch_for= runs only =ensure= entries for it,
+which is also what a killed Fiber needs, so that case has no code of its own.
+
+A declaration cannot be silent about raising. =check_exits= refuses a
+reentrant entry that has neither =protect= nor a status argument, unless it
+says =raises=False=: the body catches everything itself, or no path can
+raise. Leaf and marked entries must not raise at all. An entry that writes to
+a String tests =RPYYARV_STR_WRITABLE= first and declines a frozen, locked or
+chilled one, because the last calls =Warning.warn=.
+
+What fault injection found on the earlier form is in =test/exit_*.rb=: raises
+from =eql?=, =hash=, =respond_to_missing?=, =to_path=, =Warning.warn= and trap
+handlers through unprotected entries, and =throw= or =return= through
+protected ones, which only the call entries understood.
 
 * A leaf entry that a process-wide setting turns off
 
@@ -241,7 +277,7 @@ A timeout given to one Regexp does not set it.
 New C entries: =rpyyarv_hash_scan_sym=, =rpyyarv_hash_store_sym= (leaf)
 and =rpyyarv_str_layout= (leaf, boot check). =rpyyarv_str_append= now also accepts a 7-bit argument on a
 UTF-8, US-ASCII or binary receiver, as CRuby's =str_enc_fastpath=
-does. Its class is unchanged (reentrant). =host/hostconsts.c= emits
+does. It is marked: it declines a String that may not be written. =host/hostconsts.c= emits
 T_HASH, T_SYMBOL, STR_NOEMBED, STR_LEN_WORD, STR_HEAP_PTR_WORD,
 STR_EMBED_BYTE, HASH_PASS_AS_KEYWORDS and HASH_ST_TABLE. The v4_1
 file was edited by hand and only the boot check guards it. host.patch

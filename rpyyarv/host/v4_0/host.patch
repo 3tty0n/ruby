@@ -28,7 +28,7 @@ index 807899e804..638464e740 100644
          if (tbl && rb_id_table_size(tbl)) {
              if (search_super) { // include
 diff --git a/cont.c b/cont.c
-index 56fa073698..50c20e604d 100644
+index 56fa073698..726a468f68 100644
 --- a/cont.c
 +++ b/cont.c
 @@ -41,9 +41,26 @@ extern int madvise(caddr_t, size_t, int);
@@ -48,11 +48,11 @@ index 56fa073698..50c20e604d 100644
 +}
 +
 +void
-+rb_rpyyarv_fiber_kill_rethrow(void)
++rb_rpyyarv_resume_jump(int tag, VALUE errinfo)
 +{
 +    rb_execution_context_t *ec = GET_EC();
-+    ec->errinfo = RUBY_FATAL_FIBER_KILLED;
-+    EC_JUMP_TAG(ec, TAG_FATAL);
++    ec->errinfo = errinfo;
++    EC_JUMP_TAG(ec, tag);
 +}
 +
  #define RB_PAGE_SIZE (pagesize)
@@ -694,7 +694,7 @@ index 6679ad1588..831ff97878 100644
  
 diff --git a/rpyyarv.h b/rpyyarv.h
 new file mode 100644
-index 0000000000..2421f03597
+index 0000000000..fc7cbea468
 --- /dev/null
 +++ b/rpyyarv.h
 @@ -0,0 +1,119 @@
@@ -725,7 +725,7 @@ index 0000000000..2421f03597
 +void rb_rpyyarv_set_iseq_hook(const void *(*fn)(const void *));
 +const void *rb_rpyyarv_def_iseq(const void *def);
 +void rb_rpyyarv_set_fiber_hooks(const rb_rpyyarv_fiber_hooks_t *hooks);
-+void rb_rpyyarv_fiber_kill_rethrow(void);
++void rb_rpyyarv_resume_jump(int tag, VALUE errinfo);
 +VALUE rb_rpyyarv_frame_owner(void);
 +void *rb_rpyyarv_current_ec(void);
 +VALUE rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate);

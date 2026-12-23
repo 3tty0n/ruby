@@ -241,16 +241,6 @@ class _Proxy(object):
         self.value = 0
 
 
-class _FiberKill(object):
-    _immutable_fields_ = ['value?']
-
-    def __init__(self):
-        self.value = 0
-
-
-fiber_kill = _FiberKill()
-
-
 proxy = _Proxy()
 
 

@@ -315,10 +315,10 @@ def _pack_buffer(recv, fmt, buffer):
                 debug.count_native()
                 return result
         key = rubycall.sym_value(BUFFER)
-        kwargs = boot.hash_new_capa_fast(1)
+        kwargs = boot.hash_new(1)
         gcroots.hold(kwargs)
         try:
-            boot.hash_aset_fast(kwargs, key, buffer)
+            boot.hash_aset(kwargs, key, buffer)
             return rubycall.call(recv, helpers.PACK, [fmt, kwargs], True)
         finally:
             gcroots.release(kwargs)

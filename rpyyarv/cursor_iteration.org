@@ -186,9 +186,8 @@ is a send (2996 collections against 2626); the output still equals CRuby's.
 cannot re-enter) checked only the frozen flag. A new key stored into a Hash
 under iteration raised through it without a protect frame and crashed the
 process; this was already reachable on the base with a host-iterated Hash
-(=h.each_value { h[:new] = 1 }=). The fast path now also requires an
-iteration level of 0 (=value.hash_writable=, =HASH_LEV_MASK= from
-=host/hostconsts.c=).
+(=h.each_value { h[:new] = 1 }=). There is no unprotected store any more
+([[file:host_effects.org]], "How an entry exits").
 
 * Conditions for reuse
 

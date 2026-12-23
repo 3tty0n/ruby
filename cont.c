@@ -54,11 +54,11 @@ rb_rpyyarv_set_fiber_hooks(const rb_rpyyarv_fiber_hooks_t *hooks)
 }
 
 void
-rb_rpyyarv_fiber_kill_rethrow(void)
+rb_rpyyarv_resume_jump(int tag, VALUE errinfo)
 {
     rb_execution_context_t *ec = GET_EC();
-    ec->errinfo = RUBY_FATAL_FIBER_KILLED;
-    EC_JUMP_TAG(ec, TAG_FATAL);
+    ec->errinfo = errinfo;
+    EC_JUMP_TAG(ec, tag);
 }
 
 #define RB_PAGE_SIZE (pagesize)
