@@ -2190,7 +2190,6 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
     int acquired, status;
 
     (void)yielded;
-    (void)blockarg;
     if (!block_callback) return Qnil;
     handle = callback_handle(callback_arg);
     acquired = enter_guest(handle);
@@ -2213,6 +2212,7 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
     }
     r = (VALUE)block_callback(handle, n, (uintptr_t *)buf, (uintptr_t)here,
                               (uintptr_t)bowner, (uintptr_t)bmid,
+                              (uintptr_t)blockarg,
                               rb_keyword_given_p() ? 1 : 0);
     status = block_exit;
     err = Qnil;

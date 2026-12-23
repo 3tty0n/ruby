@@ -73,17 +73,24 @@ def _note_block_exit(how):
         debug.note('Ractor block ' + how)
 
 
-def block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
+def block_callback(handle, argc, argv, cruby_self, bowner, bmid, blockv, kw):
     debug.count_yield()
     acquired = _enter_callback()
     try:
         return _block_callback(handle, argc, argv, cruby_self, bowner, bmid,
-                               kw)
+                               blockv, kw)
     finally:
         _leave_callback(acquired)
 
 
-def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
+def _passed_block(blockv):
+    proc_v = boot.as_signed(blockv)
+    if proc_v == value.Q_NIL:
+        return None
+    return block_mod.from_proc(proc_v, boot.nesting_depth())
+
+
+def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, blockv, kw):
     w_block = blocks.table[handle]
     if w_block is None:
         return _block_failed('a block was called after its handle was '
@@ -93,8 +100,9 @@ def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
     override = _bmethod_identity(boot.as_signed(bowner),
                                  boot.as_signed(bmid), w_block)
     self_val = _sub_self(handle, cruby_self)
+    passed = _passed_block(blockv)
     try:
-        if override is None and not kw_splat \
+        if override is None and passed is None and not kw_splat \
                 and w_block.kind == block_mod.KIND_ISEQ:
             return boot.as_value(enter_block(n, w_block.w_iseq, self_val, argv,
                                              w_block))
@@ -102,9 +110,9 @@ def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
         if override is not None and override.w_block is not None \
                 and override.w_block.is_lambda:
             return boot.as_value(_run_bmethod(override, self_val, words,
-                                              NO_KEYWORDS, kw_splat))
+                                              NO_KEYWORDS, kw_splat, passed))
         return boot.as_value(call_block(w_block, words, NO_KEYWORDS, kw_splat,
-                                        self_val, None, override))
+                                        self_val, None, override, passed))
     except RubyException, e:
         _note_block_exit('raised RubyException')
         return _leave_block(TRAMP_RAISE, e.value)
@@ -171,10 +179,7 @@ def _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
                                            boot.as_signed(owner_v),
                                            boot.as_signed(def_v),
                                            value.class_of(recv))
-    w_block = None
-    proc_v = boot.as_signed(blockv)
-    if proc_v != value.Q_NIL:
-        w_block = block_mod.from_proc(proc_v, boot.nesting_depth())
+    w_block = _passed_block(blockv)
     n = boot.as_int(argc)
     kw_splat = boot.as_int(kw) != 0
     try:

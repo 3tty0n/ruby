@@ -86,8 +86,8 @@ METHOD_HOOK = lltype.Ptr(lltype.FuncType([VALUE, VALUE], lltype.Void))
 
 
 BLOCK_HOOK = lltype.Ptr(lltype.FuncType([lltype.Signed, rffi.INT, VALUEP,
-                                         VALUE, VALUE, VALUE, rffi.INT],
-                                        VALUE))
+                                         VALUE, VALUE, VALUE, VALUE,
+                                         rffi.INT], VALUE))
 
 
 TRAMP_HOOK = lltype.Ptr(lltype.FuncType(

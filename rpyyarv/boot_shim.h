@@ -218,7 +218,7 @@ void rpyyarv_ary_cat(uintptr_t ary, int n, const uintptr_t *elems, int *state);
 typedef uintptr_t (*rpyyarv_block_fn)(long handle, int argc,
                                       uintptr_t *argv, uintptr_t sub_self,
                                       uintptr_t bowner, uintptr_t bmid,
-                                      int kw);
+                                      uintptr_t blockarg, int kw);
 void rpyyarv_set_block_callback(rpyyarv_block_fn fn);
 uintptr_t rpyyarv_call_with_block(uintptr_t recv, uintptr_t mid, int argc,
                                   const uintptr_t *argv, long handle,
