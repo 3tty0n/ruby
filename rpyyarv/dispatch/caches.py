@@ -7,7 +7,7 @@ from rpyyarv.boot import native
 from rpyyarv import debug
 from rpyyarv import host_effects
 from rpyyarv import gcroots
-from rpyyarv.host_answers import Signal
+from rpyyarv.host_answers import Signal, Signals
 from rpyyarv.host_callee import make_host_entry
 from rpyyarv.memo import make_memo, make_partitioned_memo
 from rpyyarv.residency import make_residency
@@ -39,16 +39,14 @@ class _Owners(object):
         self.tab = {}
         self.shown = {}
         self.atab = {}
-        self.rtab = {}
         self.by_mid = {}
-        self.by_sym = {}
         self.res = {}
         self.res_by_mid = {}
         self.cres = None
 
     def empty(self):
         return self.cres is None and len(self.tab) == 0 \
-            and len(self.atab) == 0 and len(self.rtab) == 0 \
+            and len(self.atab) == 0 \
             and len(self.res) == 0
 
 
@@ -455,7 +453,6 @@ def invalidate_for(mid, only=0):
         invalidate_owners()
         return
     owners.skipped += 1
-    _respond_protocol_changed(mid)
     entry_memos.forget_part(mid, only)
     answer_memos.forget_part(mid, only)
     site_memos.forget_part(mid, only)
@@ -477,19 +474,11 @@ def invalidate_for(mid, only=0):
             _drop_key(owners.atab, key)
         if only == 0:
             del owners.by_mid[mid]
-    sym = rubycall.sym_value(mid)
-    syms = owners.by_sym.get(sym, None)
-    if syms is not None:
-        for klass in syms:
-            if only == 0 or klass == only:
-                _drop_key(owners.rtab, (klass, sym))
-        if only == 0:
-            del owners.by_sym[sym]
-            registry.recorded.fire()
     if only != 0:
         bump_singleton(only)
     else:
         names.of(mid).fire()
+        _responds_changed(mid)
     flush_trampoline_cache()
 
 
@@ -523,8 +512,7 @@ def invalidate_class(klass):
 
 
 def invalidate_owners():
-    if not _purge_tables():
-        return
+    _purge_tables()
     owners.invalidations += 1
     debug.note_invalidation(owners.invalidations)
     if invalidations.hook is not None:
@@ -654,74 +642,52 @@ def owner_of(klass, mid):
     return visibility.owner_in(answer_of(klass, mid))
 
 
-RESPONDS_UNKNOWN = -2
 RESPONDS_MISSING = 2
 RESPOND_PROTOCOL = [symbols.intern('respond_to?'),
                     symbols.intern('respond_to_missing?')]
 
 
 respond_protocol = Signal()
+respond_names = Signals(1024)
 
 
-def _respond_protocol_changed(mid):
-    for m in RESPOND_PROTOCOL:
-        if m == mid:
-            owners.rtab = {}
-            owners.by_sym = {}
-            respond_protocol.fire()
+def _responds_changed(mid):
+    respond_names.of(rubycall.sym_value(mid)).fire()
+    if mid in RESPOND_PROTOCOL:
+        respond_protocol.fire()
 
 
-@elidable
-def _responds(klass, sym, version, cversion, rversion):
-    return owners.rtab.get((klass, sym), RESPONDS_UNKNOWN)
+def _respond_signals(klass, sym):
+    return class_signals(klass) + (respond_names.of(sym), respond_protocol)
 
 
-@dont_look_inside
-def _fill_responds(klass, sym):
-    got = owners.rtab.get((klass, sym), RESPONDS_UNKNOWN)
-    if got != RESPONDS_UNKNOWN:
-        return got
+def _ask_responds(klass, sym):
     if (sym & value.SYMBOL_MASK) == value.SYMBOL_FLAG:
         rubycall.mid_of_name(sym)
-    got = boot.responds(klass, sym)
-    gcroots.register_class(klass)
-    gcroots.register_class(sym)
-    owners.rtab[(klass, sym)] = got
-    _note_key(owners.by_sym, sym, klass)
-    return got
+    return boot.responds(klass, sym)
 
 
-def responds(klass, sym):
-    got = _responds(klass, sym, registry.recorded.epoch, class_version(klass),
-                    respond_protocol.epoch)
-    if got == RESPONDS_UNKNOWN:
-        got = _fill_responds(klass, sym)
-    return got
+responds = answers.table('responds', _ask_responds, _respond_signals,
+                         [0, 1]).find
 
 
-class _SymNames(object):
-    def __init__(self):
-        self.tab = {}
+def _ask_sym_name(sym):
+    v = boot.sym_name(sym)
+    gcroots.pin_forever(v)
+    return v
 
 
-sym_names = _SymNames()
+def _sym_name_signals(sym):
+    return ()
 
 
-@elidable
-def _sym_name(sym, version):
-    return sym_names.tab.get(sym, 0)
+sym_names = answers.table('symbol name', _ask_sym_name, _sym_name_signals, [0])
 
 
 @dont_look_inside
-def _fill_sym_name(sym):
+def _settled_sym_name(sym):
     settle_memos()
-    got = sym_names.tab.get(sym, 0)
-    if got != 0:
-        return got
-    v = boot.sym_name(sym)
-    gcroots.pin_forever(v)
-    sym_names.tab[sym] = v
-    return v
+    return sym_names.find(sym)
 
 
 @dont_look_inside
@@ -731,22 +697,18 @@ def _memo_sym_name(sym):
     e = name_memo.find(sym, 0, _HAVE_ANSWER)
     if e >= 0:
         return name_memo.int_at(e)
-    got = sym_names.tab.get(sym, 0)
-    if got != 0:
-        name_memo.keep_int(sym, 0, _HAVE_ANSWER, got)
-    return got
+    entry = sym_names.peek(sym)
+    if entry is None:
+        return 0
+    name_memo.keep_int(sym, 0, _HAVE_ANSWER, entry.answer)
+    return entry.answer
 
 
 def sym_name(sym):
     if we_are_jitted() and not isconstant(sym):
         got = _memo_sym_name(sym)
-        if got == 0:
-            got = _fill_sym_name(sym)
-        return got
-    got = _sym_name(sym, registry.recorded.epoch)
-    if got == 0:
-        got = _fill_sym_name(sym)
-    return got
+        return got if got != 0 else _settled_sym_name(sym)
+    return sym_names.find(sym)
 
 
 def _kind_signals(klass, target):
@@ -1100,14 +1062,12 @@ def _forget_classes(n):
         registry.defs.discard(dropped)
     _drop_pairs(owners.tab, dead)
     _drop_pairs(owners.shown, dead)
-    _drop_pairs(owners.rtab, dead)
     _drop_pairs(owners.atab, dead)
     _drop_pairs(_bmethod_idents, dead)
     answers.forget_words(dead)
     sites.forget_keys(dead)
     cvar_sites.forget_keys(dead)
     _drop_listed(owners.by_mid, dead)
-    _drop_listed(owners.by_sym, dead)
     _drop_listed(owners.res_by_mid, dead)
     i = 0
     while i < _TC_SIZE:

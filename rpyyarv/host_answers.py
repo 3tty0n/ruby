@@ -1,7 +1,5 @@
 from __future__ import absolute_import
 
-import os
-
 from rpyyarv.rlib import (always_inline, dont_look_inside, elidable,
                           isconstant, not_in_trace, unrolling_iterable,
                           we_are_jitted)
@@ -55,7 +53,7 @@ class AnswerDomain(object):
         self.hold = hold
         self.tables = []
         self.checking = False
-        self.stale = 0
+        self.stale = []
 
     def forget_words(self, dead):
         for table in self.tables:
@@ -64,10 +62,6 @@ class AnswerDomain(object):
     def drop_stale(self):
         for table in self.tables:
             table.drop_stale()
-
-    def note_stale(self, name):
-        self.stale += 1
-        os.write(2, 'stale answer: %s\n' % name)
 
     def table(self, name, ask, signals, words, same=None, release=None,
               reenters=False):
@@ -99,7 +93,7 @@ def make_table(domain, name, ask, signals, words, same, release, reenters):
         @always_inline
         def find(self, *key):
             if we_are_jitted() and not _all_constant(key):
-                entry = self._peek(*key)
+                entry = self.peek(*key)
             else:
                 epochs = _epochs(key)
                 entry = self._read(*(key + epochs))
@@ -122,7 +116,7 @@ def make_table(domain, name, ask, signals, words, same, release, reenters):
             return entry
 
         @dont_look_inside
-        def _peek(self, *key):
+        def peek(self, *key):
             return self._read(*(key + _epochs(key)))
 
         @dont_look_inside
@@ -159,7 +153,10 @@ def make_table(domain, name, ask, signals, words, same, release, reenters):
             else:
                 ok = entry.answer == answer
             if not ok:
-                domain.note_stale(name)
+                where = name
+                for i in each_key:
+                    where += ' %d' % key[i]
+                domain.stale.append(where)
 
         def forget_words(self, dead):
             gone = []

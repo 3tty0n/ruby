@@ -40,6 +40,8 @@ def _raise_stack_limit():
 def entry_point(argv):
     status = _entry_point(argv)
     host_effects.witness.report()
+    for where in dispatch.answers.stale:
+        debug.note('stale answer: %s' % where)
     return status
 
 
@@ -52,6 +54,8 @@ def _entry_point(argv):
     _raise_stack_limit()
     if os.environ.get('RPYYARV_CHECK_HOST_EFFECTS'):
         host_effects.witness.enable()
+    if os.environ.get('RPYYARV_CHECK_ANSWERS'):
+        dispatch.answers.checking = True
 
     for name in debug.configure_from_env():
         debug.note('unknown RPYYARV_DEBUG channel %s; known: %s'
