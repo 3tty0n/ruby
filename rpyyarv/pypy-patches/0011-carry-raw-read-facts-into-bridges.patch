@@ -736,6 +736,69 @@ index 2cafe4e..dea8b50 100644
 +        assert not isinstance(guards[2].getdescr(),
 +                              compile.ResumeGuardCopiedDescr)
 +        assert self.raw_section(guards[2])[-1] == 0
+diff --git a/rpython/jit/metainterp/optimizeopt/test/test_optimizeopt.py b/rpython/jit/metainterp/optimizeopt/test/test_optimizeopt.py
+index 163640d..d9aa01d 100644
+--- a/rpython/jit/metainterp/optimizeopt/test/test_optimizeopt.py
++++ b/rpython/jit/metainterp/optimizeopt/test/test_optimizeopt.py
+@@ -4955,6 +4955,43 @@ class TestOptimizeOpt(BaseTestWithUnroll):
+         """
+         self.optimize_loop(ops, expected, expected)
+ 
++    def test_raw_header_widths(self):
++        ops = """
++        [i0, i1]
++        i2 = getarrayitem_raw_i(i0, 0, descr=headerdescr)
++        i3 = getarrayitem_raw_i(i0, 1, descr=halfdescr)
++        i4 = getarrayitem_raw_i(i0, 1, descr=headerdescr)
++        i5 = getarrayitem_raw_i(i0, 0, descr=headerdescr)
++        i6 = getarrayitem_raw_i(i0, 1, descr=halfdescr)
++        i7 = call_i(1, i2, i3, i4, i5, i6, descr=nonwritedescr)
++        i8 = getarrayitem_raw_i(i0, 0, descr=headerdescr)
++        i9 = getarrayitem_raw_i(i0, 1, descr=halfdescr)
++        setarrayitem_raw(i0, 1, 7, descr=rawhalfdescr)
++        i10 = getarrayitem_raw_i(i0, 0, descr=headerdescr)
++        i11 = getarrayitem_raw_i(i0, 1, descr=halfdescr)
++        setarrayitem_raw(i0, 0, 7, descr=rawarraydescr)
++        i12 = getarrayitem_raw_i(i0, 1, descr=halfdescr)
++        i13 = call_i(1, i7, i8, i9, i10, i11, i12, descr=nonwritedescr)
++        jump(i13, i1)
++        """
++        expected = """
++        [i0, i1]
++        i2 = getarrayitem_raw_i(i0, 0, descr=headerdescr)
++        i3 = getarrayitem_raw_i(i0, 1, descr=halfdescr)
++        i4 = getarrayitem_raw_i(i0, 1, descr=headerdescr)
++        i7 = call_i(1, i2, i3, i4, i2, i3, descr=nonwritedescr)
++        i8 = getarrayitem_raw_i(i0, 0, descr=headerdescr)
++        i9 = getarrayitem_raw_i(i0, 1, descr=halfdescr)
++        setarrayitem_raw(i0, 1, 7, descr=rawhalfdescr)
++        i10 = getarrayitem_raw_i(i0, 0, descr=headerdescr)
++        i11 = getarrayitem_raw_i(i0, 1, descr=halfdescr)
++        setarrayitem_raw(i0, 0, 7, descr=rawarraydescr)
++        i12 = getarrayitem_raw_i(i0, 1, descr=halfdescr)
++        i13 = call_i(1, i7, i8, i9, i10, i11, i12, descr=nonwritedescr)
++        jump(i13, i1)
++        """
++        self.optimize_loop(ops, expected, expected)
++
+     def test_raw_header_scope(self):
+         ops = """
+         [i0, i1]
+diff --git a/rpython/jit/metainterp/optimizeopt/test/test_util.py b/rpython/jit/metainterp/optimizeopt/test/test_util.py
+index 9bed50a..3f5c557 100644
+--- a/rpython/jit/metainterp/optimizeopt/test/test_util.py
++++ b/rpython/jit/metainterp/optimizeopt/test/test_util.py
+@@ -365,6 +365,10 @@ class LLtypeMixin(object):
+ 
+     headerdescr = cpu.arraydescrof(lltype.Array(lltype.Signed,
+         hints={'nolength': True, 'cache_raw_reads': True}))
++    halfdescr = cpu.arraydescrof(lltype.Array(rffi.UINT,
++        hints={'nolength': True, 'cache_raw_reads': True}))
++    rawhalfdescr = cpu.arraydescrof(lltype.Array(rffi.UINT,
++                                                 hints={'nolength': True}))
+     rawarraydescr = cpu.arraydescrof(lltype.Array(lltype.Signed,
+                                                   hints={'nolength': True}))
+     rawarraydescr_char = cpu.arraydescrof(lltype.Array(lltype.Char,
 diff --git a/rpython/jit/metainterp/resume.py b/rpython/jit/metainterp/resume.py
 index 9b83327..1e7d570 100644
 --- a/rpython/jit/metainterp/resume.py
