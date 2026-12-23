@@ -19,7 +19,7 @@ flags to an effect class in =host_effects.py=. The rest is spread out:
 |------+----------------|
 | value word, immediates, header layout | =value.py=, =host/hostconsts.c=, a boot check |
 | roots | =gcroots.py=, =boot/gc.py=, the mark hook and =perm_roots= in =boot_shim.c= |
-| effects | the =reenters=, =gc= and =marks= flags of each entry |
+| effects | the =reenters= and =gc= flags of each entry |
 | non-local exit | =protect=, =_failed=, =host_crossing.py=, =ForeignJump= |
 | signals | =rb_rpyyarv_*_changed= in =host.patch=, =dispatch/caches.py=, =dispatch/consts.py= |
 | handle lifetime | =retain= in the resolvers, =weak_classes= and =classes_gone= in =boot_shim.c= |
