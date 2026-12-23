@@ -60,7 +60,15 @@ try:
     def header_word(addr, index):
         return rffi.cast(lltype.Signed, rffi.cast(_HEADERP, addr)[index])
 
+    _HEADER_HALFP = lltype.Ptr(lltype.Array(rffi.UINT, hints={
+        'nolength': True, 'cache_raw_reads': True}))
+
+    def header_half(addr, index):
+        return rffi.cast(lltype.Signed,
+                         rffi.cast(_HEADER_HALFP, addr)[index])
+
     _WORDP = rffi.CArrayPtr(rffi.LONG)
+    _HALFP = rffi.CArrayPtr(rffi.UINT)
     _SHORTP = rffi.CArrayPtr(rffi.SHORT)
 
     def raw_word(addr, index):
@@ -68,6 +76,9 @@ try:
 
     def set_raw_word(addr, index, v):
         rffi.cast(_WORDP, addr)[index] = rffi.cast(rffi.LONG, v)
+
+    def set_raw_half(addr, index, v):
+        rffi.cast(_HALFP, addr)[index] = rffi.cast(rffi.UINT, v)
 
     def raw_counters(count):
         return lltype.malloc(rffi.CArray(lltype.Signed), count, flavor='raw',
@@ -224,9 +235,12 @@ except ImportError:
         raise NotImplementedError('raw_word needs the RPython backend')
 
     header_word = raw_word
+    header_half = raw_word
 
     def set_raw_word(addr, index, v):
         raise NotImplementedError('set_raw_word needs the RPython backend')
+
+    set_raw_half = set_raw_word
 
     def raw_counters(count):
         return [0] * count

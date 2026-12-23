@@ -212,7 +212,7 @@ def struct_layout():
     return out
 
 
-LAYOUT_N = 17
+LAYOUT_N = 20
 
 
 def object_layout():

@@ -1703,6 +1703,12 @@ rpyyarv_obj_alloc(uintptr_t klass, int *state)
 
 #define RPYYARV_SHAPE_MAX_DEPTH 256
 
+static int
+place_of_slot(shape_id_t shape_id, attr_index_t slot)
+{
+    return slot | (RPYYARV_SHAPE_IN_HEAP_P(shape_id) ? RPYYARV_SLOT_IN_HEAP : 0);
+}
+
 int
 rpyyarv_shape_iv_index(unsigned int shape_id, uintptr_t id, int *index)
 {
@@ -1716,7 +1722,8 @@ rpyyarv_shape_iv_index(unsigned int shape_id, uintptr_t id, int *index)
         if (++depth > RPYYARV_SHAPE_MAX_DEPTH) return -1;
         if (shape->type == SHAPE_IVAR && shape->edge_name == (ID)id) {
             if (shape->next_field_index == 0) return -1;
-            *index = (int)(shape->next_field_index - 1);
+            *index = place_of_slot((shape_id_t)shape_id,
+                                   shape->next_field_index - 1);
             return 1;
         }
         shape = RSHAPE(RPYYARV_SHAPE_PARENT(shape));
@@ -1754,6 +1761,9 @@ rpyyarv_object_layout(long *out)
     out[14] = (long)RPYYARV_IV_HEAP_BITS;
     out[15] = (int)RPYYARV_IV_HEAP_BASE;
     out[16] = (int)RPYYARV_IV_HEAP_IS_OBJECT;
+    out[17] = (long)RPYYARV_SHAPE_OBJECT_MASK;
+    out[18] = (long)RPYYARV_SHAPE_FROZEN;
+    out[19] = (int)RPYYARV_SLOT_IN_HEAP;
 }
 
 int
@@ -1774,7 +1784,7 @@ rpyyarv_shape_add_ivar_fits(unsigned int before, unsigned int after,
     attr_index_t slot = shape->next_field_index - 1;
     if (slot >= RSHAPE_CAPACITY((shape_id_t)before)) return 0;
 
-    *index = (int)slot;
+    *index = place_of_slot((shape_id_t)before, slot);
     return 1;
 }
 

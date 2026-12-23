@@ -1,5 +1,6 @@
 from rpyyarv.rlib import (LONG_BIT, bits2float, elidable, float2bits, intmask,
-                  r_uint, header_word, raw_word, set_raw_word)
+                  r_uint, header_half, header_word, raw_word,
+                  set_raw_half, set_raw_word)
 
 from rpyyarv.hostconsts import (
     Q_FALSE, Q_NIL, Q_TRUE, Q_UNDEF, FIXNUM_FLAG, IMMEDIATE_MASK,
@@ -12,6 +13,7 @@ from rpyyarv.hostconsts import (
     FL_FREEZE, FL_SINGLETON, FL_SHAREABLE, FL_TYPED_DATA,
     SHAPE_SHIFT, SHAPE_ID_BITS, SHAPE_ID_IN_FLAGS, FIELDS_WORD,
     IV_HEAP_MASK, IV_HEAP_BITS, IV_HEAP_BASE, IV_HEAP_IS_OBJECT,
+    SHAPE_OBJECT_MASK, SHAPE_FROZEN, SLOT_IN_HEAP,
     CLASS_FIELDS_WORD, RCLASS_BOXABLE,
     ARY_EMBED_FLAG, ARY_EMBED_LEN_SHIFT, ARY_EMBED_LEN_MASK,
     ARY_HEAP_LEN_WORD, ARY_HEAP_CAPA_WORD, ARY_HEAP_PTR_WORD,
@@ -28,10 +30,18 @@ DECLINED = Q_UNDEF | DECLINED_BIT
 FAILED = Q_UNDEF | 0x40
 
 SHAPE_MASK = (1 << SHAPE_ID_BITS) - 1
-SHAPE_FLAG_MASK = SHAPE_MASK
+SHAPE_HALF = SHAPE_SHIFT // SHAPE_ID_BITS
 
 IV_HEADER_MASK = -(1 << SHAPE_SHIFT) | IV_HEAP_MASK | T_MASK
 IV_SET_HEADER_MASK = IV_HEADER_MASK | FL_FREEZE
+
+
+def shape_id(v):
+    return header_half(v, SHAPE_HALF)
+
+
+def set_shape_id(v, shape):
+    set_raw_half(v, SHAPE_HALF, shape)
 
 
 def answered(v):

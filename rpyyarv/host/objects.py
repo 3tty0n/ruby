@@ -6,9 +6,8 @@ from rpyyarv import host_effects
 from rpyyarv import value
 from rpyyarv import rubycall
 from rpyyarv import threading
-from rpyyarv.rlib import (elidable, dont_look_inside, header_word, intmask,
-                          isconstant, promote, r_uint, raw_word, set_raw_word,
-                          we_are_jitted)
+from rpyyarv.rlib import (elidable, dont_look_inside, header_word, isconstant,
+                          promote, raw_word, set_raw_word, we_are_jitted)
 from rpyyarv.site_resolution import make_site_resolver
 
 
@@ -135,9 +134,42 @@ def _heap_fields(hdr):
     return (hdr & value.IV_HEAP_MASK) == value.IV_HEAP_BITS
 
 
+def _field(fields, in_heap, slot):
+    if in_heap:
+        return raw_word(raw_word(fields, value.FIELDS_WORD),
+                        value.IV_HEAP_BASE + slot)
+    return raw_word(fields, value.FIELDS_WORD + slot)
+
+
+def _place_in_heap(place):
+    return place & value.SLOT_IN_HEAP != 0
+
+
+def _place_slot(place):
+    return place & ~value.SLOT_IN_HEAP
+
+
+def _missing(place, obj, mid, defined):
+    if place == -1:
+        return value.Q_FALSE if defined else value.Q_NIL
+    return _read_slow(obj, mid, defined)
+
+
 def _read(obj, mid, defined):
     if value.is_immediate(obj):
         return _read_slow(obj, mid, defined)
+    shape_id = promote(value.shape_id(obj))
+    if shape_id & value.SHAPE_OBJECT_MASK == 0:
+        return _read_fields(obj, mid, defined)
+    place = iv_slot(shape_id, rubycall.const_rid(mid))
+    if place < 0:
+        return _missing(place, obj, mid, defined)
+    if defined:
+        return value.Q_TRUE
+    return _field(obj, _place_in_heap(place), _place_slot(place))
+
+
+def _read_fields(obj, mid, defined):
     rid = rubycall.const_rid(mid)
     flags = header_word(obj, value.FLAGS_WORD)
     hdr = promote(flags & value.IV_HEADER_MASK)
@@ -148,18 +180,12 @@ def _read(obj, mid, defined):
     if kind != value.T_OBJECT:
         hdr = promote(header_word(fields, value.FLAGS_WORD)
                       & value.IV_HEADER_MASK)
-    slot = iv_slot(_shape_id(hdr), rid)
-    if slot == -1:
-        return value.Q_FALSE if defined else value.Q_NIL
-    if slot < 0:
-        return _read_slow(obj, mid, defined)
+    place = iv_slot(_shape_id(hdr), rid)
+    if place < 0:
+        return _missing(place, obj, mid, defined)
     if defined:
         return value.Q_TRUE
-    if _heap_fields(hdr):
-        got = raw_word(raw_word(fields, value.FIELDS_WORD),
-                       value.IV_HEAP_BASE + slot)
-    else:
-        got = raw_word(fields, value.FIELDS_WORD + slot)
+    got = _field(fields, _heap_fields(hdr), _place_slot(place))
     if (kind == value.T_CLASS or kind == value.T_MODULE) \
             and threading.promotion.active and not (
                 value.is_immediate(got) or header_word(got, value.FLAGS_WORD)
@@ -181,14 +207,10 @@ def class_field_peek(klass, mid):
         return value.Q_UNDEF
     fhdr = promote(header_word(fields, value.FLAGS_WORD)
                    & value.IV_HEADER_MASK)
-    slot = iv_slot(_shape_id(fhdr), rid)
-    if slot < 0:
+    place = iv_slot(_shape_id(fhdr), rid)
+    if place < 0:
         return value.Q_UNDEF
-    if _heap_fields(fhdr):
-        got = raw_word(raw_word(fields, value.FIELDS_WORD),
-                       value.IV_HEAP_BASE + slot)
-    else:
-        got = raw_word(fields, value.FIELDS_WORD + slot)
+    got = _field(fields, _heap_fields(fhdr), _place_slot(place))
     if threading.promotion.active and not (
             value.is_immediate(got) or header_word(got, value.FLAGS_WORD)
             & value.FL_SHAREABLE):
@@ -223,11 +245,11 @@ barrier = _Barrier()
 
 
 class TransEntry(object):
-    _immutable_fields_ = ['after', 'slot']
+    _immutable_fields_ = ['after', 'place']
 
-    def __init__(self, after, slot):
+    def __init__(self, after, place):
         self.after = after
-        self.slot = slot
+        self.place = place
 
 
 class _TransitionVersion(object):
@@ -250,49 +272,58 @@ def _iv_transition(shape_id, rid, version):
     return trans.tab.get((shape_id, rid), None)
 
 
+def _store_field(fields, in_heap, slot, v):
+    if in_heap:
+        store = raw_word(fields, value.FIELDS_WORD)
+        set_raw_word(store, value.IV_HEAP_BASE + slot, v)
+        if value.IV_HEAP_IS_OBJECT:
+            return store
+    else:
+        set_raw_word(fields, value.FIELDS_WORD + slot, v)
+    return fields
+
+
 def ivar_set(obj, mid, v):
     if value.is_immediate(obj) or not can_store(v):
         _ivar_set_slow(obj, mid, v)
         return
     rid = rubycall.const_rid(mid)
-    flags = header_word(obj, value.FLAGS_WORD)
-    hdr = promote(flags & value.IV_SET_HEADER_MASK)
-    if hdr & value.FL_FREEZE:
+    shape_id = promote(value.shape_id(obj))
+    by_shape = shape_id & value.SHAPE_OBJECT_MASK != 0
+    if by_shape:
+        hdr = 0
+        fields = obj
+        own = True
+        frozen = shape_id & value.SHAPE_FROZEN != 0
+    else:
+        flags = header_word(obj, value.FLAGS_WORD)
+        hdr = promote(flags & value.IV_SET_HEADER_MASK)
+        frozen = hdr & value.FL_FREEZE != 0
+        fields = _fields(obj, flags, hdr, True)
+        own = (hdr & value.T_MASK) == value.T_OBJECT
+    if frozen or fields == 0:
         _ivar_set_slow(obj, mid, v)
         return
-    fields = _fields(obj, flags, hdr, True)
-    if fields == 0:
-        _ivar_set_slow(obj, mid, v)
-        return
-    own = (hdr & value.T_MASK) == value.T_OBJECT
     if not own:
         hdr = promote(header_word(fields, value.FLAGS_WORD)
                       & value.IV_SET_HEADER_MASK)
-    shape_id = _shape_id(hdr)
-    slot = iv_slot(shape_id, rid)
+        shape_id = _shape_id(hdr)
+    place = iv_slot(shape_id, rid)
     after = shape_id
-    if slot == -1 and own:
+    if place == -1 and own:
         entry = _iv_transition(shape_id, rid, trans.version)
         if entry is None:
             _ivar_add_slow(obj, shape_id, rid, v)
             return
         after = entry.after
-        slot = entry.slot
-    if slot < 0:
+        place = entry.place
+    if place < 0:
         _ivar_set_slow(obj, mid, v)
         return
-
-    if _heap_fields(hdr):
-        store = raw_word(fields, value.FIELDS_WORD)
-        set_raw_word(store, value.IV_HEAP_BASE + slot, v)
-        if value.IV_HEAP_IS_OBJECT:
-            fields = store
-    else:
-        set_raw_word(fields, value.FIELDS_WORD + slot, v)
+    in_heap = _place_in_heap(place) if by_shape else _heap_fields(hdr)
+    fields = _store_field(fields, in_heap, _place_slot(place), v)
     if after != shape_id:
-        set_raw_word(obj, value.FLAGS_WORD,
-                     intmask((r_uint(flags) & r_uint(value.SHAPE_FLAG_MASK))
-                             | (r_uint(after) << value.SHAPE_SHIFT)))
+        value.set_shape_id(obj, after)
     written(fields, v)
 
 
@@ -301,11 +332,11 @@ def _ivar_add_slow(obj, before, rid, v):
     boot.ivar_set(obj, rid, v)
     if (before, rid) in trans.tab:
         return
-    after = _shape_id(raw_word(obj, value.FLAGS_WORD))
-    slot = boot.shape_add_ivar_slot(before, after, rid)
-    if slot < 0:
+    after = value.shape_id(obj)
+    place = boot.shape_add_ivar_slot(before, after, rid)
+    if place < 0:
         return
-    trans.tab[(before, rid)] = TransEntry(after, slot)
+    trans.tab[(before, rid)] = TransEntry(after, place)
     trans.version = _TransitionVersion()
 
 
@@ -321,7 +352,8 @@ def check_object_layout():
             value.FL_FREEZE, value.SHAPE_ID_IN_FLAGS, value.T_DATA,
             value.FL_TYPED_DATA, value.FIELDS_WORD, value.FL_SHAREABLE,
             value.CLASS_FIELDS_WORD, value.RCLASS_BOXABLE,
-            value.IV_HEAP_BITS, value.IV_HEAP_BASE, value.IV_HEAP_IS_OBJECT]
+            value.IV_HEAP_BITS, value.IV_HEAP_BASE, value.IV_HEAP_IS_OBJECT,
+            value.SHAPE_OBJECT_MASK, value.SHAPE_FROZEN, value.SLOT_IN_HEAP]
     return got == want
 
 

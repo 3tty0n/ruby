@@ -63,6 +63,9 @@ main(void)
     C("IV_HEAP_BITS", RPYYARV_IV_HEAP_BITS);
     C("IV_HEAP_BASE", RPYYARV_IV_HEAP_BASE);
     C("IV_HEAP_IS_OBJECT", RPYYARV_IV_HEAP_IS_OBJECT);
+    C("SHAPE_OBJECT_MASK", RPYYARV_SHAPE_OBJECT_MASK);
+    C("SHAPE_FROZEN", RPYYARV_SHAPE_FROZEN);
+    C("SLOT_IN_HEAP", RPYYARV_SLOT_IN_HEAP);
     W("FIELDS_WORD", struct RObject, as.ary);
     W("CLASS_FIELDS_WORD", struct RClass_and_rb_classext_t,
       classext.fields_obj);

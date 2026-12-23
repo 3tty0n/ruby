@@ -596,3 +596,5 @@ GCSCRIPTS += test/handle_proc.rb test/handle_proc_refined.rb
 GCSCRIPTS += test/handle_proc_retention.rb
 
 GCSCRIPTS += test/jump_cleanup.rb test/jump_target_gone.rb
+
+GCSCRIPTS += test/shape_changes.rb
