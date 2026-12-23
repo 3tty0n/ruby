@@ -1,6 +1,6 @@
 from __future__ import absolute_import
 
-from rpyyarv.host_effects import witness
+from rpyyarv.host_effects import COLLECTIONS, seen, witness
 from rpyyarv.rlib import always_inline, specialize, unrolling_iterable
 
 
@@ -15,7 +15,7 @@ def make_operator_dispatch(rows, steps_aside, send, miss):
         a = frame.pop()
         v = miss
         if primitive is not None and not (guarded and steps_aside(frame, name)):
-            collections = witness.collections if witness.checking else 0
+            collections = seen(COLLECTIONS) if witness.checking else 0
             if arity == 1:
                 v = primitive(a)
             elif arity == 2:

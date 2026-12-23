@@ -69,6 +69,10 @@ try:
     def set_raw_word(addr, index, v):
         rffi.cast(_WORDP, addr)[index] = rffi.cast(rffi.LONG, v)
 
+    def raw_counters(count):
+        return lltype.malloc(rffi.CArray(lltype.Signed), count, flavor='raw',
+                             zero=True, immortal=True)
+
     def raw_short(addr, index):
         return rffi.cast(lltype.Signed, rffi.cast(_SHORTP, addr)[index])
 
@@ -223,6 +227,9 @@ except ImportError:
 
     def set_raw_word(addr, index, v):
         raise NotImplementedError('set_raw_word needs the RPython backend')
+
+    def raw_counters(count):
+        return [0] * count
 
     def raw_short(addr, index):
         raise NotImplementedError('raw_short needs the RPython backend')

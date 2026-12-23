@@ -13,7 +13,7 @@ from rpyyarv import host
 from rpyyarv import host_effects
 from rpyyarv import symbols
 from rpyyarv.error import RubyException
-from rpyyarv.rlib import always_inline, gc_mark_state
+from rpyyarv.rlib import always_inline, gc_mark_state, raw_counters
 from rpyyarv.value import Q_NIL
 
 
@@ -98,8 +98,7 @@ TRAMP_HOOK = lltype.Ptr(lltype.FuncType(
 MAX_ARGC = 256
 
 
-nocollect = lltype.malloc(rffi.CArray(lltype.Signed), 1, flavor='raw',
-                          zero=True, immortal=True)
+nocollect = raw_counters(1)
 
 
 def _unmarked_enter():

@@ -146,6 +146,7 @@ test-host-callee:
 
 test-host-effects:
 	PYTHONPATH=$(TOP) $(PYTHON) test/target_host_effects.py
+	PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2) test/target_host_effects.py --jit
 
 test-scoped-dispatch:
 	PYTHONPATH=$(TOP) $(PYTHON) test/target_scoped_dispatch.py

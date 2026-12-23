@@ -99,7 +99,7 @@ own_install = _OwnInstall()
 
 
 def method_state_changed(klass, rid):
-    host_effects.witness.invalidated()
+    host_effects.witness.note(host_effects.INVALIDATIONS)
     own_rid = boot.as_signed(rid)
     own_klass = boot.as_signed(klass)
     if own_klass != 0 and own_rid != 0 and boot.is_refinement(own_klass):
@@ -1091,7 +1091,7 @@ def cvar_holder(base, mid):
 
 
 def cvar_state_changed():
-    host_effects.witness.invalidated()
+    host_effects.witness.note(host_effects.INVALIDATIONS)
     cvar_state.version = Version()
     cvar_sites.clear()
 

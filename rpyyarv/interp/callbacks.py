@@ -57,7 +57,7 @@ def set_entry_params(spec):
 
 
 def _enter_callback():
-    host_effects.witness.reentered()
+    host_effects.witness.note(host_effects.REENTRIES)
     acquired = threading.enter_callback()
     _enter_foreign_stack()
     return acquired

@@ -52,7 +52,7 @@ allocators = make_site_resolver(_resolve_allocator)
 
 
 def allocators_changed():
-    host_effects.witness.invalidated()
+    host_effects.witness.note(host_effects.INVALIDATIONS)
     alloc_state.version = _AllocVersion()
     allocators.clear()
 

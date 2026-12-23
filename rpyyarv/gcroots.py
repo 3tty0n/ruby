@@ -307,7 +307,7 @@ mark_cost = _MarkCost()
 
 @dont_look_inside
 def mark_roots():
-    host_effects.witness.collected()
+    host_effects.witness.note(host_effects.COLLECTIONS)
     _run_walk(_mark_roots, state)
 
 

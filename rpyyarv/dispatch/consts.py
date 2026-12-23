@@ -175,7 +175,7 @@ def _drop_named(tab, mid):
 
 
 def invalidate_consts(rid):
-    host_effects.witness.invalidated()
+    host_effects.witness.note(host_effects.INVALIDATIONS)
     if const_invalidation_scope.global_:
         _invalidate_all_consts()
         return

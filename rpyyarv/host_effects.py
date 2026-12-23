@@ -1,6 +1,6 @@
 from __future__ import absolute_import
 
-from rpyyarv.rlib import dont_look_inside, oswrite
+from rpyyarv.rlib import dont_look_inside, oswrite, raw_counters
 
 LEAF = 1
 UNMARKED = 2
@@ -29,6 +29,17 @@ def extern_flags(effect):
     return False, False
 
 
+REENTRIES = 0
+COLLECTIONS = 1
+INVALIDATIONS = 2
+
+_seen = raw_counters(3)
+
+
+def seen(event):
+    return _seen[event]
+
+
 def may_collect(effect):
     return effect >= UNMARKED
 
@@ -38,9 +49,6 @@ class Witness(object):
 
     def __init__(self):
         self.checking = False
-        self.reentries = 0
-        self.collections = 0
-        self.invalidations = 0
         self.violations = 0
         self.reported = {}
         self.order = []
@@ -48,33 +56,25 @@ class Witness(object):
     def enable(self):
         self.checking = True
 
-    def reentered(self):
+    def note(self, event):
         if self.checking:
-            self.reentries += 1
-
-    def collected(self):
-        if self.checking:
-            self.collections += 1
-
-    def invalidated(self):
-        if self.checking:
-            self.invalidations += 1
+            _seen[event] += 1
 
     @dont_look_inside
     def verify(self, name, effect, reentries, collections, invalidations):
         what = ''
-        if self.reentries != reentries:
+        if seen(REENTRIES) != reentries:
             what = 're-entered the guest'
-        elif self.invalidations != invalidations:
+        elif seen(INVALIDATIONS) != invalidations:
             what = 'invalidated assumptions'
-        elif self.collections != collections and not may_collect(effect):
+        elif seen(COLLECTIONS) != collections and not may_collect(effect):
             what = 'collected'
         if what:
             self._violated(name, '%s but %s' % (NAMES[effect], what))
 
     @dont_look_inside
     def verify_unrooted(self, operator, collections):
-        if self.collections != collections:
+        if seen(COLLECTIONS) != collections:
             self._violated('operator %d' % operator,
                            'primitive but collected under an unrooted frame')
 
@@ -92,8 +92,8 @@ class Witness(object):
                 name, self.reported[name]))
         oswrite(2, 'host_effects: %d violation(s), %d re-entries, '
                 '%d collections, %d invalidations\n' % (
-                    self.violations, self.reentries, self.collections,
-                    self.invalidations))
+                    self.violations, seen(REENTRIES), seen(COLLECTIONS),
+                    seen(INVALIDATIONS)))
 
 
 witness = Witness()
@@ -125,9 +125,9 @@ def make_entry_binder(marked_enter, marked_leave, unmarked_enter,
             else:
                 token = 0
             if witness.checking:
-                r = witness.reentries
-                c = witness.collections
-                i = witness.invalidations
+                r = seen(REENTRIES)
+                c = seen(COLLECTIONS)
+                i = seen(INVALIDATIONS)
                 res = fn(*args)
                 witness.verify(name, effect, r, c, i)
             else:
