@@ -143,6 +143,9 @@ running method without seeing it and finds nothing above.
 
 =SUPER_ENTRY= takes the cme under the same rules as the send entry (CFUNC
 or ISEQ, =called_id == mid=, not owned by a plain object's singleton).
+When nothing is above, =super_missing= sets the host's reason before
+=method_missing= runs; without it the message is that of whatever failed
+last.
 
 An owner names a class, not a position. When one module occurs twice in a
 chain (included below, then prepended above) super finds the first

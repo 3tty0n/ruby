@@ -156,7 +156,11 @@ p try { walker.call_m(1) }
 
 class Nowhere; def gone(x) = super; end
 class NowhereHidden < Nowhere; private :gone; def call_gone = gone(1); end
-p try { NowhereHidden.new.call_gone }
+begin
+  NowhereHidden.new.call_gone
+rescue NoMethodError => e
+  puts e.message.sub(/0x\h+/, "")
+end
 
 class Naming
   def m = [:naming_m]

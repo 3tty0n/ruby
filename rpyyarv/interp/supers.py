@@ -1,6 +1,7 @@
 from __future__ import absolute_import
 
 from rpyyarv import block as block_mod
+from rpyyarv import boot
 from rpyyarv import debug
 from rpyyarv import dispatch
 from rpyyarv.boot import native as natives
@@ -112,6 +113,7 @@ def _super_missing_args(frame, mid, recv_at, args, kw_splat, kw_names,
     _drop(frame, recv_at)
     kw = kw_splat or len(kw_names) > 0
     proc_v = _to_proc(w_block)
+    boot.super_missing()
     if proc_v != value.Q_NIL:
         return rubycall.call_with_proc(recv, METHOD_MISSING, full, proc_v, kw)
     if kw:

@@ -1682,6 +1682,12 @@ rb_rpyyarv_super_entry(VALUE klass, VALUE owner, ID mid)
     return cme;
 }
 
+void
+rb_rpyyarv_super_missing(void)
+{
+    GET_EC()->method_missing_reason = MISSING_SUPER;
+}
+
 int
 rb_rpyyarv_send_entry_why(VALUE klass, ID mid)
 {

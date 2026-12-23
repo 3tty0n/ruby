@@ -65,6 +65,9 @@ super_owner = shim('super_owner', 'VALUE klass, VALUE owner, ID rid', 'VALUE',
 super_method = shim('super_method', 'VALUE klass, VALUE owner, ID rid',
                     'VALUE', 'rb_rpyyarv_super_method(klass, owner, rid)')
 
+super_missing = shim('super_missing', '', 'void', 'rb_rpyyarv_super_missing();',
+                     reenters=False, gc=False)
+
 innermost_visibility = shim('innermost_visibility', 'VALUE klass, ID rid',
                             'int',
                             'rb_rpyyarv_innermost_visibility(klass, rid)')
