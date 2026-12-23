@@ -1,5 +1,6 @@
 from rpyyarv import boot
 from rpyyarv import gcroots
+from rpyyarv import insns
 from rpyyarv import rawiseq
 from rpyyarv import to_a_layout
 from rpyyarv.error import LoadError
@@ -15,15 +16,6 @@ PLAIN_PARAM_KEYS = ['lead_num', 'use_block', 'opt', 'rest_start',
                     'block_start', 'keyword', 'kwbits', 'kwrest']
 
 NO_PARAM_KEYS = ['use_block', 'ambiguous_param0']
-
-
-def is_iseq(v):
-    if not boot.is_array(v):
-        return False
-    if boot.ary_len(v) < 1:
-        return False
-    head = boot.ary_entry(v, 0)
-    return boot.is_string(head) and boot.str_of(head) == to_a_layout.MAGIC
 
 
 def kind_of(v):
@@ -103,8 +95,7 @@ def _read_iseq(program, pending, native_pending, owners, ary, iseqw, parent):
         _int_or(boot.hash_aref(params, 'post_num'), 0),
         not boot.is_nil(boot.hash_aref(params, 'ambiguous_param0')))
     me = len(program.iseqs)
-    names, required, defaults = _keywords(
-        pending, native_pending, owners, params, me, children, child_at)
+    names, required, defaults = _keywords(params)
     raw.kw_names = names
     raw.kw_required = required
     raw.kw_defaults = defaults
@@ -151,18 +142,35 @@ def _child(children, ary, child_at):
 
 
 def _insn(pending, native_pending, owners, e, me, children, child_at):
+    name = boot.sym_of(boot.ary_entry(e, 0))
+    op = insns.NAME_TO_OP.get(name, -1)
     operands = []
     n = boot.ary_len(e)
     i = 1
     while i < n:
-        operands.append(_operand(pending, native_pending, owners,
-                                 boot.ary_entry(e, i), me, children,
-                                 child_at))
+        v = boot.ary_entry(e, i)
+        if boot.is_array(v) and _takes_iseq(op, i - 1):
+            pending.append(v)
+            owners.append(me)
+            native = _child(children, v, child_at)
+            gcroots.keepalive(native)
+            native_pending.append(native)
+            operands.append(rawiseq.RawOperand(rawiseq.OP_ISEQ,
+                                               len(pending) - 1))
+        else:
+            operands.append(_operand(v))
         i += 1
-    return rawiseq.RawInsn(boot.sym_of(boot.ary_entry(e, 0)), operands)
+    return rawiseq.RawInsn(name, operands)
 
 
-def _operand(pending, native_pending, owners, v, me, children, child_at):
+def _takes_iseq(op, pos):
+    if op < 0:
+        return False
+    types = insns.OPERAND_TYPES[op]
+    return pos < len(types) and types[pos] == insns.T_ISEQ
+
+
+def _operand(v):
     if boot.is_fixnum(v):
         return rawiseq.int_operand(boot.num2long(v))
     if boot.is_nil(v):
@@ -176,20 +184,11 @@ def _operand(pending, native_pending, owners, v, me, children, child_at):
     if boot.is_string(v):
         return rawiseq.RawOperand(rawiseq.OP_VALUE, v, boot.str_of(v))
     if boot.is_array(v):
-        if is_iseq(v):
-            pending.append(v)
-            owners.append(me)
-            native = _child(children, v, child_at)
-            gcroots.keepalive(native)
-            native_pending.append(native)
-            return rawiseq.RawOperand(rawiseq.OP_ISEQ, len(pending) - 1)
         items = []
         n = boot.ary_len(v)
         i = 0
         while i < n:
-            items.append(_operand(pending, native_pending, owners,
-                                  boot.ary_entry(v, i), me, children,
-                                  child_at))
+            items.append(_operand(boot.ary_entry(v, i)))
             i += 1
         return rawiseq.RawOperand(rawiseq.OP_ARRAY, 0, '', 0, False, items)
     if boot.is_hash(v):
@@ -266,8 +265,7 @@ def _opt_labels(params):
     return out
 
 
-def _keywords(pending, native_pending, owners, params, me, children,
-              child_at):
+def _keywords(params):
     v = boot.hash_aref(params, 'keyword')
     if boot.is_nil(v):
         return [], 0, []
@@ -298,9 +296,7 @@ def _keywords(pending, native_pending, owners, params, me, children,
         optional_seen = True
         names.append(boot.sym_of(boot.ary_entry(e, 0)))
         if boot.ary_len(e) == 2:
-            defaults.append(_operand(pending, native_pending, owners,
-                                     boot.ary_entry(e, 1), me, children,
-                                     child_at))
+            defaults.append(_operand(boot.ary_entry(e, 1)))
         else:
             defaults.append(None)
     return names, required, defaults

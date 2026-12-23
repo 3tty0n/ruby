@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 def m(x) = yield(x)
 
 a = m(1) {|x| m(x) {|y| y + 1 } + m(x) {|y| y + 2 } }; b = [m(1) {|x| x }, m(1) {|x| x }, m(2) {|x| -x }]
@@ -34,7 +36,7 @@ p d.d13, d.d24, d.x, d.y, Deep.s, Deep.t
 i = 0
 while (i += 1) < 3 do begin; [i].each {|v| next if v == 1; break } ; p i; ensure p((begin; [i].map {|v| v / 0 }; rescue => e; e.class; end)); end; end
 p((for z in [1, 2] do [z].each {|w| p w } end))
-p ["YARVInstructionSequence/SimpleDataFormat", 4, 0, 1].size, [m(1) { 5 }]
+p ["YARVInstructionSequence/SimpleDataFormat", 4, 0, 1].size, [m(1) { 5 }], ["YARVInstructionSequence/SimpleDataFormat"].first.size
 BEGIN { p [0].map {|v| v } }
 
 require 'erb'

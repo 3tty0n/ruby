@@ -51,3 +51,9 @@ that edits =$LOADED_FEATURES= itself still pays one rebuild per edit,
 as it does under the host. =test/require_index.rb= counts the bytes
 allocated by the lookups: 38 requires, or 38 failing ones, may not cost
 what three rebuilds cost.
+
+* Child ISeqs
+
+What is an ISeq in =iseqw.to_a= is decided by the operand type in the
+host's instruction table. An array literal that looks like =to_a=
+output is a literal.
