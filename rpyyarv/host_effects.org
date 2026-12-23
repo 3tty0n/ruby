@@ -120,6 +120,10 @@ reports =operator <name id>=.
 
 The translation checks the same contract. =mark_unrooted= gives =@rgc.no_host_collect= to the primitive of every operator and instance variable read that the frame classifier admits, taken from the classifier's own opcode groups. The translation stops when one of them can reach an entry that may collect, and it prints the call path. The check covers paths that no test takes. The witness covers wrong declarations.
 
+Known limit: the check does not see what =_execute= does inline. The classifier also admits opcodes that have no primitive to mark: constants, locals, stack moves, jumps, =checkkeyword= and =leave=. Reading them shows that they touch only the frame and the interpreter's own counters and never call the host. A host call added to one of them would pass the check.
+
+Known limit: the check does not see the order in =_enter=. It drops the arguments from the caller before =execute= roots the callee. Between the two only the frames change and a counter moves, apart from the debug trace, so no collection can come in between. A host call added there would pass the check.
+
 What decides this for the questions about methods is how the host is
 asked. A callable method entry (=rb_callable_method_entry=,
 =rb_method_boundp=, =rb_method_basic_definition_p=) makes the class's call
