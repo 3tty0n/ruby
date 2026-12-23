@@ -29,10 +29,6 @@ hash_lookup = shim('hash_lookup', 'VALUE hash_v, VALUE key', 'VALUE',
 hash_aref_value = shim('hash_aref_v', 'VALUE hash_v, VALUE key', 'VALUE',
                        'rb_hash_aref(hash_v, key)', protect='Hash#[]')
 
-hash_lookup_quiet = shim('hash_lookup_quiet', 'VALUE hash_v, VALUE key',
-                         'VALUE', 'rb_hash_lookup2(hash_v, key, Qundef)',
-                         reenters=False)
-
 hash_store_quiet = shim('hash_store_quiet',
                         'VALUE hash_v, VALUE key, VALUE val', 'bool', '''
     if (!RPYYARV_HASH_WRITABLE(hash_v)) return 0;
@@ -40,24 +36,6 @@ hash_store_quiet = shim('hash_store_quiet',
         RHASH_AR_TABLE_SIZE_RAW(hash_v) >= RHASH_AR_TABLE_MAX_SIZE) return 0;
     rb_hash_aset(hash_v, key, val);
     return 1;''', reenters=False)
-
-hash_scan_sym = shim('hash_scan_sym', 'VALUE hash_v, VALUE key', 'VALUE',
-                     '''
-    const ar_table *tab;
-    unsigned i, bound;
-    if (!STATIC_SYM_P(key) || !RB_TYPE_P(hash_v, T_HASH) ||
-        !RHASH_AR_TABLE_P(hash_v))
-        return RPYYARV_DECLINED;
-    tab = RHASH_AR_TABLE(hash_v);
-    bound = (unsigned)((RBASIC(hash_v)->flags >> RHASH_AR_TABLE_BOUND_SHIFT)
-                       & (RHASH_AR_TABLE_BOUND_MASK >>
-                          RHASH_AR_TABLE_BOUND_SHIFT));
-    for (i = 0; i < bound && i < RHASH_AR_TABLE_MAX_SIZE; i++) {
-        VALUE k = tab->pairs[i].key;
-        if (k == key) return tab->pairs[i].val;
-        if (!UNDEF_P(k) && !SYMBOL_P(k)) return RPYYARV_DECLINED;
-    }
-    return Qundef;''', reenters=False, gc=False)
 
 container_dup = shim('container_dup', 'VALUE v', 'VALUE', '''
     if (rb_ivar_count(v) != 0) return Qundef;
@@ -110,6 +88,9 @@ to_hash_type = shim('to_hash_type', 'VALUE v', 'VALUE',
 
 _LONG = rffi.LONG
 
+_hash_probe = _ext('rb_rpyyarv_hash_probe', [VALUE, VALUE], VALUE,
+                   reenters=False, gc=False)
+
 _hash_iter_lock = _ext('rb_rpyyarv_hash_iter_begin', [VALUE], _LONG,
                        reenters=False, gc=False)
 
@@ -136,6 +117,10 @@ _hash_iter_unlock = _ext('rb_rpyyarv_hash_iter_end', [VALUE, _LONG], _LONG,
 
 def _signed(n):
     return rffi.cast(lltype.Signed, n)
+
+
+def hash_probe(hash_v, key):
+    return rffi.cast(lltype.Signed, _hash_probe(_v(hash_v), _v(key)))
 
 
 def hash_iter_lock(hash_v):

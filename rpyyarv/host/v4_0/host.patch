@@ -115,10 +115,18 @@ index 56fa073698..8b91c5d6fb 100644
      __sanitizer_finish_switch_fiber(old_fiber->context.fake_stack, NULL, NULL);
  #endif
 diff --git a/depend b/depend
-index 092ead0147..70cec5bc13 100644
+index 092ead0147..e8a3ef5eec 100644
 --- a/depend
 +++ b/depend
-@@ -18828,6 +18828,7 @@ vm.$(OBJEXT): {$(VPATH)}probes.h
+@@ -6531,6 +6531,7 @@ hash.$(OBJEXT): {$(VPATH)}prism_compile.h
+ hash.$(OBJEXT): {$(VPATH)}probes.dmyh
+ hash.$(OBJEXT): {$(VPATH)}probes.h
+ hash.$(OBJEXT): {$(VPATH)}ractor.h
++hash.$(OBJEXT): {$(VPATH)}rpyyarv.h
+ hash.$(OBJEXT): {$(VPATH)}ruby_assert.h
+ hash.$(OBJEXT): {$(VPATH)}ruby_atomic.h
+ hash.$(OBJEXT): {$(VPATH)}rubyparser.h
+@@ -18828,6 +18829,7 @@ vm.$(OBJEXT): {$(VPATH)}probes.h
  vm.$(OBJEXT): {$(VPATH)}probes_helper.h
  vm.$(OBJEXT): {$(VPATH)}ractor.h
  vm.$(OBJEXT): {$(VPATH)}ractor_core.h
@@ -204,10 +212,20 @@ index 9075f218c6..b921289d9a 100644
      UPDATE_IF_MOVED(objspace, ext->fields_obj);
      if (!RCLASSEXT_SHARED_CONST_TBL(ext)) {
 diff --git a/hash.c b/hash.c
-index ec856b96ad..9c37ac698f 100644
+index ec856b96ad..9f77de9542 100644
 --- a/hash.c
 +++ b/hash.c
-@@ -1561,6 +1561,250 @@ hash_dup_with_compare_by_id(VALUE hash)
+@@ -47,7 +47,9 @@
+ #include "symbol.h"
+ #include "ruby/thread_native.h"
+ #include "ruby/ractor.h"
++#include "shape.h"
+ #include "vm_sync.h"
++#include "rpyyarv.h"
+ #include "builtin.h"
+ 
+ /* Flags of RHash
+@@ -1561,6 +1563,318 @@ hash_dup_with_compare_by_id(VALUE hash)
      return hash_copy(dup, hash);
  }
  
@@ -222,6 +240,8 @@ index ec856b96ad..9c37ac698f 100644
 +st_index_t rb_st_cursor_next(st_table *tab, st_index_t i);
 +int rb_st_cursor_entry(st_table *tab, st_index_t i, st_data_t *key, st_data_t *value);
 +void rb_st_cursor_delete(st_table *tab, st_index_t i);
++int rb_st_lookup_hashed(st_table *tab, st_hash_t hash, st_data_t key,
++                        int (*same)(st_data_t, st_data_t), st_data_t *value);
 +
 +RBIMPL_SYMBOL_EXPORT_BEGIN()
 +long rb_rpyyarv_hash_iter_begin(VALUE hash);
@@ -238,7 +258,73 @@ index ec856b96ad..9c37ac698f 100644
 +VALUE rb_rpyyarv_hash_iter_end_slow(VALUE hash);
 +VALUE rb_rpyyarv_hash_dup_plain(VALUE hash);
 +VALUE rb_rpyyarv_hash_compact(VALUE hash);
++VALUE rb_rpyyarv_hash_probe(VALUE hash, VALUE key);
 +RBIMPL_SYMBOL_EXPORT_END()
++
++static int
++rpyyarv_same_string(st_data_t key, st_data_t stored)
++{
++    if (!RB_TYPE_P((VALUE)stored, T_STRING)) return 0;
++    if (RBASIC_CLASS((VALUE)stored) != rb_cString) return -1;
++    return !rb_str_hash_cmp((VALUE)key, (VALUE)stored);
++}
++
++static bool
++rpyyarv_has_object_id(VALUE obj)
++{
++    if (RB_TYPE_P(obj, T_CLASS) || RB_TYPE_P(obj, T_MODULE)) return RCLASS(obj)->object_id != 0;
++    return rb_shape_obj_has_id(obj);
++}
++
++static VALUE
++rpyyarv_ar_probe(VALUE hash, VALUE key)
++{
++    const ar_table *tab = RHASH_AR_TABLE(hash);
++    unsigned i, bound = RHASH_AR_TABLE_BOUND(hash);
++
++    for (i = 0; i < bound; i++) {
++        if (tab->pairs[i].key == key) return tab->pairs[i].val;
++    }
++    if (key == DBL2NUM(0.0)) return RPYYARV_DECLINED;
++    if (bound == 0 || !RB_TYPE_P(key, T_STRING)) return Qundef;
++    ar_hint_t hint = ar_do_hash_hint(any_hash(key, objid_hash));
++    for (i = 0; i < bound; i++) {
++        if (ar_hint(hash, i) == hint) {
++            int same = rpyyarv_same_string(key, tab->pairs[i].key);
++            if (same) return same > 0 ? tab->pairs[i].val : RPYYARV_DECLINED;
++        }
++    }
++    return Qundef;
++}
++
++VALUE
++rb_rpyyarv_hash_probe(VALUE hash, VALUE key)
++{
++    int (*same)(st_data_t, st_data_t) = NULL;
++    const struct st_hash_type *type;
++    st_index_t hnum;
++    VALUE value;
++    int found;
++
++    if (RHASH_AR_TABLE_P(hash)) return rpyyarv_ar_probe(hash, key);
++    type = RHASH_ST_TABLE(hash)->type;
++    if (type == &identhash) {
++        hnum = rb_ident_hash(key);
++    }
++    else {
++        if (type != &objhash || key == DBL2NUM(0.0)) return RPYYARV_DECLINED;
++        if (RB_TYPE_P(key, T_STRING)) {
++            same = rpyyarv_same_string;
++        }
++        else if (!RB_SPECIAL_CONST_P(key) && !RB_TYPE_P(key, T_SYMBOL)) {
++            if (rb_multi_ractor_p()) return RPYYARV_DECLINED;
++            if (!rpyyarv_has_object_id(key)) return Qundef;
++        }
++        hnum = any_hash(key, objid_hash);
++    }
++    found = rb_st_lookup_hashed(RHASH_ST_TABLE(hash), hnum, key, same, &value);
++    return found > 0 ? value : found ? RPYYARV_DECLINED : Qundef;
++}
 +
 +static long
 +rpyyarv_iter_token(VALUE hash)
@@ -700,10 +786,10 @@ index 6679ad1588..831ff97878 100644
  
 diff --git a/rpyyarv.h b/rpyyarv.h
 new file mode 100644
-index 0000000000..efed0ccc47
+index 0000000000..266a6244fd
 --- /dev/null
 +++ b/rpyyarv.h
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,125 @@
 +#ifndef RPYYARV_H
 +#define RPYYARV_H 1
 +
@@ -724,6 +810,8 @@ index 0000000000..efed0ccc47
 +    void (*died)(long key);
 +    void (*mark)(long key);
 +} rb_rpyyarv_fiber_hooks_t;
++
++#define RPYYARV_DECLINED ((VALUE)Qundef | 0x10)
 +
 +RBIMPL_SYMBOL_EXPORT_BEGIN()
 +void rb_rpyyarv_set_constant_hook(void (*fn)(ID id));
@@ -747,6 +835,7 @@ index 0000000000..efed0ccc47
 +void rb_rpyyarv_missing(int refusal);
 +VALUE rb_rpyyarv_body_owner(VALUE klass, ID mid);
 +int rb_rpyyarv_innermost_visibility(VALUE klass, ID mid);
++VALUE rb_rpyyarv_hash_probe(VALUE hash, VALUE key);
 +int rb_rpyyarv_method_visibility(VALUE klass, ID mid);
 +int rb_rpyyarv_basic_method_p(VALUE klass, ID mid);
 +VALUE rb_rpyyarv_enter_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
@@ -827,10 +916,10 @@ index 0000000000..efed0ccc47
 +
 +#endif
 diff --git a/st.c b/st.c
-index 8937f7935f..01d1d476dd 100644
+index 8937f7935f..1177bf29e5 100644
 --- a/st.c
 +++ b/st.c
-@@ -2343,6 +2343,59 @@ rb_st_compact_table(st_table *tab)
+@@ -2343,6 +2343,93 @@ rb_st_compact_table(st_table *tab)
      }
  }
  
@@ -854,6 +943,40 @@ index 8937f7935f..01d1d476dd 100644
 +    *key = entry->key;
 +    *value = entry->record;
 +    return 1;
++}
++
++int
++rb_st_lookup_hashed(st_table *tab, st_hash_t hash, st_data_t key,
++                    int (*same)(st_data_t, st_data_t), st_data_t *value)
++{
++    const st_table_entry *entries = tab->entries;
++    st_index_t i = tab->entries_start, ind = 0, perturb = 0;
++    const int linear = tab->bins == NULL;
++
++    hash = normalize_hash_value(hash);
++    if (!linear) {
++        ind = hash_bin(hash, tab);
++        perturb = hash;
++    }
++    for (;;) {
++        const st_table_entry *entry;
++        if (linear) {
++            if (i >= tab->entries_bound) return 0;
++            entry = &entries[i++];
++        }
++        else {
++            st_index_t bin = get_bin(tab->bins, get_size_ind(tab), ind);
++            if (EMPTY_BIN_P(bin)) return 0;
++            ind = secondary_hash(ind, tab, &perturb);
++            if (DELETED_BIN_P(bin)) continue;
++            entry = &entries[bin - ENTRY_BASE];
++        }
++        if (entry->hash == hash) {
++            int found = entry->key == key ? 1 : same ? same(key, entry->key) : 0;
++            if (found > 0) *value = entry->record;
++            if (found) return found;
++        }
++    }
 +}
 +
 +void

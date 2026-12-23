@@ -6,9 +6,7 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 from rpyyarv.boot import _shim
 from rpyyarv.boot._core import _ext, VALUE
 from rpyyarv.boot._shim import shim
-from rpyyarv.boot.hash import hash_scan_sym, hash_store_sym
-from rpyyarv.value import (DECLINED, Q_FALSE, Q_TRUE, Q_UNDEF, SYMBOL_FLAG,
-                           SYMBOL_MASK, answered, hash_ar_table, is_hash)
+from rpyyarv.value import Q_UNDEF
 
 _MAX = 64
 _entries = []
@@ -18,7 +16,7 @@ _shim._c_defs.append('static void *rpyyarv_native_funcs[%d];\n' % _MAX)
 
 @not_rpython
 def native(cls, mid, argc, body=None, guard=None, gc=True, variadic=False,
-           reenters=False, fast=None):
+           reenters=False):
     i = len(_entries)
     assert i < _MAX
     fn = None
@@ -39,7 +37,7 @@ def native(cls, mid, argc, body=None, guard=None, gc=True, variadic=False,
         fn = shim('native_%d' % i, ', '.join('VALUE ' + n for n in names),
                   'VALUE', body, protect=mid if reenters else None,
                   reenters=reenters, gc=gc)
-    _entries.append((cls, mid, argc, fn, fast))
+    _entries.append((cls, mid, argc, fn))
     return i
 
 
@@ -131,18 +129,13 @@ def finish():
     lines = ['def call(i, recv, argc, a0, a1):']
     ns = {'Q_UNDEF': Q_UNDEF}
     first = {}
-    for i, (cls, mid, argc, fn, fast) in enumerate(_entries):
+    for i, (cls, mid, argc, fn) in enumerate(_entries):
         if fn is None:
             continue
         ns['f%d' % i] = fn
         head = first.setdefault((cls, mid), i)
         args = ', '.join(['recv', 'a0', 'a1'][:argc + 1])
         lines.append('    if i == %d and argc == %d:' % (head, argc))
-        if fast is not None:
-            ns['p%d' % i] = fast
-            lines.append('        v = p%d(%s)' % (i, args))
-            lines.append('        if v != Q_UNDEF:')
-            lines.append('            return v')
         lines.append('        return f%d(%s)' % (i, args))
     lines.append('    return Q_UNDEF')
     exec('\n'.join(lines) + '\n', ns)
@@ -154,46 +147,17 @@ _KEY = ('(SPECIAL_CONST_P(a0) || RB_TYPE_P(a0, T_SYMBOL) || '
 _WRITABLE = 'RPYYARV_HASH_WRITABLE(recv)'
 
 
-
-def _scan_sym(recv, a0):
-    if (a0 & SYMBOL_MASK) != SYMBOL_FLAG or not is_hash(recv) \
-            or not hash_ar_table(recv):
-        return DECLINED
-    return hash_scan_sym(recv, a0)
-
-
-def _hash_aref_sym(recv, a0):
-    v = _scan_sym(recv, a0)
-    return v if answered(v) else Q_UNDEF
-
-
-def _hash_key_p_sym(recv, a0):
-    v = _scan_sym(recv, a0)
-    if answered(v):
-        return Q_TRUE
-    return Q_FALSE if v == Q_UNDEF else Q_UNDEF
-
-
-def _hash_aset_sym(recv, a0, a1):
-    if (a0 & SYMBOL_MASK) != SYMBOL_FLAG or not is_hash(recv) \
-            or not hash_ar_table(recv):
-        return Q_UNDEF
-    if hash_store_sym(recv, a0, a1) != 0:
-        return a1
-    return Q_UNDEF
-
-
 HASH_AREF = native('rb_cHash', '[]', 1, 'rb_hash_lookup2(recv, a0, Qundef)',
-                   guard=_KEY, reenters=True, fast=_hash_aref_sym)
-native('rb_cHash', '[]=', 2, '''
+                   guard=_KEY, reenters=True)
+HASH_ASET = native('rb_cHash', '[]=', 2, '''
     rb_hash_aset(recv, a0, a1);
-    return a1;''', guard=_KEY + ' && ' + _WRITABLE, reenters=True,
-       fast=_hash_aset_sym)
+    return a1;''', guard=_KEY + ' && ' + _WRITABLE, reenters=True)
 native('rb_cHash', 'delete', 1, 'rb_hash_delete(recv, a0)',
        guard=_KEY + ' && !OBJ_FROZEN(recv)', reenters=True)
-native('rb_cHash', 'key?', 1,
-       'rb_hash_lookup2(recv, a0, Qundef) == Qundef ? Qfalse : Qtrue',
-       guard=_KEY, reenters=True, fast=_hash_key_p_sym)
+HASH_KEY_P = native(
+    'rb_cHash', 'key?', 1,
+    'rb_hash_lookup2(recv, a0, Qundef) == Qundef ? Qfalse : Qtrue',
+    guard=_KEY, reenters=True)
 native('rb_cHash', 'empty?', 0, gc=False)
 native('rb_cString', 'b', 0)
 native('rb_cString', '+@', 0)
@@ -214,7 +178,9 @@ native('rb_singleton_class(rb_cThread)', 'current', 0, gc=False)
 native('rb_singleton_class(rb_const_get(rb_cObject, rb_intern("Fiber")))',
        'current', 0)
 native('rb_cBasicObject', 'initialize', 0, '(void)recv, Qnil', gc=False)
-native('rb_cBasicObject', '==', 1, 'recv == a0 ? Qtrue : Qfalse', gc=False)
+IDENTITY = native('rb_cBasicObject', '==', 1,
+                  'recv == a0 ? Qtrue : Qfalse', gc=False)
+KERNEL_HASH = native('rb_mKernel', 'hash', 0)
 native('rb_mKernel', 'freeze', 0,
        'SPECIAL_CONST_P(recv) ? recv : rb_obj_freeze(recv)')
 native('rb_cSet', 'include?', 1, 'rb_set_lookup(recv, a0) ? Qtrue : Qfalse',

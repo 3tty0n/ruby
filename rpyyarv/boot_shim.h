@@ -3,7 +3,6 @@
 
 #include <stdint.h>
 
-#define RPYYARV_DECLINED ((uintptr_t)Qundef | 0x10)
 #define RPYYARV_FAILED ((uintptr_t)Qundef | 0x40)
 
 #ifdef __cplusplus
@@ -70,6 +69,7 @@ uintptr_t rpyyarv_iseq_children(uintptr_t iseq);
 void *rb_rpyyarv_cref_new(const void *outer, uintptr_t klass, int by_eval);
 void *rb_rpyyarv_cref_refined(const void *cref, uintptr_t refinements);
 int rb_rpyyarv_gc_hooks_run_p(void);
+uintptr_t rb_rpyyarv_hash_probe(uintptr_t hash, uintptr_t key);
 long rb_rpyyarv_hash_iter_begin(uintptr_t hash);
 uintptr_t rb_rpyyarv_hash_iter_begin_slow(uintptr_t hash);
 long rb_rpyyarv_hash_iter_next(uintptr_t hash, long token, long last);

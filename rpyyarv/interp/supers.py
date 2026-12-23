@@ -35,15 +35,17 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
             and len(args) <= 2 and not helpers.bops.disabled:
         got = dispatch.cruby_attr(dispatch.super_owner(klass, owner, mid), mid)
         if got <= dispatch.NATIVE_BASE:
-            v = natives.call(dispatch.NATIVE_BASE - got, recv,
-                             len(args), args[0] if len(args) > 0 else 0,
-                             args[1] if len(args) > 1 else 0)
+            n = dispatch.NATIVE_BASE - got
+            a0 = args[0] if len(args) > 0 else 0
+            a1 = args[1] if len(args) > 1 else 0
+            v = helpers.hash_native(n, recv, len(args), a0, a1)
+            if v == value.DECLINED:
+                v = natives.call(n, recv, len(args), a0, a1)
             if v != value.Q_UNDEF:
                 _drop(frame, recv_at)
                 return v
-            if dispatch.NATIVE_BASE - got == natives.HASH_AREF \
-                    and len(args) == 1:
-                v = hash_default.aref_tail(frame, recv_at, recv, args[0], v)
+            if n == natives.HASH_AREF and len(args) == 1:
+                v = hash_default.aref_tail(frame, recv_at, recv, a0, v)
                 if v != value.Q_UNDEF:
                     return v
     target = dispatch.super_callee(klass, owner, mid)

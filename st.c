@@ -2365,6 +2365,40 @@ rb_st_cursor_entry(st_table *tab, st_index_t i, st_data_t *key, st_data_t *value
     return 1;
 }
 
+int
+rb_st_lookup_hashed(st_table *tab, st_hash_t hash, st_data_t key,
+                    int (*same)(st_data_t, st_data_t), st_data_t *value)
+{
+    const st_table_entry *entries = tab->entries;
+    st_index_t i = tab->entries_start, ind = 0, perturb = 0;
+    const int linear = tab->bins == NULL;
+
+    hash = normalize_hash_value(hash);
+    if (!linear) {
+        ind = hash_bin(hash, tab);
+        perturb = hash;
+    }
+    for (;;) {
+        const st_table_entry *entry;
+        if (linear) {
+            if (i >= tab->entries_bound) return 0;
+            entry = &entries[i++];
+        }
+        else {
+            st_index_t bin = get_bin(tab->bins, get_size_ind(tab), ind);
+            if (EMPTY_BIN_P(bin)) return 0;
+            ind = secondary_hash(ind, tab, &perturb);
+            if (DELETED_BIN_P(bin)) continue;
+            entry = &entries[bin - ENTRY_BASE];
+        }
+        if (entry->hash == hash) {
+            int found = entry->key == key ? 1 : same ? same(key, entry->key) : 0;
+            if (found > 0) *value = entry->record;
+            if (found) return found;
+        }
+    }
+}
+
 void
 rb_st_cursor_delete(st_table *tab, st_index_t i)
 {

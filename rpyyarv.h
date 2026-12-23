@@ -19,6 +19,8 @@ typedef struct rb_rpyyarv_fiber_hooks {
     void (*mark)(long key);
 } rb_rpyyarv_fiber_hooks_t;
 
+#define RPYYARV_DECLINED ((VALUE)Qundef | 0x10)
+
 RBIMPL_SYMBOL_EXPORT_BEGIN()
 void rb_rpyyarv_set_constant_hook(void (*fn)(ID id));
 void rb_rpyyarv_set_method_hook(void (*fn)(VALUE, VALUE));
@@ -41,6 +43,7 @@ VALUE rb_rpyyarv_super_method(VALUE klass, VALUE owner, ID mid);
 void rb_rpyyarv_missing(int refusal);
 VALUE rb_rpyyarv_body_owner(VALUE klass, ID mid);
 int rb_rpyyarv_innermost_visibility(VALUE klass, ID mid);
+VALUE rb_rpyyarv_hash_probe(VALUE hash, VALUE key);
 int rb_rpyyarv_method_visibility(VALUE klass, ID mid);
 int rb_rpyyarv_basic_method_p(VALUE klass, ID mid);
 VALUE rb_rpyyarv_enter_entry(VALUE recv, ID mid, VALUE klass, const void *cme,

@@ -540,6 +540,7 @@ GCSCRIPTS += test/hash_default_proc.rb test/hash_default_proc_roots.rb
 GCSCRIPTS += test/basic_definition.rb test/regexp_deadline.rb
 
 GCSCRIPTS += test/define_method_visibility.rb
+GCSCRIPTS += test/hash_key_probe.rb
 
 test-frame-elision:
 	PYTHONPATH=$(TOP) $(PYTHON) test/target_frame_elision.py

@@ -47,7 +47,9 @@
 #include "symbol.h"
 #include "ruby/thread_native.h"
 #include "ruby/ractor.h"
+#include "shape.h"
 #include "vm_sync.h"
+#include "rpyyarv.h"
 #include "builtin.h"
 
 /* Flags of RHash
@@ -1572,6 +1574,8 @@ hash_dup_with_compare_by_id(VALUE hash)
 st_index_t rb_st_cursor_next(st_table *tab, st_index_t i);
 int rb_st_cursor_entry(st_table *tab, st_index_t i, st_data_t *key, st_data_t *value);
 void rb_st_cursor_delete(st_table *tab, st_index_t i);
+int rb_st_lookup_hashed(st_table *tab, st_hash_t hash, st_data_t key,
+                        int (*same)(st_data_t, st_data_t), st_data_t *value);
 
 RBIMPL_SYMBOL_EXPORT_BEGIN()
 long rb_rpyyarv_hash_iter_begin(VALUE hash);
@@ -1588,7 +1592,73 @@ long rb_rpyyarv_hash_iter_end(VALUE hash, long token);
 VALUE rb_rpyyarv_hash_iter_end_slow(VALUE hash);
 VALUE rb_rpyyarv_hash_dup_plain(VALUE hash);
 VALUE rb_rpyyarv_hash_compact(VALUE hash);
+VALUE rb_rpyyarv_hash_probe(VALUE hash, VALUE key);
 RBIMPL_SYMBOL_EXPORT_END()
+
+static int
+rpyyarv_same_string(st_data_t key, st_data_t stored)
+{
+    if (!RB_TYPE_P((VALUE)stored, T_STRING)) return 0;
+    if (RBASIC_CLASS((VALUE)stored) != rb_cString) return -1;
+    return !rb_str_hash_cmp((VALUE)key, (VALUE)stored);
+}
+
+static bool
+rpyyarv_has_object_id(VALUE obj)
+{
+    if (RB_TYPE_P(obj, T_CLASS) || RB_TYPE_P(obj, T_MODULE)) return RCLASS(obj)->object_id != 0;
+    return rb_shape_obj_has_id(obj);
+}
+
+static VALUE
+rpyyarv_ar_probe(VALUE hash, VALUE key)
+{
+    const ar_table *tab = RHASH_AR_TABLE(hash);
+    unsigned i, bound = RHASH_AR_TABLE_BOUND(hash);
+
+    for (i = 0; i < bound; i++) {
+        if (tab->pairs[i].key == key) return tab->pairs[i].val;
+    }
+    if (key == DBL2NUM(0.0)) return RPYYARV_DECLINED;
+    if (bound == 0 || !RB_TYPE_P(key, T_STRING)) return Qundef;
+    ar_hint_t hint = ar_do_hash_hint(any_hash(key, objid_hash));
+    for (i = 0; i < bound; i++) {
+        if (ar_hint(hash, i) == hint) {
+            int same = rpyyarv_same_string(key, tab->pairs[i].key);
+            if (same) return same > 0 ? tab->pairs[i].val : RPYYARV_DECLINED;
+        }
+    }
+    return Qundef;
+}
+
+VALUE
+rb_rpyyarv_hash_probe(VALUE hash, VALUE key)
+{
+    int (*same)(st_data_t, st_data_t) = NULL;
+    const struct st_hash_type *type;
+    st_index_t hnum;
+    VALUE value;
+    int found;
+
+    if (RHASH_AR_TABLE_P(hash)) return rpyyarv_ar_probe(hash, key);
+    type = RHASH_ST_TABLE(hash)->type;
+    if (type == &identhash) {
+        hnum = rb_ident_hash(key);
+    }
+    else {
+        if (type != &objhash || key == DBL2NUM(0.0)) return RPYYARV_DECLINED;
+        if (RB_TYPE_P(key, T_STRING)) {
+            same = rpyyarv_same_string;
+        }
+        else if (!RB_SPECIAL_CONST_P(key) && !RB_TYPE_P(key, T_SYMBOL)) {
+            if (rb_multi_ractor_p()) return RPYYARV_DECLINED;
+            if (!rpyyarv_has_object_id(key)) return Qundef;
+        }
+        hnum = any_hash(key, objid_hash);
+    }
+    found = rb_st_lookup_hashed(RHASH_ST_TABLE(hash), hnum, key, same, &value);
+    return found > 0 ? value : found ? RPYYARV_DECLINED : Qundef;
+}
 
 static long
 rpyyarv_iter_token(VALUE hash)

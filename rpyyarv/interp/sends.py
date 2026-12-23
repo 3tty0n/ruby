@@ -970,16 +970,16 @@ def _cruby_attr_send(frame, recv, recv_at, klass, mid, argc):
     got = dispatch.cruby_attr(klass, mid)
     if got <= dispatch.NATIVE_BASE:
         n = dispatch.NATIVE_BASE - got
-        v = natives.call_from_send(
-            n, recv, argc,
-            frame.slots[recv_at + 1] if argc > 0 else 0,
-            frame.slots[recv_at + 2] if argc > 1 else 0)
+        a0 = frame.slots[recv_at + 1] if argc > 0 else 0
+        a1 = frame.slots[recv_at + 2] if argc > 1 else 0
+        v = helpers.hash_native(n, recv, argc, a0, a1)
+        if v == value.DECLINED:
+            v = natives.call_from_send(n, recv, argc, a0, a1)
         if v != value.Q_UNDEF:
             _drop(frame, recv_at)
             debug.count_native()
         elif n == natives.HASH_AREF and argc == 1:
-            v = hash_default.aref_tail(frame, recv_at, recv,
-                                       frame.slots[recv_at + 1], v)
+            v = hash_default.aref_tail(frame, recv_at, recv, a0, v)
         return v
     if argc > 1 or value.is_immediate(recv):
         return value.Q_UNDEF

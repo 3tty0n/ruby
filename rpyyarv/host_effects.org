@@ -188,26 +188,32 @@ dispatch =eql?=, and a call-cache miss allocates. A new key can also make
 the table call =hash= on every stored key. So =hash_lookup= and =hash_aset=
 are reentrant and protected.
 
-One case is quiet. =rb_any_hash= is answered without a method call for a
-Fixnum, a Flonum, a static Symbol and a plain String, and =rb_eql= is asked of
-the key looked up, not of the stored one. While that key's class has its own
-=eql?= (=dispatch.core_intact=, a fact that costs nothing in a trace), a
-lookup runs no guest code. =hash_lookup_quiet= is therefore marked. The same
-holds for a store, =hash_store_quiet=, once it has declined a frozen Hash, one
-under iteration, and a full ar table. Protecting these too cost 2 to 7 ns per
-call. Not covered: a TracePoint on C calls that raises
-while =rb_eql= runs.
+One leaf, =hash_probe=, answers every lookup that needs no guest method. It
+gives the value, =Qundef= for a definite miss, or =DECLINED= for "unknown";
+only the last goes to the protected entry. It takes these keys:
 
-=hash_scan_sym= and =hash_store_sym= are leaves. They
-scan an ar table in index order and compare keys by identity. If they
-meet a key that is neither the needle nor a Symbol, they return
-"unknown". Ahead of the match every key is then a Symbol, so
-=rb_any_cmp= would take its =SYMBOL_P= identity arm. An ar table finds
-its entry through =objhash=, and a static Symbol's hint comes from its
-ID. An st table is recognized from the flags word first and never
-scanned. A miss among Symbols only is definite: =hash_scan_sym= answers
-=Qundef= for it and =DECLINED= for "unknown", so one call serves =[]= and
-=key?=. =value.answered= separates both from a found value with one test.
+| Key | Equality | Declined |
+|-----+----------+----------|
+| Fixnum, Symbol, nil, true, false, flonum | identity | =0.0=, which is =eql?= to the heap Float =-0.0= |
+| String without a subclass | =rb_str_hash_cmp= | a stored String subclass with the same hash |
+| object with =Kernel#hash= and =Kernel#eql?= | identity; without an object id the answer is a miss | more than one Ractor |
+
+=rb_any_hash= is answered for them without a call, and =rb_eql= is asked of
+the key looked up, not of the stored one, so no stored key can run guest code.
+A redefined =hash= or =eql?= is seen through =dispatch.cruby_attr=: the
+class must still resolve to the host's own C function. The class of an object
+key is not promoted, because class keys have one metaclass each.
+=compare_by_identity= tables use =rb_ident_hash=; any other table type is
+declined. Default procs, the iteration level and frozen receivers stay where
+they were: the probe only reads.
+
+A store, =hash_store_quiet=, is marked once it has declined a frozen Hash, one
+under iteration, and a full ar table. Protecting these too cost 2 to 7 ns per
+call. Not covered: a TracePoint on C calls that raises while =rb_eql= runs.
+
+=hash_store_sym= is a leaf that scans an ar table in index order and gives up
+at a key that is neither the needle nor a Symbol.
+ =value.answered= separates both from a found value with one test.
 Comparing the result with the two sentinels in a row would be merged into
 a =switch=, which the tracer records as =guard_value= when a case matches.
 Its failures are counted per value, so a site that first traced a miss and
@@ -368,7 +374,7 @@ without a protect, and =test/exit_*.rb= and =test/jump_*.rb= run the exits.
 
 * Host surface
 
-New C entries: =rpyyarv_hash_scan_sym=, =rpyyarv_hash_store_sym= (leaf)
+New C entries: =rb_rpyyarv_hash_probe=, =rpyyarv_hash_store_sym= (leaf)
 and =rpyyarv_str_layout= (leaf, boot check). =rpyyarv_str_append= now also accepts a 7-bit argument on a
 UTF-8, US-ASCII or binary receiver, as CRuby's =str_enc_fastpath=
 does. It is marked: it declines a String that may not be written. =host/hostconsts.c= emits
@@ -465,6 +471,41 @@ Witness on whole apps (RPYYARV_CHECK_HOST_EFFECTS=1), 0 violations each:
 
 shipit's zero re-entries follow from NO_REQUIRE (no guest block reaches the
 host), so for shipit the check covers only the collecting entries.
+
+** One probe for all quiet keys
+
+Lookups per iteration before the change, and the part of each entry:
+
+| app | leaf Symbol scan | marked lookup | Array, object and dynamic Symbol keys | protected |
+|-----+------------------+---------------+---------------------------------------+-----------|
+| railsbench | 363,458 | 882,166 | 94,642 | 45,279 |
+| lobsters | 253,954 | 260,253 | 38,202 | 11,724 |
+| erubi-rails | 570,000 | 280,000 | 90,000 | 20,000 |
+| rubocop | 36,277 | 143,537 | 6,255 | 430 |
+| hexapdf | 181,312 | 1,649,803 | 1,427,608 | 4,393 |
+
+97% of hexapdf's marked lookups are a Symbol or a Fixnum in an st table of 32 to
+255 entries that hit. The host functions of the family took 5.4% of hexapdf
+and 1.2 to 3.3% of the others.
+
+The leaf scan itself was 0.15 to 0.52% of an app. A scan in the trace, or a test of
+the ar hint bytes ahead of the leaf, could win only part of that, and the
+second needs a guard on the miss. 56 to 62% of the Symbol scans miss on the
+Rails apps. Neither was built.
+
+Self time of all host lookup and hashing functions and the class check ahead
+of the probe, ms per iteration, one profile each:
+
+| app | before | after |
+|-----+--------+-------|
+| hexapdf | 82.7 | 69.6 |
+| railsbench | 68.7 | 70.1 |
+| lobsters | 27.7 | 26.4 |
+| erubi-rails | 22.9 | 20.4 |
+| rubocop | 6.4 | 7.4 |
+
+Hexapdf gains 0.9%, through object keys that hit. Elsewhere the change is
+neutral: it replaces three entries by one but does not make them cheaper.
 
 * Reproduce
 
