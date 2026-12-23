@@ -15,6 +15,7 @@ class Frame(object):
         self.slots = [0] * size
         self.sp = 0
         self.refined = False
+        self.gc_pushed = False
         self.sent = 0
         self.last = 0
 

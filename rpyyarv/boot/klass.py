@@ -27,18 +27,19 @@ singleton_class = shim('singleton_class', 'VALUE obj', 'VALUE',
                        'rb_singleton_class(obj)', protect='singleton_class')
 
 method_owner = shim('method_owner', 'VALUE klass, ID rid', 'VALUE',
-                    'rb_rpyyarv_method_owner(klass, rid)')
+                    'rb_rpyyarv_method_owner(klass, rid)',
+                    reenters=False, gc=False)
 
 method_def = shim('method_def', 'VALUE klass, ID rid', 'VALUE',
                   '(VALUE)rb_rpyyarv_method_def(klass, rid)')
 
 basic_method_p = shim('basic_method_p', 'VALUE klass, ID rid', 'bool',
-                      'rb_method_basic_definition_p(klass, rid)')
+                      'rb_rpyyarv_basic_method_p(klass, rid)',
+                      reenters=False, gc=False)
 
 method_visibility = shim('method_visibility', 'VALUE klass, ID rid', 'int',
-                         '''
-    if (rb_method_boundp(klass, rid, 3)) return 0;
-    return rb_method_boundp(klass, rid, 1) ? 2 : 1;''')
+                         'rb_rpyyarv_method_visibility(klass, rid)',
+                         reenters=False, gc=False)
 
 struct_accessor = shim('struct_accessor', 'VALUE klass, ID rid', 'long', '''
     const rb_method_definition_t *def;
@@ -70,10 +71,12 @@ super_missing = shim('super_missing', '', 'void', 'rb_rpyyarv_super_missing();',
 
 innermost_visibility = shim('innermost_visibility', 'VALUE klass, ID rid',
                             'int',
-                            'rb_rpyyarv_innermost_visibility(klass, rid)')
+                            'rb_rpyyarv_innermost_visibility(klass, rid)',
+                            reenters=False, gc=False)
 
 body_owner = shim('body_owner', 'VALUE klass, ID rid', 'VALUE',
-                  'rb_rpyyarv_body_owner(klass, rid)')
+                  'rb_rpyyarv_body_owner(klass, rid)',
+                  reenters=False, gc=False)
 
 cvar_holder = shim('cvar_holder', 'VALUE klass, ID rid', 'VALUE',
                    'rb_rpyyarv_cvar_holder(klass, rid)')

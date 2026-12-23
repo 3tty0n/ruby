@@ -38,6 +38,8 @@ VALUE rb_rpyyarv_super_method(VALUE klass, VALUE owner, ID mid);
 void rb_rpyyarv_super_missing(void);
 VALUE rb_rpyyarv_body_owner(VALUE klass, ID mid);
 int rb_rpyyarv_innermost_visibility(VALUE klass, ID mid);
+int rb_rpyyarv_method_visibility(VALUE klass, ID mid);
+int rb_rpyyarv_basic_method_p(VALUE klass, ID mid);
 VALUE rb_rpyyarv_enter_entry(VALUE recv, ID mid, VALUE klass, const void *cme,
                              int argc, const VALUE *argv, int with_recv,
                              int kw_splat, VALUE block);

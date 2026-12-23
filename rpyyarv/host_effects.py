@@ -69,11 +69,19 @@ class Witness(object):
             what = 'invalidated assumptions'
         elif self.collections != collections and not may_collect(effect):
             what = 'collected'
-        if not what:
-            return
+        if what:
+            self._violated(name, '%s but %s' % (NAMES[effect], what))
+
+    @dont_look_inside
+    def verify_unrooted(self, operator, collections):
+        if self.collections != collections:
+            self._violated('operator %d' % operator,
+                           'primitive but collected under an unrooted frame')
+
+    def _violated(self, name, how):
         self.violations += 1
         if name not in self.reported:
-            self.reported[name] = '%s but %s' % (NAMES[effect], what)
+            self.reported[name] = how
             self.order.append(name)
 
     def report(self):

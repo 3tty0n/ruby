@@ -115,6 +115,14 @@ def main():
         he.witness.collected()
     bind(outer, 'outer', he.REENTRANT)()
     check(he.witness.violations == 4, 'nested leaf inside a callback passes')
+
+    he.witness.verify_unrooted(5, he.witness.collections)
+    check(he.witness.violations == 4, 'unrooted primitive that never collects')
+    before = he.witness.collections
+    collects()
+    he.witness.verify_unrooted(5, before)
+    check(he.witness.violations == 5 and he.witness.order[-1] == 'operator 5',
+          'unrooted primitive that collects')
     he.witness.report()
     print('host_effects: all checks passed')
 

@@ -552,7 +552,7 @@ test: test-settled-walk
 
 GCSCRIPTS += test/settled_roots.rb
 
-GCSCRIPTS += test/reexports.rb test/dispatch_fuzz.rb
+GCSCRIPTS += test/reexports.rb test/dispatch_fuzz.rb test/elided_owner_fill.rb
 
 test-too-long-callee:
 	cd $(PYPY) && $(PYTHON2) pytest.py -q -k callee \
