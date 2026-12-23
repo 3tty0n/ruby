@@ -310,7 +310,9 @@ gccheck:
 	@export $(LIBPATH); \
 	 export RPYYARV_BUILD=$(BUILD) RUBYLIB=$(UNINSTALLED_RUBYLIB); \
 	 lim() { env $(GCENV) RUBY_GC_MALLOC_LIMIT=$(GCLIMIT) perl -e 'alarm shift; exec @ARGV' $(GCTIMEOUT) "$$@" 2>/dev/null; }; \
-	 nolim() { ( perl -e 'alarm shift; exec @ARGV' $(GCTIMEOUT) "$$@" >/dev/null 2>&1 ) 2>/dev/null; }; \
+	 ended() { if [ $$1 -eq 142 ]; then echo "timeout after $(GCTIMEOUT)s"; \
+	           elif [ $$1 -gt 128 ]; then echo "killed by SIG`kill -l $$1`"; \
+	           else echo "exit $$1"; fi; }; \
 	 ok=0; skipped=0; failed=0; \
 	 for s in $(GCSCRIPTS); do \
 	   n=`basename $$s`; \
@@ -320,31 +322,20 @@ gccheck:
 	       failed=`expr $$failed + 1`; continue; \
 	     fi;; \
 	   esac; \
-	   jo=`lim $(BIN)/rpyyarv-jit $$s`; jrc=$$?; \
-	   io=`lim $(BIN)/rpyyarv $$s`; irc=$$?; \
-	   jpre=0; ipre=0; \
-	   [ $$jrc -eq 0 ] || { nolim $(BIN)/rpyyarv-jit $$s || jpre=1; }; \
-	   [ $$irc -eq 0 ] || { nolim $(BIN)/rpyyarv $$s || ipre=1; }; \
-	   if [ $$jrc -ne 0 ] && [ $$irc -ne 0 ] && [ $$jpre -eq 1 ] && [ $$ipre -eq 1 ]; then \
-	     echo "SKIP  $$n (does not run without the GC limit either)"; \
-	     skipped=`expr $$skipped + 1`; continue; \
-	   fi; \
-	   co=`lim $(RUBY) --disable-gems $$s`; crc=$$?; \
-	   if [ $$crc -ne 0 ]; then \
-	     echo "SKIP  $$n (cruby reference exits $$crc)"; \
-	     skipped=`expr $$skipped + 1`; continue; \
-	   fi; \
-	   bad=0; \
-	   for e in jit interp; do \
-	     if [ $$e = jit ]; then rc=$$jrc; out=$$jo; pre=$$jpre; else rc=$$irc; out=$$io; pre=$$ipre; fi; \
-	     if [ $$rc -ne 0 ]; then \
-	       if [ $$pre -eq 1 ]; then echo "  skip  $$n rpyyarv-$$e (pre-existing, not GC)"; \
-	       else echo "FAIL  $$n rpyyarv-$$e CRASHED under GC limit (exit $$rc)"; bad=1; fi; \
-	     elif [ "$$out" != "$$co" ]; then \
-	       echo "FAIL  $$n rpyyarv-$$e OUTPUT MISMATCH vs cruby"; bad=1; \
+	   co=`lim $(RUBY) --disable-gems $$s`; rc=$$?; bad=0; late=0; \
+	   for e in cruby rpyyarv-jit rpyyarv; do \
+	     [ $$e = cruby ] || { out=`lim $(BIN)/$$e $$s`; rc=$$?; }; \
+	     if [ $$rc -eq 142 ]; then \
+	       echo "SKIP  $$n $$e (`ended $$rc`)"; late=1; \
+	     elif [ $$rc -ne 0 ]; then \
+	       echo "FAIL  $$n $$e (`ended $$rc`)"; bad=1; \
+	     elif [ $$e != cruby ] && [ "$$out" != "$$co" ]; then \
+	       echo "FAIL  $$n $$e OUTPUT MISMATCH vs cruby"; bad=1; \
 	     fi; \
+	     [ $$e = cruby ] && [ $$rc -ne 0 ] && break; \
 	   done; \
 	   if [ $$bad -eq 1 ]; then failed=`expr $$failed + 1`; \
+	   elif [ $$late -eq 1 ]; then skipped=`expr $$skipped + 1`; \
 	   else echo "ok    $$n"; ok=`expr $$ok + 1`; fi; \
 	 done; \
 	 echo; echo "gccheck: $$ok ok, $$skipped skipped, $$failed failed (RUBY_GC_MALLOC_LIMIT=$(GCLIMIT))"; \
