@@ -743,6 +743,12 @@ def _execute(iseq, frame, pc):
             assert idx >= 0
             frame.push(value.newbool(
                 (value.fix2int(frame.local_get_iseq(iseq, idx)) & (1 << bit)) == 0))
+        elif opcode == insns.CHECKTYPE:
+            kind = code[pc]
+            pc += 1
+            v = frame.pop()
+            frame.push(value.newbool(value.is_heap_obj(v)
+                                     and value.heap_type(v) == kind))
         elif opcode == insns.THROW:
             throw_state = code[pc]
             pc += 1

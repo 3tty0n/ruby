@@ -111,6 +111,7 @@ EMIT = {
     'throw': [0],
     'checkmatch': [0],
     'checkkeyword': [0, 1],
+    'checktype': [0],
     'leave': [],
 }
 
