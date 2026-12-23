@@ -321,7 +321,8 @@ def _run_bmethod(entry, recv, args, kw_names=NO_KEYWORDS, kw_splat=False,
 
 @dont_look_inside
 def _yield_in_frame(w_block, args, kw):
-    if w_block.at_depth < 0 or w_block.at_depth != boot.nesting_depth():
+    if w_block.closed or w_block.at_depth != boot.nesting_depth() \
+            or w_block.stack != gcroots.state.stack:
         return value.Q_UNDEF
     return boot.yield_values(args, kw)
 

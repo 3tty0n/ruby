@@ -5,6 +5,7 @@ from rpyyarv import boot
 from rpyyarv.host import objects
 from rpyyarv import debug
 from rpyyarv import dispatch
+from rpyyarv import gcroots
 from rpyyarv import host_effects
 from rpyyarv import rubycall
 from rpyyarv import symbols
@@ -87,7 +88,8 @@ def _passed_block(blockv):
     proc_v = boot.as_signed(blockv)
     if proc_v == value.Q_NIL:
         return None
-    return block_mod.from_proc(proc_v, boot.nesting_depth())
+    return block_mod.from_proc(proc_v, boot.nesting_depth(),
+                               gcroots.state.stack)
 
 
 def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, blockv, kw):
@@ -127,6 +129,8 @@ def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, blockv, kw):
         debug.dump_frames('block')
         check_stack_overflow()
         return _block_failed(STACK_TOO_DEEP)
+    finally:
+        block_mod.close(passed)
 
 
 STACK_TOO_DEEP = 'the call is nested too deeply for RPyYARV\'s stack'
@@ -215,6 +219,8 @@ def _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
         debug.dump_frames('trampoline')
         check_stack_overflow()
         _tramp_failed(statusp, errp, STACK_TOO_DEEP)
+    finally:
+        block_mod.close(w_block)
     return boot.as_value(value.Q_NIL)
 
 

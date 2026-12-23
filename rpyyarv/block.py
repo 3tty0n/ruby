@@ -49,8 +49,13 @@ def with_own_break(w_block, call, *args):
         return e.value
 
 
-def from_proc(v, at_depth=-1):
-    return W_Block(None, None, None, KIND_PROC, v, 0, False, at_depth)
+def from_proc(v, at_depth=-1, stack=0):
+    return W_Block(None, None, None, KIND_PROC, v, 0, False, at_depth, stack)
+
+
+def close(w_block):
+    if w_block is not None:
+        w_block.closed = True
 
 
 def from_symbol(mid, refs=None):
