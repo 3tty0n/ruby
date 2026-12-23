@@ -42,12 +42,22 @@ class _Owners(object):
         self.atab = {}
         self.rtab = {}
         self.ktab = {}
+        self.members = {}
+        self.arities = {}
         self.by_mid = {}
         self.by_sup = {}
         self.by_sym = {}
         self.res = {}
         self.res_by_mid = {}
         self.cres = None
+
+    def empty(self):
+        return self.cres is None and len(self.tab) == 0 \
+            and len(self.stab) == 0 and len(self.intact) == 0 \
+            and len(self.smtab) == 0 and len(self.atab) == 0 \
+            and len(self.rtab) == 0 and len(self.ktab) == 0 \
+            and len(self.members) == 0 and len(self.arities) == 0 \
+            and len(self.res) == 0
 
 
 owners = _Owners()
@@ -474,7 +484,7 @@ def invalidate_for(mid, only=0):
             _drop_key(owners.shown, key)
             _drop_key(owners.intact, key)
             _drop_key(owners.atab, key)
-            _drop_key(struct_slots.tab, key)
+            _drop_key(owners.members, key)
         if only == 0:
             del owners.by_mid[mid]
     pairs = owners.by_sup.get(mid, None)
@@ -503,11 +513,7 @@ def invalidate_for(mid, only=0):
 
 
 def _purge_tables():
-    if owners.cres is None and len(owners.tab) == 0 and len(owners.stab) == 0 \
-            and len(owners.intact) == 0 \
-            and len(owners.smtab) == 0 and len(owners.atab) == 0 \
-            and len(owners.rtab) == 0 and len(owners.ktab) == 0 \
-            and len(owners.res) == 0 and sites.size() == 0:
+    if owners.empty() and sites.size() == 0:
         return False
     forget_memos()
     sites.clear()
@@ -834,27 +840,19 @@ def _is_kin(caller, owner):
 refusal = visibility.make_refusal(_is_kin)
 
 
-class _StructSlots(object):
-    def __init__(self):
-        self.tab = {}
-
-
-struct_slots = _StructSlots()
-
-
 @elidable
 def _struct_index(klass, mid, version, nversion, cversion):
-    return struct_slots.tab.get((klass, mid), IV_UNKNOWN)
+    return owners.members.get((klass, mid), IV_UNKNOWN)
 
 
 @dont_look_inside
 def _fill_struct_index(klass, mid):
-    got = struct_slots.tab.get((klass, mid), IV_UNKNOWN)
+    got = owners.members.get((klass, mid), IV_UNKNOWN)
     if got != IV_UNKNOWN:
         return got
     got = boot.struct_accessor(klass, rubycall.rid(mid))
     gcroots.register_class(klass)
-    struct_slots.tab[(klass, mid)] = got
+    owners.members[(klass, mid)] = got
     _note_key(owners.by_mid, mid, klass)
     return got
 
@@ -1159,29 +1157,22 @@ def super_method(klass, owner, mid):
     return m
 
 
-class _StructArity(object):
-    def __init__(self):
-        self.tab = {}
-
-
-struct_arities = _StructArity()
-
 STRUCT_UNKNOWN = -2
 
 
 @elidable
 def _struct_arity(klass, version, cversion):
-    return struct_arities.tab.get(klass, STRUCT_UNKNOWN)
+    return owners.arities.get(klass, STRUCT_UNKNOWN)
 
 
 @dont_look_inside
 def _fill_struct_arity(klass):
-    got = struct_arities.tab.get(klass, STRUCT_UNKNOWN)
+    got = owners.arities.get(klass, STRUCT_UNKNOWN)
     if got != STRUCT_UNKNOWN:
         return got
     got = boot.struct_arity(klass)
     gcroots.register_class(klass)
-    struct_arities.tab[klass] = got
+    owners.arities[klass] = got
     return got
 
 
@@ -1222,16 +1213,6 @@ def _drop_pairs(tab, dead):
         del tab[key]
 
 
-@specialize.call_location()
-def _drop_receivers(tab, dead):
-    keys = []
-    for key in tab:
-        if key[0] in dead:
-            keys.append(key)
-    for key in keys:
-        del tab[key]
-
-
 def _drop_listed(index, dead):
     names = []
     for name in index:
@@ -1262,8 +1243,8 @@ def _forget_classes(n):
             del registry.supers[k]
         if k in owners.res:
             del owners.res[k]
-        if k in struct_arities.tab:
-            del struct_arities.tab[k]
+        if k in owners.arities:
+            del owners.arities[k]
         forget_const_base(k)
         i += 1
     if len(dropped) > 0:
@@ -1273,12 +1254,13 @@ def _forget_classes(n):
     _drop_pairs(owners.intact, dead)
     _drop_pairs(owners.rtab, dead)
     _drop_pairs(owners.ktab, dead)
-    _drop_pairs(struct_slots.tab, dead)
+    _drop_pairs(owners.members, dead)
     _drop_pairs(owners.atab, dead)
+    _drop_pairs(_bmethod_idents, dead)
     sites.forget_keys(dead)
     cvar_sites.forget_keys(dead)
-    _drop_receivers(owners.stab, dead)
-    _drop_receivers(owners.smtab, dead)
+    _drop_pairs(owners.stab, dead)
+    _drop_pairs(owners.smtab, dead)
     _drop_listed(owners.by_mid, dead)
     _drop_listed(owners.by_sym, dead)
     _drop_listed(owners.res_by_mid, dead)
@@ -1287,7 +1269,7 @@ def _forget_classes(n):
         mids.append(mid)
     for mid in mids:
         owners.by_sup[mid] = [p for p in owners.by_sup[mid]
-                              if p[0] not in dead]
+                              if p[0] not in dead and p[1] not in dead]
     i = 0
     while i < _TC_SIZE:
         if _tc_klasses[i] in dead:
@@ -1296,7 +1278,8 @@ def _forget_classes(n):
 
 
 from rpyyarv.dispatch.trampoline import (flush_trampoline_cache, _TC_SIZE,
-                                         _tc_klasses, trampoline_entry,
+                                         _tc_klasses, _bmethod_idents,
+                                         trampoline_entry,
                                          guest_named)
 from rpyyarv.dispatch.core import skips_send
 from rpyyarv.dispatch.consts import forget_const_base

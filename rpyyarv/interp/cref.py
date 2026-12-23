@@ -31,9 +31,9 @@ TOP_CREF = Cref(0, None)
 
 def _push_cref(outer, klass, by_eval=False):
     table = outer.eval_inner if by_eval else outer.inner
+    gcroots.register_class(klass)
     node = table.get(klass, None)
     if node is None:
-        gcroots.register_class(klass)
         node = Cref(klass, outer, by_eval, False, outer.refinements)
         table[klass] = node
     return node

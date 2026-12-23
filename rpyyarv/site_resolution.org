@@ -75,7 +75,7 @@ What each previous cache became:
 - =owners.smtab= (=super_method=, an UnboundMethod) stays as the
   recovery path for a super Target that declines.
 - Not producers yet: =owners.tab= (owner_of), =atab=, =rtab= (respond_to),
-  =ktab= (kind_of), =struct_slots= and the instance-variable shape
+  =ktab= (kind_of), =members= (struct accessors) and the instance-variable shape
   caches keep their own tables. They answer RPyYARV policy questions, not
   host handles, and moving them would change no trace.
 
