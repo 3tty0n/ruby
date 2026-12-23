@@ -16,8 +16,8 @@ from rpyyarv.operators import make_operator_dispatch
 import os
 from rpyyarv import rubycall
 from rpyyarv import value
-from rpyyarv.error import RubyException, UnsupportedOperation
-from rpyyarv.frame import Frame, PENDING_BREAK, PENDING_FOREIGN, PENDING_NEXT, PENDING_RAISE, PENDING_RETURN
+from rpyyarv.error import GuestExit, UnsupportedOperation
+from rpyyarv.frame import Frame
 from rpyyarv.iseq import NO_BLOCK_ISEQ, W_ISeq
 from rpyyarv.rlib import (JitDriver, NULL_GCREF, always_inline, as_gcref, clock_ns,
                           dont_look_inside, no_host_collect, promote,
@@ -299,36 +299,24 @@ def _execute_guarded(iseq, frame, pc):
     try:
         try:
             return _execute(iseq, frame, pc)
-        except RubyException, e:
-            throw = Throw(PENDING_RAISE, e.value, None, e.name)
-        except block_mod.BlockBreak, e:
-            throw = Throw(PENDING_BREAK, e.value, e.w_block)
-        except block_mod.BlockReturn, e:
-            throw = Throw(PENDING_RETURN, e.value, None, 'return', e.frame)
-        except block_mod.BlockNext, e:
-            throw = Throw(PENDING_NEXT, e.value)
-        except block_mod.ForeignTag, e:
-            throw = Throw(PENDING_FOREIGN + e.tag, e.value)
-        return _execute_unwinding(iseq, frame, throw)
+        except block_mod.BlockRetry:
+            raise
+        except GuestExit, e:
+            leaving = e
+        return _execute_unwinding(iseq, frame, leaving)
     finally:
         gcroots.pop(frame, ref)
 
 
-def _execute_unwinding(iseq, frame, throw):
+def _execute_unwinding(iseq, frame, leaving):
     while True:
-        pc = _unwind(iseq, frame, throw, _epc(iseq, frame.pc))
+        pc = _unwind(iseq, frame, leaving, _epc(iseq, frame.pc))
         try:
             return _execute(iseq, frame, pc)
-        except RubyException, e:
-            throw = Throw(PENDING_RAISE, e.value, None, e.name)
-        except block_mod.BlockBreak, e:
-            throw = Throw(PENDING_BREAK, e.value, e.w_block)
-        except block_mod.BlockReturn, e:
-            throw = Throw(PENDING_RETURN, e.value, None, 'return', e.frame)
-        except block_mod.BlockNext, e:
-            throw = Throw(PENDING_NEXT, e.value)
-        except block_mod.ForeignTag, e:
-            throw = Throw(PENDING_FOREIGN + e.tag, e.value)
+        except block_mod.BlockRetry:
+            raise
+        except GuestExit, e:
+            leaving = e
 
 
 def _execute(iseq, frame, pc):
@@ -855,7 +843,7 @@ from rpyyarv.interp.defs import define_method
 from rpyyarv.interp.blocks import _outer_frame, _to_proc, blocks, invoke_block
 from rpyyarv.interp.callbacks import (block_callback, set_entry_params,
                                       trampoline_callback)
-from rpyyarv.interp.throws import Throw, _throw, _unwind
+from rpyyarv.interp.throws import _throw, _unwind
 from rpyyarv.interp.stackops import _adjuststack, _concat, _drop, _dupn, _expand, _local_frame, _newhash, _pushtoarray, _reverse
 from rpyyarv.interp.consts import _cbase, _checkmatch, _const_base, _const_lexical, _const_path, _cvar_get, _cvar_set, _defineclass, _defined, _definesingletonclass, _opt_new_alloc, _run_once
 

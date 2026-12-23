@@ -12,7 +12,7 @@ from rpython.translator.tool.cbuild import ExternalCompilationInfo
 from rpyyarv import host
 from rpyyarv import host_effects
 from rpyyarv import symbols
-from rpyyarv.error import RubyException
+from rpyyarv.error import GuestExit, RubyException
 from rpyyarv.rlib import always_inline
 
 
@@ -319,10 +319,10 @@ class RubyError(Exception):
 TAG_RAISE = 6
 
 
-class ForeignJump(Exception):
+class ForeignJump(GuestExit):
     def __init__(self, tag, value):
+        GuestExit.__init__(self, value)
         self.tag = tag
-        self.value = value
 
 
 class GuestJumps(object):

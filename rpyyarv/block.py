@@ -1,6 +1,7 @@
 from __future__ import absolute_import
 
-from rpyyarv.boot._core import ForeignJump as ForeignTag
+from rpyyarv.error import GuestExit
+from rpyyarv.value import Q_NIL
 
 KIND_ISEQ = 0
 KIND_PROC = 1
@@ -43,14 +44,12 @@ def from_symbol(mid, refs=None):
     return w_block
 
 
-class BlockNext(Exception):
-    def __init__(self, value):
-        self.value = value
+class BlockNext(GuestExit):
+    pass
 
 
-class BlockJump(Exception):
-    def __init__(self, value):
-        self.value = value
+class BlockJump(GuestExit):
+    pass
 
 
 class BlockReturn(BlockJump):
@@ -65,5 +64,6 @@ class BlockBreak(BlockJump):
         self.w_block = w_block
 
 
-class BlockRetry(Exception):
-    pass
+class BlockRetry(GuestExit):
+    def __init__(self):
+        GuestExit.__init__(self, Q_NIL)

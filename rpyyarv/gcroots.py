@@ -1,6 +1,7 @@
 from rpython.rlib import jit
 
 from rpyyarv import boot
+from rpyyarv.block import BlockBreak
 from rpyyarv import debug
 from rpyyarv import host_effects
 from rpyyarv.error import errinfos
@@ -233,12 +234,15 @@ def _mark_frame_mutable(f):
     s = f.shared
     if s is not None:
         _mark_words(s.values, 'frame-shared')
-    _mark(f.pending_value, 'frame-pending')
     if f.splat_args is not None:
         _mark_words(f.splat_args, 'frame-splat')
     _mark_block_procs(f.block)
     _mark_block_procs(f.own_block)
-    _mark_block_procs(f.pending_block)
+    pending = f.pending
+    if pending is not None:
+        _mark(pending.value, 'frame-pending')
+        if isinstance(pending, BlockBreak):
+            _mark_block_procs(pending.w_block)
 
 
 def _mark_block_procs(w_block):

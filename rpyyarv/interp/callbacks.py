@@ -116,7 +116,7 @@ def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, blockv, kw):
     except RubyException, e:
         _note_block_exit('raised RubyException')
         return _leave_block(TRAMP_RAISE, e.value)
-    except block_mod.ForeignTag, e:
+    except boot.ForeignJump, e:
         return _leave_block(TRAMP_JUMP + e.tag, e.value)
     except block_mod.BlockJump, e:
         _note_block_exit('raised BlockJump')
@@ -195,7 +195,7 @@ def _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
         if e.w_block is w_block:
             return boot.as_value(e.value)
         _tramp_jump(statusp, errp, e)
-    except block_mod.ForeignTag, e:
+    except boot.ForeignJump, e:
         boot.store_int(statusp, TRAMP_JUMP + e.tag)
         boot.store_value(errp, e.value)
     except RubyException, e:

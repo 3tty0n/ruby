@@ -4,14 +4,6 @@ from rpyyarv import value
 from rpyyarv import visibility
 from rpyyarv.rlib import hint
 
-PENDING_NONE = 0
-PENDING_RAISE = 1
-PENDING_BREAK = 2
-PENDING_NEXT = 3
-PENDING_RETURN = 4
-PENDING_RETRY = 5
-PENDING_FOREIGN = 6
-
 
 class SharedLocals(object):
     _immutable_fields_ = ['values']
@@ -43,10 +35,7 @@ class Frame(object):
     block = None
     own_block = None
     defining_frame = None
-    pending_kind = PENDING_NONE
-    pending_value = 0
-    pending_block = None
-    pending_frame = None
+    pending = None
     splat_args = None
 
     def __init__(self, iseq, self_val, cref=None, entry=None):

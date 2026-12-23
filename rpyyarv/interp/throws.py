@@ -6,33 +6,10 @@ from rpyyarv import gcroots
 from rpyyarv import optable
 from rpyyarv import value
 from rpyyarv.dispatch.core import KIND_BMETHOD
-from rpyyarv.error import RubyException, UnsupportedOperation, errinfos
-from rpyyarv.frame import Frame, PENDING_BREAK, PENDING_FOREIGN, PENDING_NEXT, PENDING_NONE, PENDING_RAISE, PENDING_RETRY, PENDING_RETURN
+from rpyyarv.error import GuestExit, RubyException, UnsupportedOperation, errinfos
+from rpyyarv.frame import Frame
 from rpyyarv.iseq import CATCH_ENSURE, CATCH_RESCUE, CATCH_RETRY
 from rpyyarv.rlib import dont_look_inside
-
-class Throw(object):
-    def __init__(self, kind, value, w_block=None, name='raise',
-                 target=None):
-        self.kind = kind
-        self.value = value
-        self.w_block = w_block
-        self.target = target
-        self.name = name
-
-
-def _rethrow(throw):
-    if throw.kind == PENDING_RAISE:
-        raise RubyException(throw.value, throw.name)
-    if throw.kind == PENDING_BREAK:
-        raise block_mod.BlockBreak(throw.w_block, throw.value)
-    if throw.kind == PENDING_RETURN:
-        raise block_mod.BlockReturn(throw.target, throw.value)
-    if throw.kind == PENDING_RETRY:
-        raise block_mod.BlockRetry()
-    if throw.kind > PENDING_FOREIGN:
-        raise block_mod.ForeignTag(throw.kind - PENDING_FOREIGN, throw.value)
-    raise block_mod.BlockNext(throw.value)
 
 
 MAX_SCOPES = 256
@@ -99,44 +76,44 @@ def _throw(frame, throw_state, v):
     if tag == optable.TAG_RETURN:
         _return(frame, v)
     if tag == optable.TAG_NONE:
-        if frame.pending_kind == PENDING_NONE:
+        pending = frame.pending
+        if pending is None:
             raise UnsupportedOperation(
                 'throw 0 outside a rescue or ensure body')
-        _rethrow(Throw(frame.pending_kind, frame.pending_value,
-                       frame.pending_block, 'raise', frame.pending_frame))
+        raise pending
     if tag == optable.TAG_RETRY:
         raise block_mod.BlockRetry()
     raise UnsupportedOperation(
         'throw with tag %d (redo) is not supported' % tag)
 
 
-def _catch_for(iseq, epc, kind):
+def _catch_for(iseq, epc, leaving):
     catches = iseq.catches
     i = 0
     while i < len(catches):
         entry = catches[i]
         if entry.start < epc and epc <= entry.end:
             if entry.kind == CATCH_ENSURE or \
-                    (entry.kind == CATCH_RESCUE and kind == PENDING_RAISE) or \
-                    (entry.kind == CATCH_RETRY and kind == PENDING_RETRY):
+                    (entry.kind == CATCH_RESCUE
+                     and isinstance(leaving, RubyException)) or \
+                    (entry.kind == CATCH_RETRY
+                     and isinstance(leaving, block_mod.BlockRetry)):
                 return entry
         i += 1
     return None
 
 
-def _run_catch(frame, entry, throw):
+def _run_catch(frame, entry, leaving):
     w_iseq = entry.w_iseq
     callee = Frame(w_iseq, frame.self_val, frame.cref, frame.entry)
     callee.defining_frame = frame
     callee.block = frame.block
     callee.own_block = frame.own_block
     if w_iseq.nlocals > 0:
-        callee.local_set(0, throw.value if throw.kind == PENDING_RAISE
+        callee.local_set(0, leaving.value
+                         if isinstance(leaving, RubyException)
                          else value.Q_NIL)
-    callee.pending_kind = throw.kind
-    callee.pending_value = throw.value
-    callee.pending_block = throw.w_block
-    callee.pending_frame = throw.target
+    callee.pending = leaving
     return _run_with_errinfo(w_iseq, callee, callee.local_get(0)
                              if w_iseq.nlocals > 0 else value.Q_NIL)
 
@@ -149,29 +126,19 @@ def _run_with_errinfo(w_iseq, callee, errinfo):
         errinfos.stack.pop()
 
 
-def _unwind(iseq, frame, throw, epc):
+def _unwind(iseq, frame, leaving, epc):
     while True:
-        entry = _catch_for(iseq, epc, throw.kind)
+        entry = _catch_for(iseq, epc, leaving)
         if entry is None:
-            _rethrow(throw)
+            raise leaving
         frame.reset_sp(entry.sp)
         if entry.kind == CATCH_RETRY:
             return entry.cont
         frame.pc = entry.cont
         try:
-            result = _run_catch(frame, entry, throw)
-        except RubyException, e:
-            throw = Throw(PENDING_RAISE, e.value, None, e.name)
-        except block_mod.BlockBreak, e:
-            throw = Throw(PENDING_BREAK, e.value, e.w_block)
-        except block_mod.BlockReturn, e:
-            throw = Throw(PENDING_RETURN, e.value, None, 'return', e.frame)
-        except block_mod.BlockNext, e:
-            throw = Throw(PENDING_NEXT, e.value)
-        except block_mod.BlockRetry:
-            throw = Throw(PENDING_RETRY, value.Q_NIL)
-        except block_mod.ForeignTag, e:
-            throw = Throw(PENDING_FOREIGN + e.tag, e.value)
+            result = _run_catch(frame, entry, leaving)
+        except GuestExit, e:
+            leaving = e
         else:
             frame.reset_sp(entry.sp)
             frame.push(result)
