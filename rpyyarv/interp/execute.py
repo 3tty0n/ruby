@@ -296,8 +296,6 @@ def _execute_guarded(iseq, frame, pc):
     try:
         try:
             return _execute(iseq, frame, pc)
-        except block_mod.BlockRetry:
-            raise
         except GuestExit, e:
             leaving = e
         return _execute_unwinding(iseq, frame, leaving)
@@ -310,8 +308,6 @@ def _execute_unwinding(iseq, frame, leaving):
         pc = _unwind(iseq, frame, leaving, _epc(iseq, frame.pc))
         try:
             return _execute(iseq, frame, pc)
-        except block_mod.BlockRetry:
-            raise
         except GuestExit, e:
             leaving = e
 

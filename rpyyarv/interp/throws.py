@@ -82,12 +82,12 @@ def _throw(frame, throw_state, v):
                 'throw 0 outside a rescue or ensure body')
         raise pending
     if tag == optable.TAG_RETRY:
-        raise block_mod.BlockRetry()
+        raise block_mod.BlockRetry(frame.defining_frame)
     raise UnsupportedOperation(
         'throw with tag %d (redo) is not supported' % tag)
 
 
-def _catch_for(iseq, epc, leaving):
+def _catch_for(iseq, frame, epc, leaving):
     catches = iseq.catches
     i = 0
     while i < len(catches):
@@ -97,7 +97,8 @@ def _catch_for(iseq, epc, leaving):
                     (entry.kind == CATCH_RESCUE
                      and isinstance(leaving, RubyException)) or \
                     (entry.kind == CATCH_RETRY
-                     and isinstance(leaving, block_mod.BlockRetry)):
+                     and isinstance(leaving, block_mod.BlockRetry)
+                     and leaving.frame is frame):
                 return entry
         i += 1
     return None
@@ -114,8 +115,9 @@ def _run_catch(frame, entry, leaving):
                          if isinstance(leaving, RubyException)
                          else value.Q_NIL)
     callee.pending = leaving
-    return _run_with_errinfo(w_iseq, callee, callee.local_get(0)
-                             if w_iseq.nlocals > 0 else value.Q_NIL)
+    if isinstance(leaving, RubyException) and w_iseq.nlocals > 0:
+        return _run_with_errinfo(w_iseq, callee, leaving.value)
+    return execute(w_iseq, callee)
 
 
 def _run_with_errinfo(w_iseq, callee, errinfo):
@@ -128,7 +130,7 @@ def _run_with_errinfo(w_iseq, callee, errinfo):
 
 def _unwind(iseq, frame, leaving, epc):
     while True:
-        entry = _catch_for(iseq, epc, leaving)
+        entry = _catch_for(iseq, frame, epc, leaving)
         if entry is None:
             raise leaving
         frame.reset_sp(entry.sp)

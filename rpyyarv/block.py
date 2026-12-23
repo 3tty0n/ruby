@@ -85,5 +85,6 @@ class BlockBreak(BlockJump):
 
 
 class BlockRetry(GuestExit):
-    def __init__(self):
+    def __init__(self, frame):
         GuestExit.__init__(self, Q_NIL)
+        self.frame = frame
