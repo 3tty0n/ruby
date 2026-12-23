@@ -9,6 +9,7 @@ from rpyyarv import gcroots
 from rpyyarv import helpers
 from rpyyarv import rubycall
 from rpyyarv import symbols
+from rpyyarv import optable
 from rpyyarv import value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
@@ -514,7 +515,8 @@ def _outer_frame(frame, level):
 def invoke_block(frame, w_ci):
     w_block = frame.block
     if w_block is None:
-        raise UnsupportedOperation('yield without a block')
+        raise _local_jump_error('no block given (yield)', value.Q_NIL,
+                                optable.TAG_NONE)
     argc = w_ci.argc
     at = frame.sp - argc
     if at < 0:
@@ -536,4 +538,5 @@ from rpyyarv.interp.sends import (_kw_splat_hash, _name_mid, _native_binop,
                                   _refined_call_now, _splat_args, refuse_now,
                                   zero_arg_native)
 from rpyyarv.interp.stackops import _drop
+from rpyyarv.interp.throws import _local_jump_error
 from rpyyarv.interp.execute import execute

@@ -129,9 +129,7 @@ def invoke_super_block(frame, w_ci, w_block):
 def invoke_super(frame, w_ci, w_block=None, has_block=False):
     entry = promote(frame.entry)
     if entry is None:
-        raise UnsupportedOperation(
-            "super outside a method body is not supported (in '%s', %s)"
-            % (frame.w_iseq.name, frame.w_iseq.path))
+        return boot.refuse_super()
     if w_ci.blockarg:
         top = frame.sp - 1
         if top < 0:

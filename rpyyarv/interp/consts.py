@@ -223,7 +223,7 @@ def _match_one(target, pattern, flag, refs):
         return value.is_true(pattern)
     is_module = not value.is_immediate(pattern) and boot.is_class(pattern)
     if kind == optable.CHECKMATCH_TYPE_RESCUE and not is_module:
-        raise UnsupportedOperation('class or module required for rescue clause')
+        boot.refuse_rescue_pattern()
     if is_module:
         return boot.obj_is_kind_of(target, pattern)
     if refs is not None and dispatch.refined_name(EQQ):

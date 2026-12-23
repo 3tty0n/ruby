@@ -11,6 +11,14 @@ cleanup_with_error = shim('cleanup_with_error', 'VALUE v', 'int', '''
     rb_set_errinfo(v);
     return ruby_cleanup(6);''', raises=False)
 
+refuse_rescue_pattern = shim('refuse_rescue_pattern', '', 'void', '''
+    rb_raise(rb_eTypeError, "class or module required for rescue clause");''',
+    protect='rescue')
+
+refuse_super = shim('refuse_super', '', 'VALUE', '''
+    rb_raise(rb_eNoMethodError, "super called outside of method");''',
+    protect='super')
+
 
 rb_arity_error = _ext('rpyyarv_arity_error',
                       [rffi.INT, rffi.INT, rffi.INT, INTP], VALUE,
