@@ -22,8 +22,8 @@ SIGNATURES = {
     "rb_intern": ([ctypes.c_char_p], VALUE),
     "rpyyarv_native_index": ([VALUE, VALUE], ctypes.c_long),
     "rpyyarv_leaf_value": ([VALUE, VALUE], VALUE),
-    "rpyyarv_boot": ([ctypes.c_int, ctypes.POINTER(ctypes.c_char_p), INTP],
-                     ctypes.c_void_p),
+    "rpyyarv_boot": ([ctypes.c_int, ctypes.POINTER(ctypes.c_char_p), INTP,
+                      ctypes.c_int], ctypes.c_void_p),
     "rpyyarv_cleanup": ([ctypes.c_int], ctypes.c_int),
     "rpyyarv_iseqw_new": ([ctypes.c_void_p], VALUE),
     "rpyyarv_call0": ([VALUE, ctypes.c_char_p, INTP], VALUE),
@@ -213,7 +213,7 @@ def main(argv):
     argv_arr = (ctypes.c_char_p * (len(args) + 1))(*(args + [None]))
     status = ctypes.c_int(0)
 
-    n = lib.rpyyarv_boot(len(args), argv_arr, ctypes.byref(status))
+    n = lib.rpyyarv_boot(len(args), argv_arr, ctypes.byref(status), 0)
     if not n:
         print("[rpyyarv] no executable node (status=%d)" % status.value)
         return status.value

@@ -93,7 +93,7 @@ BIN       ?= .
 .PHONY: all test test-virtual test-host-callee test-host-effects test-scoped-dispatch test-entry-portal test-fold test-settle test-continuation test-lexical-split microbench awfy bench bench-viz eval eval-test setup setup-gems
 .PHONY: bench-bootstrap bench-setup
 .PHONY: gccheck gcscripts compactcheck stresscompactcheck timercompactcheck
-.PHONY: ractorcheck purgecheck coveragecompactcheck
+.PHONY: ractorcheck purgecheck coveragecompactcheck hugepagecheck
 .PHONY: ae-smoke ae-quick ae-full
 .PHONY: build build-cruby build-interp build-jit link clean
 .PHONY: pypy-patch host
@@ -381,6 +381,14 @@ ractorcheck:
 	 io=`$(BIN)/rpyyarv test/ractors.rb`; \
 	 jo=`$(BIN)/rpyyarv-jit test/ractors.rb`; \
 	 [ "$$io" = "$$co" ] && [ "$$jo" = "$$co" ] && echo "ok ractors"
+
+hugepagecheck:
+	@export $(LIBPATH); \
+	 export RPYYARV_BUILD=$(BUILD) RUBYLIB=$(UNINSTALLED_RUBYLIB); \
+	 for e in rpyyarv rpyyarv-jit; do for h in 0 1; do \
+	   echo "$$e RPYYARV_HUGE_PAGES=$$h"; \
+	   RPYYARV_HUGE_PAGES=$$h $(BIN)/$$e test/huge_pages.rb || exit 1; \
+	 done; done
 
 build-interp: pypy-patch
 	RPYYARV_BUILD=$(BUILD) PYTHONPATH=$(PYTHONPATH) $(RPYTHON) --output=rpyyarv targetrpyyarv.py $(RPYYARV_TRANSLATION_FLAGS)

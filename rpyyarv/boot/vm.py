@@ -1,6 +1,7 @@
 from __future__ import absolute_import
 import os
 
+from rpython.rlib import rmmap
 from rpython.rtyper.lltypesystem import lltype, rffi
 
 from rpyyarv.boot.klass import singleton_class
@@ -47,8 +48,8 @@ rb_native_ractors_poll = _ext('rpyyarv_native_ractors_poll', [VALUE],
                               lltype.Void, reenters=True)
 
 
-rb_boot = _ext('rpyyarv_boot', [rffi.INT, rffi.CCHARPP, INTP], VOIDP,
-               reenters=False)
+rb_boot = _ext('rpyyarv_boot', [rffi.INT, rffi.CCHARPP, INTP, rffi.INT],
+               VOIDP, reenters=False)
 
 
 rb_cleanup = _ext('rpyyarv_cleanup', [rffi.INT], rffi.INT, reenters=True)
@@ -275,7 +276,8 @@ def boot(argv):
     c_argv = rffi.liststr2charpp(argv)
     with lltype.scoped_alloc(INTP.TO, 1) as status:
         status[0] = rffi.cast(rffi.INT, 0)
-        n = rb_boot(rffi.cast(rffi.INT, len(argv)), c_argv, status)
+        n = rb_boot(rffi.cast(rffi.INT, len(argv)), c_argv, status,
+                    rffi.cast(rffi.INT, rmmap.wants_huge_pages()))
         if not n:
             return 0, rffi.cast(lltype.Signed, status[0])
         node.ptr = n

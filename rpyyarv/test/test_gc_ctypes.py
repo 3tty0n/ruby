@@ -14,8 +14,8 @@ INTP = ctypes.POINTER(ctypes.c_int)
 MARK_HOOK = ctypes.CFUNCTYPE(None)
 
 SIGNATURES = {
-    "rpyyarv_boot": ([ctypes.c_int, ctypes.POINTER(ctypes.c_char_p), INTP],
-                     ctypes.c_void_p),
+    "rpyyarv_boot": ([ctypes.c_int, ctypes.POINTER(ctypes.c_char_p), INTP,
+                      ctypes.c_int], ctypes.c_void_p),
     "rpyyarv_cleanup": ([ctypes.c_int], ctypes.c_int),
     "rpyyarv_str_len": ([VALUE], ctypes.c_long),
     "rpyyarv_str_ptr": ([VALUE], ctypes.c_void_p),
@@ -120,7 +120,7 @@ def main(argv):
     argv_arr = (ctypes.c_char_p * (len(args) + 1))(*(args + [None]))
     status = ctypes.c_int(0)
 
-    if not lib.rpyyarv_boot(len(args), argv_arr, ctypes.byref(status)):
+    if not lib.rpyyarv_boot(len(args), argv_arr, ctypes.byref(status), 0):
         print("[rpyyarv] no executable node (status=%d)" % status.value)
         return status.value
 

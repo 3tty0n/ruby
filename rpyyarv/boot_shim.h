@@ -9,7 +9,8 @@
 extern "C" {
 #endif
 
-void *rpyyarv_boot(int argc, char **argv, int *status_out);
+void *rpyyarv_boot(int argc, char **argv, int *status_out,
+                   int wants_huge_pages);
 void rpyyarv_refresh_ec(void);
 
 int rpyyarv_cleanup(int status);

@@ -617,11 +617,24 @@ keep_advised_huge_pages(void)
 
 static uintptr_t advised_break;
 
+static uintptr_t
+last_huge_boundary(void)
+{
+    return (uintptr_t)sbrk(0) & ~(HUGE_PAGE - 1);
+}
+
+static void
+start_advising_heap(void)
+{
+    advised_break = last_huge_boundary();
+}
+
 static void
 advise_grown_heap(void)
 {
-    uintptr_t end = (uintptr_t)sbrk(0) & ~(HUGE_PAGE - 1);
-    if (advised_break != 0 && end > advised_break) {
+    uintptr_t end = last_huge_boundary();
+    if (advised_break == 0) return;
+    if (end > advised_break) {
         void *start = (void *)advised_break;
         size_t size = end - advised_break;
         if (madvise(start, size, MADV_HUGEPAGE) == 0) {
@@ -631,11 +644,12 @@ advise_grown_heap(void)
     advised_break = end;
 }
 #else
+static void start_advising_heap(void) {}
 static void advise_grown_heap(void) {}
 #endif
 
 void *
-rpyyarv_boot(int argc, char **argv, int *status_out)
+rpyyarv_boot(int argc, char **argv, int *status_out, int wants_huge_pages)
 {
     VALUE variable_in_this_stack_frame;
 
@@ -644,8 +658,10 @@ rpyyarv_boot(int argc, char **argv, int *status_out)
     ruby_sysinit(&argc, &argv);
     ruby_init_stack(&variable_in_this_stack_frame);
     ruby_init();
-    keep_advised_huge_pages();
-    advise_grown_heap();
+    if (wants_huge_pages) {
+        keep_advised_huge_pages();
+        start_advising_heap();
+    }
     rpyyarv_main_thread = pthread_self();
     rpyyarv_main_thread_known = 1;
 
