@@ -1,5 +1,5 @@
 diff --git a/rpython/jit/backend/llsupport/asmmemmgr.py b/rpython/jit/backend/llsupport/asmmemmgr.py
-index 4097583..347a6d9 100644
+index afd31de..c116a0f 100644
 --- a/rpython/jit/backend/llsupport/asmmemmgr.py
 +++ b/rpython/jit/backend/llsupport/asmmemmgr.py
 @@ -5,6 +5,7 @@ from rpython.rlib import rmmap
@@ -10,7 +10,7 @@ index 4097583..347a6d9 100644
  
  
  class AsmMemoryManager(object):
-@@ -273,6 +274,34 @@ class CodeBand(object):
+@@ -260,6 +261,34 @@ class CodeBand(object):
  code_band = CodeBand()
  
  
@@ -46,7 +46,7 @@ index 4097583..347a6d9 100644
      is_cold = False
  
 diff --git a/rpython/jit/backend/x86/codebuf.py b/rpython/jit/backend/x86/codebuf.py
-index 804c2d1..8de0620 100644
+index a271dc0..f1053ff 100644
 --- a/rpython/jit/backend/x86/codebuf.py
 +++ b/rpython/jit/backend/x86/codebuf.py
 @@ -3,7 +3,8 @@ from rpython.rlib.rarithmetic import intmask
@@ -59,7 +59,7 @@ index 804c2d1..8de0620 100644
  from rpython.jit.backend.x86.rx86 import X86_32_CodeBuilder, X86_64_CodeBuilder
  from rpython.jit.backend.x86.regloc import LocationCodeBuilder
  from rpython.jit.backend.x86.arch import IS_X86_32, IS_X86_64, WORD
-@@ -49,6 +50,11 @@ class MachineCodeBlockWrapper(BlockBuilderMixin,
+@@ -51,6 +52,11 @@ class MachineCodeBlockWrapper(BlockBuilderMixin,
          pos = self.get_relative_pos(break_basic_block=False)
          self.near_relocations.append((pos, trailing, addr))
  
@@ -109,10 +109,10 @@ index b2a5217..89808ae 100644
          return rx86.fits_in_32bits(addr) or code_band.contains_reach(addr)
  
 diff --git a/rpython/jit/backend/x86/test/test_regloc.py b/rpython/jit/backend/x86/test/test_regloc.py
-index ff630f5..d1d1eaf 100644
+index 1b3b5a1..0c5ea0f 100644
 --- a/rpython/jit/backend/x86/test/test_regloc.py
 +++ b/rpython/jit/backend/x86/test/test_regloc.py
-@@ -550,6 +550,25 @@ class TestNearAddress(object):
+@@ -547,6 +547,25 @@ class TestNearAddress(object):
          assert self.run(emit) == 1
          assert self.cells[2] == value + 1
  

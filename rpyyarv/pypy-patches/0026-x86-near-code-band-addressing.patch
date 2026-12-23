@@ -1,394 +1,8 @@
-diff --git a/rpython/jit/backend/llsupport/asmmemmgr.py b/rpython/jit/backend/llsupport/asmmemmgr.py
-index baa4134..4097583 100644
---- a/rpython/jit/backend/llsupport/asmmemmgr.py
-+++ b/rpython/jit/backend/llsupport/asmmemmgr.py
-@@ -182,42 +182,134 @@ class AsmMemoryManager(object):
-         self._allocated = None
- 
- 
--class _ColdAsmMemoryManager(AsmMemoryManager):
--    def __init__(self, parent, large_alloc_size, min_fragment, num_indices):
--        AsmMemoryManager.__init__(self, large_alloc_size, min_fragment, num_indices)
--        self.parent = parent
-+band_neighbour = lltype.malloc(rffi.CArray(lltype.Signed), 1, flavor='raw',
-+                               zero=True, immortal=True)
-+
-+class CodeBand(object):
-+    CHUNK = 2 << 20
-+    HALF = 0x20000000
-+    REACH = 0x7fff0000
-+    STEP = 0x04000000
-+    TRIES = 12
-+
-+    def __init__(self):
-+        self.lo = 0
-+        self.hi = 0
-+        self.next_hot = 0
-+        self.next_cold = 0
-+        self.spare = []
-+
-+    def _cleanup_(self):
-+        assert self.lo == 0
-+
-+    def contains_reach(self, addr):
-+        return (self.lo != 0 and self.hi - self.REACH < addr and
-+                addr < self.lo + self.REACH)
-+
-+    def _reserve_at(self, hint):
-+        size = 2 * self.HALF + self.CHUNK
-+        data = rmmap.reserve(hint, size)
-+        if data == rffi.cast(rmmap.PTR, -1):
-+            return False
-+        lo = (rffi.cast(lltype.Signed, data) + self.CHUNK - 1) & -self.CHUNK
-+        hi = lo + 2 * self.HALF
-+        neighbour = rffi.cast(lltype.Signed, band_neighbour)
-+        if hint != 0 and not (hi - self.REACH < neighbour - self.STEP and
-+                              neighbour + self.STEP < lo + self.REACH):
-+            rmmap.free(data, size)
-+            return False
-+        self.lo = lo
-+        self.hi = hi
-+        self.next_cold = lo
-+        self.next_hot = lo + self.HALF
-+        return True
-+
-+    def _reserve(self):
-+        neighbour = rffi.cast(lltype.Signed, band_neighbour) & -self.CHUNK
-+        hint = neighbour - 2 * self.HALF - self.STEP
-+        for i in range(self.TRIES):
-+            if hint <= 0:
-+                break
-+            if self._reserve_at(hint):
-+                return
-+            hint -= self.STEP
-+        if not self._reserve_at(0):
-+            raise MemoryError
-+
-+    def allocate(self, size, is_cold):
-+        assert size & 4095 == 0
-+        if self.lo == 0:
-+            self._reserve()
-+        for i in range(len(self.spare)):
-+            start, stop, cold = self.spare[i]
-+            if stop - start == size and cold == is_cold:
-+                del self.spare[i]
-+                return start
-+        if is_cold:
-+            addr = self.next_cold
-+            if addr + size > self.lo + self.HALF:
-+                raise MemoryError
-+        else:
-+            addr = self.next_hot
-+            if addr + size > self.hi:
-+                raise MemoryError
-+        if not rmmap.commit_executable(addr, size):
-+            raise MemoryError
-+        if rmmap.has_huge_pages:
-+            rmmap.advise_huge_pages(addr, size)
-+        if is_cold:
-+            self.next_cold = addr + size
-+        else:
-+            self.next_hot = addr + size
-+        return addr
-+
-+    def release(self, addr, size, is_cold):
-+        "NOT_RPYTHON"
-+        self.spare.append((addr, addr + size, is_cold))
-+
-+    def is_cold_addr(self, addr):
-+        return self.lo <= addr < self.lo + self.HALF
-+
-+code_band = CodeBand()
-+
-+
-+class BandAsmMemoryManager(AsmMemoryManager):
-+    is_cold = False
-+
-+    def __init__(self, large_alloc_size = CodeBand.CHUNK,
-+                       min_fragment     = AsmMemoryManager.MIN_FRAGMENT,
-+                       num_indices      = AsmMemoryManager.NUM_INDICES):
-+        AsmMemoryManager.__init__(self, large_alloc_size, min_fragment,
-+                                  num_indices)
-+
-+    def _allocate_large_block(self, minsize):
-+        if not we_are_translated():
-+            self.large_alloc_size = 0x10000
-+        return AsmMemoryManager._allocate_large_block(self, minsize)
- 
-     def _mmap_alloc(self, size):
--        data = self.parent._mmap_region(size, is_cold=True)
-+        addr = code_band.allocate(size, self.is_cold)
-         if not we_are_translated():
-             if self._allocated is None:
-                 self._allocated = []
--            self._allocated.append((data, size))
--        return data
-+            self._allocated.append((addr, size))
-+        return rffi.cast(rmmap.PTR, addr)
- 
-+    def _delete(self):
-+        "NOT_RPYTHON"
-+        for addr, size in self._allocated or []:
-+            code_band.release(addr, size, self.is_cold)
-+        self._allocated = None
- 
--class SplitAsmMemoryManager(AsmMemoryManager):
--    """Two-pool executable memory manager that keeps hot loop bodies and
--    cold stubs/bridges in separate address bands within +/- 2 GB so x86-64
--    rel32 branches and RIP-relative loads stay directly reachable.
--    """
--    HOT_COLD_GAP  = 0x20000000    # 512 MB between hot and cold band starts
--    MAX_REL32_SPAN = 0x70000000   # ~1.75 GB max span across opposite pools
--    FALLBACK_STEP = 0x01000000    # 16 MB probe step if a hint collides
- 
--    def __init__(self, large_alloc_size = AsmMemoryManager.LARGE_ALLOC_SIZE,
--                       min_fragment     = AsmMemoryManager.MIN_FRAGMENT,
--                       num_indices      = AsmMemoryManager.NUM_INDICES):
--        AsmMemoryManager.__init__(self, large_alloc_size, min_fragment, num_indices)
--        self.cold = _ColdAsmMemoryManager(self, large_alloc_size, min_fragment, num_indices)
--        self.cold_ranges = []
--        self.hot_min = 0
--        self.hot_max = 0
--        self.cold_min = 0
--        self.cold_max = 0
--        self.anchor = 0
--        self.hot_hint = 0
--        self.cold_hint = 0
-+class ColdAsmMemoryManager(BandAsmMemoryManager):
-+    is_cold = True
-+
-+
-+class SplitAsmMemoryManager(BandAsmMemoryManager):
-+    def __init__(self):
-+        BandAsmMemoryManager.__init__(self)
-+        self.cold = ColdAsmMemoryManager()
- 
-     def is_split(self):
-         return True
-@@ -232,124 +324,16 @@ class SplitAsmMemoryManager(AsmMemoryManager):
-     def malloc_cold(self, minsize, maxsize):
-         return self.cold.malloc(minsize, maxsize)
- 
--    def _is_cold_addr(self, addr):
--        if self.cold_min <= addr < self.cold_max:
--            ranges = self.cold_ranges
--            for i in range(len(ranges)):
--                lo, hi = ranges[i]
--                if lo <= addr < hi:
--                    return True
--        return False
--
-     def free(self, start, stop):
--        if self._is_cold_addr(start):
-+        if code_band.is_cold_addr(start):
-             self.cold.free(start, stop)
-         else:
--            AsmMemoryManager.free(self, start, stop)
--
--    def _addr_in_rel32_range(self, addr, size, other_min, other_max):
--        if other_min == 0:
--            return True
--        if addr + size - other_min > self.MAX_REL32_SPAN:
--            return False
--        if other_max - addr > self.MAX_REL32_SPAN:
--            return False
--        return True
--
--    def _record_chunk(self, addr, size, is_cold):
--        end = addr + size
--        if is_cold:
--            self.cold_ranges.append((addr, end))
--            if self.cold_min == 0 or addr < self.cold_min:
--                self.cold_min = addr
--            if end > self.cold_max:
--                self.cold_max = end
--            if self.cold_hint == 0 or addr < self.cold_hint:
--                self.cold_hint = addr
--        else:
--            if self.hot_min == 0 or addr < self.hot_min:
--                self.hot_min = addr
--            if end > self.hot_max:
--                self.hot_max = end
--            if self.hot_hint == 0 or addr < self.hot_hint:
--                self.hot_hint = addr
--
--    def _mmap_region(self, size, is_cold):
--        nullp = rffi.cast(rmmap.PTR, 0)
--        badp = rffi.cast(rmmap.PTR, -1)
--        if self.anchor == 0:
--            data = rmmap.alloc_hinted(nullp, size)
--            if data == badp:
--                data = rmmap.alloc(size)
--            addr = rffi.cast(lltype.Signed, data)
--            if is_cold:
--                self.anchor = addr + size
--                self.cold_hint = addr
--                self.hot_hint = addr - self.HOT_COLD_GAP
--            else:
--                self.anchor = addr + size
--                self.hot_hint = addr
--                self.cold_hint = addr - self.HOT_COLD_GAP
--            self._record_chunk(addr, size, is_cold)
--            return data
--
--        if is_cold:
--            hint = self.cold_hint - size
--            other_min = self.hot_min
--            other_max = self.hot_max
--            min_allowed = self.anchor - self.MAX_REL32_SPAN
--        else:
--            hint = self.hot_hint - size
--            other_min = self.cold_min
--            other_max = self.cold_max
--            min_allowed = self.anchor - self.MAX_REL32_SPAN
--
--        step = size if size > self.FALLBACK_STEP else self.FALLBACK_STEP
--        data = badp
--        tries = 0
--        while tries < 64 and hint > 0 and hint >= min_allowed:
--            res = rmmap.alloc_hinted(rffi.cast(rmmap.PTR, hint), size)
--            if res != badp:
--                addr = rffi.cast(lltype.Signed, res)
--                if self._addr_in_rel32_range(addr, size, other_min, other_max):
--                    data = res
--                    break
--                rmmap.free(res, size)
--            hint -= step
--            tries += 1
--
--        if data == badp and self.cold_min != 0:
--            hint = self.cold_min - size
--            tries = 0
--            while tries < 64 and hint > 0:
--                res = rmmap.alloc_hinted(rffi.cast(rmmap.PTR, hint), size)
--                if res != badp:
--                    addr = rffi.cast(lltype.Signed, res)
--                    if self._addr_in_rel32_range(addr, size, other_min, other_max):
--                        data = res
--                        break
--                    rmmap.free(res, size)
--                hint -= step
--                tries += 1
--
--        if data == badp:
--            data = rmmap.alloc(size)
--        addr = rffi.cast(lltype.Signed, data)
--        self._record_chunk(addr, size, is_cold)
--        return data
--
--    def _mmap_alloc(self, size):
--        data = self._mmap_region(size, is_cold=False)
--        if not we_are_translated():
--            if self._allocated is None:
--                self._allocated = []
--            self._allocated.append((data, size))
--        return data
-+            BandAsmMemoryManager.free(self, start, stop)
- 
-     def _delete(self):
-         "NOT_RPYTHON"
-         self.cold._delete()
--        AsmMemoryManager._delete(self)
-+        BandAsmMemoryManager._delete(self)
- 
- 
- class MachineDataBlockWrapper(object):
-diff --git a/rpython/jit/backend/llsupport/test/test_asmmemmgr.py b/rpython/jit/backend/llsupport/test/test_asmmemmgr.py
-index 88528fe..9ea95e7 100644
---- a/rpython/jit/backend/llsupport/test/test_asmmemmgr.py
-+++ b/rpython/jit/backend/llsupport/test/test_asmmemmgr.py
-@@ -305,7 +305,8 @@ def test_machinedatablock():
- def test_split_asmmemmgr():
-     from rpython.rlib import rmmap
-     from rpython.jit.backend.llsupport.asmmemmgr import SplitAsmMemoryManager
--    if not hasattr(rmmap, 'alloc_hinted') or sys.maxint <= 2147483647:
-+    from rpython.jit.backend.llsupport.asmmemmgr import code_band
-+    if not hasattr(rmmap, 'commit_executable') or sys.maxint <= 2147483647:
-         py.test.skip("64-bit POSIX only")
-     mgr = SplitAsmMemoryManager()
-     try:
-@@ -313,23 +314,19 @@ def test_split_asmmemmgr():
-         hot_blocks = []
-         cold_blocks = []
-         for i in range(500):
--            hb = mgr.malloc(128, 128)
--            cb = mgr.malloc_cold(256, 256)
--            hot_blocks.append(hb)
--            cold_blocks.append(cb)
--        # Verify hot and cold pools are disjoint and within rel32 reach (< 2 GB)
--        hot_addrs = [b[0] for b in hot_blocks]
--        cold_addrs = [b[0] for b in cold_blocks]
--        assert not (mgr.hot_min < mgr.cold_max and mgr.cold_min < mgr.hot_max)
--        assert mgr.hot_max - mgr.cold_min < 0x7fffffff
--        assert mgr.cold_max - mgr.hot_min < 0x7fffffff
-+            hot_blocks.append(mgr.malloc(128, 128))
-+            cold_blocks.append(mgr.malloc_cold(256, 256))
-+        assert code_band.hi - code_band.lo < 0x7fffffff
-+        assert code_band.lo & (code_band.CHUNK - 1) == 0
-+        for s, e in hot_blocks + cold_blocks:
-+            assert code_band.lo <= s < e <= code_band.hi
-+            assert code_band.contains_reach(s)
-         for s, e in hot_blocks:
--            assert not mgr._is_cold_addr(s)
-+            assert not code_band.is_cold_addr(s)
-         for s, e in cold_blocks:
--            assert mgr._is_cold_addr(s)
-+            assert code_band.is_cold_addr(s)
-         alloc_before, used_before = mgr.get_stats()
-         assert used_before == 500 * (128 + 256)
--        # Free all interleaved blocks through the unified free() API
-         combined = hot_blocks + cold_blocks
-         random.shuffle(combined)
-         for s, e in combined:
-@@ -337,21 +334,37 @@ def test_split_asmmemmgr():
-         alloc_after, used_after = mgr.get_stats()
-         assert alloc_after == alloc_before
-         assert used_after == 0
--        # Re-allocate to confirm coalesced free lists are healthy
-         hb2 = mgr.malloc(4096, 4096)
-         cb2 = mgr.malloc_cold(4096, 4096)
--        assert not mgr._is_cold_addr(hb2[0])
--        assert mgr._is_cold_addr(cb2[0])
-+        assert not code_band.is_cold_addr(hb2[0])
-+        assert code_band.is_cold_addr(cb2[0])
-         mgr.free(*hb2)
-         mgr.free(*cb2)
-         assert mgr.get_stats()[1] == 0
--        # Grow both pools past initial 1 MB chunk and verify rel32 reach
-         big_hot = [mgr.malloc(262144, 262144) for _ in range(12)]
-         big_cold = [mgr.malloc_cold(262144, 262144) for _ in range(20)]
--        assert mgr.hot_max - mgr.cold_min < 0x7fffffff
--        assert mgr.cold_max - mgr.hot_min < 0x7fffffff
-+        for s, e in big_hot:
-+            assert not code_band.is_cold_addr(s)
-+        for s, e in big_cold:
-+            assert code_band.is_cold_addr(s)
-         for s, e in big_hot + big_cold:
-             mgr.free(s, e)
-         assert mgr.get_stats()[1] == 0
-     finally:
-         mgr._delete()
-+
-+def test_code_band_reach():
-+    from rpython.jit.backend.llsupport.asmmemmgr import CodeBand
-+    band = CodeBand()
-+    assert not band.contains_reach(4096)
-+    band.lo = 0x500000000000
-+    band.hi = band.lo + 2 * band.HALF
-+    assert band.contains_reach(band.lo)
-+    assert band.contains_reach(band.hi + 0x3f000000)
-+    assert not band.contains_reach(band.lo + 0x80000000)
-+    assert band.contains_reach(band.lo - 0x3f000000)
-+    assert not band.contains_reach(band.hi - 0x80000000)
-+    for addr in (band.hi - band.REACH + 1, band.lo + band.REACH - 1):
-+        assert band.contains_reach(addr)
-+        assert -2**31 <= addr - band.lo < 2**31
-+        assert -2**31 <= addr - band.hi < 2**31
 diff --git a/rpython/jit/backend/x86/assembler.py b/rpython/jit/backend/x86/assembler.py
-index 2337b0a..9dea161 100644
+index 660bcab..a82549e 100644
 --- a/rpython/jit/backend/x86/assembler.py
 +++ b/rpython/jit/backend/x86/assembler.py
-@@ -1203,7 +1203,7 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
+@@ -1143,7 +1143,7 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
  
      def _call_footer_shadowstack(self, gcrootmap):
          rst = gcrootmap.get_root_stack_top_addr()
@@ -397,7 +11,7 @@ index 2337b0a..9dea161 100644
              self.mc.SUB_ji8(rst, WORD * 2)       # SUB [rootstacktop], WORD * 2
          else:
              self.mc.MOV_ri(ebx.value, rst)           # MOV ebx, rootstacktop
-@@ -2639,6 +2639,7 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
+@@ -2574,6 +2574,7 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
  
      def malloc_cond(self, nursery_free_adr, nursery_top_adr, size, gcmap):
          assert size & (WORD-1) == 0     # must be correctly aligned
@@ -405,7 +19,7 @@ index 2337b0a..9dea161 100644
          self.mc.MOV(ecx, heap(nursery_free_adr))
          self.mc.LEA_rm(edx.value, (ecx.value, size))
          self.mc.CMP(edx, heap(nursery_top_adr))
-@@ -2653,6 +2654,7 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
+@@ -2588,6 +2589,7 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
          if sizeloc is ecx:
              self.mc.MOV(edx, sizeloc)
              sizeloc = edx
@@ -413,7 +27,7 @@ index 2337b0a..9dea161 100644
          self.mc.MOV(ecx, heap(nursery_free_adr))
          if sizeloc is edx:
              self.mc.ADD_rr(edx.value, ecx.value)
-@@ -2702,6 +2704,7 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
+@@ -2637,6 +2639,7 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
          self.mc.CMP(varsizeloc, imm(maxlength))
          ja_location = self.mc.emit_forward_jump('A')   # patched later
  
@@ -422,10 +36,10 @@ index 2337b0a..9dea161 100644
          if valid_addressing_size(itemsize):
              shift = get_scale(itemsize)
 diff --git a/rpython/jit/backend/x86/callbuilder.py b/rpython/jit/backend/x86/callbuilder.py
-index e9ff4cd..b06d176 100644
+index 50b82a2..385f047 100644
 --- a/rpython/jit/backend/x86/callbuilder.py
 +++ b/rpython/jit/backend/x86/callbuilder.py
-@@ -335,7 +335,7 @@ class CallBuilderX86(AbstractCallBuilder):
+@@ -322,7 +322,7 @@ class CallBuilderX86(AbstractCallBuilder):
          mc.MOV_rm(ecx.value, (tlsreg.value, thread_ident_ofs))
          mc.XOR_rr(eax.value, eax.value)
  
@@ -435,7 +49,7 @@ index e9ff4cd..b06d176 100644
              mc.CMPXCHG_jr(fastgil, ecx.value)
          else:
 diff --git a/rpython/jit/backend/x86/codebuf.py b/rpython/jit/backend/x86/codebuf.py
-index 80dedb6..804c2d1 100644
+index 4b0a037..a271dc0 100644
 --- a/rpython/jit/backend/x86/codebuf.py
 +++ b/rpython/jit/backend/x86/codebuf.py
 @@ -36,6 +36,7 @@ class MachineCodeBlockWrapper(BlockBuilderMixin,
@@ -443,10 +57,10 @@ index 80dedb6..804c2d1 100644
              self.relocations = None
          #
 +        self.near_relocations = []
+         self.pending_links = []
+         self.rawstart = 0
          # ResOperation --> offset in the assembly.
-         # ops_offset[None] represents the beginning of the code after the last op
-         # (i.e., the tail of the loop)
-@@ -44,6 +45,14 @@ class MachineCodeBlockWrapper(BlockBuilderMixin,
+@@ -46,6 +47,14 @@ class MachineCodeBlockWrapper(BlockBuilderMixin,
      def add_pending_relocation(self):
          self.relocations.append(self.get_relative_pos(break_basic_block=False))
  
@@ -458,18 +72,15 @@ index 80dedb6..804c2d1 100644
 +        self.writeimm32(0)
 +        self.add_near_relocation(addr, trailing)
 +
-     def mark_op(self, op):
-         pos = self.get_relative_pos(break_basic_block=False)
-         self.ops_offset[op] = pos
-@@ -55,6 +64,11 @@ class MachineCodeBlockWrapper(BlockBuilderMixin,
+     def link(self, pos, target_mc, target_pos):
+         if target_mc is self:
+             self.overwrite32(pos - 4, target_pos - pos)
+@@ -74,6 +83,8 @@ class MachineCodeBlockWrapper(BlockBuilderMixin,
                  p = addr + reloc
                  adr = rffi.cast(rffi.INTP, p - 4)
                  adr[0] = rffi.cast(rffi.INT, intmask(adr[0]) - p)
 +        for pos, trailing, target in self.near_relocations:
-+            p = addr + pos
-+            offset = target - (p + trailing)
-+            assert rx86.fits_in_32bits(offset)
-+            rffi.cast(rffi.INTP, p - 4)[0] = rffi.cast(rffi.INT, offset)
++            self._write_rel32(addr + pos, target - trailing)
          valgrind.discard_translations(addr, self.get_relative_pos())
          self._dump(addr, "jit-backend-dump", backend_name)
  
@@ -632,10 +243,10 @@ index f414b9c..e4eaaca 100644
          self._frame_size = frame_size
  
 diff --git a/rpython/jit/backend/x86/test/test_regloc.py b/rpython/jit/backend/x86/test/test_regloc.py
-index 0de7f77..ff630f5 100644
+index 0de7f77..1b3b5a1 100644
 --- a/rpython/jit/backend/x86/test/test_regloc.py
 +++ b/rpython/jit/backend/x86/test/test_regloc.py
-@@ -475,3 +475,108 @@ class Test64Bits:
+@@ -475,3 +475,105 @@ class Test64Bits:
                  '\x49\xFF\x03'
          )
          assert cb.getvalue() == expected_instructions
@@ -648,11 +259,8 @@ index 0de7f77..ff630f5 100644
 +        from rpython.jit.backend.llsupport.asmmemmgr import (
 +            SplitAsmMemoryManager)
 +        self.mgr = SplitAsmMemoryManager()
-+        self.data = (self.mgr.malloc_cold(64, 64)[0] + 15) & ~15
++        self.data = (self.mgr.cold.malloc(64, 64)[0] + 15) & ~15
 +        self.cells = rffi.cast(rffi.CArrayPtr(lltype.Signed), self.data)
-+
-+    def teardown_method(self, meth):
-+        self.mgr._delete()
 +
 +    def build(self, emit):
 +        mc = codebuf.MachineCodeBlockWrapper()
@@ -757,38 +365,3 @@ index dbb5bc6..4f8c4a9 100644
  
      def get_cpu(self):
          cpu = CPU(rtyper=None, stats=FakeStats())
-diff --git a/rpython/rlib/rmmap.py b/rpython/rlib/rmmap.py
-index a3e9d5d..c3a4780 100644
---- a/rpython/rlib/rmmap.py
-+++ b/rpython/rlib/rmmap.py
-@@ -878,6 +878,30 @@ if _POSIX:
-             _unmap(rffi.cast(lltype.Signed, addr),
-                    round_up_to_huge_page(size))
- 
-+    _, c_mprotect_safe = external('mprotect', [PTR, size_t, rffi.INT],
-+                                  rffi.INT)
-+
-+    def reserve(hint, size):
-+        flags = MAP_PRIVATE | MAP_ANONYMOUS
-+        if MAP_NORESERVE is not None:
-+            flags |= MAP_NORESERVE
-+        prot = 0
-+        if we_are_translated():
-+            flags = NonConstant(flags)
-+            prot = NonConstant(prot)
-+        return c_mmap_safe(rffi.cast(PTR, hint),
-+                           rffi.cast(lltype.Signed, size),
-+                           prot, flags, -1, 0)
-+
-+    def commit_executable(addr, size):
-+        prot = PROT_EXEC | PROT_READ | PROT_WRITE
-+        if we_are_translated():
-+            prot = NonConstant(prot)
-+        res = c_mprotect_safe(rffi.cast(PTR, addr),
-+                              rffi.cast(size_t, size),
-+                              rffi.cast(rffi.INT, prot))
-+        return rffi.cast(lltype.Signed, res) == 0
-+
-     # XXX is this really necessary?
-     class Hint:
-         pos = -0x4fff0000   # for reproducible results

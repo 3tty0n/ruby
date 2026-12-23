@@ -1,5 +1,5 @@
 diff --git a/rpython/jit/backend/llsupport/rewrite.py b/rpython/jit/backend/llsupport/rewrite.py
-index b4cc2a8..c552cab 100644
+index b4cc2a8..13ebb4e 100644
 --- a/rpython/jit/backend/llsupport/rewrite.py
 +++ b/rpython/jit/backend/llsupport/rewrite.py
 @@ -1,6 +1,7 @@
@@ -99,10 +99,7 @@ index b4cc2a8..c552cab 100644
 +        else:
 +            self.store_variable(obj, op, ofs, size)
 +            return
-+        if ofs in obj.constants and obj.constants[ofs][0] == size:
-+            del obj.constants[ofs]
-+        elif self.overlaps(obj, ofs, size):
-+            self.write_out(obj)
++        self.make_room(obj, ofs, size)
 +        obj.record(ofs, size, value)
 +
 +    def handle_zero_array(self, op):
@@ -123,12 +120,15 @@ index b4cc2a8..c552cab 100644
 +        self.newops.append(op)
 +
 +    def store_variable(self, obj, op, ofs, size):
-+        if ofs in obj.constants and obj.constants[ofs][0] == size:
-+            del obj.constants[ofs]
-+        if self.overlaps(obj, ofs, size):
-+            self.write_out(obj)
++        self.make_room(obj, ofs, size)
 +        obj.note_written(ofs, size)
 +        self.newops.append(op)
++
++    def make_room(self, obj, ofs, size):
++        if ofs in obj.constants and obj.constants[ofs][0] == size:
++            del obj.constants[ofs]
++        elif self.overlaps(obj, ofs, size):
++            self.write_out(obj)
 +
 +    def overlaps(self, obj, ofs, size):
 +        for start, (length, _) in obj.constants.iteritems():
@@ -392,7 +392,7 @@ index 3ed8da6..58ce6eb 100644
  
      propagate_exception_descr = None
 diff --git a/rpython/jit/backend/x86/assembler.py b/rpython/jit/backend/x86/assembler.py
-index 9dea161..0893a6b 100644
+index a82549e..41aab94 100644
 --- a/rpython/jit/backend/x86/assembler.py
 +++ b/rpython/jit/backend/x86/assembler.py
 @@ -7,7 +7,7 @@ from rpython.jit.backend.llsupport.assembler import (GuardToken, BaseAssembler)
@@ -404,7 +404,7 @@ index 9dea161..0893a6b 100644
  from rpython.jit.metainterp.compile import ResumeGuardDescr
  from rpython.rlib.rjitlog import rjitlog as jl
  from rpython.rtyper.lltypesystem import lltype, rffi
-@@ -2773,6 +2773,18 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
+@@ -2708,6 +2708,18 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
          self.load_from_mem(resloc, addr_add_const(resloc, offset),
                             imm(size), imm(sign))
  
@@ -423,7 +423,7 @@ index 9dea161..0893a6b 100644
      def genop_discard_zero_array(self, op, arglocs):
          (base_loc, startindex_loc, bytes_loc,
           itemsize_loc, baseofs_loc, null_loc) = arglocs
-@@ -2784,7 +2796,8 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
+@@ -2719,7 +2731,8 @@ class Assembler386(BaseAssembler, VectorAssemblerMixin):
          nbytes = bytes_loc.value
          assert valid_addressing_size(itemsize_loc.value)
          scale = get_scale(itemsize_loc.value)

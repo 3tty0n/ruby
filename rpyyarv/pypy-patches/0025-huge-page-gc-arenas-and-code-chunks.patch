@@ -1,3 +1,16 @@
+diff --git a/rpython/jit/backend/llsupport/asmmemmgr.py b/rpython/jit/backend/llsupport/asmmemmgr.py
+index 82aaf94..afd31de 100644
+--- a/rpython/jit/backend/llsupport/asmmemmgr.py
++++ b/rpython/jit/backend/llsupport/asmmemmgr.py
+@@ -246,6 +246,8 @@ class CodeBand(object):
+                 raise MemoryError
+         if not rmmap.commit_executable(addr, size):
+             raise MemoryError
++        if rmmap.has_huge_pages:
++            rmmap.advise_huge_pages(addr, size)
+         if is_cold:
+             self.next_cold = addr + size
+         else:
 diff --git a/rpython/memory/gc/incminimark.py b/rpython/memory/gc/incminimark.py
 index 91aefff..1d47245 100644
 --- a/rpython/memory/gc/incminimark.py
@@ -54,7 +67,7 @@ index 37e0260..2658a2f 100644
                      lltype.free(arena, flavor='raw', track_allocation=False)
                      self.arenas_count -= 1
 diff --git a/rpython/rlib/rmmap.py b/rpython/rlib/rmmap.py
-index 1935040..a3e9d5d 100644
+index e9ce9e5..c3a4780 100644
 --- a/rpython/rlib/rmmap.py
 +++ b/rpython/rlib/rmmap.py
 @@ -810,6 +810,74 @@ if _POSIX:
@@ -129,9 +142,9 @@ index 1935040..a3e9d5d 100644
 +            _unmap(rffi.cast(lltype.Signed, addr),
 +                   round_up_to_huge_page(size))
 +
-     # XXX is this really necessary?
-     class Hint:
-         pos = -0x4fff0000   # for reproducible results
+     _, c_mprotect_safe = external('mprotect', [PTR, size_t, rffi.INT],
+                                   rffi.INT)
+ 
 diff --git a/rpython/rlib/test/test_rmmap.py b/rpython/rlib/test/test_rmmap.py
 index 71e9431..7643593 100644
 --- a/rpython/rlib/test/test_rmmap.py
