@@ -877,6 +877,22 @@ call_entry_buf(VALUE recv, ID mid, VALUE klass, const void *cme, int argc,
 }
 
 uintptr_t
+rpyyarv_cross_code3(uintptr_t recv, uintptr_t klass, uintptr_t cme, int mode,
+                    uintptr_t func, uintptr_t invoker,
+                    uintptr_t a0, uintptr_t a1, uintptr_t a2)
+{
+    VALUE r;
+    rpyyarv_maybe_flush_classes_gone();
+    r = rb_rpyyarv_cross_code(rpyyarv_ec_get(), (VALUE)recv, (VALUE)klass,
+                              (const void *)cme, mode,
+                              (VALUE (*)(ANYARGS))func,
+                              (rpyyarv_invoker_t)invoker,
+                              (VALUE)a0, (VALUE)a1, (VALUE)a2);
+    rpyyarv_maybe_flush_classes_gone();
+    return (uintptr_t)r;
+}
+
+uintptr_t
 rpyyarv_cross_entry3(uintptr_t recv, uintptr_t klass, uintptr_t cme, int mode,
                      uintptr_t a0, uintptr_t a1, uintptr_t a2)
 {

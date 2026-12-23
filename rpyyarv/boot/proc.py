@@ -15,6 +15,7 @@ from rpyyarv.boot._core import (_ext, _v, VALUE, VALUEP, INTP, MAX_ARGC,
                                 _failed, _failed_mid, RubyError,
                                 ForeignJump, FOREIGN_TAG)
 from rpyyarv.boot._shim import shim
+from rpyyarv.boot.klass import entry_arity, entry_code, entry_private
 
 
 is_proc = shim('is_proc', 'VALUE v', 'bool', 'rb_obj_is_proc(v) == Qtrue',
@@ -50,6 +51,10 @@ rb_call_entryv = _ext('rpyyarv_call_entryv',
 rb_cross_entry3 = _ext('rpyyarv_cross_entry3',
                        [VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE],
                        VALUE, reenters=True)
+
+rb_cross_code3 = _ext('rpyyarv_cross_code3',
+                      [VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE,
+                       VALUE, VALUE], VALUE, reenters=True)
 
 rb_cross_block3 = _ext('rpyyarv_cross_block3',
                        [VALUE, VALUE, VALUE, rffi.INT, VALUE, VALUE, VALUE,
@@ -217,6 +222,30 @@ def funcalln(recv, rid, a0, a1, a2, argc, mid, public_only=False,
     return _finish_call(nesting, lltype.nullptr(VALUEP.TO), state, v, mid)
 
 
+class CalleeCode(object):
+    _immutable_fields_ = ['func', 'invoker', 'arity', 'private']
+
+    def __init__(self, func, invoker, arity, private):
+        self.func = func
+        self.invoker = invoker
+        self.arity = arity
+        self.private = private
+
+    @always_inline
+    def takes(self, count, mode):
+        if mode & CALL_KW or (self.private and mode & CALL_PUBLIC):
+            return False
+        return self.arity < 0 or self.arity == count
+
+
+def callee_code(cme):
+    func = entry_code(cme, 0)
+    if func == 0:
+        return None
+    return CalleeCode(func, entry_code(cme, 1), entry_arity(cme),
+                      entry_private(cme))
+
+
 def callee_flags(explicit, kw):
     return _call_flags(explicit, False, kw)
 
@@ -226,6 +255,13 @@ def cross_entry3(recv, klass, cme, mode, a0, a1, a2):
     return rffi.cast(lltype.Signed, rb_cross_entry3(
         _v(recv), _v(klass), _v(cme), rffi.cast(rffi.INT, mode), _v(a0),
         _v(a1), _v(a2)))
+
+
+@always_inline
+def cross_code3(recv, klass, cme, code, mode, a0, a1, a2):
+    return rffi.cast(lltype.Signed, rb_cross_code3(
+        _v(recv), _v(klass), _v(cme), rffi.cast(rffi.INT, mode),
+        _v(code.func), _v(code.invoker), _v(a0), _v(a1), _v(a2)))
 
 
 @always_inline

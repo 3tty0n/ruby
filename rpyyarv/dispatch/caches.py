@@ -981,9 +981,10 @@ def _guest_of(kind, key, name, qual, handle, token):
 _reside, residency = make_residency(boot.entry_guest_def, _guest_of,
                                     boot.entry_public)
 sites = make_site_resolver(_resolve_method_site, _retain_method_site,
-                           _reside)
+                           _reside, boot.callee_code)
 callees = make_host_entry(rubycall.call_entry_words,
-                          rubycall.call_entry_vector)
+                          rubycall.call_entry_vector,
+                          rubycall.call_entry_code)
 
 
 @dont_look_inside

@@ -4,11 +4,17 @@ from rpyyarv.rlib import always_inline
 from rpyyarv.site_resolution import make_site_resolver
 
 
-def make_host_entry(call_words, call_vector):
+def make_host_entry(call_words, call_vector, call_code=None):
     class HostEntry(object):
         @staticmethod
         @always_inline
         def call_words(recv, target, a, b, c, count, mode):
+            if call_code is not None:
+                code = target.code
+                if code is not None and code.takes(count, mode):
+                    return call_code(recv, target.key, target.name,
+                                     target.handle, code, a, b, c, count,
+                                     mode)
             return call_words(recv, target.key, target.name, target.handle,
                               a, b, c, count, mode)
 
@@ -21,7 +27,8 @@ def make_host_entry(call_words, call_vector):
     return HostEntry
 
 
-def make_callee_cache(resolve, call_words, call_vector, retain=None):
+def make_callee_cache(resolve, call_words, call_vector, retain=None,
+                      code_of=None, call_code=None):
     def _resolve(kind, key, name, qual):
         return resolve(key, name)
 
@@ -29,8 +36,8 @@ def make_callee_cache(resolve, call_words, call_vector, retain=None):
         if retain is not None:
             retain(handle)
 
-    sites = make_site_resolver(_resolve, _retain)
-    entry = make_host_entry(call_words, call_vector)
+    sites = make_site_resolver(_resolve, _retain, None, code_of)
+    entry = make_host_entry(call_words, call_vector, call_code)
 
     class CalleeCache(object):
         @staticmethod

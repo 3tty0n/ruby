@@ -109,6 +109,64 @@ most those 2.7 ns to win.
   touches another Ractor's state. =Ractor.new= with a block keeps the
   old path (=mid != NEW=).
 
+* The trace already knows the code
+
+A crossing that starts from a method entry reads that entry and its
+definition to find the function: two dependent loads that miss the
+cache, because each site's entry is touched once per pass. The trace
+has already folded the entry, so it can fold what the entry says.
+
+=site_resolution.Target= carries an optional =code=, made by
+=code_of(handle)= when the answer is resolved. RPyYARV's is
+=boot.CalleeCode=: function, invoker, arity, private. =host_callee=
+calls =call_code= when =code.takes(count, mode)= holds and the old
+entry otherwise. In a trace both the choice and the words fold to
+constants. At a polymorphic site they are loads from the Target, which
+the site has just read.
+
+Contract:
+
+- =code= is a function of the handle's state at resolution. Whatever
+  changes that state in place has to move an epoch the Target is keyed
+  by. For CRuby these are the edges that already drop a handle: every
+  write to an installed entry's definition or visibility
+  (=rb_method_entry_make=, =make_method_entry_refined=,
+  =rb_export_method=, remove, undef) is followed by
+  =rb_clear_method_cache= before Ruby code runs, and that calls
+  RPyYARV's hook.
+- No guest code runs between the epoch check and the function: the
+  arguments are evaluated before the Target is looked up, and the
+  trace's =guard_not_invalidated= follows every call that could have
+  changed it. A =c_call= hook that redefines the method still sees this
+  call finish with the old function, as in CRuby.
+- =takes= accepts only calls the entry would make without a decision:
+  the arity fits, no keywords, no explicit receiver on a private
+  method. Everything else, including every error, goes the old way.
+- The entry still compares the receiver's class, which is a load the
+  C function makes anyway. It no longer tests
+  =METHOD_ENTRY_INVALIDATED=. That test was a backup and is weaker than
+  the epochs ([[file:host_callee.org]]).
+
+A second guest supplies =code_of= and =takes=, and must be able to name
+the epoch behind every in-place change of a callee. If it cannot, it
+leaves =code_of= out and nothing changes.
+
+Blocks (=call_block_entry=) and calls with more than three arguments
+keep the old entry.
+
+Railsbench, median ms per iteration, with =pypy-patches/0035= in both
+new binaries: 1,854 -> 1,829 (6 processes a side, 0035 at a quarter) and
+1,858 -> 1,842 (4 a side, the landed eighth). Together -22, standard
+error 6; cycles -1.2%, instructions unchanged: only the misses go. LBR of a prototype showed the crossing about 16 ms
+shorter with nothing growing elsewhere, so the misses do not move to
+the frame push or the invoker.
+
+To check the contract on any program, build libruby with
+=-DRPYYARV_CHECK_CROSSING=1= (=vm_eval.c=): a crossing whose entry is
+invalidated, or no longer holds the function passed, aborts. The
+=gccheck= scripts under =test/=, erubi-rails, railsbench and rubocop
+ran with it without an abort.
+
 * Conditions for reuse
 
 A second guest or host has to supply:
@@ -129,8 +187,9 @@ unwind exception, the lent handle Proc, and which sends qualify.
 |--------+-------+------|
 | =rb_rpyyarv_cross_entry(recv, klass, cme, mode, a0, a1, a2)= | =vm_eval.c=, =rpyyarv.h= | tag, checks, inline CFUNC frame; =Qundef= on a caught exit |
 | =rb_rpyyarv_cross_block(recv, klass, cme, mode, argv, lend, data)= | same | the same with a block from =lend()=, run inside the tag |
+| =rb_rpyyarv_cross_code(ec, recv, klass, cme, mode, func, invoker, a0, a1, a2)= | same | the same with the function known: compares the class only |
 | =rb_rpyyarv_cross_take_state()= | same | read and clear the cause |
-| =rpyyarv_cross_entry3=, =rpyyarv_cross_block3=, =rpyyarv_cross_fault= | =boot_shim.c=, =boot_shim.h= | scalar ABI, lend and settle, =absorb_unwind= |
+| =rpyyarv_cross_entry3=, =rpyyarv_cross_code3=, =rpyyarv_cross_block3=, =rpyyarv_cross_fault= | =boot_shim.c=, =boot_shim.h= | scalar ABI, lend and settle, =absorb_unwind= |
 
 =mode= is =RPYYARV_CALL_PUBLIC= (explicit receiver) and =RPYYARV_CALL_KW=
 in the low byte and =argc= above it. The name's host ID is
@@ -249,4 +308,5 @@ crossing.
 make test-host-crossing                    # libruby-free; --jit compares op lists
 ./rpyyarv-jit test/host_crossing.rb        # must match ../build/ruby --disable-gems
 ./rpyyarv-jit test/host_crossing_refine.rb
+./rpyyarv-jit test/crossing_redefine.rb
 #+end_src

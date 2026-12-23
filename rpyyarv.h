@@ -60,6 +60,12 @@ VALUE rb_rpyyarv_cross_block_ec(void *ec, VALUE recv, VALUE klass,
                                 const void *cme, int mode,
                                 const VALUE *argv,
                                 VALUE (*lend)(void *), void *data);
+typedef VALUE (*rpyyarv_invoker_t)(VALUE recv, int argc, const VALUE *argv,
+                                   VALUE (*func)(ANYARGS));
+VALUE rb_rpyyarv_cross_code(void *ec, VALUE recv, VALUE klass, const void *cme,
+                            int mode, VALUE (*func)(ANYARGS),
+                            rpyyarv_invoker_t invoker,
+                            VALUE a0, VALUE a1, VALUE a2);
 int rb_rpyyarv_cross_take_state(void);
 void rb_rpyyarv_set_alloc_hook(void (*fn)(void));
 void rb_rpyyarv_alloc_changed(void);

@@ -20,6 +20,7 @@ class FakeHost(object):
         self.methods = {}
         self.lookups = 0
         self.direct = 0
+        self.coded = 0
         self.resolves = 0
         self.retained = []
         self.epoch = Epoch()
@@ -79,7 +80,36 @@ def call_vector(recv, key, name, handle, args, mode):
                       len(args), mode)
 
 
+class Code(object):
+    _immutable_fields_ = ['body', 'arity']
+
+    def __init__(self, body, arity):
+        self.body = body
+        self.arity = arity
+
+    def takes(self, count, mode):
+        return mode == 0 and (self.arity < 0 or self.arity == count)
+
+
+ARITY = [-1, 1, -1]
+
+
+def code_of(handle):
+    return Code(handle - 1, ARITY[handle - 1])
+
+
+@dont_look_inside
+def call_code(recv, key, name, handle, code, a, b, c, count, mode):
+    assert host.methods.get((key, name), -1) == code.body
+    if class_of(recv) != key:
+        return host.generic(class_of(recv), recv, name, a, b, c, count)
+    host.coded += 1
+    return host.run(code.body, recv, a, b, c, count)
+
+
 Callees = make_callee_cache(resolve, call_words, call_vector, retain)
+Coded = make_callee_cache(resolve, call_words, call_vector, retain, code_of,
+                          call_code)
 
 
 class Frame(object):
@@ -93,6 +123,9 @@ def drop(frame, base):
 
 
 enter = make_stack_call(drop, Callees.call_vector, Callees.call_words)
+
+
+enter_code = make_stack_call(drop, Coded.call_vector, Coded.call_words)
 
 
 def generic_send(frame, recv, base, name, count):
@@ -115,6 +148,69 @@ def redefine(klass, name, body):
     host.define(klass, name, body)
     host.epoch = Epoch()
     Callees.forget(name)
+
+
+def replace(klass, name, body):
+    redefine(klass, name, body)
+    Coded.forget(name)
+
+
+def coded_send(recv, name, count, mode, swap):
+    klass = promote(class_of(recv))
+    frame = Frame([recv, 0, 0, 0])
+    frame.slots[1] = argument(klass, name, swap)
+    callee = Coded.find(klass, name, host.epoch, host.epoch, host.epoch)
+    assert callee is not None
+    return enter_code(frame, recv, 0, callee, count, mode)
+
+
+@dont_look_inside
+def argument(klass, name, swap):
+    if swap >= 0:
+        replace(klass, name, swap)
+    return 2
+
+
+def check_code():
+    replace(1, 20, MUL)
+    coded, direct = host.coded, host.direct
+    assert coded_send(5, 20, 1, 0, -1) == 15
+    assert (host.coded, host.direct) == (coded + 1, direct)
+    assert coded_send(5, 20, 1, 1, -1) == 15
+    assert coded_send(5, 20, 2, 0, -1) == 15
+    assert (host.coded, host.direct) == (coded + 1, direct + 2)
+    assert coded_send(5, 20, 1, 0, ADD) == 5 + 2 + 1
+    assert coded_send(5, 20, 2, 0, -1) == 5 + 2 + 2
+    assert (host.coded, host.direct) == (coded + 3, direct + 2)
+
+
+code_driver = JitDriver(greens=['every'], reds=['n', 'total'],
+                        is_recursive=True)
+
+
+def redefine_loop(n, every):
+    replace(1, 20, MUL)
+    total = 0
+    while n > 0:
+        code_driver.jit_merge_point(every=every, n=n, total=total)
+        swap = -1
+        if n % every == 0:
+            swap = ADD if n % (2 * every) == 0 else MUL
+        total += coded_send(5, 20, 1, 0, swap)
+        total += coded_send(5, 20, 1, 0, -1)
+        n -= 1
+    return total
+
+
+def expected_loop(n, every):
+    total = 0
+    result = 15
+    while n > 0:
+        if n % every == 0:
+            result = 8 if n % (2 * every) == 0 else 15
+        total += 2 * result
+        n -= 1
+    return total
 
 
 def check_contract():
@@ -223,13 +319,18 @@ def loop(n, factored):
 
 def entry_point(argv):
     check_contract()
+    check_code()
     n = 20000
     a = loop(n, True)
     b = loop(n, False)
     if a != b or a != n * (n + 1) // 2 + 4 * n:
         print(a, b)
         return 1
-    print(a, host.direct)
+    for every in [7, 1000]:
+        if redefine_loop(n, every) != expected_loop(n, every):
+            print('redefined callee kept running', every)
+            return 1
+    print(a, host.direct, host.coded)
     return 0
 
 

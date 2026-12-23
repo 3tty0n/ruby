@@ -4,18 +4,21 @@ from rpyyarv.rlib import always_inline, dont_look_inside, elidable
 
 
 class Target(object):
-    _immutable_fields_ = ['kind', 'key', 'name', 'qual', 'handle', 'resident']
+    _immutable_fields_ = ['kind', 'key', 'name', 'qual', 'handle', 'resident',
+                          'code']
 
-    def __init__(self, kind, key, name, qual, handle, resident=None):
+    def __init__(self, kind, key, name, qual, handle, resident=None,
+                 code=None):
         self.kind = kind
         self.key = key
         self.name = name
         self.qual = qual
         self.handle = handle
         self.resident = resident
+        self.code = code
 
 
-def make_site_resolver(resolve, retain=None, reside=None):
+def make_site_resolver(resolve, retain=None, reside=None, code_of=None):
     class _Table(object):
         def __init__(self):
             self.tab = {}
@@ -42,7 +45,10 @@ def make_site_resolver(resolve, retain=None, reside=None):
             resident = None
             if reside is not None:
                 resident = reside(kind, key, name, qual, handle)
-            got = Target(kind, key, name, qual, handle, resident)
+            code = None
+            if code_of is not None:
+                code = code_of(handle)
+            got = Target(kind, key, name, qual, handle, resident, code)
         table.tab[(kind, key, name, qual)] = got
         if name in table.by_name:
             table.by_name[name].append((kind, key, qual))

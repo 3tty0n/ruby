@@ -231,6 +231,11 @@ _cross_entry = host_crossing.make_crossing(
     boot.close_crossing)
 
 
+_cross_code = host_crossing.make_crossing(
+    boot.cross_code3, boot.cross_fault, value.Q_UNDEF, boot.open_crossing,
+    boot.close_crossing)
+
+
 _cross_block = host_crossing.make_crossing(
     boot.cross_block3, boot.cross_fault, value.Q_UNDEF, boot.open_crossing,
     boot.close_crossing)
@@ -251,6 +256,14 @@ def call_entry_words(recv, klass, mid, cme, a0, a1, a2, argc, mode):
     if debug.coverage.enabled:
         _count_entry_words(recv, mid, a0, argc)
     return _cross_entry(mid, recv, klass, cme, mode | (argc << 8), a0, a1, a2)
+
+
+@always_inline
+def call_entry_code(recv, klass, mid, cme, code, a0, a1, a2, argc, mode):
+    if debug.coverage.enabled:
+        _count_entry_words(recv, mid, a0, argc)
+    return _cross_code(mid, recv, klass, cme, code, mode | (argc << 8), a0,
+                       a1, a2)
 
 
 @dont_look_inside

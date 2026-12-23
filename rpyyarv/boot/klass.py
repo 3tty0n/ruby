@@ -93,6 +93,20 @@ entry_iseq_kind = shim('entry_iseq_kind', 'VALUE cme', 'int', '''
     if (RB_TYPE_P(path, T_STRING) && RSTRING_LEN(path) > 10 &&
         memcmp(RSTRING_PTR(path), "<internal:", 10) == 0) return 1;
     return 2;''', reenters=False, gc=False)
+entry_code = shim('entry_code', 'VALUE cme, int which', 'VALUE', '''
+    const rb_method_definition_t *def = ((const rb_callable_method_entry_t *)cme)->def;
+    if (def->type != VM_METHOD_TYPE_CFUNC) return 0;
+    return (VALUE)(which == 0 ? (void *)def->body.cfunc.func
+                              : (void *)def->body.cfunc.invoker);''',
+                  reenters=False, gc=False)
+entry_arity = shim(
+    'entry_arity', 'VALUE cme', 'int',
+    '((const rb_callable_method_entry_t *)cme)->def->body.cfunc.argc',
+    reenters=False, gc=False)
+entry_private = shim(
+    'entry_private', 'VALUE cme', 'bool',
+    'METHOD_ENTRY_VISI((const rb_callable_method_entry_t *)cme) == '
+    'METHOD_VISI_PRIVATE', reenters=False, gc=False)
 entry_owner = shim('entry_owner', 'VALUE cme', 'VALUE',
                    '((const rb_callable_method_entry_t *)cme)->owner',
                    reenters=False, gc=False)

@@ -1819,45 +1819,65 @@ rb_rpyyarv_enter_super(VALUE recv, ID mid, VALUE klass, const void *cme,
 
 static RB_THREAD_LOCAL_SPECIFIER int rpyyarv_cross_state;
 
+#ifndef RPYYARV_CHECK_CROSSING
+#define RPYYARV_CHECK_CROSSING 0
+#endif
+struct rpyyarv_code {
+    VALUE (*func)(ANYARGS);
+    rpyyarv_invoker_t invoker;
+    int argc;
+};
+
 static inline VALUE
-rpyyarv_cross_cfunc(rb_execution_context_t *ec, VALUE recv,
-                    const rb_callable_method_entry_t *cme, int argc,
-                    const VALUE *argv, int kw_splat)
+rpyyarv_cross_code(rb_execution_context_t *ec, VALUE recv,
+                   const rb_callable_method_entry_t *cme,
+                   const struct rpyyarv_code *code, int argc,
+                   const VALUE *argv, int kw_flag)
 {
-    const rb_method_cfunc_t *cfunc = UNALIGNED_MEMBER_PTR(cme->def, body.cfunc);
-    ID mid = cme->called_id;
-    int frame_flags = VM_FRAME_MAGIC_CFUNC | VM_FRAME_FLAG_CFRAME | VM_ENV_FLAG_LOCAL;
+    int frame_flags = VM_FRAME_MAGIC_CFUNC | VM_FRAME_FLAG_CFRAME | VM_ENV_FLAG_LOCAL | kw_flag;
     VALUE val;
 
-    if (kw_splat) {
-        if (argc > 0 && RB_TYPE_P(argv[argc-1], T_HASH) && RHASH_EMPTY_P(argv[argc-1])) {
-            argc--;
-        }
-        else {
-            frame_flags |= VM_FRAME_FLAG_CFRAME_KW;
-        }
-    }
     stack_check(ec);
     RUBY_DTRACE_CMETHOD_ENTRY_HOOK(ec, cme->owner, cme->def->original_id);
-    EXEC_EVENT_HOOK(ec, RUBY_EVENT_C_CALL, recv, cme->def->original_id, mid, cme->owner, Qnil);
+    EXEC_EVENT_HOOK(ec, RUBY_EVENT_C_CALL, recv, cme->def->original_id, cme->called_id, cme->owner, Qnil);
     rb_control_frame_t *reg_cfp = ec->cfp;
     vm_push_frame(ec, 0, frame_flags, recv, vm_passed_block_handler(ec),
                   (VALUE)cme, 0, reg_cfp->sp, 0, 0);
-    if (cfunc->argc >= 0) rb_check_arity(argc, cfunc->argc, cfunc->argc);
-    val = (*cfunc->invoker)(recv, argc, argv, cfunc->func);
+    if (code->argc >= 0) rb_check_arity(argc, code->argc, code->argc);
+    val = (*code->invoker)(recv, argc, argv, code->func);
     CHECK_CFP_CONSISTENCY("rb_rpyyarv_cross_entry");
     rb_vm_pop_frame(ec);
-    EXEC_EVENT_HOOK(ec, RUBY_EVENT_C_RETURN, recv, cme->def->original_id, mid, cme->owner, val);
+    EXEC_EVENT_HOOK(ec, RUBY_EVENT_C_RETURN, recv, cme->def->original_id, cme->called_id, cme->owner, val);
     RUBY_DTRACE_CMETHOD_RETURN_HOOK(ec, cme->owner, cme->def->original_id);
     RUBY_VM_CHECK_INTS(ec);
     return val;
 }
 
 static inline VALUE
+rpyyarv_cross_cfunc(rb_execution_context_t *ec, VALUE recv,
+                    const rb_callable_method_entry_t *cme, int argc,
+                    const VALUE *argv, int kw_splat)
+{
+    const rb_method_cfunc_t *cfunc = UNALIGNED_MEMBER_PTR(cme->def, body.cfunc);
+    const struct rpyyarv_code code = { cfunc->func, cfunc->invoker, cfunc->argc };
+    int kw_flag = 0;
+
+    if (kw_splat) {
+        if (argc > 0 && RB_TYPE_P(argv[argc-1], T_HASH) && RHASH_EMPTY_P(argv[argc-1])) {
+            argc--;
+        }
+        else {
+            kw_flag = VM_FRAME_FLAG_CFRAME_KW;
+        }
+    }
+    return rpyyarv_cross_code(ec, recv, cme, &code, argc, argv, kw_flag);
+}
+
+static inline VALUE
 rpyyarv_cross(rb_execution_context_t *ec, VALUE recv, VALUE klass,
               const rb_callable_method_entry_t *cme, int argc,
               const VALUE *argv, int mode, VALUE (*lend)(void *),
-              void *data)
+              void *data, const struct rpyyarv_code *code)
 {
     rb_control_frame_t *const cfp = ec->cfp;
     const VALUE saved = ec->errinfo;
@@ -1868,7 +1888,10 @@ rpyyarv_cross(rb_execution_context_t *ec, VALUE recv, VALUE klass,
     EC_PUSH_TAG(ec);
     if ((state = EC_EXEC_TAG()) == TAG_NONE) {
         if (lend) vm_passed_block_handler_set(ec, lend(data));
-        if (LIKELY(CLASS_OF(recv) == klass && !METHOD_ENTRY_INVALIDATED(cme) &&
+        if (code && LIKELY(CLASS_OF(recv) == klass)) {
+            result = rpyyarv_cross_code(ec, recv, cme, code, argc, argv, 0);
+        }
+        else if (LIKELY(CLASS_OF(recv) == klass && !METHOD_ENTRY_INVALIDATED(cme) &&
                    cme->def->type == VM_METHOD_TYPE_CFUNC &&
                    !(with_recv && METHOD_ENTRY_VISI(cme) == METHOD_VISI_PRIVATE))) {
             result = rpyyarv_cross_cfunc(ec, recv, cme, argc, argv, kw_splat);
@@ -1899,7 +1922,27 @@ rb_rpyyarv_cross_entry_ec(void *ec_ptr, VALUE recv, VALUE klass,
 {
     rb_execution_context_t *const ec = ec_ptr ? (rb_execution_context_t *)ec_ptr : GET_EC();
     const VALUE argv[3] = { a0, a1, a2 };
-    return rpyyarv_cross(ec, recv, klass, cme, mode >> 8, argv, mode, NULL, NULL);
+    return rpyyarv_cross(ec, recv, klass, cme, mode >> 8, argv, mode, NULL, NULL, NULL);
+}
+
+VALUE
+rb_rpyyarv_cross_code(void *ec_ptr, VALUE recv, VALUE klass, const void *cme,
+                      int mode, VALUE (*func)(ANYARGS),
+                      rpyyarv_invoker_t invoker, VALUE a0, VALUE a1, VALUE a2)
+{
+    rb_execution_context_t *const ec = ec_ptr ? (rb_execution_context_t *)ec_ptr : GET_EC();
+    const VALUE argv[3] = { a0, a1, a2 };
+    const struct rpyyarv_code code = { func, invoker, -1 };
+#if RPYYARV_CHECK_CROSSING
+    const rb_callable_method_entry_t *const me = cme;
+    if (CLASS_OF(recv) == klass &&
+        (METHOD_ENTRY_INVALIDATED(me) ||
+         me->def->type != VM_METHOD_TYPE_CFUNC ||
+         me->def->body.cfunc.func != func)) {
+        rb_bug("rpyyarv: crossing into a stale method");
+    }
+#endif
+    return rpyyarv_cross(ec, recv, klass, cme, mode >> 8, argv, mode, NULL, NULL, &code);
 }
 
 VALUE
@@ -1907,7 +1950,7 @@ rb_rpyyarv_cross_entry(VALUE recv, VALUE klass, const void *cme, int mode,
                        VALUE a0, VALUE a1, VALUE a2)
 {
     const VALUE argv[3] = { a0, a1, a2 };
-    return rpyyarv_cross(GET_EC(), recv, klass, cme, mode >> 8, argv, mode, NULL, NULL);
+    return rpyyarv_cross(GET_EC(), recv, klass, cme, mode >> 8, argv, mode, NULL, NULL, NULL);
 }
 
 VALUE
@@ -1916,14 +1959,14 @@ rb_rpyyarv_cross_block_ec(void *ec_ptr, VALUE recv, VALUE klass,
                           VALUE (*lend)(void *), void *data)
 {
     rb_execution_context_t *const ec = ec_ptr ? (rb_execution_context_t *)ec_ptr : GET_EC();
-    return rpyyarv_cross(ec, recv, klass, cme, mode >> 8, argv, mode, lend, data);
+    return rpyyarv_cross(ec, recv, klass, cme, mode >> 8, argv, mode, lend, data, NULL);
 }
 
 VALUE
 rb_rpyyarv_cross_block(VALUE recv, VALUE klass, const void *cme, int mode,
                        const VALUE *argv, VALUE (*lend)(void *), void *data)
 {
-    return rpyyarv_cross(GET_EC(), recv, klass, cme, mode >> 8, argv, mode, lend, data);
+    return rpyyarv_cross(GET_EC(), recv, klass, cme, mode >> 8, argv, mode, lend, data, NULL);
 }
 
 int

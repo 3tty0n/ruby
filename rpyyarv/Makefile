@@ -294,7 +294,7 @@ GCSCRIPTS = benchmark/*.rb test/exceptions.rb test/coverage.rb \
             test/definedgvar.rb test/blockraise.rb test/defmethodsuper.rb \
             test/includelate.rb test/threads.rb test/worker.rb test/callback_cache.rb test/methodintro.rb \
             test/stalebh.rb test/singletongc.rb test/purgegc.rb \
-            test/procdup.rb test/procdupcref.rb test/cfunc_direct.rb \
+            test/procdup.rb test/procdupcref.rb test/cfunc_direct.rb test/crossing_redefine.rb \
             test/settledframes.rb test/blockargroots.rb \
             test/strconcat.rb test/floatsum.rb test/newarray_minmax.rb \
             test/heap_growth_fork.rb \
