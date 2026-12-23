@@ -109,6 +109,23 @@ explained: compiled code and entry glue are not slower in a profile, and
 host allocations, GC count and GC time are the same. Entry traces add
 1.3% to 3.9% optimized operations.
 
+Again on the integrated tree (host fixes, code locality, helpers), with
+and without the portal; ab is the median of 5 alternating rounds (10 for
+hexapdf), counters are separate runs that always ran the portal second:
+
+| | ab ms | counter rounds | ms | cycles | instructions |
+|---+---+---+---+---+---|
+| railsbench | 0.991 | 8 | 0.983 | 0.983 | 0.990 |
+| erubi-rails | 0.980 | - | - | - | - |
+| lobsters | 1.019 | 6 | 0.988 | 0.988 | 0.996 |
+| hexapdf | 0.989 | 6 | 0.995 | 1.010 | 0.993 |
+| rubocop | 0.993 | - | - | - | - |
+
+railsbench is faster in all 8 counter pairs, by 19 ms in the median pair,
+and the two sets of instruction counts do not overlap. In the ab alone the
+sets overlap. The earlier hexapdf loss does not appear; lobsters is within
+its spread.
+
 * Declined
 
 - =define_method= and =instance_exec= bodies: about 1.5 ms of railsbench,
