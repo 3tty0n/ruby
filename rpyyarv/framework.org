@@ -175,7 +175,6 @@ no longer rest on the interpreter's author.
 | =host_crossing= | 2 | in-band non-local exit |
 | =cursor_iteration= | 2 | guest loop over a locked host container |
 | =settle= | 2 | force a frame that outlives its call |
-| =borrowed= | 2, 3 | host argv bound without a list |
 | =site_resolution=, =host_callee= | 3 resolve | typed Target under epochs |
 | =scoped_dispatch= | 3 resolve | lexically scoped answers |
 | =memo= | 3 resolve | red-key answers |
@@ -184,6 +183,7 @@ no longer rest on the interpreter's author.
 | =continuation= | 3 specialize | bounded key as a green |
 | =arg_window=, =packed= | 3 bind | rest arguments and packed parameters |
 | =leaf_callee=, =frame_elision= | 3 enter | callee without a frame |
+| =entry_portal= | 3 specialize | a host callback compiled with its binding |
 | =tail_callback= | 3 enter | host's last step taken by the guest |
 | =site_cases= | 3, 4 | ordered rows a site answers |
 | =operators= | 4 | operator rows |
@@ -202,7 +202,6 @@ Leaks found by reading:
 | =frame_elision.py:80-85= | a local's slot and level are packed in one operand | pass a predicate "is own local" |
 | =leaf_callee.py:35-60= | bodies are matched in YARV's stack-code shape, including the =@x ||= y= form | pass patterns, or classify in the loader |
 | =leaf_callee.py:83-85= | a setter answers its argument | Ruby attr_writer; Python's answers None |
-| =borrowed.py:11= | extra arguments are dropped, missing ones left at the default | Ruby block arity; a strict guest must raise |
 | =packed.py:11-16= | one argument binds itself, none binds nil, many are packed | Ruby =|a|= under several yields |
 | =residency.py:29-37= | one visibility bit, tested for an explicit receiver | constant true for a guest without visibility |
 | =host_effects.py:5-8,14-21= | effects are a chain: whatever raises also re-enters | false for a host that reports errors by value |

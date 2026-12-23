@@ -148,13 +148,14 @@ hand-written code does.
 
 | Path | Window | Resolve | Specialize | Bind | Return |
 |------+--------+---------+------------+------+--------|
-| trampoline (=callbacks.py:148=) | borrowed argv | =trampoline_entry=: definition, then owner, then class | none | words into slots if plain, else =setup_params= | status and error cells |
-| block callback (=callbacks.py:41=) | borrowed argv | handle to block, bmethod identity | none | =make_borrowed_entry= | parked exit, re-raised by the shim |
+| trampoline (=callbacks.py=) | borrowed argv | =trampoline_entry=: definition, then owner, then class | =method= entry portal on (argument count, method entry) | =setup_params=, traced | status and error cells |
+| block callback (=callbacks.py=) | borrowed argv | handle to block, bmethod identity | =yield= entry portal on (argument count, ISEQ) | =setup_params=, traced | parked exit, re-raised by the shim |
 
 [fact] Both are the same stages with the envelope of
-[[file:host_contract.org]] around them. Neither has a specialize stage: the
-target is red on every entry. The entry-portal work in progress is about
-that stage; its result decides whether a =select= is added here.
+[[file:host_contract.org]] around them. The target is red on every entry;
+the entry portal ([[file:entry_portal.org]]) makes it a green of a driver
+of its own, so the binding is compiled with the body. A keyword splat, a
+bmethod and an attribute accessor bind untraced.
 
 ** The reasons they were kept apart
 
@@ -403,10 +404,9 @@ written with the list of what B needs at hand. The differences went into
 rows (shadowing, reflection, arity as a word) and into a function around
 the pipeline (a default on lookup failure).
 
-Three existing modules carry Ruby or CRuby shapes that the toy guests had
+Two existing modules carry Ruby or CRuby shapes that the toy guests had
 to work around: =site_resolution.py= takes exactly three epochs and uses
-handle 0 as none, =make_borrowed_entry= drops extra arguments, and
-=make_stack_call= has three short words.
+handle 0 as none, and =make_stack_call= has three short words.
 
 ** Not tested
 
@@ -495,8 +495,8 @@ we know of.
 | =call_pipeline.py= (imports only =rpyyarv.rlib=) | stage order, commit, select policies, catch |
 | =site_resolution.py=, =memo.py=, =scoped_dispatch.py=, =residency.py= | answers under epochs |
 | =specialization.py= | what =select= promotes |
-| =arg_window.py=, =packed.py=, =borrowed.py= | bind variants |
-| =leaf_callee.py=, =frame_elision.py=, =tail_callback.py= | enter variants |
+| =arg_window.py=, =packed.py= | bind variants |
+| =leaf_callee.py=, =frame_elision.py=, =tail_callback.py=, =entry_portal.py= | enter variants |
 | =host_crossing.py= and the host contract | entering and leaving the host |
 | Ruby policy (=interp/sends.py=, =interp/supers.py=, =dispatch/=) | specs, producer rows, visibility, keywords |
 
