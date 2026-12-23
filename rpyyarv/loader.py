@@ -380,6 +380,7 @@ class Loader(object):
                     'core#hash_merge_ptr', 'core#hash_merge_kwd',
                     'core#hash_merge_bang_ptr', 'core#hash_merge_bang_kwd',
                     'core#hash_coerce',
+                    'core#sprintf', 'core#raise',
                     'lambda']
 
     def check_host_receivers(self, opcodes, operands, raw):

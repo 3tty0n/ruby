@@ -205,6 +205,12 @@ HASH_MERGE_BANG_KWD = symbols.intern('core#hash_merge_bang_kwd')
 HASH_COERCE = symbols.intern('core#hash_coerce')
 
 
+CORE_SPRINTF = symbols.intern('core#sprintf')
+
+
+CORE_RAISE = symbols.intern('core#raise')
+
+
 MODULE_FUNCTION = symbols.intern('module_function')
 
 

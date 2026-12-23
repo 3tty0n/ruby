@@ -33,6 +33,7 @@ stress = _Stress()
 
 ERRINFO = symbols.intern('$!')
 RAISE = symbols.intern('raise')
+CORE_RAISE = symbols.intern('core#raise')
 REQUIRE = symbols.intern('require')
 REQUIRE_RELATIVE = symbols.intern('require_relative')
 NEW = symbols.intern('new')
@@ -162,7 +163,7 @@ def _publish_errinfo_now():
 
 
 def _publish_errinfo(mid):
-    if mid != RAISE:
+    if mid != RAISE and mid != CORE_RAISE:
         return value.Q_UNDEF
     return _publish_errinfo_now()
 
@@ -211,6 +212,7 @@ def calln(recv, mid, a0, a1, a2, argc, kw=False):
 
 def has_send_policy(mid):
     return (mid == REQUIRE or mid == REQUIRE_RELATIVE or mid == RAISE
+            or mid == CORE_RAISE
             or mid == RACTOR_VALUE or mid == RACTOR_TAKE)
 
 
