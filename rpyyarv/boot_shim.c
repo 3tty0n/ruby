@@ -5,6 +5,9 @@
 #include <string.h>
 #include <locale.h>
 #include <pthread.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <ruby.h>
 #include <ruby/debug.h>
 #include <ruby/ractor.h>
@@ -594,6 +597,19 @@ ensure_enc_indices(void)
 
 static void perm_roots_init(void);
 
+static void
+keep_advised_huge_pages(void)
+{
+#if defined(__linux__) && defined(PR_SET_THP_DISABLE)
+#ifndef PR_THP_DISABLE_EXCEPT_ADVISED
+#define PR_THP_DISABLE_EXCEPT_ADVISED (1 << 1)
+#endif
+    if (prctl(PR_GET_THP_DISABLE, 0, 0, 0, 0) == 1) {
+        prctl(PR_SET_THP_DISABLE, 1, PR_THP_DISABLE_EXCEPT_ADVISED, 0, 0);
+    }
+#endif
+}
+
 void *
 rpyyarv_boot(int argc, char **argv, int *status_out)
 {
@@ -604,6 +620,7 @@ rpyyarv_boot(int argc, char **argv, int *status_out)
     ruby_sysinit(&argc, &argv);
     ruby_init_stack(&variable_in_this_stack_frame);
     ruby_init();
+    keep_advised_huge_pages();
     rpyyarv_main_thread = pthread_self();
     rpyyarv_main_thread_known = 1;
 
