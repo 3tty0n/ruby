@@ -603,15 +603,12 @@ def _execute(iseq, frame, pc):
             pc += 3
             super_v = frame.pop()
             cbase = frame.pop()
-            if not flags & optable.DEFINECLASS_FLAG_HAS_SUPERCLASS:
-                super_v = 0
-            kind = flags & optable.DEFINECLASS_TYPE_MASK
-            if kind == optable.DEFINECLASS_TYPE_SINGLETON_CLASS:
+            if flags & optable.DEFINECLASS_TYPE_MASK == \
+                    optable.DEFINECLASS_TYPE_SINGLETON_CLASS:
                 frame.push(_definesingletonclass(frame, w_body, cbase))
             else:
                 frame.push(_defineclass(
-                    frame, mid, w_body, cbase, super_v,
-                    kind == optable.DEFINECLASS_TYPE_MODULE))
+                    frame, mid, w_body, cbase, super_v, flags))
         elif opcode == insns.OPT_NEW:
             w_ci = iseq.callinfos[code[pc]]
             target = code[pc + 1]

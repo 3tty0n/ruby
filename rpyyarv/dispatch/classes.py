@@ -4,54 +4,16 @@ from rpyyarv import boot
 from rpyyarv import gcroots
 from rpyyarv import rubycall
 from rpyyarv import value
-from rpyyarv.error import RubyException
 from rpyyarv.rlib import dont_look_inside
 from rpyyarv.dispatch.core import registry, record_class, Version
 from rpyyarv.dispatch.trampoline import _record_ancestry, flush_trampoline_cache
 
 
 @dont_look_inside
-def _reopened(cbase, rid):
-    try:
-        v = boot.const_at(cbase, rid)
-    except RubyException:
-        return 0
-    if value.is_immediate(v) or v == value.Q_UNDEF \
-            or value.heap_type(v) != value.T_CLASS:
-        return 0
-    return v
-
-
-@dont_look_inside
-def define_class(cbase, mid, super_v):
-    rid = rubycall.rid(mid)
-    klass = 0
-    if super_v == 0:
-        klass = _reopened(cbase, rid)
-    if klass == 0:
-        if super_v == 0:
-            super_v = value.core_class(value.C_OBJECT)
-        klass = boot.define_class(cbase, rid, super_v)
-    boot.gc_register(klass)
-    parent = boot.class_superclass(klass)
-    if parent == 0 or value.is_immediate(parent):
-        parent = value.core_class(value.C_OBJECT)
-    record_class(klass, parent)
-    _record_ancestry(boot.singleton_class(klass))
-    return klass
-
-
-@dont_look_inside
-def define_module(cbase, mid):
-    mod = boot.define_module(cbase, rubycall.rid(mid))
-    registry.module_owned = True
-    registry.modules[mod] = True
-    registry.version = Version()
-    flush_trampoline_cache()
-    boot.gc_register(mod)
-    gcroots.register_class(mod)
-    _record_ancestry(boot.singleton_class(mod))
-    return mod
+def define_scope(cbase, mid, super_v, flags):
+    scope = boot.define_scope(cbase, rubycall.rid(mid), super_v, flags)
+    adopt(scope)
+    return scope
 
 
 @dont_look_inside

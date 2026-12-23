@@ -5999,6 +5999,12 @@ vm_find_or_create_class_by_id(ID id,
     }
 }
 
+VALUE
+rb_rpyyarv_define_scope(VALUE cbase, ID id, VALUE super, int flags)
+{
+    return vm_find_or_create_class_by_id(id, flags, cbase, super);
+}
+
 static rb_method_visibility_t
 vm_scope_visibility_get(const rb_execution_context_t *ec)
 {

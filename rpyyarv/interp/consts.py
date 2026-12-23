@@ -143,7 +143,7 @@ def _defined(frame, kind, obj, recv):
     if kind == DEFINED_CONST:
         return _defined_const(_cref_of(frame), rid)
     if kind == DEFINED_CONST_FROM:
-        return recv != value.Q_NIL and boot.const_defined(recv, rid, 2)
+        return boot.const_defined(recv, rid, 2)
     if (kind == DEFINED_FUNC or kind == DEFINED_METHOD) and \
             dispatch.refined_name(mid):
         refs = _cref_of(frame).refinements
@@ -164,11 +164,8 @@ def _defined(frame, kind, obj, recv):
     raise UnsupportedOperation('defined? type %d is not implemented' % kind)
 
 
-def _defineclass(frame, mid, w_body, cbase, super_v, is_module=False):
-    if is_module:
-        klass = dispatch.define_module(cbase, mid)
-    else:
-        klass = dispatch.define_class(cbase, mid, super_v)
+def _defineclass(frame, mid, w_body, cbase, super_v, flags):
+    klass = dispatch.define_scope(cbase, mid, super_v, flags)
     body = Frame(w_body, klass, _push_cref(_cref_of(frame), klass))
     ret = execute(w_body, body)
     helpers.refresh()

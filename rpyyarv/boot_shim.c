@@ -3869,4 +3869,12 @@ rpyyarv_scoped_call(uintptr_t self, uintptr_t recv, uintptr_t mid,
     return (uintptr_t)r;
 }
 
+static void
+rpyyarv_check_namespace(VALUE klass)
+{
+    if (!RB_TYPE_P(klass, T_CLASS) && !RB_TYPE_P(klass, T_MODULE)) {
+        rb_raise(rb_eTypeError, "%+"PRIsVALUE" is not a class/module", klass);
+    }
+}
+
 #include "boot_gen.inc"

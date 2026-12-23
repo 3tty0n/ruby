@@ -7,16 +7,16 @@ const_get = shim('const_get', 'VALUE klass, ID id', 'VALUE',
                  'rb_const_get(klass, id)', protect='const_get')
 
 const_get_from = shim('const_get_from', 'VALUE klass, ID id', 'VALUE', '''
-    if (!RB_TYPE_P(klass, T_CLASS) && !RB_TYPE_P(klass, T_MODULE))
-        rb_raise(rb_eTypeError, "%+"PRIsVALUE" is not a class/module", klass);
+    rpyyarv_check_namespace(klass);
     return rb_const_get_from(klass, id);''', protect='const_get')
 
 const_at = shim('const_at', 'VALUE klass, ID id', 'VALUE', '''
     if (!rb_const_defined_at(klass, id)) return Qundef;
     return rb_const_get_at(klass, id);''', protect='const_at')
 
-const_set = shim('const_set', 'VALUE klass, ID id, VALUE val', 'void',
-                 'rb_const_set(klass, id, val)', protect='const_set')
+const_set = shim('const_set', 'VALUE klass, ID id, VALUE val', 'void', '''
+    rpyyarv_check_namespace(klass);
+    rb_const_set(klass, id, val);''', protect='const_set')
 
 ivar_get = shim('ivar_get', 'VALUE obj, ID id', 'VALUE',
                 'rb_ivar_get(obj, id)', protect='instance_variable_get')

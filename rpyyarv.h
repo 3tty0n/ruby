@@ -120,6 +120,7 @@ VALUE rb_rpyyarv_call_under_cref(const void *cref, VALUE self, VALUE recv,
                                  ID mid, int argc, const VALUE *argv,
                                  VALUE block, int kw, int fcall);
 int rb_rpyyarv_gc_hooks_run_p(void);
+VALUE rb_rpyyarv_define_scope(VALUE cbase, ID id, VALUE super, int flags);
 RBIMPL_SYMBOL_EXPORT_END()
 
 #endif

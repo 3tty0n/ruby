@@ -786,10 +786,10 @@ index 6679ad1588..831ff97878 100644
  
 diff --git a/rpyyarv.h b/rpyyarv.h
 new file mode 100644
-index 0000000000..266a6244fd
+index 0000000000..4dfd81bd58
 --- /dev/null
 +++ b/rpyyarv.h
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,126 @@
 +#ifndef RPYYARV_H
 +#define RPYYARV_H 1
 +
@@ -912,6 +912,7 @@ index 0000000000..266a6244fd
 +                                 ID mid, int argc, const VALUE *argv,
 +                                 VALUE block, int kw, int fcall);
 +int rb_rpyyarv_gc_hooks_run_p(void);
++VALUE rb_rpyyarv_define_scope(VALUE cbase, ID id, VALUE super, int flags);
 +RBIMPL_SYMBOL_EXPORT_END()
 +
 +#endif
@@ -1917,7 +1918,7 @@ index 34560d704a..ccdafe273f 100644
          rb_raise(rb_eRuntimeError, "Can't eval on top of Fiber or Thread");
      }
 diff --git a/vm_insnhelper.c b/vm_insnhelper.c
-index 25f635d55b..88baca9a74 100644
+index 25f635d55b..32e6f6c706 100644
 --- a/vm_insnhelper.c
 +++ b/vm_insnhelper.c
 @@ -553,6 +553,7 @@ rb_vm_bh_to_procval(const rb_execution_context_t *ec, VALUE block_handler)
@@ -1928,6 +1929,19 @@ index 25f635d55b..88baca9a74 100644
              return VM_BH_TO_PROC(block_handler);
            default:
              VM_UNREACHABLE(rb_vm_bh_to_procval);
+@@ -5998,6 +5999,12 @@ vm_find_or_create_class_by_id(ID id,
+     }
+ }
+ 
++VALUE
++rb_rpyyarv_define_scope(VALUE cbase, ID id, VALUE super, int flags)
++{
++    return vm_find_or_create_class_by_id(id, flags, cbase, super);
++}
++
+ static rb_method_visibility_t
+ vm_scope_visibility_get(const rb_execution_context_t *ec)
+ {
 diff --git a/vm_method.c b/vm_method.c
 index f8635664ae..2149767e8b 100644
 --- a/vm_method.c

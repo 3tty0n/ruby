@@ -10,13 +10,10 @@ rb_patch_method_equality = _ext('rpyyarv_patch_method_equality', [], lltype.Void
                                 reenters=True, raises=False)
 
 
-define_class = shim('define_class', 'VALUE cbase, ID rid, VALUE super_v',
-                    'VALUE', 'rb_define_class_id_under(cbase, rid, super_v)',
-                    protect='Class.new')
-
-define_module = shim('define_module', 'VALUE cbase, ID rid', 'VALUE',
-                     'rb_define_module_id_under(cbase, rid)',
-                     protect='Module.new')
+define_scope = shim('define_scope',
+                    'VALUE cbase, ID rid, VALUE super_v, int flags', 'VALUE',
+                    'rb_rpyyarv_define_scope(cbase, rid, super_v, flags)',
+                    protect='define_scope')
 
 class_superclass = shim('class_superclass', 'VALUE klass', 'VALUE', '''
     if (!RCLASS_SUPERCLASSES(klass) && klass != rb_cBasicObject) return 0;
@@ -144,7 +141,10 @@ rb_class_le = _ext('rpyyarv_class_le', [VALUE, VALUE], rffi.INT,
 
 const_defined = shim('const_defined', 'VALUE klass, ID rid, int inherit',
                      'bool', '''
-    if (inherit == 2) return rb_const_defined_from(klass, rid) ? 1 : 0;
+    if (inherit == 2) {
+        rpyyarv_check_namespace(klass);
+        return rb_const_defined_from(klass, rid) ? 1 : 0;
+    }
     return (inherit ? rb_const_defined(klass, rid)
                     : rb_const_defined_at(klass, rid)) ? 1 : 0;''',
                      protect='defined?')

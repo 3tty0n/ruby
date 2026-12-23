@@ -84,6 +84,12 @@ host. Its ISeq is kept like any that has run, about 5 kB for each such
 =eval=; =class_eval= of a string already kept 4 kB. A block that the host passes to a =define_method= body
 reaches the body as its block.
 
+* What a definition is checked for
+
+=class= and =module= in all forms go through =dispatch.define_scope=, which calls the host's own =vm_find_or_create_class_by_id= with the flags of the instruction. Every check, its order and its message are therefore CRuby's: the scope is a class or module, the superclass is a Class, the name is not taken by something else, and a private constant is not reopened from outside. =rb_define_class_id_under= is not a substitute: it trusts its scope, and it compares the superclass with the next class in the chain, which may be an included module.
+
+The other instructions that take a scope from the stack, =setconstant=, a constant path and =defined?= of a path, share one check, =rpyyarv_check_namespace=. Without it =rb_const_defined_at= reads an Integer as a class.
+
 * Tests
 
 - =test/visibility_matrix.rb=: visibility x receiver form x callee kind x
@@ -94,6 +100,7 @@ reaches the body as its block.
 - =test/definition_homes.rb=: where a =def= lands under =eval=, =*_exec= and a
   method body, and =break= out of each.
 - =test/visibility_refined.rb=: the same rule for a refined answer.
+- =test/scope_not_namespace.rb=: definitions and constants under something that is no namespace, inside and outside =eval=.
 - =test/dispatch_fuzz.rb= calls every method with an explicit receiver, from
   a stranger and from kin, and compares the kind of the refusal.
 

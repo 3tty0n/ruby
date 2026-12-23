@@ -13,7 +13,6 @@ from rpyyarv.dispatch.core import (_table_for, _lookup,
 from rpyyarv.dispatch.trampoline import (_Trampoline, _install_trampoline,
     _record_ancestry, _TC_SIZE, _TC_MASK, _tc_rids, _tc_klasses, _tc_mids,
     _tc_entries, _bmethod_idents)
-from rpyyarv.dispatch.classes import _reopened
 from rpyyarv.dispatch.consts import (_Consts, _const_cached,
     _const_at_cached, _const_at_fill, _const_fill,
     _const_from_cached, _const_from_fill)
