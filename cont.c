@@ -61,6 +61,15 @@ rb_rpyyarv_resume_jump(int tag, VALUE errinfo)
     EC_JUMP_TAG(ec, tag);
 }
 
+VALUE
+rb_rpyyarv_swap_errinfo(VALUE errinfo)
+{
+    rb_execution_context_t *ec = GET_EC();
+    VALUE prev = ec->errinfo;
+    ec->errinfo = errinfo;
+    return prev;
+}
+
 #define RB_PAGE_SIZE (pagesize)
 #define RB_PAGE_MASK (~(RB_PAGE_SIZE - 1))
 static long pagesize;

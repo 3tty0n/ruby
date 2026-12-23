@@ -1572,6 +1572,24 @@ rb_block_call(VALUE obj, ID mid, int argc, const VALUE * argv,
     return rb_block_call_kw(obj, mid, argc, argv, bl_proc, data2, RB_NO_KEYWORDS);
 }
 
+static const rb_control_frame_t rpyyarv_no_frame;
+
+VALUE
+rb_rpyyarv_jump_new(int tag, VALUE owner)
+{
+    return (VALUE)THROW_DATA_NEW(owner, &rpyyarv_no_frame, tag);
+}
+
+VALUE
+rb_rpyyarv_jump_owner(VALUE errinfo)
+{
+    const struct vm_throw_data *jump = (const struct vm_throw_data *)errinfo;
+
+    if (!THROW_DATA_P(errinfo)) return Qundef;
+    if (THROW_DATA_CATCH_FRAME(jump) != &rpyyarv_no_frame) return Qundef;
+    return THROW_DATA_VAL(jump);
+}
+
 VALUE
 rb_rpyyarv_block_call_kw(VALUE obj, ID mid, int argc, const VALUE *argv,
                          rb_block_call_func_t bl_proc, VALUE data2,

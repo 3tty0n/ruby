@@ -119,7 +119,7 @@ protect_keeping_errinfo(VALUE (*body)(VALUE), VALUE arg, int *state)
 {
     VALUE saved = rb_errinfo();
     VALUE r = rpyyarv_protect_guest(body, arg, state);
-    if (*state) rb_set_errinfo(saved);
+    if (*state) rb_rpyyarv_swap_errinfo(saved);
     return r;
 }
 
@@ -535,19 +535,6 @@ cancel_ractor_block(long handle)
     pthread_mutex_unlock(&rpyyarv_foreign_lock);
 }
 
-static VALUE unwind_klass = Qundef;
-
-static VALUE
-unwind_class(void)
-{
-    if (unwind_klass == Qundef) {
-        VALUE mod = rb_define_module("RPyYARV");
-        unwind_klass = rb_define_class_under(mod, "Unwind", rb_eException);
-        rb_gc_register_mark_object(unwind_klass);
-    }
-    return unwind_klass;
-}
-
 void
 rpyyarv_set_block_exit(int status, uintptr_t v)
 {
@@ -560,9 +547,6 @@ rpyyarv_take_failure(void)
 {
     int tag = failed_tag;
     failed_tag = 0;
-    if (tag == RUBY_TAG_RAISE && unwind_klass != Qundef &&
-        CLASS_OF(rb_errinfo()) == unwind_klass)
-        return RPYYARV_UNWOUND;
     return tag;
 }
 
@@ -924,7 +908,7 @@ rpyyarv_top_self(void)
         VALUE saved = rb_errinfo();
         VALUE v = rb_eval_string_protect("self", &state);
         if (state) {
-            rb_set_errinfo(saved);
+            rb_rpyyarv_swap_errinfo(saved);
             return (uintptr_t)Qnil;
         }
         rb_gc_register_mark_object(v);
@@ -1906,20 +1890,92 @@ rpyyarv_set_block_callback(rpyyarv_block_fn fn)
     rooted = 1;
 }
 
-static long *dead_handles;
-static int n_dead, cap_dead;
+typedef struct {
+    long *at;
+    int n, cap;
+} index_list_t;
+
+static void
+index_list_push(index_list_t *list, long index)
+{
+    if (list->n == list->cap) {
+        int cap = list->cap ? list->cap * 2 : 64;
+        long *grown = realloc(list->at, cap * sizeof(long));
+        if (!grown) return;
+        list->at = grown;
+        list->cap = cap;
+    }
+    list->at[list->n++] = index;
+}
+
+static long
+index_list_pop(index_list_t *list)
+{
+    return list->n ? list->at[--list->n] : -1;
+}
+
+static index_list_t dead_handles, dead_jumps;
 
 static void
 handle_owner_dfree(void *p)
 {
-    if (n_dead == cap_dead) {
-        int cap = cap_dead ? cap_dead * 2 : 64;
-        long *grown = realloc(dead_handles, cap * sizeof(long));
-        if (!grown) return;
-        dead_handles = grown;
-        cap_dead = cap;
-    }
-    dead_handles[n_dead++] = (long)(uintptr_t)p - 1;
+    index_list_push(&dead_handles, (long)(uintptr_t)p - 1);
+}
+
+struct jump_owner {
+    long index;
+    VALUE value;
+};
+
+static void
+jump_owner_dmark(void *p)
+{
+    rb_gc_mark(((struct jump_owner *)p)->value);
+}
+
+static void
+jump_owner_dfree(void *p)
+{
+    long index = ((struct jump_owner *)p)->index;
+    if (index >= 0) index_list_push(&dead_jumps, index);
+    xfree(p);
+}
+
+static const rb_data_type_t jump_owner_type = {
+    "rpyyarv/jump",
+    { jump_owner_dmark, jump_owner_dfree, 0 },
+    0, 0, RUBY_TYPED_FREE_IMMEDIATELY
+};
+
+uintptr_t
+rpyyarv_jump_new(int tag, long index, uintptr_t value)
+{
+    struct jump_owner *p;
+    VALUE owner = TypedData_Make_Struct(0, struct jump_owner,
+                                        &jump_owner_type, p);
+    p->index = index;
+    p->value = (VALUE)value;
+    return (uintptr_t)rb_rpyyarv_jump_new(tag, owner);
+}
+
+long
+rpyyarv_jump_take(uintptr_t errinfo)
+{
+    struct jump_owner *p;
+    VALUE owner = rb_rpyyarv_jump_owner((VALUE)errinfo);
+    long index;
+
+    if (owner == Qundef) return -1;
+    p = RTYPEDDATA_GET_DATA(owner);
+    index = p->index;
+    p->index = -1;
+    return index;
+}
+
+long
+rpyyarv_pop_dead_jump(void)
+{
+    return index_list_pop(&dead_jumps);
 }
 
 static rpyyarv_fiber_save_fn fiber_park_callback;
@@ -2043,13 +2099,13 @@ static const rb_data_type_t handle_owner_type = {
 long
 rpyyarv_pop_dead_handle(void)
 {
-    return n_dead ? dead_handles[--n_dead] : -1;
+    return index_list_pop(&dead_handles);
 }
 
 long
 rpyyarv_dead_handle_count(void)
 {
-    return n_dead;
+    return dead_handles.n;
 }
 
 static VALUE block_self_sentinel = Qnil;
@@ -2094,17 +2150,14 @@ enter_guest(long handle)
 }
 
 static VALUE
-leave_guest(int acquired, int status, VALUE result, VALUE err,
-            const char *callee)
+leave_guest(int acquired, int status, VALUE result, VALUE err)
 {
     leave_rpython(acquired);
     if (status == RPYYARV_TRAMP_OK) return result;
     if (status == RPYYARV_TRAMP_RAISE) rb_exc_raise(err);
     if (status >= RPYYARV_TRAMP_JUMP)
         rb_rpyyarv_resume_jump(status - RPYYARV_TRAMP_JUMP, err);
-    if (status == RPYYARV_TRAMP_UNSUPPORTED)
-        rb_exc_raise(rb_exc_new_str(rb_eNotImpError, err));
-    rb_raise(unwind_class(), "rpyyarv: non-local exit from a %s", callee);
+    rb_exc_raise(rb_exc_new_str(rb_eNotImpError, err));
 }
 
 static long
@@ -2157,7 +2210,7 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
         block_exit = RPYYARV_TRAMP_OK;
         block_exit_value = Qnil;
     }
-    return leave_guest(acquired, status, r, err, "block");
+    return leave_guest(acquired, status, r, err);
 }
 
 static VALUE
@@ -2474,7 +2527,7 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
                               (uintptr_t)owner, defkey, argc,
                               (uintptr_t *)argv, (uintptr_t)blockproc, kw,
                               &status, (uintptr_t *)&err);
-    return leave_guest(acquired, status, r, err, "method");
+    return leave_guest(acquired, status, r, err);
 }
 
 struct defmeth_args {
@@ -2573,9 +2626,7 @@ rpyyarv_gc_register_mark_object(uintptr_t v)
 uintptr_t
 rpyyarv_swap_errinfo(uintptr_t v)
 {
-    VALUE prev = rb_errinfo();
-    rb_set_errinfo((VALUE)v);
-    return (uintptr_t)prev;
+    return (uintptr_t)rb_rpyyarv_swap_errinfo((VALUE)v);
 }
 
 uintptr_t

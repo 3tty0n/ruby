@@ -5,7 +5,6 @@ from rpyyarv import boot
 from rpyyarv.host import objects
 from rpyyarv import debug
 from rpyyarv import dispatch
-from rpyyarv import gcroots
 from rpyyarv import host_effects
 from rpyyarv import rubycall
 from rpyyarv import symbols
@@ -19,6 +18,7 @@ from rpyyarv.rlib import (StackOverflow, check_stack_overflow,
                           unchecked_stack_start, unchecked_stack_stop)
 
 from rpyyarv.interp.consts_ids import NEW
+from rpyyarv.interp.jumps import jump_tag, jumps
 from rpyyarv.interp.args import NO_KEYWORDS, _arity_error, _refuse_iseq, setup_params
 
 def _sub_self(handle, cruby_self):
@@ -73,11 +73,6 @@ def _note_block_exit(how):
         debug.note('Ractor block ' + how)
 
 
-def _park_jump(jump):
-    gcroots.hold(jump.value)
-    blocks.park().jump = jump
-
-
 def block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
     debug.count_yield()
     acquired = _enter_callback()
@@ -89,13 +84,10 @@ def block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
 
 
 def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
-    if blocks.exit_state.error is not None or blocks.exit_state.jump is not None:
-        return boot.as_value(value.Q_NIL)
     w_block = blocks.table[handle]
     if w_block is None:
-        blocks.park().error = UnsupportedOperation(
-            'a block was called after its handle was released')
-        return boot.as_value(value.Q_NIL)
+        return _block_failed('a block was called after its handle was '
+                             'released')
     n = boot.as_int(argc)
     kw_splat = boot.as_int(kw) != 0 and n > 0
     override = _bmethod_identity(boot.as_signed(bowner),
@@ -115,25 +107,18 @@ def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, kw):
                                         self_val, None, override))
     except RubyException, e:
         _note_block_exit('raised RubyException')
-        gcroots.hold(e.value)
-        blocks.park().exc.append(e.value)
         return _leave_block(TRAMP_RAISE, e.value)
     except block_mod.ForeignTag, e:
         return _leave_block(TRAMP_JUMP + e.tag, e.value)
     except block_mod.BlockJump, e:
         _note_block_exit('raised BlockJump')
-        _park_jump(e)
-        return _leave_block(TRAMP_UNWIND)
+        return _leave_block(jump_status(e), jumps.park(e))
     except RPyYarvError, e:
-        _note_block_exit('failed: %s' % e.msg)
-        blocks.park().error = e
-        return _leave_block(TRAMP_UNWIND)
+        return _block_failed(e.msg)
     except StackOverflow:
-        _note_block_exit('hit StackOverflow')
         debug.dump_frames('block')
         check_stack_overflow()
-        blocks.park().error = UnsupportedOperation(STACK_TOO_DEEP)
-        return _leave_block(TRAMP_UNWIND)
+        return _block_failed(STACK_TOO_DEEP)
 
 
 STACK_TOO_DEEP = 'the call is nested too deeply for RPyYARV\'s stack'
@@ -142,14 +127,27 @@ STACK_TOO_DEEP = 'the call is nested too deeply for RPyYARV\'s stack'
 TRAMP_OK = 0
 TRAMP_RAISE = 1
 TRAMP_UNSUPPORTED = 2
-TRAMP_UNWIND = 3
-TRAMP_JUMP = 4
+TRAMP_JUMP = 3
 
 
 @dont_look_inside
 def _leave_block(status, v=value.Q_NIL):
     boot.set_block_exit(status, v)
     return boot.as_value(value.Q_NIL)
+
+
+@dont_look_inside
+def _block_failed(msg):
+    _note_block_exit('failed: %s' % msg)
+    return _leave_block(TRAMP_UNSUPPORTED, _refusal(msg))
+
+
+def _refusal(msg):
+    return boot.str_new('[rpyyarv] %s' % msg)
+
+
+def jump_status(jump):
+    return TRAMP_JUMP + jump_tag(jump)
 
 
 def trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
@@ -191,8 +189,7 @@ def _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
     except block_mod.BlockBreak, e:
         if e.w_block is w_block:
             return boot.as_value(e.value)
-        _park_jump(e)
-        boot.store_int(statusp, TRAMP_UNWIND)
+        _tramp_jump(statusp, errp, e)
     except block_mod.ForeignTag, e:
         boot.store_int(statusp, TRAMP_JUMP + e.tag)
         boot.store_value(errp, e.value)
@@ -200,8 +197,7 @@ def _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
         boot.store_int(statusp, TRAMP_RAISE)
         boot.store_value(errp, e.value)
     except block_mod.BlockJump, e:
-        _park_jump(e)
-        boot.store_int(statusp, TRAMP_UNWIND)
+        _tramp_jump(statusp, errp, e)
     except block_mod.BlockNext:
         _tramp_failed(statusp, errp,
                       'next out of a method RPyYARV ran for CRuby is not '
@@ -231,9 +227,15 @@ def _leave_foreign_stack():
 
 
 @dont_look_inside
+def _tramp_jump(statusp, errp, jump):
+    boot.store_int(statusp, jump_status(jump))
+    boot.store_value(errp, jumps.park(jump))
+
+
+@dont_look_inside
 def _tramp_failed(statusp, errp, msg):
     boot.store_int(statusp, TRAMP_UNSUPPORTED)
-    boot.store_value(errp, boot.str_new('[rpyyarv] %s' % msg))
+    boot.store_value(errp, _refusal(msg))
 
 
 def _check_entry(mid, entry):
@@ -289,66 +291,27 @@ def _lend_block(recv, mid, args, w_block, kw, target):
         return rubycall.call_with_proc(recv, mid, args, w_block.proc_value,
                                        kw)
     handle = _alloc_handle(w_block)
-    try:
-        native = 0
-        native_cref = 0
-        if mid == NEW and w_block.w_iseq is not None \
-                and boot.ractor_class_p(recv):
-            written = None
-            if w_block.frame is not None:
-                written = w_block.frame.cref
-                if written is None and w_block.frame.entry is not None:
-                    written = w_block.frame.entry.lexical
-            native = w_block.w_iseq.native
-            native_cref = boot.native_cref(written)
-        if target is not None and mid != NEW and len(args) <= 3:
-            ret = rubycall.call_block_entry(recv, mid, target.key,
-                                            target.handle, args, kw, handle)
-        else:
-            klass = 0
-            cme = 0
-            if target is not None and native == 0:
-                klass = target.key
-                cme = target.handle
-            ret = rubycall.call_with_block(
-                recv, mid, args, handle, native, native_cref, kw, klass, cme)
-    except RubyException:
-        _check_block_error()
-        raise
-    _check_block_error()
-    return ret
-
-
-def _check_block_error():
-    if blocks.may_park:
-        pending = blocks.pending
-        if pending is not None:
-            _raise_block_error(pending)
-
-
-class _BlockUnwinding(boot.Unwinding):
-    def resume(self):
-        _check_block_error()
-
-
-boot.failures.unwinding = _BlockUnwinding()
-
-
-def _raise_block_error(pending):
-    while len(pending.exc) > 0:
-        gcroots.release(pending.exc.pop())
-    jump = pending.jump
-    if jump is not None:
-        pending.jump = None
-        if pending.error is None:
-            blocks.pending = None
-        gcroots.release(jump.value)
-        raise jump
-    blocks.pending = None
-    err = pending.error
-    if err is not None:
-        pending.error = None
-        raise err
+    native = 0
+    native_cref = 0
+    if mid == NEW and w_block.w_iseq is not None \
+            and boot.ractor_class_p(recv):
+        written = None
+        if w_block.frame is not None:
+            written = w_block.frame.cref
+            if written is None and w_block.frame.entry is not None:
+                written = w_block.frame.entry.lexical
+        native = w_block.w_iseq.native
+        native_cref = boot.native_cref(written)
+    if target is not None and mid != NEW and len(args) <= 3:
+        return rubycall.call_block_entry(recv, mid, target.key, target.handle,
+                                         args, kw, handle)
+    klass = 0
+    cme = 0
+    if target is not None and native == 0:
+        klass = target.key
+        cme = target.handle
+    return rubycall.call_with_block(
+        recv, mid, args, handle, native, native_cref, kw, klass, cme)
 
 
 from rpyyarv.interp.defs import _bmethod_identity

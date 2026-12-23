@@ -11,7 +11,7 @@ from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv import visibility
 from rpyyarv.boot import native as natives
-from rpyyarv.error import RubyException, UnsupportedOperation
+from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
 from rpyyarv.leaf_callee import LEAF_NONE, make_leaf_callee
 from rpyyarv import threading
@@ -265,7 +265,6 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
         else:
             note_generic('', mid, recv, None, False)
             ret = _host_send(frame, recv, recv_at, mid, argc, False)
-        _check_block_error()
         return ret
     target = _block_callee(klass, mid, w_block)
     if target is None:
@@ -283,7 +282,6 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
             return e.value
     debug.trace_enter(mid, args)
     ret = rubycall.call(recv, mid, args)
-    _check_block_error()
     debug.trace_leave(mid, ret)
     return ret
 
@@ -729,13 +727,7 @@ def _refused(frame, klass, recv, recv_at, given, mid, refusal, w_block,
 
 @dont_look_inside
 def refuse_now(recv, mid, args, refusal, w_block=None, kw=False):
-    try:
-        ret = rubycall.refuse(recv, mid, args, refusal, _to_proc(w_block), kw)
-    except RubyException:
-        _check_block_error()
-        raise
-    _check_block_error()
-    return ret
+    return rubycall.refuse(recv, mid, args, refusal, _to_proc(w_block), kw)
 
 
 @specialize.argtype(1)
@@ -1221,7 +1213,6 @@ def _kw_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
         else:
             note_generic('kw' if pass_kw else '', mid, recv, None, False)
             ret = _host_send(frame, recv, recv_at, mid, argc, pass_kw)
-        _check_block_error()
         return ret
     target = _block_callee(klass, mid, w_block)
     if target is None:
@@ -1391,9 +1382,7 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid):
             if e.w_block is not w_block:
                 raise
             return e.value
-    ret = rubycall.call(recv, mid, args, pass_kw)
-    _check_block_error()
-    return ret
+    return rubycall.call(recv, mid, args, pass_kw)
 
 
 @always_inline
@@ -1541,22 +1530,14 @@ def _scoped_call_now(self_v, recv, mid, args, w_block, refs_hash, cref,
                      flags):
     native = boot.native_cref(cref) if cref is not None else 0
     proc = _to_proc(w_block)
-    try:
-        ret = boot.scoped_call(self_v, recv, rubycall.rid(mid), refs_hash,
-                               native, args, proc, mid, flags)
-    except RubyException:
-        _check_block_error()
-        raise
-    _check_block_error()
-    return ret
+    return boot.scoped_call(self_v, recv, rubycall.rid(mid), refs_hash,
+                            native, args, proc, mid, flags)
 
 
 @dont_look_inside
 def _refined_call_now(recv, mid, args, refs):
-    ret = boot.scoped_call(recv, recv, rubycall.rid(mid), refs.hash, 0, args,
-                           value.Q_NIL, mid, boot.SCOPED_FCALL)
-    _check_block_error()
-    return ret
+    return boot.scoped_call(recv, recv, rubycall.rid(mid), refs.hash, 0, args,
+                            value.Q_NIL, mid, boot.SCOPED_FCALL)
 
 
 def _using(frame, recv, recv_at, klass):
@@ -1698,7 +1679,7 @@ from rpyyarv.interp.supers import _ruby2_keywords
 from rpyyarv.interp.defs import _class_new_block, _exec_on_made, _alias_method, _attr_name, _is_class_or_module, _core_method, _define_attrs, _define_bmethod, _define_bmethod_modfunc, _define_singleton_bmethod, _eval_cref, _exec_as, _in_body_of, _module_function, _private_class_method, _visibility_names, _visibility_pragma
 from rpyyarv.interp.evalsrc import _binding_rpy, _eval_receiver, _eval_rpy, _module_eval_rpy
 from rpyyarv.interp.blocks import _blockarg, _block_send, _block_send_args, _is_proxy_call, _proc_block_of, _run_bmethod, _to_proc, call_block
-from rpyyarv.interp.callbacks import _call_with_block, _check_block_error
+from rpyyarv.interp.callbacks import _call_with_block
 from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp import iteration
 from rpyyarv.interp import hash_default

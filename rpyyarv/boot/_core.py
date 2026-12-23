@@ -339,7 +339,6 @@ class RubyError(Exception):
 
 
 TAG_RAISE = 6
-UNWOUND = -1
 
 
 class ForeignJump(Exception):
@@ -348,14 +347,14 @@ class ForeignJump(Exception):
         self.value = value
 
 
-class Unwinding(object):
-    def resume(self):
+class GuestJumps(object):
+    def resume(self, index):
         pass
 
 
 class _Failures(object):
     def __init__(self):
-        self.unwinding = Unwinding()
+        self.jumps = GuestJumps()
 
 
 failures = _Failures()
@@ -364,6 +363,24 @@ _take_failure = _ext('rpyyarv_take_failure', [], rffi.INT, reenters=False,
                      gc=False)
 _take_errinfo = _ext('rpyyarv_take_errinfo', [], VALUE, reenters=False,
                      gc=False)
+
+_jump_take = _ext('rpyyarv_jump_take', [VALUE], rffi.LONG, reenters=False,
+                  gc=False)
+
+_jump_new = _ext('rpyyarv_jump_new', [rffi.INT, rffi.LONG, VALUE], VALUE,
+                 reenters=False)
+
+_pop_dead_jump = _ext('rpyyarv_pop_dead_jump', [], rffi.LONG, reenters=False,
+                      gc=False)
+
+
+def jump_new(tag, index, v):
+    return rffi.cast(lltype.Signed, _jump_new(rffi.cast(rffi.INT, tag), index,
+                                              _v(v)))
+
+
+def pop_dead_jump():
+    return rffi.cast(lltype.Signed, _pop_dead_jump())
 
 
 def take_errinfo():
@@ -374,9 +391,10 @@ def _failed(name):
     tag = rffi.cast(lltype.Signed, _take_failure())
     v = take_errinfo()
     if tag > 0 and tag != TAG_RAISE:
+        index = rffi.cast(lltype.Signed, _jump_take(_v(v)))
+        if index >= 0:
+            failures.jumps.resume(index)
         raise ForeignJump(tag, v)
-    if tag == UNWOUND:
-        failures.unwinding.resume()
     raise RubyException(v, name)
 
 

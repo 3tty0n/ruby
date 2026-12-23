@@ -9,7 +9,7 @@ from rpyyarv import helpers
 from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import value
-from rpyyarv.error import RubyException, UnsupportedOperation
+from rpyyarv.error import UnsupportedOperation
 from rpyyarv.rlib import promote, unroll_safe
 
 from rpyyarv.interp.consts_ids import METHOD_MISSING, NEW
@@ -56,12 +56,8 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
     _drop(frame, recv_at)
     kw = kw_splat or len(kw_names) > 0
     if w_block is not None and w_block.proc_value == 0 and mid != NEW:
-        try:
-            ret = rubycall.call_super_lent(target, m, recv, mid, args, kw,
-                                           _alloc_handle(w_block))
-        except RubyException:
-            _check_block_error()
-            raise
+        ret = rubycall.call_super_lent(target, m, recv, mid, args, kw,
+                                       _alloc_handle(w_block))
     else:
         proc = _to_proc(w_block)
         ret = value.Q_UNDEF
@@ -74,7 +70,6 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
         raise UnsupportedOperation(
             "super from '%s' reaches a method its owner does not define"
             % symbols.name_of(mid))
-    _check_block_error()
     return ret
 
 
@@ -206,7 +201,6 @@ def invoke_super(frame, w_ci, w_block=None, has_block=False):
 
 from rpyyarv.interp.sends import _attr_send, _enter, _kw_splat_hash, _name_mid, _splat_args, _splat_kw
 from rpyyarv.interp.blocks import _alloc_handle, _blockarg, _to_proc
-from rpyyarv.interp.callbacks import _check_block_error
 from rpyyarv.interp.stackops import _drop
 
 

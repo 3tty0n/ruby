@@ -594,3 +594,5 @@ GCSCRIPTS += test/exit_array_size.rb test/exit_break_through.rb test/exit_chille
 
 GCSCRIPTS += test/handle_proc.rb test/handle_proc_refined.rb
 GCSCRIPTS += test/handle_proc_retention.rb
+
+GCSCRIPTS += test/jump_cleanup.rb

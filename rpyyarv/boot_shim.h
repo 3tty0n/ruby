@@ -243,10 +243,11 @@ uintptr_t rpyyarv_take_errinfo(void);
 #define RPYYARV_TRAMP_OK          0
 #define RPYYARV_TRAMP_RAISE       1
 #define RPYYARV_TRAMP_UNSUPPORTED 2
-#define RPYYARV_TRAMP_UNWIND      3
-#define RPYYARV_TRAMP_JUMP        4
+#define RPYYARV_TRAMP_JUMP        3
 
-#define RPYYARV_UNWOUND (-1)
+uintptr_t rpyyarv_jump_new(int tag, long index, uintptr_t value);
+long rpyyarv_jump_take(uintptr_t errinfo);
+long rpyyarv_pop_dead_jump(void);
 
 #define RPYYARV_STR_WRITABLE(s) \
     (!FL_ANY_RAW((s), FL_FREEZE | FL_USER7 | STR_CHILLED))

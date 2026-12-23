@@ -226,23 +226,46 @@ The portable part is the classification above.
 
 * How an entry exits
 
-A host body can end in five ways besides a return: a raise, a =throw=, a
-non-local =return= or =break= through host frames, a Fiber or Thread kill,
-and the interpreter's own unwind exception. A protected entry catches all
-of them. One path resumes them:
+A host body can end in four ways besides a return: a raise, a =throw=, a
+non-local =return= or =break= through host frames, and a Fiber or Thread
+kill. A protected entry catches all of them. One path resumes them:
 
 | Step | Where |
 |------+-------|
 | catch, record the tag, flush dead classes | =rpyyarv_protect_guest= |
 | return the sentinel =FAILED= (=VALUE=) or -1 (=bool=, =void=) | generated wrapper |
 | take the tag and the error value, once | =_failed= in =boot/_core.py= |
-| raise =RubyException=, =ForeignJump(tag, value)=, or resume the parked jump | =_failed=, =Unwinding.resume= |
+| raise =RubyException=, =ForeignJump(tag, value)=, or resume the guest jump that the value carries | =_failed=, =GuestJumps.resume= |
 | continue a foreign jump in the host | =rb_rpyyarv_resume_jump(tag, value)= |
 
 A foreign jump owns its tag and value while it travels through the
 interpreter. An =ensure= body may therefore call the host, raise, or
 throw without losing it. =_catch_for= runs only =ensure= entries for it,
 which is also what a killed Fiber needs, so that case has no code of its own.
+
+** Whose jump it is
+
+A =break= or =return= of the interpreter that has to cross host frames is
+parked, and the host unwinds in its place. The rule:
+
+- *Owner.* A parked jump belongs to one host exit: the throw data that
+  =jump_new= makes for it, under the host's own tag for =break= or =return=.
+  There is no global that names a current jump.
+- *Resume.* Only the protected entry that catches this exit resumes it, once.
+  =_failed= finds the jump through the value it caught.
+- *Cleanup.* Guest code that the host runs while it unwinds (an ensure
+  function, =close=, a finalizer, an =at_exit= block) sees no jump. It may call
+  blocks, jump, raise, or switch Fibers. =$!= is what it is for a host jump.
+- *Replacement.* If cleanup leaves by an exit of its own, that one replaces the
+  first, because the host drops the first exit's value. The collector then
+  frees the parked jump (=pop_dead_jump=).
+- *Swallowed.* An exit that the host swallows takes its jump with it. A
+  =rescue= in the host does not catch one, since it is not a raise.
+
+Each Fiber has its own host stack, so exits on different Fibers cannot meet.
+Entering a callback costs nothing for this.
+
+** Declarations
 
 A declaration cannot be silent about raising. =check_exits= refuses a
 reentrant entry that has neither =protect= nor a status argument, unless it

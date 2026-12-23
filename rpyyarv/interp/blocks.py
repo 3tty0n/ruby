@@ -21,13 +21,6 @@ from rpyyarv.interp.consts_ids import AREF, ARITY, CALL, EQQ_, LAMBDA_P, TO_PROC
 from rpyyarv.interp.args import NO_KEYWORDS, _iseq_arity, _kw_to_positional, setup_params
 from rpyyarv.interp.cref import _cref_of
 
-class _CallbackExit(object):
-
-    def __init__(self):
-        self.error = None
-        self.exc = []
-        self.jump = None
-
 
 def _local_get(frame, i):
     return frame.local_get(i)
@@ -43,22 +36,11 @@ _bind_packed, _repack = make_packed_binding(
 
 
 class _Blocks(object):
-    _immutable_fields_ = ['may_park?']
-
     def __init__(self):
         self.table = []
         self.selves = []
         self.nfree = 0
         self.cursor = 0
-        self.may_park = False
-        self.pending = None
-        self.exit_state = _CallbackExit()
-
-    def park(self):
-        if not self.may_park:
-            self.may_park = True
-        self.pending = self.exit_state
-        return self.exit_state
 
 
 blocks = _Blocks()
@@ -488,10 +470,8 @@ def _sym_send_refined(recv, mid, args, target, refs):
 
 @dont_look_inside
 def _sym_send_refined_foreign(recv, mid, args, refs):
-    ret = boot.scoped_call(value.Q_UNDEF, recv, rubycall.rid(mid), refs.hash,
-                           0, args, value.Q_NIL, mid, 0)
-    _check_block_error()
-    return ret
+    return boot.scoped_call(value.Q_UNDEF, recv, rubycall.rid(mid), refs.hash,
+                            0, args, value.Q_NIL, mid, 0)
 
 
 @dont_look_inside
@@ -573,4 +553,3 @@ from rpyyarv.interp.sends import (_kw_splat_hash, _name_mid, _native_binop,
                                   zero_arg_native)
 from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp.execute import execute
-from rpyyarv.interp.callbacks import _check_block_error
