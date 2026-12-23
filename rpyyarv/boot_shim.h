@@ -180,7 +180,6 @@ void rpyyarv_gc_start(void);
 uintptr_t rpyyarv_ary_new(int n, const uintptr_t *elems);
 uintptr_t rpyyarv_str_concat(int n, const uintptr_t *parts, int *state);
 
-#define RPYYARV_NCLASS 15
 void rpyyarv_core_classes(uintptr_t *out);
 
 int rpyyarv_class_le(uintptr_t klass, uintptr_t target);
@@ -199,14 +198,12 @@ void rpyyarv_float_layout(int *out);
 
 int rpyyarv_wb_direct(void);
 
-#define RPYYARV_LAYOUT_N 12
 int rpyyarv_shape_iv_index(unsigned int shape_id, uintptr_t id, int *index);
 void rpyyarv_object_layout(long *out);
 
 int rpyyarv_shape_add_ivar_fits(unsigned int before, unsigned int after,
                                 uintptr_t id, int *index);
 
-#define RPYYARV_ARRAY_LAYOUT_N 10
 void rpyyarv_array_layout(int *out);
 void rpyyarv_struct_layout(int *out);
 

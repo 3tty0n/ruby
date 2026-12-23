@@ -1590,16 +1590,6 @@ rb_rpyyarv_jump_owner(VALUE errinfo)
     return THROW_DATA_VAL(jump);
 }
 
-VALUE
-rb_rpyyarv_block_call_kw(VALUE obj, ID mid, int argc, const VALUE *argv,
-                         rb_block_call_func_t bl_proc, VALUE data2,
-                         int kw_splat, VALUE block_self)
-{
-    VALUE proc = rb_rpyyarv_proc_new(bl_proc, data2, block_self);
-    vm_passed_block_handler_set(GET_EC(), proc);
-    return rb_call(obj, mid, argc, argv, kw_splat ? CALL_FCALL_KW : CALL_FCALL);
-}
-
 static enum method_missing_reason rpyyarv_missing_reason(int refusal);
 
 VALUE

@@ -47,11 +47,5 @@ cvar_set = shim('cvar_set', 'VALUE klass, ID id, VALUE val', 'void',
 cvar_defined = shim('cvar_defined', 'VALUE klass, ID id', 'bool',
                     'rb_cvar_defined(klass, id)', raises=False)
 
-class_ivar_get = shim('class_ivar_get', 'VALUE obj, ID id', 'VALUE', '''
-    if (SPECIAL_CONST_P(obj) ||
-        !(RB_TYPE_P(obj, T_CLASS) || RB_TYPE_P(obj, T_MODULE)))
-        return Qundef;
-    return rb_attr_get(obj, id);''', reenters=False, gc=False)
-
 ivar_defined = shim('ivar_defined', 'VALUE obj, ID id', 'bool',
                     'RTEST(rb_ivar_defined(obj, id))', reenters=False)

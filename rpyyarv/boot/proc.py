@@ -18,10 +18,6 @@ from rpyyarv.boot.klass import entry_arity, entry_code
 is_proc = shim('is_proc', 'VALUE v', 'bool', 'rb_obj_is_proc(v) == Qtrue',
                reenters=False, gc=False)
 
-kw_hash_p = shim('kw_hash_p', 'VALUE v', 'bool',
-                 'RB_TYPE_P(v, T_HASH) && (RBASIC(v)->flags & '
-                 'RHASH_PASS_AS_KEYWORDS)', reenters=False, gc=False)
-
 kw_hash_dup = shim('kw_hash_dup', 'VALUE v', 'VALUE', '''
     VALUE dup = rb_hash_dup(v);
     FL_SET(dup, RHASH_PASS_AS_KEYWORDS);
