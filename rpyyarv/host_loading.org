@@ -54,6 +54,14 @@ what three rebuilds cost.
 
 * Child ISeqs
 
-What is an ISeq in =iseqw.to_a= is decided by the operand type in the
-host's instruction table. An array literal that looks like =to_a=
-output is a literal.
+=iseqw.to_a= names a child ISeq by an array, and the loader needs the
+native child it came from. =rpyyarv_iseqw_children= walks the catch
+table and then the ISeq operands of the code; =iseq_data_to_ary= writes
+the same two tables in the same order, and the loader reads them in
+that order. The children are therefore taken one after another, with no
+comparison of contents, so two blocks with equal code on one line need
+no telling apart. Too few or too many children raise =LoadError=.
+
+What is an ISeq is decided by the operand type in the host's
+instruction table. An array literal that looks like =to_a= output is a
+literal.

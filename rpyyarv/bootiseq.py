@@ -49,18 +49,50 @@ def check(ary):
                         % (I_MAGIC, magic, to_a_layout.MAGIC, moved))
 
 
+class _Pending(object):
+    def __init__(self):
+        self.arys = []
+        self.natives = []
+        self.parents = []
+
+    def add(self, ary, native, parent):
+        self.arys.append(ary)
+        self.natives.append(native)
+        self.parents.append(parent)
+        return len(self.arys) - 1
+
+
+class _Children(object):
+    def __init__(self, pending, iseqw, parent):
+        self.pending = pending
+        self.parent = parent
+        self.natives = boot.iseqw_children(iseqw)
+        boot.pin_load_tree(self.natives)
+        self.taken = 0
+
+    def take(self, ary):
+        if self.taken == boot.ary_len(self.natives):
+            raise LoadError('iseqw.to_a holds more child ISeqs than the ISeq')
+        native = boot.ary_entry(self.natives, self.taken)
+        self.taken += 1
+        gcroots.keepalive(native)
+        return self.pending.add(ary, native, self.parent)
+
+    def finish(self):
+        if self.taken != boot.ary_len(self.natives):
+            raise LoadError('iseqw.to_a holds fewer child ISeqs than the ISeq')
+
+
 def load(iseqw):
     boot.gc_register(iseqw)
     program = rawiseq.RawProgram('', _path(iseqw))
     root = boot.call0(iseqw, 'to_a')
     boot.pin_load_tree(root)
-    pending = [root]
-    native_pending = [iseqw]
-    owners = [-1]
+    pending = _Pending()
+    pending.add(root, iseqw, -1)
     i = 0
-    while i < len(pending):
-        _read_iseq(program, pending, native_pending, owners, pending[i],
-                   native_pending[i], owners[i])
+    while i < len(pending.arys):
+        _read_iseq(program, pending, i)
         i += 1
     return program
 
@@ -72,13 +104,13 @@ def _path(iseqw):
     return ''
 
 
-def _read_iseq(program, pending, native_pending, owners, ary, iseqw, parent):
+def _read_iseq(program, pending, me):
+    ary = pending.arys[me]
+    iseqw = pending.natives[me]
     check(ary)
     misc = boot.ary_entry(ary, I_MISC)
     params = boot.ary_entry(ary, I_PARAMS)
-    children = boot.iseqw_children(iseqw)
-    boot.pin_load_tree(children)
-    child_at = [0]
+    children = _Children(pending, iseqw, me)
     raw = rawiseq.RawISeq(
         boot.str_of(boot.ary_entry(ary, I_LABEL)),
         boot.sym_of(boot.ary_entry(ary, I_TYPE)),
@@ -86,15 +118,12 @@ def _read_iseq(program, pending, native_pending, owners, ary, iseqw, parent):
         _int_or(boot.hash_aref(misc, 'stack_max'), 0),
         _lead_num(misc, params),
         _extra_params(params),
-        _catches(pending, native_pending, owners,
-                 boot.ary_entry(ary, I_CATCH), len(program.iseqs), children,
-                 child_at),
+        _catches(boot.ary_entry(ary, I_CATCH), children),
         _opt_labels(params),
         _int_or(boot.hash_aref(params, 'rest_start'), -1),
         _int_or(boot.hash_aref(params, 'post_start'), -1),
         _int_or(boot.hash_aref(params, 'post_num'), 0),
         not boot.is_nil(boot.hash_aref(params, 'ambiguous_param0')))
-    me = len(program.iseqs)
     names, required, defaults = _keywords(params)
     raw.kw_names = names
     raw.kw_required = required
@@ -113,11 +142,10 @@ def _read_iseq(program, pending, native_pending, owners, ary, iseqw, parent):
     if len(names) > 0 and raw.kw_bits < 0:
         raise LoadError("'%s' has keyword parameters but no kwbits slot: %s"
                         % (raw.name, _MOVED))
-    raw.parent = parent
+    raw.parent = pending.parents[me]
     raw.native = boot.iseqw_ptr(iseqw)
     program.add_iseq(raw)
 
-    me = len(program.iseqs) - 1
     body = boot.ary_entry(ary, I_BODY)
     n = boot.ary_len(body)
     i = 0
@@ -125,23 +153,17 @@ def _read_iseq(program, pending, native_pending, owners, ary, iseqw, parent):
         e = boot.ary_entry(body, i)
         i += 1
         if boot.is_array(e):
-            raw.add_insn(_insn(pending, native_pending, owners, e, me,
-                               children, child_at))
+            raw.add_insn(_insn(e, children))
         elif boot.is_symbol(e):
             name = boot.sym_of(e)
             if not name.startswith(EVENT_PREFIX):
                 raw.add_label(name)
         elif boot.is_fixnum(e):
             raw.set_line(boot.num2long(e))
+    children.finish()
 
 
-def _child(children, ary, child_at):
-    i = boot.iseqw_child_index(children, ary, child_at[0])
-    child_at[0] = i + 1
-    return boot.ary_entry(children, i)
-
-
-def _insn(pending, native_pending, owners, e, me, children, child_at):
+def _insn(e, children):
     name = boot.sym_of(boot.ary_entry(e, 0))
     op = insns.NAME_TO_OP.get(name, -1)
     operands = []
@@ -150,13 +172,8 @@ def _insn(pending, native_pending, owners, e, me, children, child_at):
     while i < n:
         v = boot.ary_entry(e, i)
         if boot.is_array(v) and _takes_iseq(op, i - 1):
-            pending.append(v)
-            owners.append(me)
-            native = _child(children, v, child_at)
-            gcroots.keepalive(native)
-            native_pending.append(native)
             operands.append(rawiseq.RawOperand(rawiseq.OP_ISEQ,
-                                               len(pending) - 1))
+                                               children.take(v)))
         else:
             operands.append(_operand(v))
         i += 1
@@ -206,7 +223,7 @@ def _operand(v):
     return rawiseq.RawOperand(rawiseq.OP_VALUE, v, boot.inspect(v))
 
 
-def _catches(pending, native_pending, owners, catch, me, children, child_at):
+def _catches(catch, children):
     out = []
     n = boot.ary_len(catch)
     i = 0
@@ -222,12 +239,7 @@ def _catches(pending, native_pending, owners, catch, me, children, child_at):
         body = boot.ary_entry(e, 1)
         index = -1
         if not boot.is_nil(body):
-            pending.append(body)
-            owners.append(me)
-            native = _child(children, body, child_at)
-            gcroots.keepalive(native)
-            native_pending.append(native)
-            index = len(pending) - 1
+            index = children.take(body)
         out.append(rawiseq.RawCatch(kind, index,
                                     _label(boot.ary_entry(e, 2)),
                                     _label(boot.ary_entry(e, 3)),

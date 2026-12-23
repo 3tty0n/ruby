@@ -1014,25 +1014,6 @@ rpyyarv_iseqw_children(uintptr_t iseqw)
     return (uintptr_t)children;
 }
 
-long
-rpyyarv_iseqw_child_index(uintptr_t children, uintptr_t ary, long hint)
-{
-    VALUE list = (VALUE)children;
-    long n = RARRAY_LEN(list), k;
-
-    if (n > 0) {
-        if (hint < 0 || hint >= n) hint = 0;
-        for (k = 0; k < n; k++) {
-            long i = (hint + k) % n;
-            VALUE child_ary = rb_funcall(RARRAY_AREF(list, i),
-                                         rb_intern("to_a"), 0);
-            if (rb_equal(child_ary, (VALUE)ary)) return i;
-        }
-    }
-    rb_raise(rb_eRuntimeError, "rpyyarv: native child ISeq not found");
-    return -1;
-}
-
 struct inspect_args {
     VALUE obj;
     VALUE out;
