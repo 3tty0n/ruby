@@ -1,0 +1,631 @@
+{
+ "harmless_externals": [
+  "__assert_fail",
+  "__ctype_b_loc",
+  "__errno_location",
+  "__isoc23_strtol",
+  "__isoc23_strtoll",
+  "_exit",
+  "_setjmp",
+  "abort",
+  "access",
+  "acos",
+  "acosh",
+  "asin",
+  "asinh",
+  "atan",
+  "atan2",
+  "atanh",
+  "bcmp",
+  "calloc",
+  "cbrt",
+  "clock_gettime",
+  "close",
+  "cos",
+  "cosh",
+  "dladdr",
+  "epoll_ctl",
+  "erf",
+  "erfc",
+  "eventfd",
+  "exit",
+  "exp",
+  "explicit_bzero",
+  "expm1",
+  "fclose",
+  "fflush",
+  "fileno",
+  "fmod",
+  "fprintf",
+  "fputc",
+  "fputs",
+  "free",
+  "frexp",
+  "fstat",
+  "fwrite",
+  "getcwd",
+  "getenv",
+  "getpagesize",
+  "getpid",
+  "getrandom",
+  "getrusage",
+  "gmtime_r",
+  "hypot",
+  "ldexp",
+  "lgamma_r",
+  "localeconv",
+  "localtime_r",
+  "log",
+  "log10",
+  "log1p",
+  "log2",
+  "lseek",
+  "madvise",
+  "malloc",
+  "malloc_trim",
+  "malloc_usable_size",
+  "mblen",
+  "memchr",
+  "memcmp",
+  "memmem",
+  "mmap",
+  "modf",
+  "mprotect",
+  "munmap",
+  "nan",
+  "nextafter",
+  "nl_langinfo",
+  "open",
+  "perror",
+  "posix_memalign",
+  "pow",
+  "prctl",
+  "printf",
+  "pthread_cond_broadcast",
+  "pthread_cond_destroy",
+  "pthread_cond_init",
+  "pthread_cond_signal",
+  "pthread_cond_timedwait",
+  "pthread_cond_wait",
+  "pthread_create",
+  "pthread_kill",
+  "pthread_mutex_destroy",
+  "pthread_mutex_init",
+  "pthread_mutex_lock",
+  "pthread_mutex_trylock",
+  "pthread_mutex_unlock",
+  "pthread_rwlock_rdlock",
+  "pthread_rwlock_unlock",
+  "pthread_rwlock_wrlock",
+  "pthread_self",
+  "pthread_sigmask",
+  "puts",
+  "qsort",
+  "qsort_r",
+  "read",
+  "readlink",
+  "realloc",
+  "sbrk",
+  "setlocale",
+  "sigaddset",
+  "sigemptyset",
+  "sigprocmask",
+  "sin",
+  "sinh",
+  "sqrt",
+  "stat",
+  "stpcpy",
+  "strchr",
+  "strcmp",
+  "strcspn",
+  "strerror",
+  "strlcat",
+  "strlcpy",
+  "strlen",
+  "strncasecmp",
+  "strncmp",
+  "strpbrk",
+  "strrchr",
+  "strstr",
+  "strtod",
+  "strtoul",
+  "syscall",
+  "sysconf",
+  "system",
+  "tan",
+  "tanh",
+  "tgamma",
+  "time",
+  "tzset",
+  "unlink",
+  "vfprintf",
+  "vsnprintf",
+  "write"
+ ],
+ "native_methods": {
+  "rb_cHash#empty?": "rb_hash_empty_p",
+  "rb_cInteger#>=": "rb_int_ge",
+  "rb_cModule#===": "rb_mod_eqq",
+  "rb_cNilClass#to_s": "rb_nil_to_s",
+  "rb_cString#+@": "str_uplus",
+  "rb_cString#<<": "rb_str_concat",
+  "rb_cString#b": "rb_str_b",
+  "rb_cString#chomp": "rb_str_chomp",
+  "rb_cString#valid_encoding?": "rb_str_valid_encoding_p",
+  "rb_singleton_class(rb_cThread)#current": "thread_s_current",
+  "rb_singleton_class(rb_const_get(rb_cObject, rb_intern(\"Fiber\")))#current": "rb_fiber_s_current",
+  "rb_singleton_class(rb_mProcess)#clock_gettime": "rb_clock_gettime"
+ },
+ "sinks": {
+  "_longjmp": [
+   "raise"
+  ],
+  "block_yielder": [
+   "guest"
+  ],
+  "garbage_collect": [
+   "collect"
+  ],
+  "garbage_collect_with_gvl": [
+   "collect"
+  ],
+  "gc_continue": [
+   "collect"
+  ],
+  "gc_marks_continue": [
+   "collect"
+  ],
+  "gc_rest": [
+   "collect"
+  ],
+  "gc_start": [
+   "collect"
+  ],
+  "gc_sweep_continue": [
+   "collect"
+  ],
+  "gc_sweep_step": [
+   "collect"
+  ],
+  "llvm.eh.sjlj.longjmp": [
+   "raise"
+  ],
+  "longjmp": [
+   "raise"
+  ],
+  "newobj_cache_miss": [
+   "collect"
+  ],
+  "rb_exc_exception": [
+   "collect",
+   "guest",
+   "raise"
+  ],
+  "rb_exc_raise": [
+   "collect",
+   "raise"
+  ],
+  "rb_jump_tag": [
+   "raise"
+  ],
+  "rb_longjmp": [
+   "collect",
+   "raise"
+  ],
+  "rb_rpyyarv_alloc_changed": [
+   "invalidate"
+  ],
+  "rb_rpyyarv_constant_state_changed": [
+   "invalidate"
+  ],
+  "rb_rpyyarv_cvar_state_changed": [
+   "invalidate"
+  ],
+  "rb_rpyyarv_method_state_changed": [
+   "invalidate"
+  ],
+  "rb_threadptr_execute_interrupts": [
+   "collect",
+   "guest",
+   "raise"
+  ],
+  "rb_vm_exec": [
+   "guest"
+  ],
+  "rpyyarv_trampoline": [
+   "guest"
+  ],
+  "vm_call0_body": [
+   "guest"
+  ],
+  "vm_call0_cfunc_with_frame": [
+   "guest"
+  ],
+  "vm_call_cfunc_with_frame": [
+   "guest"
+  ],
+  "vm_call_cfunc_with_frame_": [
+   "guest"
+  ],
+  "vm_exec": [
+   "guest"
+  ],
+  "vm_exec_core": [
+   "guest"
+  ],
+  "vm_yield_with_cfunc": [
+   "guest"
+  ]
+ },
+ "stops": {
+  "bug_report_end": "reports a fatal error and does not return",
+  "die": "reports a fatal error and does not return",
+  "rb_assert_failure": "reports a fatal error and does not return",
+  "rb_assert_failure_detail": "reports a fatal error and does not return",
+  "rb_async_bug_errno": "reports a fatal error and does not return",
+  "rb_bug": "reports a fatal error and does not return",
+  "rb_bug_errno": "reports a fatal error and does not return",
+  "rb_bug_reporter_add": "reports a fatal error and does not return",
+  "rb_bug_without_die": "reports a fatal error and does not return",
+  "rb_bug_without_die_internal": "reports a fatal error and does not return",
+  "rb_exec_event_hooks": "runs only while a TracePoint is active",
+  "rb_memerror": "reports a fatal error and does not return",
+  "rb_vm_bugreport": "reports a fatal error and does not return"
+ },
+ "waivers": [
+  {
+   "callee": "gc_raise",
+   "caller": "*",
+   "judged": "by reading",
+   "reason": "only on running out of memory, which ends the process"
+  },
+  {
+   "callee": "ruby_memerror",
+   "caller": "*",
+   "judged": "by reading",
+   "reason": "only on running out of memory, which ends the process"
+  },
+  {
+   "callee": "rb_fatal",
+   "caller": "*",
+   "judged": "by reading",
+   "reason": "only on running out of memory, which ends the process"
+  },
+  {
+   "callee": "rb_exc_fatal",
+   "caller": "*",
+   "judged": "by reading",
+   "reason": "only on running out of memory, which ends the process"
+  },
+  {
+   "callee": "rb_attr_get",
+   "caller": "rb_enc_get_index",
+   "judged": "by reading",
+   "reason": "the entry tested that the value is a String, Regexp or Symbol"
+  },
+  {
+   "callee": "rb_funcallv",
+   "caller": "rb_enc_get_index",
+   "judged": "by reading",
+   "reason": "the entry tested that the value is a String, Regexp or Symbol"
+  },
+  {
+   "callee": "rb_fix2int",
+   "caller": "rb_enc_get_index",
+   "judged": "by reading",
+   "reason": "the entry tested that the value is a String, Regexp or Symbol"
+  },
+  {
+   "callee": "rb_num2long",
+   "caller": "rb_enc_get_index",
+   "judged": "by reading",
+   "reason": "the entry tested that the value is a String, Regexp or Symbol"
+  },
+  {
+   "callee": "rb_enc_autoload",
+   "caller": "rb_enc_get_index",
+   "judged": "by reading",
+   "reason": "the entry tested that the value is a String, Regexp or Symbol"
+  },
+  {
+   "callee": "rb_sym2id",
+   "caller": "rb_enc_get_index",
+   "judged": "by reading",
+   "reason": "the entry tested that the value is a String, Regexp or Symbol"
+  },
+  {
+   "callee": "rb_raise",
+   "caller": "rb_sym2id",
+   "judged": "by reading",
+   "reason": "the entry tested that the value is a Symbol"
+  },
+  {
+   "callee": "rb_raise",
+   "caller": "rb_obj_is_kind_of",
+   "judged": "by reading",
+   "reason": "the class argument is a class constant"
+  },
+  {
+   "callee": "rb_num_coerce_relop",
+   "caller": "rb_int_ge",
+   "judged": "by reading",
+   "reason": "the guard admits only a Fixnum or Bignum argument"
+  },
+  {
+   "callee": "rb_raise",
+   "caller": "hash_iter_lev_dec",
+   "judged": "by reading",
+   "reason": "the level is above zero, because the cursor raised it before"
+  },
+  {
+   "callee": "rb_attr_delete",
+   "caller": "hash_iter_lev_dec",
+   "judged": "by reading",
+   "reason": "the level is above zero, because the cursor raised it before"
+  },
+  {
+   "callee": "rb_ivar_get",
+   "caller": "hash_iter_lev_dec",
+   "judged": "by reading",
+   "reason": "the level is above zero, because the cursor raised it before"
+  },
+  {
+   "callee": "rb_ivar_set_internal",
+   "caller": "hash_iter_lev_dec",
+   "judged": "by reading",
+   "reason": "the level is above zero, because the cursor raised it before"
+  },
+  {
+   "callee": "rb_ivar_set",
+   "caller": "hash_iter_lev_dec",
+   "judged": "by reading",
+   "reason": "the level is above zero, because the cursor raised it before"
+  },
+  {
+   "callee": "rb_st_lookup",
+   "caller": "RCLASS_EXT_READABLE",
+   "judged": "by reading",
+   "reason": "a lookup in a table with integer keys, which compares by identity"
+  },
+  {
+   "callee": "rb_st_lookup",
+   "caller": "RCLASS_EXT_WRITABLE_LOOKUP",
+   "judged": "by reading",
+   "reason": "a lookup in a table with integer keys, which compares by identity"
+  },
+  {
+   "callee": "rb_st_lookup",
+   "caller": "search_method0",
+   "judged": "by reading",
+   "reason": "a lookup in a table with integer keys, which compares by identity"
+  },
+  {
+   "callee": "rb_st_lookup",
+   "caller": "resolve_refined_method",
+   "judged": "by reading",
+   "reason": "a lookup in a table with integer keys, which compares by identity"
+  },
+  {
+   "callee": "rb_st_lookup",
+   "caller": "rb_rpyyarv_method_def",
+   "judged": "by reading",
+   "reason": "a lookup in a table with integer keys, which compares by identity"
+  },
+  {
+   "callee": "rb_st_lookup",
+   "caller": "class_search_ancestor",
+   "judged": "by reading",
+   "reason": "a lookup in a table with integer keys, which compares by identity"
+  },
+  {
+   "callee": "rb_st_lookup",
+   "caller": "rb_ivar_lookup",
+   "judged": "by reading",
+   "reason": "a lookup in a table with integer keys, which compares by identity"
+  },
+  {
+   "callee": "rb_hash_lookup",
+   "caller": "resolve_refined_method",
+   "judged": "by reading",
+   "reason": "taken only when the caller asks for a refined or uncached answer, which the entries do not"
+  },
+  {
+   "callee": "rb_hash_lookup",
+   "caller": "resolve_refined_method_callable",
+   "judged": "by reading",
+   "reason": "taken only when the caller asks for a refined or uncached answer, which the entries do not"
+  },
+  {
+   "callee": "rb_iseq_original_iseq",
+   "caller": "rpyyarv_leaf",
+   "judged": "by reading",
+   "reason": "taken only when the caller asks for a refined or uncached answer, which the entries do not"
+  },
+  {
+   "callee": "rb_ractor_shareable_p",
+   "caller": "rb_ivar_lookup",
+   "judged": "by reading",
+   "reason": "taken only for a class or object of another Ractor or Box"
+  },
+  {
+   "callee": "rb_raise",
+   "caller": "rb_ivar_lookup",
+   "judged": "by reading",
+   "reason": "taken only for a class or object of another Ractor or Box"
+  },
+  {
+   "callee": "rb_num2int",
+   "caller": "rb_enc_get_index",
+   "judged": "by reading",
+   "reason": "the entry tested that the value is a String, Regexp or Symbol"
+  },
+  {
+   "callee": "enc_check_encoding",
+   "caller": "rb_enc_get_index",
+   "judged": "by reading",
+   "reason": "the entry tested that the value is a String, Regexp or Symbol"
+  },
+  {
+   "callee": "rb_check_typeddata",
+   "caller": "rb_thread_local_aref",
+   "judged": "by reading",
+   "reason": "the receiver is a Thread and the key a static Symbol"
+  },
+  {
+   "callee": "rb_num_coerce_cmp",
+   "caller": "rb_big_cmp",
+   "judged": "by reading",
+   "reason": "the guard admits only a Fixnum or Bignum argument"
+  },
+  {
+   "callee": "rb_st_lookup",
+   "caller": "rpyyarv_above",
+   "judged": "by reading",
+   "reason": "a lookup in a table with integer keys, which compares by identity"
+  },
+  {
+   "callee": "obj_traverse_reachable_i",
+   "caller": "gc_mark_maybe_internal",
+   "judged": "by reading",
+   "reason": "runs during marking only, where the Ractor traversal is not active"
+  },
+  {
+   "callee": "obj_traverse_reachable_i",
+   "caller": "rb_gc_mark",
+   "judged": "by reading",
+   "reason": "runs during marking only, where the Ractor traversal is not active"
+  },
+  {
+   "callee": "rb_class_duplicate_classext",
+   "caller": "RCLASS_EXT_WRITABLE_LOOKUP",
+   "judged": "by reading",
+   "reason": "taken only for a class or object of another Ractor or Box"
+  },
+  {
+   "callee": "rb_raise",
+   "caller": "rb_gc_latest_gc_info",
+   "judged": "by reading",
+   "reason": "the key is a constant Symbol that the host knows"
+  },
+  {
+   "callee": "rb_hash_aset",
+   "caller": "gc_info_decode",
+   "judged": "by reading",
+   "reason": "the key is a Symbol, so no Hash is filled"
+  },
+  {
+   "callee": "rb_obj_fields",
+   "caller": "rb_ivar_lookup",
+   "judged": "by reading",
+   "reason": "the entry or its caller tested the type first"
+  },
+  {
+   "callee": "rb_intern2",
+   "caller": "*",
+   "judged": "by reading",
+   "reason": "the name is already interned, so nothing is allocated"
+  },
+  {
+   "callee": "set_id_entry",
+   "caller": "rb_sym2id",
+   "judged": "by reading",
+   "reason": "the entry tested that the value is a Symbol"
+  },
+  {
+   "callee": "RCLASS_EXT_WRITABLE_LOOKUP",
+   "caller": "rb_ivar_lookup",
+   "judged": "by reading",
+   "reason": "taken only for a class or object of another Ractor or Box"
+  },
+  {
+   "callee": "obj_refer_only_shareables_p_i",
+   "caller": "gc_mark_maybe_internal",
+   "judged": "by reading",
+   "reason": "runs during marking only, where the Ractor traversal is not active"
+  },
+  {
+   "callee": "obj_refer_only_shareables_p_i",
+   "caller": "rb_gc_mark",
+   "judged": "by reading",
+   "reason": "runs during marking only, where the Ractor traversal is not active"
+  },
+  {
+   "callee": "rb_integer_float_cmp",
+   "caller": "rb_int_ge",
+   "judged": "by reading",
+   "reason": "the guard admits only a Fixnum or Bignum argument"
+  },
+  {
+   "callee": "rb_num_coerce_relop",
+   "caller": "big_op",
+   "judged": "by reading",
+   "reason": "the guard admits only a Fixnum or Bignum argument"
+  },
+  {
+   "callee": "rb_integer_float_cmp",
+   "caller": "big_op",
+   "judged": "by reading",
+   "reason": "the guard admits only a Fixnum or Bignum argument"
+  },
+  {
+   "callee": "rb_raw_obj_info",
+   "caller": "*",
+   "judged": "by reading",
+   "reason": "a debug or warning path that the build does not take"
+  },
+  {
+   "callee": "check_children_i",
+   "caller": "rb_gc_mark",
+   "judged": "by reading",
+   "reason": "runs during marking only, where the Ractor traversal is not active"
+  },
+  {
+   "callee": "check_children_i",
+   "caller": "gc_mark_maybe_internal",
+   "judged": "by reading",
+   "reason": "runs during marking only, where the Ractor traversal is not active"
+  },
+  {
+   "callee": "rb_builtin_class_name",
+   "caller": "rb_sym2id",
+   "judged": "by reading",
+   "reason": "the entry tested that the value is a Symbol"
+  },
+  {
+   "callee": "rb_obj_id",
+   "caller": "rb_gc_object_metadata",
+   "judged": "by reading",
+   "reason": "the entry or its caller tested the type first"
+  },
+  {
+   "callee": "rb_big_resize",
+   "caller": "rb_big_cmp",
+   "judged": "by reading",
+   "reason": "the guard admits only a Fixnum or Bignum argument"
+  },
+  {
+   "callee": "rb_thread_call_with_gvl",
+   "caller": "*",
+   "judged": "by reading",
+   "reason": "only on running out of memory, which ends the process"
+  },
+  {
+   "callee": "rb_warn",
+   "caller": "rb_gc_impl_malloc",
+   "judged": "by reading",
+   "reason": "a debug or warning path that the build does not take"
+  },
+  {
+   "callee": "rb_warn",
+   "caller": "ruby_xcalloc",
+   "judged": "by reading",
+   "reason": "a debug or warning path that the build does not take"
+  },
+  {
+   "callee": "rb_warn",
+   "caller": "*",
+   "judged": "by reading",
+   "reason": "a debug or warning path that the build does not take"
+  }
+ ]
+}

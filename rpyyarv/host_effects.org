@@ -313,6 +313,45 @@ The protected entry is used alone. The filter would need a scan of each
 compiled pattern for backward jumps, to save at most 6 ns. The process-wide
 deadline flag that chose between two entries is gone too.
 
+* Surveying the host's code for undeclared effects
+
+=evaluation/host_effects/survey.sh= compiles the host and the shim to LLVM IR,
+follows the calls from each declared entry, and prints every entry that can
+reach an effect its class excludes, with the shortest path. It needs clang,
+llvm-link, llvm-dis, a configured build and the RPython tree, and takes about
+half a minute. It is a tool for reading, not a check: it lists candidates,
+never says that an entry is right, always exits 0, and no gate runs it.
+
+| File | Content |
+|------+---------|
+| =ir.py=, =callgraph.py= | reading IR; call graph, indirect calls, effects and paths. No host names |
+| =cruby.json= | what CRuby's functions do, and the waivers: call edges that cannot happen, each with its reason |
+| =declarations.py= | the entries as the shim generator declares them |
+| =survey.py= | the comparison and the list |
+
+How it did when each candidate was tried with programs that raise, throw and
+return from guest code (136 programs, JIT):
+
+- *Found.* The entries behind the crashes on a raise were all candidates:
+  =String#<<=, =downcase!=, =upcase!= and =initialize=, =defined?=, constant
+  lookup, Hash lookups and stores, =Array.new= and =match?=. Most candidates
+  were not faults.
+- *Missed by design.* 23 programs crashed only on a throw or a return, almost
+  all through entries that were protected. The fault was in what happened to the
+  exit after it was caught, which effects do not describe.
+- *Missed by a wrong waiver.* One of 60 waivers said that =rb_set_errinfo=
+  never raises because its caller had tested the type. A pending throw leaves
+  another kind of value there, and the process crashed. The waiver hid that
+  from 10 entries. It is gone, and =rpyyarv_swap_errinfo= no longer calls that
+  function.
+- *Not known.* The other 59 waivers were judged by reading only, and =cruby.json=
+  says so. When removed one at a time, 21 of the 60 changed no result.
+
+It cannot follow every indirect call; it lists those entries apart.
+
+The guards are elsewhere. =check_exits= refuses a declaration that may raise
+without a protect, and =test/exit_*.rb= and =test/jump_*.rb= run the exits.
+
 * Conditions for reuse
 
 - Supply =make_entry_binder= with the host's guards for marked and
