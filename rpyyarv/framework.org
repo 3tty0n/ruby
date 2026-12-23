@@ -1,13 +1,31 @@
-#+TITLE: Runtime-preserving meta-tracing: a framework
+#+TITLE: Runtime-preserving meta-tracing: an extension of RPython
 
 * Status
 
-Design note at 546972c213. Nothing here is implemented beyond what the
-other notes describe. One label per claim: [fact] is read in this tree or
-in the cited source, [proposal] could be built, [open] has no evidence.
+Design note at c110da4cc6. One label per claim: [fact] is read in this tree or in the cited source, [proposal] could be built, [open] has no evidence.
 
-Companion notes: [[file:host_contract.org]] (layer 2) and
-[[file:call_pipeline.org]] (layer 3).
+The design is an extension of RPython itself. Its reference is =rpython/doc/borrowed-runtime.rst= on the branch =borrowed-runtime= of our PyPy checkout. This note places the Ruby interpreter in that design, compares it with yk and records the evidence.
+
+Companion notes: [[file:host_contract.org]] (layer 2) and [[file:call_pipeline.org]] (layer 3).
+
+* Direction
+
+A small addition to RPython lets its existing hints keep working at calls into a borrowed C library. There is no generator, DSL or framework above RPython: it would need its own effect language and its own checks, while the analyses that need the facts are in the translator.
+
+| Stage | Addition | State [fact] |
+|-------+----------+--------------|
+| 1 | =host_collects= on =llexternal=, =rgc.no_host_collect= checked at translation | in use here (patches 0004 and 0036); on the upstream branch with tests |
+| 2 | a host collector reads frames without forcing them | in use here (0002, 0005, 0006); ported with tests |
+| 3 | raw reads as facts, also in bridges | in use here (0010, 0011); ported with tests |
+| 4 | named events: which hooks an external may run | [proposal] |
+| 5 | an RPython body that opens one host function to the tracer | [proposal], optional |
+
+The patches here apply to an older RPython. The interpreter has not been moved to the branch, which starts at upstream 51fcfcc.
+
+Two layers above RPython were explored. What remains of them:
+
+- One declaration module per host, from which wrappers, envelopes and hooks are generated ([[file:host_contract.org]]). Not built and not the plan. The list of obligations it collects still holds.
+- A call pipeline factory ([[file:call_pipeline.org]]). =call_pipeline.py= gives two toy guests the same operations as hand-written calls in all 53 scenarios, but it is longer than what it replaces at that size. The interpreter does not use it.
 
 * The question
 
@@ -21,10 +39,10 @@ tracer sees of it:
 | Example | RPython, PyPy | yk | RPyYARV |
 | Runtime | rewritten in RPython | the existing C, recompiled by yk's LLVM | the existing library, borrowed |
 | Preserves the runtime | no | yes | yes |
-| Tracer sees it | yes | yes, except shared objects and outlined code | no; it reads a contract |
+| Open to the tracer | yes | by default; an annotation closes a function | closed by default; the author may open a function [proposal] |
 | Interpreter | newly written | kept, with small additions | newly written |
-| Host effects known from | the RPython source | the C code and LLVM attributes | declarations, checked by a witness |
-| Main cost | the whole runtime, and compatibility with the reference one | a compiler fork; host built with it; optimizations depend on what C exposes | about 9,300 lines of guest policy, 1,808 of =host.patch=, 3,953 of shim; wrong declarations; no inlining of host bodies |
+| Host effects known from | the RPython source | the C code and LLVM attributes | declarations, checked at translation and by a run-time witness |
+| Main cost | the whole runtime, and compatibility with the reference one | a compiler fork; host built with it; optimizations depend on what C exposes | about 9,300 lines of guest policy, 2,266 of =host.patch=, 3,880 of shim; wrong declarations; host bodies are not inlined unless the author writes them again |
 
 Keeping an existing runtime under a meta-tracer is feasible: yk
 established that for Lua and CPython, and we take it as background. This
@@ -42,8 +60,10 @@ without owning it.
 
 The optimizations meant are: guest frames that stay virtual, allocation
 removal until an object escapes, folding of state that can change, and
-inlining of guest code. One is not kept: inlining the bodies of host
+inlining of guest code. One is not kept by default: inlining the bodies of host
 functions. Owned and derived systems have it.
+
+The contract is written in RPython: declarations on external functions, hooks that write ordinary quasi-immutable fields, and hints. The design holds for a host with a tracing, conservative collector. A counting host needs a separate design for ownership.
 
 [fact] The four hold on CRuby, each within the limits its note gives
 (=virtualization.org=, =host_effects.org=, =site_resolution.org=,
@@ -53,33 +73,69 @@ functions. Owned and derived systems have it.
 
 | | Contribution | Done [fact] | Not done |
 |-+--------------+-------------+----------|
-| a | host contract: effects, roots, exits, change signals, lifetimes | all five in use on CRuby; effects declared and witnessed | [proposal] one declaration for all five (=host_contract.org=) |
-| b | meta-compiler extensions and mechanisms that keep optimizations across the boundary | 15 patches, 22 modules, each with a host-free target | [proposal] effect bits, counting roots |
-| c | an interpreter design method that composes them: the call pipeline | the stages exist, unassembled | [proposal] the factory (=call_pipeline.org=); a prototype is in progress |
+| a | host contract: effects, roots, exits, change signals, lifetimes | all five in use on CRuby; each entry's effect is declared to RPython, checked at translation and witnessed at run time | [proposal] named events |
+| b | the RPython extension that keeps optimizations across the boundary | stages 1 to 3, as patches here and as commits on upstream RPython | [proposal] a visible body; [open] ownership for a counting host |
+| c | an interpreter design that uses it: mechanisms kept apart from Ruby policy | 24 modules, each with a host-free target | [open] use by a second real guest |
 | d | evidence at Rails scale, and what each contract item buys | performance runs; roots ablated, signals coarsened | [open] the other items, and the cost of adding a second host |
 
-Evidence for (d). [fact] The campaign recorded in =evaluation/README.org=
-(commit 1313bdb9d6, Apple M4 Pro) runs all 85 benchmarks natively,
-railsbench, lobsters and shipit included. Geometric mean of time: 0.365
-of the CRuby interpreter and 0.967 of YJIT, with a confidence interval
-that includes 1. The large applications are slower than YJIT: railsbench
-2.9 times there, 1.8 in a later run (=evaluation/receiver_guards.org=).
+*** Performance, 2026-12-24
+
+[fact] Version "int11" is 86 commits on 546972c213 and is tree-identical to c5dabc9576, an ancestor of c110da4cc6. "Old" is 546972c213. The machine is a 60-core Xeon w9-3595X shared with other jobs. Ten processes ran at a time, one per core on CPUs 10-19; L3 and memory were shared among them and with the other jobs. YJIT ran on the CRuby build of the old version, in its default setting and with working huge pages, which an interposer and glibc's malloc tunable gave it from outside. RPyYARV's own huge pages are on by default in int11 and do not exist in the old version. So the default column compares huge pages with none, and the other column gives them to both.
+
+Each cell is a geometric mean of time ratios over paired rounds (6 to 12 pairs) with its 95% interval; below 1 the first engine is faster. The last row is the geometric mean of the five applications and has no interval. Steady state is the median of the last 10 to 40 iterations. The noise floor is the old version against itself.
+
+| Steady state | noise floor | int11 / old | int11 / YJIT | int11 / YJIT, huge pages |
+|--------------+-------------+-------------+--------------+--------------------------|
+| railsbench | 0.999 [0.97, 1.03] | 0.861 [0.82, 0.90] | 1.286 [1.25, 1.32] | 1.390 [1.32, 1.46] |
+| lobsters | 1.011 [0.95, 1.07] | 0.818 [0.77, 0.87] | 1.248 [1.18, 1.32] | 1.348 [1.29, 1.41] |
+| rubocop | 0.987 [0.92, 1.06] | 0.832 [0.78, 0.88] | 1.262 [1.22, 1.31] | 1.297 [1.22, 1.38] |
+| hexapdf | 1.011 [0.97, 1.05] | 0.955 [0.91, 1.00] | 1.227 [1.19, 1.27] | 1.295 [1.22, 1.37] |
+| erubi-rails | 0.944 [0.85, 1.05] | 0.757 [0.69, 0.83] | 1.262 [1.22, 1.31] | 1.316 [1.26, 1.37] |
+| all five | 0.990 | 0.842 | 1.257 | 1.329 |
+
+Warmup is the time of the first 5 to 30 iterations. Load is the time before the first iteration. Memory is the peak RSS.
+
+| int11 / YJIT | warmup | load | memory |
+|--------------+--------+------+--------|
+| railsbench | 1.378 [1.27, 1.50] | 1.893 [1.76, 2.03] | 5.224 [5.19, 5.25] |
+| lobsters | 2.872 [2.71, 3.04] | 2.241 [2.16, 2.32] | 2.855 [2.83, 2.88] |
+| rubocop | 5.893 [5.62, 6.17] | 2.715 [2.55, 2.89] | 5.439 [5.42, 5.46] |
+| hexapdf | 2.043 [1.97, 2.11] | 1.097 [1.06, 1.14] | 2.184 [2.13, 2.24] |
+| erubi-rails | 1.300 [1.25, 1.35] | 1.994 [1.91, 2.08] | 3.939 [3.77, 4.12] |
+| all five | 2.282 | 1.907 | 3.705 |
+
+- Against YJIT, int11 is slower on all five applications: by about 26% in the steady state and 33% when both have huge pages. Warmup takes 2.3 times as long (2.4 with huge pages for both), and 5.9 times on rubocop. Memory is 3.7 times as high.
+- Against the old version, the steady state takes 0.84 of the time, warmup 0.84, load 0.46, and memory is 0.94. The gain on hexapdf is not clear of the noise.
+- Three of 250 runs were dropped. Two were disturbed (CPU time below 97% of wall time). One hexapdf run failed because two streams shared an output file in =/tmp=.
+- c110da4cc6, the merged tree ("int12"), was compared only with int11 and the old version, not with YJIT. In 96 further runs its steady state was 0.984 of int11, with every interval including 1, and 0.843 of the old version.
+
+These runs are to be repeated on a quiet machine before publication.
+
+*** Coverage and ablations
+
+[fact] The campaign recorded in =evaluation/README.org= (commit 1313bdb9d6, Apple M4 Pro) ran all 85 benchmarks natively, railsbench, lobsters and shipit included. Its times belong to an older tree and another machine. The ablations below are from it and have not been repeated on the current tree.
 
 | Contract item | Removed or coarsened | Recorded effect |
 |---------------+----------------------+-----------------|
 | roots | mark hook off | 69 of 85 benchmarks fail |
 | signals | one global epoch for methods, classes or constants | 0.98 to 1.01 of the time: precision buys no measurable speed there |
-| effects | patches 0002 and 0004 left out | recipe exists; no result recorded |
+| effects | patches 0002 and 0004 left out | no result recorded; the recipe is for the four patches of that commit, and 0036 now builds on 0004 |
 | exits, lifetimes | - | no ablation |
 
 The signals row tests precision, not whether signals are needed.
+
+*** The effect check
+
+[fact] The interpreter runs some operators and instance variable reads in a frame that the host's collector does not know yet. These functions are marked =@rgc.no_host_collect=. The translation stops if one can reach an entry that may collect, and prints the call path. It covers paths no test takes, trusts the declarations, and has two known limits ([[file:host_effects.org]]). The witness looks for wrong declarations at run time.
+
+[fact] =borrowed-runtime.rst= records what this question found, asked first by a script over the call graph and then by the built check. With the declarations of an older bug put back, a method lookup that allocated in such a frame, the check rejects the translation and prints the path. Three reports that stood after that bug was fixed all led to values freed while in use; they are fixed in 85d3d452a9 and a7ca54b341. One further path, from the operators to =intern=, was judged false by argument, not by a test. The check now reports nothing.
 
 ** The contribution is the design
 
 It is not a list of features yk lacks. [fact] The yk talk names escape
 analysis as wanted next ([T3]). If yk adds it, (a) to (d) are unchanged:
-they concern a host the tracer cannot see into. [open] The kinds may
-compose: a small host leaf given to the tracer as IR, the rest contracted.
+they concern a host that is closed by default. [open] The kinds may
+compose: a small host leaf opened to the tracer, the rest contracted.
 
 ** Wording
 
@@ -90,14 +146,14 @@ compose: a small host leaf given to the tracer as IR, the rest contracted.
 | "inlined across a host call" | only where the host call is replaced; a callback from inside one enters separately compiled code (=host_entry.org=) |
 | "idempotent or promote hints are new" | host state that can still change is folded, under change signals |
 | "yk cannot virtualize" | not found in yk's source at the cited commits |
-| "the runtime is unmodified" | the runtime is kept, with a patch of 1,808 lines |
+| "the runtime is unmodified" | the runtime is kept, with a patch of 2,266 lines |
 
 ** Which evidence licenses which wording
 
 | Evidence | Wording |
 |----------+---------|
-| one guest, one host (now) | demonstrated on CRuby, with stated conditions for transfer |
-| a toy guest and host using the mechanisms unchanged | the mechanisms do not depend on Ruby or CRuby |
+| one guest, one host (now) | demonstrated on CRuby, with stated conditions for transfer to hosts with a tracing, conservative collector |
+| toy guests and hosts using the mechanisms unchanged (now, in =test/target_*.py=) | the mechanisms do not depend on Ruby or CRuby |
 | a small second real host, contract written, residual operations compared | the contract transfers to a host of that kind |
 | a second host with other ownership and exits, at application scale | the central claim in general form |
 
@@ -107,36 +163,35 @@ cite, by commit or date, and is no argument for novelty.
 
 * Four layers
 
+The layers sort the code of this tree by what it knows. They are not a stack to be built above RPython: layer 1 is the extension, and the rest is one interpreter written with it.
+
 | Layer | Holds | Size now | Written per language |
 |-------+-------+----------+----------------------|
-| 1 meta-compiler primitives | what no library can express: patches to RPython | 15 patches, 3258 lines | nothing |
-| 2 host contract | words, roots, effects, exits, signals, handles | =boot/=, =boot_shim.c= (3953 lines), =host/v4_0/host.patch= (1808 lines); no single declaration | the declaration and host C |
-| 3 call pipeline | resolve, specialize, bind, enter, return | no module; spread over =interp/= and =dispatch/= | stage bindings |
+| 1 RPython extension | what no library can express: patches to RPython | 22 patches, 5204 lines; 8 of them carry stages 1 to 3 and the portal entry, 14 are tuning or general fixes | nothing |
+| 2 host contract | words, roots, effects, exits, signals, handles | =boot/=, =boot_shim.c= (3880 lines), =host/v4_0/host.patch= (2266 lines) | the declarations and host C |
+| 3 calls | resolve, specialize, bind, enter, return | mechanism modules, composed by hand in =interp/= and =dispatch/= | the composition |
 | 4 guest definition | operator rows, call shapes, lookup rules, value semantics | =interp/= and =dispatch/=, about 9,300 lines | everything |
 
-[fact] The mechanism library (22 modules, about 1,900 lines) serves
-layers 2 and 3 but does not compose them: the call protocol "is Ruby
+[fact] The mechanism library (24 modules, about 2,100 lines) serves
+layers 2 and 3. The interpreter composes it by hand: the call protocol "is Ruby
 policy, not portable as is" (=interp_definition.org=).
 
 ** Layer 1: the patches
 
-| Patch | Offers | Assumes about the host |
-|-------+--------+------------------------|
-| 0002 mark reads vables without forcing | the host collector reads a virtualizable in place | a collector that calls back to mark |
-| 0004 forces_virtualizable extern | an effect between "none" and "random" | effect classes form this chain |
-| 0005 mark peeks virtual refs | the same for =virtual_ref= | a marking collector |
-| 0006 mark-hook reads count | stores the marker must see are not left pending | a marking collector |
-| 0010 cache opted-in raw reads | a header word is a fact until the next call | the condition list in =bridge_facts.org= |
-| 0011 raw facts into bridges | the same across a guard | as 0010 |
-| 0012 declared join points | bridges share a continuation | nothing |
-| 0016 portal entry without exception | cheap host-to-guest entry | nothing |
-| 0017 direct jitcell cache | the cell hangs off the code object | nothing |
-| 0001, 0003 (aarch64), 0007 to 0009 (trace length, counters), 0018 (x86 hot/cold split) | code generation and tuning | nothing |
+| Patch | Offers | Assumes about the host | Stage |
+|-------+--------+------------------------+-------|
+| 0004, 0036 effects of an external, and the check | =host_collects=: an effect between "none" and "random"; =no_host_collect= | the author states what the C function may do | 1 |
+| 0002 mark reads vables without forcing | the host collector reads a virtualizable in place | a collector that calls back to mark | 2 |
+| 0005 mark peeks virtual refs | the same for =virtual_ref= | a marking collector | 2 |
+| 0006 mark-hook reads count | stores the marker must see are not left pending | a marking collector | 2 |
+| 0010 cache opted-in raw reads | a header word is a fact until the next call | the condition list in =bridge_facts.org= | 3 |
+| 0011 raw facts into bridges | the same across a guard | as 0010 | 3 |
+| 0016 portal entry without exception | cheap host-to-guest entry | nothing | later |
+| 0012 declared join points | bridges share a continuation | nothing | - |
+| 0017 direct jitcell cache | the cell hangs off the code object | nothing | - |
+| 0001, 0003 (aarch64), 0007 to 0009, 0035 (trace length, counters), 0018, 0026 to 0028 (x86 placement, constants, fresh stores), 0025 (huge pages), 0030 (bookkeeping) | code generation and tuning | nothing | - |
 
-[fact] No patch text names Ruby, YARV or CRuby (=grep -i= over
-=pypy-patches/=). 0002, 0005 and 0006 are needed only by a host that
-marks. A reference-counting host needs a different primitive: see "What a
-counting host changes".
+[fact] One patch names this project: 0025 reads =RPYYARV_HUGE_PAGES= (=grep -i= over =pypy-patches/=). It is not part of the design. 0002, 0005 and 0006 are needed only by a host that marks. A counting host needs a different primitive: see "What a counting host changes".
 
 *** A rule for using them: one is-answer test
 
@@ -151,7 +206,7 @@ the result is an open set (any object), a trace that first saw the
 sentinel fails with a different value every time, no count reaches the
 threshold, and the guard never gets a bridge.
 
-[fact] railsbench, =Hash#key?= answered by =hash_scan_sym=: 1,100 exits
+[fact] railsbench, =Hash#key?= as then answered by a leaf Symbol scan, since replaced by =hash_probe=: 1,100 exits
 through the blackhole per iteration at two guards, about 9 ms, against
 about 15 ms saved by the change that introduced them. With one test: none.
 
@@ -164,17 +219,19 @@ lobsters).
 
 [proposal] The frontend cannot tell an open result from a closed one, such
 as an opcode or a status code. A primitive that marks a result as open
-would let it record =int_eq= and =guard_true= instead, and the rule would
-no longer rest on the interpreter's author.
+would let it record =int_eq= and =guard_true= instead. The extension does
+not add one: a branch on the open case is enough, so this stays a rule for
+the interpreter's author.
 
-** Layers 2 and 3: the 22 mechanism modules
+** Layers 2 and 3: the 24 mechanism modules
 
 | Module | Layer | Role |
 |--------+-------+------|
-| =host_effects= | 2 | effect classes, extern flags, run-time witness |
+| =host_effects= | 2 | the effect classes LEAF, MARKED and REENTRANT, run-time witness |
 | =host_crossing= | 2 | in-band non-local exit |
 | =cursor_iteration= | 2 | guest loop over a locked host container |
 | =settle= | 2 | force a frame that outlives its call |
+| =settled_walk= | 2 | which guest roots a minor host GC has to visit again |
 | =site_resolution=, =host_callee= | 3 resolve | typed Target under epochs |
 | =scoped_dispatch= | 3 resolve | lexically scoped answers |
 | =memo= | 3 resolve | red-key answers |
@@ -186,6 +243,7 @@ no longer rest on the interpreter's author.
 | =leaf_callee=, =frame_elision= | 3 enter | callee without a frame |
 | =entry_portal= | 3 specialize | a host callback compiled with its binding |
 | =tail_callback= | 3 enter | host's last step taken by the guest |
+| =call_pipeline= | 3 | the stages as one factory; used by toy guests only |
 | =site_cases= | 3, 4 | ordered rows a site answers |
 | =operators= | 4 | operator rows |
 | =virtual= | 2, 4 | borrowed stack window, virtual sequence, read plan |
@@ -193,30 +251,33 @@ no longer rest on the interpreter's author.
 
 ** Leaked assumptions
 
-[fact] All 22 import only =rpyyarv.rlib=, apart from =host_callee.py:4=,
-which imports =site_resolution=. That does not make them independent.
+[fact] They import nothing of the project but =rpyyarv.rlib=, apart from =host_callee.py=, which imports =site_resolution=, and =operators.py=, which imports =host_effects=. That does not make them independent.
 Leaks found by reading:
 
 | Where | Assumption | Consequence elsewhere |
 |-------+------------+-----------------------|
-| =frame_elision.py:11-16= | the constructor lists YARV's instruction set (=checkkeyword=, =definedivar=, =opt_nil_p=, ...) | a guest supplies sets of pure and guarded opcodes instead |
-| =frame_elision.py:80-85= | a local's slot and level are packed in one operand | pass a predicate "is own local" |
-| =leaf_callee.py:35-60= | bodies are matched in YARV's stack-code shape, including the =@x ||= y= form | pass patterns, or classify in the loader |
+| =frame_elision.py:10-16= | the constructor lists YARV's instruction set (=checkkeyword=, =definedivar=, =opt_nil_p=, ...) | a guest supplies sets of pure and guarded opcodes instead |
+| =frame_elision.py:72-77= | a local's slot and level are packed in one operand | pass a predicate "is own local" |
+| =leaf_callee.py:31-59= | bodies are matched in YARV's stack-code shape, including the =@x ||= y= form | pass patterns, or classify in the loader |
 | =leaf_callee.py:83-85= | a setter answers its argument | Ruby attr_writer; Python's answers None |
-| =packed.py:11-16= | one argument binds itself, none binds nil, many are packed | Ruby =|a|= under several yields |
+| =packed.py:10-17= | one argument binds itself, none binds nil, many are packed | Ruby =|a|= under several yields |
 | =visibility.py= | three visibilities in the two low bits of an aligned owner word | constant =PUBLIC= for a guest without visibility; a side field for unaligned owners |
-| =host_effects.py:5-8,14-21= | effects are a chain: whatever raises also re-enters | false for a host that reports errors by value |
+| =host_effects.py:5-21= | effects are a chain: whatever raises is declared REENTRANT | false for a host that reports errors by value |
 | =virtual.py:26-36= | operands leave the marked stack before the host call | needs a host that scans C frames conservatively; breaks counting |
-| =virtual.py:8,29,45=, =site_cases.py:18= | a short call has three words, absent ones 0 | make the width a parameter; never read past =count= |
-| =site_resolution.py:28,61=, =scoped_dispatch.py:61= | exactly three epochs | pad today (cvar passes one twice); take a tuple |
-| =site_resolution.py:37= | handle 0 means none | a host with valid zero handles must encode |
-| =site_resolution.py:29=, =memo.py:6-7= | integer keys compare by address, in 64-bit words | needs non-moving or pinned keys and a death signal |
+| =virtual.py:7-12,29,45=, =site_cases.py:18= | a short call has three words, absent ones 0 | make the width a parameter; never read past =count= |
+| =site_resolution.py:31,67=, =scoped_dispatch.py:61= | exactly three epochs | pad today (cvar passes one twice); take a tuple |
+| =site_resolution.py:40= | handle 0 means none | a host with valid zero handles must encode |
+| =site_resolution.py:32=, =memo.py:102-104= | integer keys compare by address, in 64-bit words | needs non-moving or pinned keys and a death signal |
 | =cursor_iteration.py:10-11= | the container has an iteration lock | stated in =cursor_iteration.org=; a host without one cannot bind it |
 
 Most of these are missing parameters. Two are structural, and belong to
 the host contract: the effect chain and the rooting of outgoing arguments.
 
 * Comparison with yk
+
+Both keep an existing runtime, and yk did so first. In yk host code is open to the tracer by default, and the author closes parts by annotation. Here it is closed by default, and the author may open parts [proposal]. yk's hints speak about values and calls; RPython's also speak about frames, allocations and assumptions that change and are used again.
+
+Writing the interpreter in RPython is a trade, not a pure advantage. The author chooses the shape of the frame and the unit of tracing, which is what lets frames and allocations stay virtual. The price is an interpreter to write and to keep up to date.
 
 Sources, read at these commits:
 - [yk] https://github.com/ykjit/yk at 7d53ca5aca (2026-12-20)
@@ -248,11 +309,11 @@ Sources, read at these commits:
 
 | Axis | yk | RPyYARV | Decision |
 |------+----+---------+----------|
-| runtime owner | the host, visible | the host, opaque | keep ours |
-| what is traced | the host's own C interpreter and any C it calls | a new interpreter in RPython; host calls are residual | keep; adapt the idea for leaves, below |
-| annotations | C attributes and macros in the host source | RPython hints, factories, rows | adapt: small and named by meaning |
-| host effects | inlined code needs none; an outlined call gets LLVM's memory class (none, read, write, both) | declared classes, checked by a witness | adapt: derive a check from host IR |
-| guest frame | the host's real frame, in memory; C locals in registers | virtualizable frame, inlined frames virtual | keep ours |
+| host code | open by default; =yk_outline= closes a function | closed by default; the author may open one [proposal] | keep ours |
+| what is traced | the host's own C interpreter and any C it calls | a new interpreter in RPython; host calls are residual | keep, as a trade; opening leaves is optional, below |
+| annotations | C attributes and macros in the host source | RPython hints, declarations on externals | adapt: small and named by meaning |
+| host effects | inlined code needs none; an outlined call gets LLVM's memory class (none, read, write, both) | declared classes, checked at translation and by a witness | keep; a survey of host IR reviews them |
+| guest frame | where the C interpreter keeps it, in memory; C locals in registers | virtualizable frame, inlined frames virtual | keep, as a trade |
 | deoptimization | native frames rebuilt from stackmaps, shadow stack ([T1]; [ykllvm] =ShadowStack.cpp=) | resume data, blackhole interpreter | reject; needs their compiler |
 | allocation removal | none found | virtual objects, virtual sequences | keep ours |
 | invalidation | retire a code id that will never be used again | quasi-immutable epochs for state that changes and is used again | keep; adopt ids that are never reused |
@@ -283,34 +344,26 @@ Evidence, at the commits above:
 
 - Effort. PUC Lua needed about 400 added lines ([T1]) and CPython just
   under 450 ([T2]). Our 9,300 lines must track Ruby by hand.
-- It inlines the host. =len(list)= becomes a load ([T2]). Our trace stops
-  at the boundary, and a crossing takes two to five times as long as
-  YJIT's call to the same C function (=host_stub.org=, Micro).
+- It inlines the host without extra work. =len(list)= becomes a load ([T2]). Our trace stops
+  at the boundary, and a crossing took two to five times as long as
+  YJIT's call to the same C function when last measured (=host_stub.org=, Micro).
 - Compatibility. Frames, backtraces, errors and finalizers are the
   host's own. We re-implement each one we elide.
 - Tracking upstream. Lua 5.4.6 to 5.5.0 took under two hours ([T1]).
 - It already runs CPython: faster than CPython 3.15.1 on 12 of 13
   are-we-fast-yet programs, and than CPython's own JIT on 8 ([T2]).
 
-** What yk gives up
+** Costs that yk's own sources name
 
 - Traceable functions are compiled =optnone= after the IR passes
   (=yk-config=); [T1] says this slows the interpreter somewhat.
-- Code loaded with =dlopen= cannot be traced (=gotchas.md=), and yk has no
-  declaration for it beyond "may do anything".
+- =gotchas.md= lists code loaded with =dlopen= as not traced at present.
 - Trace memory was never freed as of [T2], footnote 10.
 
 * What we take from yk
 
-1. [proposal] Derive, then compare. Compile the shim and the host to LLVM IR once,
-   compute for each entry whether a path reaches a call-in point, the
-   allocator, a raise or a signal hook, and report declarations weaker
-   than that bound. Function pointers make it coarse: a review list, not
-   a proof. It covers untaken paths, which the witness cannot see.
-2. [proposal] IR for leaves. A declared leaf carries an RPython body next to its C
-   body, as =rlib.header_word= projections do by hand (=host_effects.org=).
-   Generating it from IR is [open]. =host_stub.org= bounds the gain from
-   cheap entries: 3 % on hexapdf, under 1 % on the other three.
+1. [fact] Derive, then compare. =evaluation/host_effects/survey.sh= compiles the shim and the host to LLVM IR and lists every entry that can reach an effect its declaration excludes, with the path. It is a review list, not a proof and not a gate: calls through function pointers are coarse, and it rests on 59 waivers judged by reading, after a sixtieth proved wrong ([[file:host_effects.org]]). It is therefore not the source of the declarations.
+2. [proposal] A body for a leaf. The author gives an RPython body that does the same as the C function, as =rlib.header_word= projections do by hand (=host_effects.org=). This is stage 5, the last and optional. =host_stub.org= bounds the gain from cheap entries: 3 % on hexapdf, under 1 % on the other three. Translating the body from IR is [open].
 3. [proposal] Ids that are never reused, like yk's code ids. Our keys are addresses,
    so every table needs a death signal. A serial per class would remove
    that duty where the host can store one.
@@ -320,7 +373,7 @@ Evidence, at the commits above:
 - RPython virtualizables keep a frame's fields in registers although the
   frame escapes
   (https://rpython.readthedocs.io/en/latest/jit/virtualizable.html).
-  0002 to 0006 extend this to an outside reader that is not RPython.
+  0002, 0005 and 0006 extend this to an outside reader that is not RPython.
 - HPy's debug mode finds leaked handles and handles used after closing
   (https://hpy.readthedocs.io/en/0.9.0/debug-mode.html). A counting
   contract needs such a detector, though not handles (=host_stub.org=).
@@ -329,26 +382,20 @@ Evidence, at the commits above:
   Our epochs are assumptions invalidated by a foreign runtime;
   assumptions as such are not a contribution.
 
-* Second host: CPython or not
+* Second host
 
-CPython's watchers and error convention fit the contract.
+[open] No second host has been run. The nearest test of the claim is another host with a tracing, conservative collector.
 
-- For: owned (PyPy), derived (yk) and contracted can be compared on one
-  language, and reference counting tests what CRuby cannot.
-- Against: ykcpython already runs there. It will be read as a race, and a
-  subset will not win.
+CPython fits half of the design, on paper: effects, exits and signals fit, ownership does not, and stage 2 has no use there (=borrowed-runtime.rst=, =host_contract.org=).
 
-[proposal] Keep CPython as the second host, limited to integer loops,
-attribute reads and calls, and evaluate the contract (lines written,
-mechanisms reused unchanged, residual operations), not speed. Before
-it, run the pipeline on a toy host in the =test/target_*.py= style.
+- For: owned (PyPy), derived (yk) and contracted could be compared on one language, and reference counting tests what CRuby cannot.
+- Against: it needs the ownership design first. ykcpython already runs there, so it will be read as a race, and a subset will not win.
+
+[proposal] If CPython is chosen, limit it to integer loops, attribute reads and calls, and evaluate the declarations (lines written, mechanisms reused unchanged, residual operations), not speed.
 
 ** What a counting host changes
 
-[proposal] An ownership primitive in layer 1: a reference held only by a
-virtual frame is uncounted, and a guard failure creates the counts while
-the frame is rebuilt from resume data. [open] Whether increment and
-decrement pairs cancel in RPython's optimizer without a new pass.
+[open] Ownership is a separate design. One idea: a reference held only by a virtual frame is uncounted, and a guard failure creates the counts while the frame is rebuilt from resume data. Whether increment and decrement pairs cancel in RPython's optimizer without a new pass is not known. =rlib/rawrefcount.py= is related work.
 
 * Division of responsibilities
 
@@ -356,25 +403,27 @@ decrement pairs cancel in RPython's optimizer without a new pass.
 |-------+------+---------------|
 | 1 patches, =rlib= | virtual state, resume data, facts, code layout | any host or guest name |
 | 2 contract | what the host does at each entry and which facts it signals | guest syntax, call shapes |
-| 3 pipeline | order of stages, the commit point, green and red status | method lookup rules, host symbols |
+| 3 calls | order of stages, the commit point, green and red status | method lookup rules, host symbols |
 | 4 guest | lookup rules, shapes, operators, errors | resume data, extern flags |
 
-In progress, results not assumed: generational guest roots (layer 2), a
-compiled host-to-guest entry (1 and 3), x86 code placement (1).
+Added since 546972c213: guest roots by age ([[file:settled_walk.org]], layer 2), a compiled host-to-guest entry ([[file:entry_portal.org]], 1 and 3), x86 code placement ([[file:code_locality.org]], 1).
 
 * Conditions for reuse
 
-- The guest interpreter can be rewritten in RPython. If it cannot, yk is
-  the better tool.
+- The guest interpreter can be written in RPython and kept up to date. If the
+  C interpreter may be recompiled and few changes are wanted, yk is the
+  better choice.
 - The host can be linked as a library and entered from outside its loop.
 - The host's value fits one machine word.
 - Host state that compiled code folds has a change signal, or can get one.
+- The host has a tracing collector that marks conservatively from words the
+  interpreter shows it. A counting host needs the separate ownership design.
 - Host objects do not move, or can be pinned.
 
 * What would refute this design
 
 - A second host needs a change in more than a few mechanism modules, or
   a new kind of contract entry for most of its functions.
-- The pipeline cannot express two guests without adding residual
-  operations to the first.
+- A stage of the extension meets its stop condition in
+  =borrowed-runtime.rst=.
 - Removing a contract item changes neither speed nor correctness.
