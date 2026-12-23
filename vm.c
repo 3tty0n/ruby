@@ -1620,9 +1620,10 @@ static void
 rpyyarv_bind_svar(struct vm_ifunc *ifunc)
 {
     const rb_execution_context_t *ec = GET_EC();
-    rb_control_frame_t *cfp = ec->cfp;
+    rb_control_frame_t *cfp = rb_vm_get_binding_creatable_next_cfp(ec, ec->cfp);
     VALUE *lep;
 
+    if (!cfp) cfp = ec->cfp;
     if (VM_FRAME_RUBYFRAME_P(cfp) && !VM_ENV_ESCAPED_P(cfp->ep))
         vm_make_env_object(ec, cfp);
     lep = rb_vm_svar_lep(ec, cfp);
