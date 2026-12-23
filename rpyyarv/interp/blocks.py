@@ -202,9 +202,13 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
     keyed = len(kw_names) > 0 or kw_splat
     if w_block.kind != block_mod.KIND_ISEQ:
         arg_list = _barg_list(caller, args, caller_sp)
+        if keyed and w_block.kind == block_mod.KIND_SYM:
+            raise UnsupportedOperation('a &:symbol block takes no keywords')
+        if len(kw_names) > 0 and not kw_splat:
+            arg_list = _kw_to_positional(arg_list, kw_names)
         _drop_caller(caller, caller_sp)
         if keyed:
-            return _call_foreign_block_kw(w_block, arg_list, kw_names, kw_splat)
+            return _call_foreign_block_kw(w_block, arg_list, kw_splat)
         if w_block.kind == block_mod.KIND_SYM:
             return _sym_yield(w_block, arg_list)
         return _call_foreign_block(w_block, arg_list)
@@ -328,12 +332,8 @@ def _yield_in_frame(w_block, args, kw):
 
 
 @dont_look_inside
-def _call_foreign_block_kw(w_block, args, kw_names, kw_splat):
-    if w_block.kind != block_mod.KIND_PROC:
-        raise UnsupportedOperation('a &:symbol block takes no keywords')
-    if not kw_splat:
-        args = _kw_to_positional(args, kw_names)
-    elif len(args) > 0 and args[len(args) - 1] == value.Q_NIL:
+def _call_foreign_block_kw(w_block, args, kw_splat):
+    if kw_splat and len(args) > 0 and args[len(args) - 1] == value.Q_NIL:
         end = len(args) - 1
         assert end >= 0
         return rubycall.call(w_block.proc_value, CALL, args[:end])
