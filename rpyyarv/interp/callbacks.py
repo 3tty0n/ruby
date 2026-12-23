@@ -126,8 +126,6 @@ def _report_exit(e):
         boot.set_guest_exit(TRAMP_JUMP + e.tag, e.value)
     except block_mod.BlockJump, e:
         boot.set_guest_exit(TRAMP_JUMP + jump_tag(e), park(e))
-    except block_mod.BlockNext:
-        _refuse('next out of a method RPyYARV ran for CRuby is not supported')
     except boot.RubyError, e:
         _refuse("a call to '%s' failed" % e.mid)
     except RPyYarvError, e:

@@ -496,4 +496,4 @@ GCSCRIPTS += test/stored_block_break.rb test/host_hides_operator.rb test/kept_ho
 GCSCRIPTS += test/block_proc_roots.rb
 GCSCRIPTS += test/callback_stack.rb test/callback_stack_gc.rb
 GCSCRIPTS += test/ractor_waits.rb
-GCSCRIPTS += test/retry_runs_ensure.rb
+GCSCRIPTS += test/retry_runs_ensure.rb test/loop_exits_from_rescue.rb

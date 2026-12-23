@@ -2,7 +2,6 @@ from __future__ import absolute_import
 
 from rpyyarv.error import GuestExit
 from rpyyarv.rlib import specialize
-from rpyyarv.value import Q_NIL
 
 KIND_ISEQ = 0
 KIND_PROC = 1
@@ -64,10 +63,6 @@ def from_symbol(mid, refs=None):
     return w_block
 
 
-class BlockNext(GuestExit):
-    pass
-
-
 class BlockJump(GuestExit):
     pass
 
@@ -84,7 +79,12 @@ class BlockBreak(BlockJump):
         self.w_block = w_block
 
 
-class BlockRetry(GuestExit):
-    def __init__(self, frame):
-        GuestExit.__init__(self, Q_NIL)
+class EntryJump(GuestExit):
+    def __init__(self, kind, value, frame=None):
+        GuestExit.__init__(self, value)
+        self.kind = kind
         self.frame = frame
+
+    def lands(self, entry, frame):
+        return entry.kind == self.kind and (
+            self.frame is None or self.frame is frame)

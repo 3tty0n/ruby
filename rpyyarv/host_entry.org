@@ -49,7 +49,7 @@ block. YJIT: 27-32 ns and 36-38 ns.
 | Layer | Owns |
 |-------+------|
 | =entry_portal.py= | The compiled entry: binding, frame and body in one trace |
-| =interp/blocks.py= | =call_block=: the frame, binding every shape, =BlockNext= |
+| =interp/blocks.py= | =call_block=: the frame, binding every shape |
 | =interp/callbacks.py= | Which callbacks take the compiled entry |
 | =interp/supers.py= | Which supers lend a block; where a written block's =break= lands |
 | =boot/proc.py= | =read_value_at=, =read_values= over the host's buffer |

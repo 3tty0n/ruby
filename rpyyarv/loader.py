@@ -11,15 +11,14 @@ from rpyyarv.error import LoadError, UnsupportedOperation
 from rpyyarv.frame_elision import FrameElisionOps, make_frame_elision_classifier
 from rpyyarv.leaf_callee import LeafOps, make_leaf_classifier
 from rpyyarv.lexical_split import compute_split
-from rpyyarv.iseq import (CATCH_ENSURE, CATCH_RESCUE, CATCH_RETRY,
-                          NO_BLOCK_ISEQ, W_Catch,
+from rpyyarv.iseq import (CATCH_BREAK, CATCH_ENSURE, CATCH_NEXT, CATCH_REDO,
+                          CATCH_RESCUE, CATCH_RETRY, NO_BLOCK_ISEQ, W_Catch,
                   W_CallInfo, W_ISeq)
 
 
-IGNORED_CATCH_TYPES = ['break', 'next', 'redo']
-
 CATCH_KINDS = {'rescue': CATCH_RESCUE, 'ensure': CATCH_ENSURE,
-               'retry': CATCH_RETRY}
+               'retry': CATCH_RETRY, 'break': CATCH_BREAK, 'next': CATCH_NEXT,
+               'redo': CATCH_REDO}
 
 
 class ConstPool(object):
@@ -194,8 +193,7 @@ class Loader(object):
 
     def build_iseq(self, raw, parents):
         for entry in raw.catches:
-            if entry.kind not in CATCH_KINDS and \
-                    entry.kind not in IGNORED_CATCH_TYPES:
+            if entry.kind not in CATCH_KINDS:
                 raise UnsupportedOperation(
                     "'%s' has a %s catch-table entry, which RPyYARV does not "
                     "support" % (raw.name, entry.kind))
@@ -484,40 +482,29 @@ class Loader(object):
             raise LoadError("'%s' takes %d parameter(s) but has %d local(s)"
                             % (raw.name, top, raw.nlocals))
 
+    BODIES = [CATCH_RESCUE, CATCH_ENSURE]
+
     def catches(self, raw, labels, parents):
-        n = 0
+        out = []
+        bodies = 0
         for entry in raw.catches:
-            if entry.kind in CATCH_KINDS:
-                n += 1
-        out = [None] * n
-        at = 0
-        for entry in raw.catches:
-            if entry.kind not in CATCH_KINDS:
-                continue
-            if entry.kind == 'retry':
-                out[at] = W_Catch(
-                    CATCH_RETRY,
-                    self.catch_label(entry.start, raw, labels),
-                    self.catch_label(entry.end, raw, labels),
-                    self.catch_label(entry.cont, raw, labels),
-                    entry.sp, None)
-                at += 1
-                continue
-            if entry.iseq_index < 0:
-                raise LoadError("a %s catch-table entry in '%s' has no ISeq"
-                                % (entry.kind, raw.name))
-            child_w = self.load_iseq(entry.iseq_index, [raw] + parents)
-            if self.program.iseqs[entry.iseq_index] in self.dynamic_scope:
-                self.dynamic_scope[raw] = True
-            out[at] = W_Catch(
-                CATCH_KINDS[entry.kind],
-                self.catch_label(entry.start, raw, labels),
-                self.catch_label(entry.end, raw, labels),
-                self.catch_label(entry.cont, raw, labels),
-                entry.sp,
-                child_w)
-            at += 1
-        return out
+            kind = CATCH_KINDS[entry.kind]
+            child = None
+            if kind in self.BODIES:
+                if entry.iseq_index < 0:
+                    raise LoadError(
+                        "a %s catch-table entry in '%s' has no ISeq"
+                        % (entry.kind, raw.name))
+                child = self.load_iseq(entry.iseq_index, [raw] + parents)
+                if self.program.iseqs[entry.iseq_index] in self.dynamic_scope:
+                    self.dynamic_scope[raw] = True
+                bodies += 1
+            out.append(W_Catch(kind,
+                               self.catch_label(entry.start, raw, labels),
+                               self.catch_label(entry.end, raw, labels),
+                               self.catch_label(entry.cont, raw, labels),
+                               entry.sp, child))
+        return [w for w in out] if bodies > 0 else []
 
     def catch_label(self, name, raw, labels):
         if name not in labels:
@@ -543,11 +530,6 @@ class Loader(object):
                 raise UnsupportedOperation(
                     "expandarray flag %d in '%s' is not supported"
                     % (flag, raw.name))
-        elif op == insns.THROW:
-            tag = self.int_of(ops[0], op, raw, 'throw state') & \
-                optable.TAG_MASK
-            if tag == optable.TAG_REDO:
-                raise UnsupportedOperation('redo is not supported')
         elif op == insns.SENDFORWARD or op == insns.INVOKESUPERFORWARD:
             if ops[1].kind != rawiseq.OP_NIL:
                 raise UnsupportedOperation(

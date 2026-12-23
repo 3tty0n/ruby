@@ -8,7 +8,8 @@ from rpyyarv import value
 from rpyyarv.dispatch.core import KIND_BMETHOD
 from rpyyarv.error import GuestExit, RubyException, UnsupportedOperation, errinfos
 from rpyyarv.frame import Frame
-from rpyyarv.iseq import CATCH_ENSURE, CATCH_RESCUE, CATCH_RETRY
+from rpyyarv.iseq import (CATCH_BREAK, CATCH_ENSURE, CATCH_NEXT, CATCH_REDO,
+                          CATCH_RESCUE, CATCH_RETRY)
 from rpyyarv.rlib import dont_look_inside
 
 
@@ -63,7 +64,11 @@ def _return(frame, v):
 def _throw(frame, throw_state, v):
     tag = throw_state & optable.TAG_MASK
     if tag == optable.TAG_NEXT:
-        raise block_mod.BlockNext(v)
+        raise block_mod.EntryJump(CATCH_NEXT, v)
+    if tag == optable.TAG_REDO:
+        raise block_mod.EntryJump(CATCH_REDO, v)
+    if tag == optable.TAG_BREAK and throw_state & optable.THROW_NO_ESCAPE:
+        raise block_mod.EntryJump(CATCH_BREAK, v)
     if tag == optable.TAG_BREAK:
         w_block = frame.own_block
         if w_block is None:
@@ -82,9 +87,8 @@ def _throw(frame, throw_state, v):
                 'throw 0 outside a rescue or ensure body')
         raise pending
     if tag == optable.TAG_RETRY:
-        raise block_mod.BlockRetry(frame.defining_frame)
-    raise UnsupportedOperation(
-        'throw with tag %d (redo) is not supported' % tag)
+        raise block_mod.EntryJump(CATCH_RETRY, v, frame.defining_frame)
+    raise UnsupportedOperation('throw with tag %d is not supported' % tag)
 
 
 def _catch_for(iseq, frame, epc, leaving):
@@ -96,9 +100,8 @@ def _catch_for(iseq, frame, epc, leaving):
             if entry.kind == CATCH_ENSURE or \
                     (entry.kind == CATCH_RESCUE
                      and isinstance(leaving, RubyException)) or \
-                    (entry.kind == CATCH_RETRY
-                     and isinstance(leaving, block_mod.BlockRetry)
-                     and leaving.frame is frame):
+                    (isinstance(leaving, block_mod.EntryJump)
+                     and leaving.lands(entry, frame)):
                 return entry
         i += 1
     return None
@@ -134,7 +137,9 @@ def _unwind(iseq, frame, leaving, epc):
         if entry is None:
             raise leaving
         frame.reset_sp(entry.sp)
-        if entry.kind == CATCH_RETRY:
+        if entry.w_iseq is None:
+            if entry.kind == CATCH_BREAK or entry.kind == CATCH_NEXT:
+                frame.push(leaving.value)
             return entry.cont
         frame.pc = entry.cont
         try:

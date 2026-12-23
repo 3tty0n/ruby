@@ -246,10 +246,7 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
         if b_iseq.packs_values:
             _repack(callee)
     _drop_caller(caller, caller_sp)
-    try:
-        return execute(b_iseq, callee, pc)
-    except block_mod.BlockNext, e:
-        return e.value
+    return execute(b_iseq, callee, pc)
 
 
 def _block_frame(w_block, b_iseq, self_val, cref, entry_override):
@@ -272,8 +269,6 @@ def _block_frame(w_block, b_iseq, self_val, cref, entry_override):
 def _run_lambda(w_block, b_iseq, callee, pc):
     try:
         return with_own_break(w_block, execute, b_iseq, callee, pc)
-    except block_mod.BlockNext, e:
-        return e.value
     except block_mod.BlockReturn, e:
         if e.frame is not callee:
             raise

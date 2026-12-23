@@ -62,3 +62,4 @@ TAG_BREAK = yarv_map.TAG_BREAK
 TAG_NEXT = yarv_map.TAG_NEXT
 TAG_RETRY = yarv_map.TAG_RETRY
 TAG_REDO = yarv_map.TAG_REDO
+THROW_NO_ESCAPE = yarv_map.THROW_NO_ESCAPE
