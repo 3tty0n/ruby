@@ -35,6 +35,6 @@ import rpyyarv.host.objects
 import rpyyarv.rubycall
 from rpyyarv.boot import native
 
-methods = [[owner, name] for owner, name, _, _, _ in native._entries]
+methods = [[owner, name] for owner, name, _, _ in native._entries]
 json.dump({'entries': entries, 'native': methods}, sys.stdout, indent=1,
           sort_keys=True)
