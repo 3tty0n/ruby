@@ -145,7 +145,7 @@ rb_struct_arity = _ext('rpyyarv_struct_arity', [VALUE], rffi.LONG,
 
 
 
-NCLASS = 14
+NCLASS = 15
 
 
 def inspect(v):

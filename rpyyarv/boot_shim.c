@@ -1518,6 +1518,7 @@ rpyyarv_core_classes(uintptr_t *out)
     out[11] = (uintptr_t)rb_cModule;
     out[12] = (uintptr_t)rb_cBasicObject;
     out[13] = (uintptr_t)rb_mMath;
+    out[14] = (uintptr_t)rb_cStruct;
 }
 
 struct owner_args {

@@ -583,7 +583,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall):
                 raise
             return e.value
     if w_block is None and not value.is_immediate(recv) \
-            and value.heap_type(recv) == value.T_STRUCT:
+            and dispatch.is_struct(recv, klass):
         writer = _is_setter(mid)
         if (argc == 1 and writer) or (argc == 0 and not writer):
             index = dispatch.struct_member_index(klass, mid)

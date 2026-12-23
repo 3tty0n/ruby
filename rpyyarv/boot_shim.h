@@ -180,7 +180,7 @@ void rpyyarv_gc_start(void);
 uintptr_t rpyyarv_ary_new(int n, const uintptr_t *elems);
 uintptr_t rpyyarv_str_concat(int n, const uintptr_t *parts, int *state);
 
-#define RPYYARV_NCLASS 14
+#define RPYYARV_NCLASS 15
 void rpyyarv_core_classes(uintptr_t *out);
 
 int rpyyarv_class_le(uintptr_t klass, uintptr_t target);

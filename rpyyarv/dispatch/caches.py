@@ -862,6 +862,13 @@ def _fill_struct_index(klass, mid):
     return got
 
 
+def is_struct(v, klass):
+    if we_are_jitted() and isconstant(klass) and \
+            kind_of(klass, value.core_class(value.C_STRUCT)) != 1:
+        return False
+    return value.heap_type(v) == value.T_STRUCT
+
+
 def struct_member_index(klass, mid):
     got = _struct_index(klass, mid, registry.version, name_version(mid),
                         class_version(klass))

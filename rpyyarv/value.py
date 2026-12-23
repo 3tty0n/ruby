@@ -77,7 +77,8 @@ C_CLASS = 10
 C_MODULE = 11
 C_BASIC_OBJECT = 12
 C_MATH = 13
-NCLASS = 14
+C_STRUCT = 14
+NCLASS = 15
 
 FIXNUM_MAX = (1 << (LONG_BIT - 2)) - 1
 FIXNUM_MIN = -(1 << (LONG_BIT - 2))
@@ -232,9 +233,14 @@ def is_plain_array(v):
             and header_word(v, KLASS_WORD) == core_class(C_ARRAY))
 
 
-def is_array(v):
+def _made_by(v, kind, klass):
     return (is_heap_obj(v)
-            and header_word(v, FLAGS_WORD) & T_MASK == T_ARRAY)
+            and (header_word(v, KLASS_WORD) == core_class(klass)
+                 or heap_type(v) == kind))
+
+
+def is_array(v):
+    return _made_by(v, T_ARRAY, C_ARRAY)
 
 
 def is_string(v):
@@ -243,8 +249,7 @@ def is_string(v):
 
 
 def is_hash(v):
-    return (is_heap_obj(v)
-            and header_word(v, FLAGS_WORD) & T_MASK == T_HASH)
+    return _made_by(v, T_HASH, C_HASH)
 
 
 def is_kw_hash(v):
