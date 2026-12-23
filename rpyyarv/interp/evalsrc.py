@@ -26,8 +26,8 @@ def _eval_rpy(frame, recv, source, file_v, line_v):
     if len(name) == 0:
         return value.Q_UNDEF
     if name[0] < 'A' or name[0] > 'Z' or not _is_word(name):
-        if name.find('return') >= 0 \
-                or len(_eval_local_names(frame, name)) == 0:
+        if name.find('return') < 0 \
+                and len(_eval_local_names(frame, name)) == 0:
             return value.Q_UNDEF
         if file_v == value.Q_NIL:
             file_v = boot.str_new('(eval at %s:%d)' % (
@@ -69,37 +69,70 @@ def _module_eval_rpy(frame, recv, source, file_v, line_v):
 
 
 def _eval_with_locals(frame, recv, cref, source, file_v, line_v):
-    from rpyyarv import bootiseq
-    from rpyyarv import loader
     text = boot.str_of(source)
     line = value.fix2int(line_v) if value.is_fixnum(line_v) else 1
     names = _eval_local_names(frame, text)
+    declared = ''
     if len(names) > 0:
-        source = boot.str_prefixed(_declare_locals(names), source)
+        declared = _declare_locals(names)
         line -= 1
     mark = gcroots.consts_mark()
+    w_body = None
+    gcroots.hold(file_v)
     try:
-        iseqw = _compile_eval(source, file_v, line)
-        gcroots.hold(iseqw)
-        try:
-            result = loader.load(bootiseq.load(iseqw))
-        finally:
-            gcroots.release(iseqw)
+        w_iseq = None
+        if text.find('return') >= 0:
+            w_iseq = _load_block(source, declared, file_v, line)
+            w_body = w_iseq.iseqs[0]
+            if not w_body.has_return_throw:
+                gcroots.consts_rollback(mark)
+                w_iseq = None
+                w_body = None
+        if w_iseq is None:
+            w_iseq = _load_compiled(_compile_eval(
+                boot.str_wrapped(declared, source, ''), file_v, line))
     except RubyException:
         gcroots.consts_rollback(mark)
         return value.Q_UNDEF
     except RPyYarvError:
         gcroots.consts_rollback(mark)
         return value.Q_UNDEF
-    if len(result.reasons) > 0:
-        gcroots.consts_rollback(mark)
-        return value.Q_UNDEF
-    callee = Frame(result.w_iseq, recv, cref, frame.entry)
-    _copy_eval_locals(frame, callee, result.w_iseq, False)
-    try:
-        return execute(result.w_iseq, callee)
     finally:
-        _copy_eval_locals(frame, callee, result.w_iseq, True)
+        gcroots.release(file_v)
+    callee = Frame(w_iseq, recv, cref, frame.entry)
+    callee.defining_frame = frame
+    _copy_eval_locals(frame, callee, w_iseq, False)
+    try:
+        if w_body is None:
+            return execute(w_iseq, callee)
+        body = Frame(w_body, recv, cref, frame.entry)
+        body.defining_frame = callee
+        return execute(w_body, body)
+    finally:
+        _copy_eval_locals(frame, callee, w_iseq, True)
+
+
+def _load_compiled(iseqw):
+    from rpyyarv import bootiseq
+    from rpyyarv import loader
+    gcroots.hold(iseqw)
+    try:
+        return loader.load_strict(bootiseq.load(iseqw))
+    finally:
+        gcroots.release(iseqw)
+
+
+def _load_block(source, declared, file_v, line):
+    verbose = boot.gvar_get('$VERBOSE')
+    boot.gvar_set('$VERBOSE', value.Q_NIL)
+    try:
+        _compile_eval(boot.str_wrapped(declared, source, ''), file_v, line)
+        iseqw = _compile_eval(
+            boot.str_wrapped(declared + '->(){\n', source, '\n}'), file_v,
+            line - 1)
+    finally:
+        boot.gvar_set('$VERBOSE', verbose)
+    return _load_compiled(iseqw)
 
 
 @dont_look_inside
@@ -107,7 +140,6 @@ def _compile_eval(source, file_v, line):
     rubyvm = boot.const_get(value.core_class(value.C_OBJECT),
                             boot.intern('RubyVM'))
     iseq_class = boot.const_get(rubyvm, boot.intern('InstructionSequence'))
-    gcroots.hold(file_v)
     gcroots.hold(source)
     try:
         return boot.funcallv(iseq_class, boot.intern('compile'),
@@ -115,7 +147,6 @@ def _compile_eval(source, file_v, line):
                              COMPILE)
     finally:
         gcroots.release(source)
-        gcroots.release(file_v)
 
 
 @dont_look_inside

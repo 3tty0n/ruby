@@ -281,7 +281,8 @@ class Loader(object):
                         catches,
                         [p for p in pool.paths], opt_table, raw.rest_start,
                         raw.post_start, raw.post_num, '', autosplat,
-                        returns, returns and raw.type in self.RETURN_TARGETS,
+                        returns, (returns or raw in self.dynamic_scope)
+                        and raw.type in self.RETURN_TARGETS,
                         [dispatch.new_const_site(p) for p in pool.paths],
                         kw_table, kw_defaults, raw.kw_required, kw_start,
                         raw.kw_bits, raw.kwrest, self.program.path,
