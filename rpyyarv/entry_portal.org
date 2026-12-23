@@ -41,7 +41,14 @@ in the body is still its own loop, called with =call_assembler=.
   left =call_block= and =_run_method=: the callback's handlers for a
   raise, break, next, return, throw and stack overflow are outside the
   portal and unchanged.
-- Roots: the Frame is reached through the virtual ref that
+- Before the push: until =execute= pushes the Frame, the words and the
+  receiver may live only in a jitframe, which the host's marker does not
+  see. Binding may allocate (a rest Array, a keyword Hash), so it relies
+  on the lender: =argv=, the receiver and the passed block's Proc are on
+  the host's stack for the whole callback. A caller that is not a host
+  callback has no such lender. It must not allocate or call out before
+  the push, or it must root the words itself.
+- Roots after it: the Frame is reached through the virtual ref that
   =gcroots.push= publishes, as an inlined callee's is. The mark hook
   reads it without forcing it (pypy-patch 0005). Backtraces and a Fiber
   switch force or keep it the same way.
@@ -56,6 +63,22 @@ A lender that keeps the vector alive for the call; an object per callee
 that fixes the code; binding code that is loop-free for a constant
 shape; frames whose roots are published through virtual refs.
 
+* Traces across the two drivers
+
+- Entry to body: inlined. In the real interpreter every one of the 48
+  entry traces of two test programs holds the body's merge points at
+  depth 1, except one whose call fails its arity check first.
+- Body to entry: no compiled code reaches an entry portal today, since
+  the host is in between. In a toy over this module a body that calls
+  =enter= compiles it as =call_assembler=, not inline. The entry driver
+  has no =can_enter_jit=, so pyjitpl takes its merge point for a loop
+  header and closes the call there. Giving the driver
+  =should_unroll_one_iteration= returning True makes the same toy inline
+  it, down to the inner body. A guest-to-guest use can choose either.
+
+The greens assume nothing about the host. =argv= is the host's vector; a
+guest caller needs its own reds for the words.
+
 * Where the time was, and the ceiling
 
 LBR on railsbench (546972c213, CPU 37, 1852 ms per iteration): of the
@@ -68,3 +91,33 @@ Of railsbench's 73.5 ms, building and binding the Frame is about 24 ms
 the callback's own bookkeeping and six dependent cold loads per entry
 (target, cell, weak token, token, loop token, frame info) in
 =find_entry= and =execute_token=.
+
+* Measured
+
+One entry, micro benchmark, before and after, user mode:
+
+| | instructions | cycles |
+|---+---+---|
+| yield | 1158 -> 878 | 235 -> 211 |
+| trampoline | 1686 -> 1409 | 363 -> 306 |
+
+Applications against 546972c213, median of 5 alternating rounds:
+railsbench 0.986 (the two sets of rounds do not overlap), rubocop 0.969,
+lobsters 0.994 and erubi-rails 1.009 (all within their own spread),
+hexapdf 1.036. Six more hexapdf pairs gave about 1.01. The loss is not
+explained: compiled code and entry glue are not slower in a profile, and
+host allocations, GC count and GC time are the same. Entry traces add
+1.3% to 3.9% optimized operations.
+
+* Declined
+
+- =define_method= and =instance_exec= bodies: about 1.5 ms of railsbench,
+  and no stable target.
+- =&:sym= yields: about 3.7 ms.
+- Caching the loop token instead of the cell: about 4.5 ms, and it needs
+  its own invalidation.
+
+* Reproduce
+
+=make test-entry-portal= runs the mechanism without a host.
+=test/entry_portal.rb= covers the contract and is part of =make gccheck=.
