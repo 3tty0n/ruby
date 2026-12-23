@@ -500,6 +500,30 @@ of the probe, ms per iteration, one profile each:
 Hexapdf gains 0.9%, through object keys that hit. Elsewhere the change is
 neutral: it replaces three entries by one but does not make them cheaper.
 
+* Not done: marked calls without the force protocol
+
+A marked call still pays for the possibility that the host forces the frame. Three throwaway binaries on c94624cc36 bound what dropping that could give. In the first, marked calls are plain calls. The second still publishes the frame chain and flushes the stores that the mark hooks read. The third also pays what a sound design cannot avoid: every register saved, and two stores in place of the one that names the resume data. All three are unsound; the host collector was off, with one =GC.start= between iterations, for the base too. User cycles per iteration against the base, median of 3 alternated rounds, with the range:
+
+| app | plain call | chain still published | design cost included |
+|-----+------------+-----------------------+----------------------|
+| erubi-rails | -3.8% (-4.2..-3.8) | -2.1% (-2.3..-1.9) | -0.5% (-1.8..+0.2) |
+| railsbench | -1.9% (-4.6..-1.9) | -1.4% (-2.3..-0.8) | -1.0% (-1.4..-0.2) |
+| hexapdf | -1.0% (-1.0..-0.8) | -0.3% (-0.4..+0.1) | +0.3% (-0.3..+0.4) |
+| lobsters | -2.4% (-3.7..+3.2) | +2.8% (-2.5..+3.4) | -0.6% (-7.9..+1.1) |
+| rubocop | -4.1% (-5.3..-0.4) | -2.9% (-6.7..+0.2) | -4.5% (-6.4..-3.2) |
+
+rubocop compiles different traces in each binary, and token plus guards of all forcing calls are only about 1% there, so its column does not measure the protocol. The third column is an estimate, not a strict bound: it saves all registers at every collecting plain call, and it leaves out the one token store per trace and the longer lifetime of the values in the resume data.
+
+The design would be a new extern flag that records a plain call followed by a guard-shaped operation with fail arguments and a descr but no compare and no exit. The guards go because the entry can neither force nor raise; the token store goes from one per call to one per trace, since only a force clears the token. The store of =jf_force_descr=, the saved registers, the gcmap and the flush of stores the mark hooks read stay, because the collector reads the frame through them.
+
+It was not built for three reasons:
+
+1. What is left, about 1% on railsbench and 0.5% on erubi-rails, is close to the noise. Most of the bound is what the collector needs, not the guards.
+2. A wrong declaration would become fatal. Today a marked entry that runs guest code after all fails =guard_not_forced= and goes on correctly; without the guard, compiled code would run on with a stale frame.
+3. It needs a new operation in the meta-compiler, the optimizer, the resume reader and the backend.
+
+An assumption to know about: the virtualizable path of patch 0002 hands the token to =_mark_jitframe_words= without following =jf_forward=, while the virtual_ref path of 0005 resolves it. When a jitframe is reallocated, the old one is zeroed, so a stale token would hide every live word from the mark. This is safe today because each forcing call stores a fresh token just before it. Any change that stores the token less often has to resolve it there.
+
 * Reproduce
 
 From =rpyyarv/=:
