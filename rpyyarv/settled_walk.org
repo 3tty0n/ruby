@@ -83,6 +83,20 @@ and whether its fixed references were all old (SETTLED).
   a scope of the same classes.
 - A copy that the mark makes of a virtual frame starts unsettled.
 
+* Not done, with the data
+
+- One host call for all words of a jitframe (=rb_gc_mark_locations=, which
+  applies the same heap test and pin to each word, through the GC module,
+  so compaction and a modular GC are safe). All of =rb_gc_mark_maybe= is
+  0.06-0.32% of the time, and 13-43% of that comes from jitframes. The
+  rest is the host marking its own ifuncs and stacks.
+- Leaving the captured frame of a =define_method= body out of the walk.
+  Only the private words of a frame that has returned are fixed, and the
+  fixed references are already covered by SETTLED. The whole bmethod loop
+  is 2.2 ms per iteration on erubi-rails (0.3%), 2.6 on railsbench
+  (0.15%), 0.3 on lobsters, 0.04 on rubocop and none on hexapdf; the
+  fixed part is less than half of it.
+
 * Conditions for reuse
 
 A host collector with sticky old objects, a mark phase without mutator

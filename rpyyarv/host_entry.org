@@ -215,10 +215,22 @@ what they had (within 0.3% of live objects).
   =_make_hook_graph= that has to honour threshold 0, the
   tracing/temporary flags and weak tokens. That is JIT policy, which
   another line of work owns.
-- A frame pool. Ceiling 8-10 ms per iteration (=Frame.__init__= and
-  its arrays). A finished jitframe can still hold the frame's
-  =vable_token=. An =Enumerator#next= fiber also suspends a block frame
-  out of LIFO order, so reuse needs an in-use mark on every frame.
+- A frame pool. Frames built outside compiled code were 90 000 per
+  iteration on erubi-rails and hexapdf, nearly all one per element of
+  the untraced =Array#each_with_index= builtin. =Frame.__init__= itself was
+  0.02-0.15% of the time, and compiled code allocates its own frames,
+  which a pool cannot serve. Two hazards also have no rule yet: a
+  finished jitframe can still hold the frame's =vable_token=, and an
+  =Enumerator#next= fiber suspends a block frame out of LIFO order.
+- A cached JitCell for loop headers (=pc= or =key= not 0). The lookups
+  that miss the per-iseq cell are 972 per iteration on hexapdf, 3 on
+  erubi-rails and railsbench, 776 on rubocop and 1 775 on lobsters,
+  against 7 000 to 91 000 that hit it. All lookups of the main driver
+  together are 0.08-0.30% of the time.
+- Block calls of one and two words without an argument list. The entry
+  portals already have the count as a green, so the list is virtual
+  there. The untraced =call_block= that builds one was reached almost
+  only from the builtin above (90 008 of 90 012 calls on erubi-rails).
 - Proc values the guest keeps. The other materializations on railsbench
   are real escapes under the current value representation:
   =-> { user_callback.call target, value }= in ActiveSupport's
@@ -233,6 +245,12 @@ what they had (within 0.3% of live objects).
   incompatible encodings). The depth-indexed argv scratch
   (=_enter_argv=) is not restored on that non-local exit, so the raw
   buffer stays.
+- =rb_str_buf_new= in =rpyyarv_str_concat=. Both constructors choose the
+  slot with =STR_EMBEDDABLE_P=, so a string of 2 to 700 bytes gets the
+  same slot size (=ObjectSpace.memsize_of=); ours fits one byte more
+  before each step. erubi-rails has 48.7 minor GCs per iteration, YJIT
+  50.9, and the counts of the pools of 80 bytes and up agree within
+  0.1%. There are no extra GCs to remove.
 - Skipping layers between =block_yielder= and =execute=. The RPython
   layers are thin (=_block_callback= 3.0 ms, =call_block= 4.4 ms). The
   cost sits in the portal entry above.
