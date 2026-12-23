@@ -28,8 +28,8 @@ flags to an effect class in =host_effects.py= and declare it to RPython. The res
 
 =host_stub.org= rejected a descriptor per host function because generated stubs save less than the noise. A list of obligations serves correctness and reuse, not speed:
 
-- [fact] The flush of dead classes is emitted by =_emit_c= for each generated re-entrant entry but copied by hand into the others. When this note was first written, one of the two callback entries flushed and the other did not. Both now enter through =enter_guest=, which flushes, so one shared C function closed that gap without a generator.
-- [fact] The witness found one wrong class when the tree declared 261 entries (0975843a44). It declares 320 now.
+- [fact] The flush of dead classes is emitted by =HostStubs= for every generated re-entrant entry. While most entries were handwritten it was copied by hand into each of them. When this note was first written, one of the two callback entries flushed and the other did not. Both now enter through =enter_guest=, which flushes, so one shared C function closed that gap without a generator.
+- [fact] The witness found one wrong class when the tree declared 261 entries (0975843a44). It declares 307 now.
 - A second host needs the list of obligations, not our C file.
 
 * The obligations
@@ -63,16 +63,16 @@ entry('str_dup', 'VALUE v', 'VALUE', BODY,
 
 entry('hash_aref_v', 'VALUE hash_v, VALUE key', 'VALUE',
       'rb_hash_aref(hash_v, key)',
-      effect=REENTRANT, exit=STATUS('Hash#[]'))          # boot/hash.py:29
+      effect=REENTRANT, exit=CATCH('Hash#[]'))          # boot/hash.py:29
 
-extern('rpyyarv_cross_entry3',
+entry('cross_entry3',
        'VALUE recv, VALUE klass, HANDLE cme, int mode,'
-       ' VALUE a0, VALUE a1, VALUE a2', 'VALUE',
+       ' VALUE a0, VALUE a1, VALUE a2', 'VALUE', BODY,
        effect=REENTRANT, exit=INBAND('Qundef', 'rpyyarv_cross_fault'),
        args=HOST_HELD)                                   # boot/proc.py:48
 #+end_src
 
-- =entry= stands for C that =shim= generates, =extern= for handwritten C.
+- =entry= stands for a =shim=, whose wrapper, prototype and caller are generated.
 - =declines= is the word that means "not my case, nothing done".
 - =result= is =FRESH= (a new object), =OWNED=, =BORROWED= or =PLAIN=.
 - =args= is =HOST_HELD= (the callee's C frame roots them), =CALLER_HELD= or
@@ -138,10 +138,11 @@ Guest roots by age ([[file:settled_walk.org]]) changed the cost of =permanent= a
 
 | Form | Meaning | Today |
 |------+---------+-------|
-| =STATUS(label)= | the wrapper catches and sets a status cell | hand-written entries |
-| =INBAND(sentinel, fault)= | the entry catches and returns the sentinel; =fault= reads the cause | =make_crossing=, =protect= in =shim= |
+| =CATCH(label)= | the wrapper catches and returns the sentinel; the caller raises | =protect=, =fail_arg= and =catches= in =shim= |
+| =SWALLOW(answer)= | the wrapper catches, keeps the pending error of the guest and returns =answer= | =otherwise= in =shim= |
+| =INBAND(sentinel, fault)= | the entry catches and returns the sentinel; =fault= reads the cause | =make_crossing= |
 | =ERROR(word, take)= | the host returns an error word itself, nothing unwinds | not needed by CRuby |
-| =NEVER= | proved | leaf and marked entries |
+| =NEVER= | proved | leaf and marked entries, =raises=False= |
 
 Contract, from =host_crossing.org=: no interpreter frame is ever skipped;
 the sentinel is returned if and only if an exit was caught; the cause is
@@ -210,7 +211,7 @@ every =GUEST= entry. For the two callbacks =enter_guest= and =leave_guest= do th
 
 * What is generated today
 
-=shim= generates the C wrapper, prototype, extern and caller, the drains around its reentrant entries, and the =protect= path. The flags follow from the class, and =bind_entry= registers the entry with the witness. Everything else is written by hand: status exits of handwritten C, hook installation, holding values, C bodies that read host structures, the catch points in =vm_eval.c=, the choice of what a signal kills, =host.patch=, and every proof that a class is right.
+=shim= generates the C wrapper, prototype, extern and caller, the copy of an array argument onto the C stack, the drains around its reentrant entries, and both forms of catch. =_ext= records the prototype of every other C function that RPython calls. The C compiler reads all prototypes before the bodies, so a wrong argument type stops the build. The generator, =host_stubs.py=, takes the value type, the protect functions, the drain and the failure as parameters and names nothing of CRuby. Constants and layouts come from the headers (=hostconsts.py=), and the list of watched operators and of core classes exists once, in =boot/watched.py= and =boot/object.py=. The flags follow from the class, and =bind_entry= registers the entry with the witness. Everything else is written by hand: hook installation, holding values, C bodies that read host structures, the catch points in =vm_eval.c=, the choice of what a signal kills, =host.patch=, and every proof that a class is right.
 
 * What catches a violation
 
@@ -220,11 +221,12 @@ every =GUEST= entry. For the two callbacks =enter_guest= and =leave_guest= do th
 | leaf entry collects | witness | a collection that marks no guest root |
 | entry that may collect reached from an unrooted frame | translation (=rgc.no_host_collect=) | a wrong declaration; what =_execute= does inline |
 | non-reentrant entry fires a signal | witness | a change with no hook |
-| unprotected raise | =check_exits= refuses a reentrant declaration without a protect unless it says =raises=False=; a crash in any run | a wrong =raises=False= or a wrong class, on paths not taken |
+| unprotected raise | =check_exits= refuses a reentrant declaration that neither catches nor says =raises=False=; a crash in any run | a wrong =raises=False= or a wrong class, on paths not taken |
 | missing root | =gccheck=, =purgecheck= | words still on the C stack |
 | handle or key moved | =compactcheck=, =stresscompactcheck= | pinned by accident |
 | address reused after death | =test/singletongc.rb=, =test/purgegc.rb= | reuse is rare; no forced-reuse mode |
 | missing signal | output differs from the host | only if a test changes that state |
+| wrong argument or result type of an entry | the C compiler, against the generated prototype | an integer type that converts silently in a body, such as =ID= for =VALUE= |
 | wrong layout constant | none can be written: =hostconsts.py= names the field or macro and the C compiler gives the value | a =libruby.so= built from other headers |
 | wrong =declines= | =test/target_*.py=, output comparison | work the test does not observe |
 
@@ -294,8 +296,8 @@ free-threaded builds, which are out of scope.
 
 | Layer | Owns |
 |-------+------|
-| =boot/= | the class of each entry, wrappers, externs |
-| =host_effects.py=, =host_crossing.py= | classes, witness, in-band exit; no host names |
+| =boot/= | the declaration of each entry with its class |
+| =host_stubs.py=, =host_effects.py=, =host_crossing.py= | wrappers and callers from a declaration, classes, witness, in-band exit; no host names |
 | RPython | what a declared effect means for the trace, and the translation check |
 | host C (=boot_shim.c=, =host.patch=) | bodies, catch points, signal sources |
 | guest policy (=dispatch/=) | what each signal kills |

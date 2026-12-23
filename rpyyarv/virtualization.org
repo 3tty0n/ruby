@@ -182,7 +182,7 @@ Proc, a rest Array or a keyword Hash. A block caller passes =caller= and
 it made while =setup_params= allocates.
 
 The CRuby adapter borrows scratch buffers by nesting depth. Capture
-the nesting state at entry and release the status cell and any argv
+the nesting state at entry and release any argv
 before translating the result into a return, an exception or a foreign
 jump. The raw buffers are not GC roots. The host must protect words
 before any allocating operation. The method, block, Proc and super

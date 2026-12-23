@@ -97,8 +97,8 @@ until the next GC.
 uses =rpyyarv_call_super_lent=, which takes the resolved entry if it is
 still fresh and =bind_call= otherwise, the same two paths as before. The
 pool take and return (=lend_handle_proc=, =settle_lent_proc=) are shared
-with =rpyyarv_call_with_block=, and so is the status protocol: a parked
-break, next or raise comes back through =_failed_mid=. A block that
+with =rpyyarv_call_with_block=, and so is the exit protocol: a parked
+break, next or raise comes back through =_failed=. A block that
 already has a Proc (=super(&b)=, or one materialized earlier) is passed
 as itself, as before. A super named =new= keeps the old path, so that
 =Ractor.new= keeps its own handling.

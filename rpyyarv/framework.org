@@ -75,7 +75,7 @@ The contract is written in RPython: declarations on external functions, hooks th
 |-+--------------+-------------+----------|
 | a | host contract: effects, roots, exits, change signals, lifetimes | all five in use on CRuby; each entry's effect is declared to RPython, checked at translation and witnessed at run time | [proposal] named events |
 | b | the RPython extension that keeps optimizations across the boundary | stages 1 to 3, as commits of the fork on upstream RPython | [proposal] a visible body; [open] ownership for a counting host |
-| c | an interpreter design that uses it: mechanisms kept apart from Ruby policy | 25 modules, each with a host-free target | [open] use by a second real guest |
+| c | an interpreter design that uses it: mechanisms kept apart from Ruby policy | 26 modules, each with a host-free target | [open] use by a second real guest |
 | d | evidence at Rails scale, and what each contract item buys | performance runs; roots ablated, signals coarsened | [open] the other items, and the cost of adding a second host |
 
 *** Performance, 2026-12-24
@@ -168,11 +168,11 @@ The layers sort the code of this tree by what it knows. They are not a stack to 
 | Layer | Holds | Size now | Written per language |
 |-------+-------+----------+----------------------|
 | 1 RPython extension | what no library can express: a fork of RPython | 31 commits, 71 files, 3281 lines added and 219 removed, tests and the design document included | nothing |
-| 2 host contract | words, roots, effects, exits, signals, handles | =boot/=, =boot_shim.c= (3880 lines), =host/v4_0/host.patch= (2266 lines) | the declarations and host C |
+| 2 host contract | words, roots, effects, exits, signals, handles | =boot/=, =boot_shim.c= (2265 lines), =host/v4_0/host.patch= (2253 lines) | the declarations and host C |
 | 3 calls | resolve, specialize, bind, enter, return | mechanism modules, composed by hand in =interp/= and =dispatch/= | the composition |
 | 4 guest definition | operator rows, call shapes, lookup rules, value semantics | =interp/= and =dispatch/=, about 9,300 lines | everything |
 
-[fact] The mechanism library (25 modules, about 2,100 lines) serves
+[fact] The mechanism library (26 modules, about 2,400 lines) serves
 layers 2 and 3. The interpreter composes it by hand: the call protocol "is Ruby
 policy, not portable as is" (=interp_definition.org=).
 
@@ -253,11 +253,12 @@ would let it record =int_eq= and =guard_true= instead. The extension does
 not add one: a branch on the open case is enough, so this stays a rule for
 the interpreter's author.
 
-** Layers 2 and 3: the 25 mechanism modules
+** Layers 2 and 3: the 26 mechanism modules
 
 | Module | Layer | Role |
 |--------+-------+------|
 | =host_effects= | 2 | the effect classes LEAF, MARKED and REENTRANT, run-time witness |
+| =host_stubs= | 2 | C wrapper, prototype and caller of a host entry from its declaration |
 | =host_crossing= | 2 | in-band non-local exit |
 | =cursor_iteration= | 2 | guest loop over a locked host container |
 | =settle= | 2 | force a frame that outlives its call |

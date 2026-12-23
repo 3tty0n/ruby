@@ -22,7 +22,7 @@ The host still pushes the method frame, so backtraces, =__method__=,
 For example, =a.max= on an Array in a hot loop becomes one residual
 call =rpyyarv_cross_entry3(recv, klass, cme, mode, ...)= with =klass=
 and =cme= constant ([[file:host_crossing.org]]). Previously the trace called
-=rpyyarv_funcall3_id(recv, mid, ...)=, and CRuby looked the method up
+=rpyyarv_funcalln(recv, mid, ...)=, and CRuby looked the method up
 on every iteration.
 
 * Division of responsibilities
@@ -86,8 +86,8 @@ token that adapter passes through unchanged is the =Callee=.
   touches no operand. The site then performs its ordinary send.
 - Raise, re-entry and non-local exit: the operands are dropped before
   the call, exactly as for =_host_send=. The host entry runs under its
-  own tag. It rewinds the control frame on any jump and reports the
-  tag through the same status cell, which =_failed_mid= translates. A raise or a throw leaves the table
+  own tag. It rewinds the control frame on any jump and answers the
+  sentinel, which =_failed= translates. A raise or a throw leaves the table
   unchanged. A callee that redefines methods or calls back into
   RPyYARV triggers the ordinary invalidation.
 - Observation: the CFUNC path is =vm_call0_cfunc_with_frame= (frame
@@ -169,7 +169,7 @@ iteration, below the run-to-run noise of =ab4.sh=. Not built.
 |--------+-------+------|
 | =rb_rpyyarv_send_entry(klass, mid)= | =vm_eval.c=, =rpyyarv.h= | resolve: a CFUNC or ISEQ cme, or NULL |
 | =rb_rpyyarv_call_entry(recv, mid, klass, cme, argc, argv, kw_splat, pstate)= | =vm_eval.c=, =rpyyarv.h= | protect and enter, falling back to =rb_funcallv_scope= / =rb_call0= |
-| =rpyyarv_cross_entry3=, =rpyyarv_call_entryv= | =boot_shim.c=, =boot_shim.h= | scalar ([[file:host_crossing.org]]) and vector ABI, =note_failure= |
+| =rpyyarv_cross_entry3=, =rpyyarv_call_entryv= | generated shims (=boot/proc.py=) | scalar ([[file:host_crossing.org]]) and vector ABI, =note_failure= |
 | =rpyyarv_send_entry= | generated shim (=boot/klass.py=) | resolve wrapper |
 
 =host/v4_0/host.patch= carries the =vm_eval.c= and =rpyyarv.h= hunks.

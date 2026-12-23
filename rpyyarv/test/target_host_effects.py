@@ -26,8 +26,6 @@ def main():
     check(bind(body, 'marked_fn', he.MARKED)(1) == 2, 'marked: called through')
     check(bind(body, 'r', he.REENTRANT) is body,
           'reentrant: the extern itself, no wrapper')
-    check(bind(body, 'g', he.LEAF, raw=True) is body,
-          'lock-releasing: the extern itself')
 
     def lying_leaf():
         he.witness.note(he.REENTRIES)

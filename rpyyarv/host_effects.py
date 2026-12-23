@@ -92,8 +92,8 @@ class Witness(object):
 witness = Witness()
 
 
-def bind_entry(fn, name, effect, raw=False):
-    if raw or effect == REENTRANT:
+def bind_entry(fn, name, effect):
+    if effect == REENTRANT:
         return fn
 
     def call(*args):

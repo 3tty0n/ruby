@@ -68,7 +68,7 @@ most those 2.7 ns to win.
 | =rubycall.py= | Bindings: =call_entry_words= (send entries), =call_block_entry= (a lent block); coverage counts; the mode word |
 | =interp/callbacks.py= | Which block sends cross: a send Target, not =new=, at most three words |
 | =boot/proc.py=, =boot/_core.py= | ABI: =cross_entry3=, =cross_block3=, =cross_fault=; =open_crossing=/=close_crossing= on =nesting.status= |
-| =boot_shim.c= | =rpyyarv_cross_entry3= (a tail call), =rpyyarv_cross_block3= (lend from the pool inside the tag, settle after), =rpyyarv_cross_fault= (=note_failure=) |
+| =boot/proc.py=, =boot_shim.c= | =rpyyarv_cross_entry3=, =rpyyarv_cross_block3= (lend from the pool inside the tag, settle after), =rpyyarv_cross_fault= (=note_failure=) |
 | =vm_eval.c= | =rb_rpyyarv_cross_entry=, =rb_rpyyarv_cross_block=, =rb_rpyyarv_cross_take_state= |
 
 * Contract
@@ -187,7 +187,7 @@ unwind exception, the lent handle Proc, and which sends qualify.
 | =rb_rpyyarv_cross_block(recv, klass, cme, mode, argv, lend, data)= | same | the same with a block from =lend()=, run inside the tag |
 | =rb_rpyyarv_cross_code(ec, recv, klass, cme, mode, func, invoker, a0, a1, a2)= | same | the same with the function known: compares the class only |
 | =rb_rpyyarv_cross_take_state()= | same | read and clear the cause |
-| =rpyyarv_cross_entry3=, =rpyyarv_cross_code3=, =rpyyarv_cross_block3=, =rpyyarv_cross_fault= | =boot_shim.c=, =boot_shim.h= | scalar ABI, lend and settle, =note_failure= |
+| =rpyyarv_cross_entry3=, =rpyyarv_cross_code3=, =rpyyarv_cross_block3=, =rpyyarv_cross_fault= | =boot/proc.py=, =boot_shim.c= | scalar ABI, lend and settle, =note_failure= |
 
 =mode= is =RPYYARV_CALL_KW= in the low byte and =argc= above it. The name's host ID is
 =cme->called_id= (=rb_rpyyarv_send_entry= hands out only entries whose

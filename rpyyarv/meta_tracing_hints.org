@@ -188,9 +188,9 @@ change. It is near the noise floor.
   The field is assigned once, in =__init__=. =local_set= writes items of
   the list, never the field, so the hint is on the field only and not
   =values[*]=. =gcroots= only reads it.
-- =_Nesting.status_pool=, =_Nesting.argv_pool= (=boot/_core.py=):
-  =_immutable_fields_ = ['status_pool', 'argv_pool']=. Both are assigned
-  once, in =__init__=. =release_thread_state= frees the two raw buffers of
+- =_Nesting.argv_pool= (=boot/_core.py=):
+  =_immutable_fields_ = ['argv_pool']=. It is assigned
+  once, in =__init__=. =release_thread_state= frees the raw buffer of
   a thread's nesting and drops that nesting from the thread-local in the
   same step; it returns early for the prebuilt =_nesting=, which is never
   freed. So when the trace folds the prebuilt nesting's pool addresses to
