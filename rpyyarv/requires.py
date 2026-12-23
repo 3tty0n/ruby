@@ -17,8 +17,6 @@ COMPILE_FILE = 'compile_file'
 COMPILE_FILE_MID = symbols.intern(COMPILE_FILE)
 FOREIGN_REQUIRE_ENV = 'RPYYARV_FOREIGN_REQUIRE'
 CRUBY_REQUIRE = symbols.intern('__rpyyarv_cruby_require__')
-DELETE = symbols.intern('delete')
-LOADED_FEATURES = '$LOADED_FEATURES'
 
 OVERRIDE = """module Kernel
   alias_method :__rpyyarv_cruby_require__, :require
@@ -38,7 +36,6 @@ end
 class _Files(object):
     def __init__(self):
         self.stack = []
-        self.loading = {}
         self.delegated = []
 
 
@@ -90,27 +87,30 @@ def _require(mid, arg):
 
 
 def _load(fname):
-    kind, path = boot.require_resolve(fname)
-    if kind == boot.REQ_LOADED:
+    ticket = boot.require_begin(fname)
+    if boot.is_false(ticket):
         return value.Q_FALSE
-    if kind != boot.REQ_RB:
-        return _delegate(fname)
-    gcroots.hold(path)
-    try:
-        return _load_rb(fname, path)
-    finally:
-        gcroots.release(path)
+    if not boot.is_nil(ticket):
+        gcroots.hold(ticket)
+        loaded = False
+        try:
+            loaded = _load_rb(boot.ary_entry(ticket, 0))
+        finally:
+            try:
+                boot.require_end(ticket, int(loaded))
+            finally:
+                gcroots.release(ticket)
+        if loaded:
+            return value.Q_TRUE
+    return _delegate(fname)
 
 
-def _load_rb(fname, path):
+def _load_rb(path):
     name = boot.str_of(path)
-    if name in files.loading:
-        return value.Q_FALSE
     i = 0
     while i < len(files.delegated):
         if files.delegated[i] in name:
-            return _delegate_file(fname, name, 0, 0,
-                         'RPYYARV_DELEGATE_FILES names it')
+            return _decline(name, 0, 0, 'RPYYARV_DELEGATE_FILES names it')
         i += 1
 
     mark = gcroots.consts_mark()
@@ -118,35 +118,29 @@ def _load_rb(fname, path):
         result = _compile(path)
     except RubyException:
         gcroots.consts_rollback(mark)
-        return _delegate_file(fname, name, 0, 0,
-                     'the embedded CRuby would not compile it')
+        return _decline(name, 0, 0,
+                        'the embedded CRuby would not compile it')
     if len(result.reasons) > 0:
         gcroots.consts_rollback(mark)
-        return _delegate_file(fname, name, result.total, result.supported,
-                     result.reasons[0])
+        return _decline(name, result.total, result.supported,
+                        result.reasons[0])
 
     debug.note_load(name, 'start')
-    files.loading[name] = True
     files.stack.append(name)
-    boot.provide(path)
-    done = False
     try:
         interp.execute(result.w_iseq, Frame(result.w_iseq, boot.top_self()))
-        done = True
     finally:
         files.stack.pop()
-        del files.loading[name]
-        if not done:
-            _unprovide(path)
     debug.count_native()
     debug.record_file(name, result.total, result.supported, '')
     debug.note_load(name, 'done')
-    return value.Q_TRUE
+    return True
 
 
-def _unprovide(path):
-    features = boot.gvar_get(LOADED_FEATURES)
-    boot.funcallv(features, rubycall.rid(DELETE), [path], DELETE)
+def _decline(name, total, supported, reason):
+    debug.record_file(name, total, supported, reason)
+    debug.note_load(name, 'cruby')
+    return False
 
 
 def _compile(path):
@@ -160,12 +154,6 @@ def _compile(path):
         return loader.load(bootiseq.load(iseqw))
     finally:
         gcroots.release(iseqw)
-
-
-def _delegate_file(fname, name, total, supported, reason):
-    debug.record_file(name, total, supported, reason)
-    debug.note_load(name, 'cruby')
-    return _delegate(fname)
 
 
 def _delegate(fname):

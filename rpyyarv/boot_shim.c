@@ -3294,65 +3294,6 @@ rpyyarv_str_concat(int n, const uintptr_t *parts, int *state)
     return (uintptr_t)out;
 }
 
-static const char *const rpyyarv_rb_ext[] = {".rb", NULL};
-
-struct require_args {
-    VALUE fname;
-    VALUE path;
-    int kind;
-};
-
-static VALUE
-require_resolve_body(VALUE argp)
-{
-    struct require_args *a = (struct require_args *)argp;
-    VALUE fname = rb_get_path(a->fname);
-    const char *ftptr = RSTRING_PTR(fname);
-    const char *ext = strrchr(ftptr, '.');
-    const char *loading;
-    VALUE tmp;
-
-    a->kind = RPYYARV_REQ_FOREIGN;
-    if (ext && !strchr(ext, '/')) {
-        if (strcmp(ext, ".rb") != 0) return Qnil;
-        if (rb_feature_provided(ftptr, &loading)) {
-            a->kind = RPYYARV_REQ_LOADED;
-            return Qnil;
-        }
-        tmp = rb_find_file(fname);
-        if (!tmp) return Qnil;
-    }
-    else {
-        if (rb_feature_provided(ftptr, &loading)) {
-            a->kind = RPYYARV_REQ_LOADED;
-            return Qnil;
-        }
-        tmp = fname;
-        if (!rb_find_file_ext(&tmp, rpyyarv_rb_ext)) return Qnil;
-    }
-    if (rb_feature_provided(RSTRING_PTR(tmp), &loading)) {
-        a->kind = RPYYARV_REQ_LOADED;
-        return Qnil;
-    }
-    a->path = tmp;
-    a->kind = RPYYARV_REQ_RB;
-    return Qnil;
-}
-
-int
-rpyyarv_require_resolve(uintptr_t fname, uintptr_t *path_out, int *state)
-{
-    struct require_args a;
-    a.fname = (VALUE)fname;
-    a.path = Qnil;
-    a.kind = RPYYARV_REQ_FOREIGN;
-    *state = 0;
-    rpyyarv_protect_guest(require_resolve_body, (VALUE)&a, state);
-    if (*state) return RPYYARV_REQ_FOREIGN;
-    *path_out = (uintptr_t)a.path;
-    return a.kind;
-}
-
 uintptr_t
 rpyyarv_str_tr1(uintptr_t str, uintptr_t from, uintptr_t to)
 {

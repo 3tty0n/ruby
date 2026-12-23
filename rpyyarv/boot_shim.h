@@ -292,10 +292,8 @@ uintptr_t rpyyarv_range_part(uintptr_t range, int which);
 long rpyyarv_struct_arity(uintptr_t klass);
 uintptr_t rpyyarv_yield_values(int argc, const uintptr_t *argv, int kw,
                                int *state);
-#define RPYYARV_REQ_LOADED   0
-#define RPYYARV_REQ_RB       1
-#define RPYYARV_REQ_FOREIGN  2
-int rpyyarv_require_resolve(uintptr_t fname, uintptr_t *path_out, int *state);
+uintptr_t rb_rpyyarv_require_begin(uintptr_t fname);
+void rb_rpyyarv_require_end(uintptr_t ticket, int loaded);
 
 #include "boot_gen.h"
 

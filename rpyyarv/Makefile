@@ -559,3 +559,5 @@ test-too-long-callee:
 	  rpython/jit/metainterp/test/test_tracelimit.py
 
 test: test-too-long-callee
+
+GCSCRIPTS += test/require_host.rb test/require_index.rb test/loader_children.rb

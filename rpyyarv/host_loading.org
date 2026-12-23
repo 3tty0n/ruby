@@ -1,0 +1,44 @@
+#+TITLE: Loading a file under the host's require
+
+* Contract
+
+State the host indexes is changed only through the host's own
+operation. =$LOADED_FEATURES= is such state: beside the array the host
+keeps an index from feature name to position, a snapshot that shares
+the array's storage, a table of loaded real paths and a table of files
+being loaded. A push or a delete from outside is legal, but unshares
+the array from the snapshot, and the next =require= rebuilds the whole
+index.
+
+* Operation
+
+=load.c= exports the two halves of its =require_internal=, and the
+interpreter runs the file between them.
+
+| =rb_rpyyarv_require_begin(name)= | finds the file, takes its load lock, checks the real path |
+| =rb_rpyyarv_require_end(ticket, loaded)= | releases the lock; after a load that finished, provides the feature and records the real path |
+
+=begin= answers false when nothing is left to load, nil when the file
+is not a Ruby source file the interpreter can take (an extension, a
+missing file, another Ractor) and the caller must use the host's own
+=require=, and otherwise a ticket. Every ticket is ended exactly once,
+also when the file raises or is handed to the host after all.
+
+What follows from using the host's operation:
+
+- a feature is provided after the file has run, so a failed load has
+  nothing to take back and costs no index rebuild;
+- a file that requires itself gets false from the load lock, and
+  another thread waits for the load instead of getting false;
+- one file reached through two symlinked names is loaded once;
+- a frozen =$LOADED_FEATURES= raises the host's error, after the file
+  has run, as the host does.
+
+* Cost
+
+An index rebuild visits every feature. Before this, each file loaded by
+the interpreter caused one rebuild, and each failed load two. A program
+that edits =$LOADED_FEATURES= itself still pays one rebuild per edit,
+as it does under the host. =test/require_index.rb= counts the bytes
+allocated by the lookups: 38 requires, or 38 failing ones, may not cost
+what three rebuilds cost.

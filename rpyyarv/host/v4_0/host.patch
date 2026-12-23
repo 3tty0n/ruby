@@ -463,6 +463,62 @@ index b638cba42c..a0e1e295c6 100644
          }
  
          break;
+diff --git a/load.c b/load.c
+index 97831f8a37..0873e4e000 100644
+--- a/load.c
++++ b/load.c
+@@ -1390,6 +1390,51 @@ require_internal(rb_execution_context_t *ec, VALUE fname, int exception, bool wa
+     return result;
+ }
+ 
++RBIMPL_SYMBOL_EXPORT_BEGIN()
++VALUE rb_rpyyarv_require_begin(VALUE fname);
++void rb_rpyyarv_require_end(VALUE ticket, int loaded);
++RBIMPL_SYMBOL_EXPORT_END()
++
++VALUE
++rb_rpyyarv_require_begin(VALUE fname)
++{
++    const rb_box_t *box = rb_loading_box();
++    volatile VALUE path = 0;
++    VALUE realpath;
++    int found;
++
++    if (!rb_ractor_main_p()) return Qnil;
++    fname = rb_str_encode_ospath(rb_get_path(fname));
++    found = search_required(box, fname, &path, rb_feature_p);
++    RB_GC_GUARD(fname);
++    if (!found) return Qnil;
++    if (!path) return Qfalse;
++    if (found != 'r') return Qnil;
++    realpath = realpath_internal_cached(box->loaded_features_realpath_map, path);
++    VALUE ticket = rb_ary_new_from_args(2, path, realpath);
++    if (!load_lock(box, RSTRING_PTR(path), RTEST(ruby_verbose))) return Qfalse;
++    if (RTEST(rb_hash_aref(box->loaded_features_realpaths, realpath))) {
++        load_unlock(box, RSTRING_PTR(path), TRUE);
++        return Qfalse;
++    }
++    return ticket;
++}
++
++void
++rb_rpyyarv_require_end(VALUE ticket, int loaded)
++{
++    const rb_box_t *box = rb_loading_box();
++    VALUE path = RARRAY_AREF(ticket, 0);
++
++    load_unlock(box, RSTRING_PTR(path), loaded);
++    if (loaded) {
++        rb_provide_feature(box, path);
++        rb_hash_aset(box->loaded_features_realpaths,
++                     rb_fstring(RARRAY_AREF(ticket, 1)), Qtrue);
++    }
++    RB_GC_GUARD(path);
++}
++
+ int
+ rb_require_internal_silent(VALUE fname)
+ {
 diff --git a/proc.c b/proc.c
 index b1417a4729..9e7f4c2af5 100644
 --- a/proc.c
