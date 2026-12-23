@@ -28,7 +28,7 @@ the facts. A call, a raw store or an allocation still does.
 
 | Layer | Owns |
 |-------+------|
-| =pypy-patches/0011-*.patch= | Section in the resume numbering, cache of older loads, sharing rule |
+| RPython (patch 0011) | Section in the resume numbering, cache of older loads, sharing rule |
 | =rlib.header_word= | Opt-in through the =cache_raw_reads= array hint, unchanged since 0010 |
 | Ruby adapter | Nothing |
 

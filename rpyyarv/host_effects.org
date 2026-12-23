@@ -33,7 +33,7 @@ through =_ext=. Such an entry would be called raw, outside this scheme.
 | Layer | Owns |
 |-------+------|
 | =host_effects.py= | The chain, the witness |
-| RPython (=pypy-patches/0036=) | What a declaration means for the JIT and the GC; the check that a function marked =@rgc.no_host_collect= reaches no collection |
+| RPython (patch 0036) | What a declaration means for the JIT and the GC; the check that a function marked =@rgc.no_host_collect= reaches no collection |
 | =boot/_core.py= | =_ext= maps the historical flags onto a class and declares it to RPython |
 | =boot/_shim.py=, =boot/*.py=, =boot/native.py= | One declaration per C entry; the proof obligation sits next to its C body |
 | =interp/callbacks.py=, =gcroots.py=, =dispatch/caches.py=, =dispatch/consts.py= | Reporting re-entry, collection and invalidation to the witness |

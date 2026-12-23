@@ -14,13 +14,13 @@ A small addition to RPython lets its existing hints keep working at calls into a
 
 | Stage | Addition | State [fact] |
 |-------+----------+--------------|
-| 1 | =host_collects= on =llexternal=, =rgc.no_host_collect= checked at translation | in use here (patches 0004 and 0036); on the upstream branch with tests |
-| 2 | a host collector reads frames without forcing them | in use here (0002, 0005, 0006); ported with tests |
-| 3 | raw reads as facts, also in bridges | in use here (0010, 0011); ported with tests |
+| 1 | =host_collects= on =llexternal=, =rgc.no_host_collect= checked at translation | in use here |
+| 2 | a host collector reads frames without forcing them | in use here |
+| 3 | raw reads as facts, also in bridges | in use here |
 | 4 | named events: which hooks an external may run | [proposal] |
 | 5 | an RPython body that opens one host function to the tracer | [proposal], optional |
 
-The patches here apply to an older RPython. The interpreter has not been moved to the branch, which starts at upstream 51fcfcc.
+The interpreter runs on this extension. The branch =rpyyarv= of the fork continues =borrowed-runtime= with tuning and general fixes (see "Layer 1").
 
 Two layers above RPython were explored. What remains of them:
 
@@ -74,7 +74,7 @@ The contract is written in RPython: declarations on external functions, hooks th
 | | Contribution | Done [fact] | Not done |
 |-+--------------+-------------+----------|
 | a | host contract: effects, roots, exits, change signals, lifetimes | all five in use on CRuby; each entry's effect is declared to RPython, checked at translation and witnessed at run time | [proposal] named events |
-| b | the RPython extension that keeps optimizations across the boundary | stages 1 to 3, as patches here and as commits on upstream RPython | [proposal] a visible body; [open] ownership for a counting host |
+| b | the RPython extension that keeps optimizations across the boundary | stages 1 to 3, as commits of the fork on upstream RPython | [proposal] a visible body; [open] ownership for a counting host |
 | c | an interpreter design that uses it: mechanisms kept apart from Ruby policy | 24 modules, each with a host-free target | [open] use by a second real guest |
 | d | evidence at Rails scale, and what each contract item buys | performance runs; roots ablated, signals coarsened | [open] the other items, and the cost of adding a second host |
 
@@ -119,7 +119,7 @@ These runs are to be repeated on a quiet machine before publication. Every run, 
 |---------------+----------------------+-----------------|
 | roots | mark hook off | 69 of 85 benchmarks fail |
 | signals | one global epoch for methods, classes or constants | 0.98 to 1.01 of the time: precision buys no measurable speed there |
-| effects | patches 0002 and 0004 left out | no result recorded; the recipe is for the four patches of that commit, and 0036 now builds on 0004 |
+| effects | patches 0002 and 0004 left out | no result recorded; on this tree the ablation is a revert of the named commits on a branch of the fork (=evaluation/experiments.rb=) |
 | exits, lifetimes | - | no ablation |
 
 The signals row tests precision, not whether signals are needed.
@@ -167,7 +167,7 @@ The layers sort the code of this tree by what it knows. They are not a stack to 
 
 | Layer | Holds | Size now | Written per language |
 |-------+-------+----------+----------------------|
-| 1 RPython extension | what no library can express: patches to RPython | 22 patches, 5204 lines; 8 of them carry stages 1 to 3 and the portal entry, 14 are tuning or general fixes | nothing |
+| 1 RPython extension | what no library can express: a fork of RPython | 31 commits, 71 files, 3281 lines added and 219 removed, tests and the design document included | nothing |
 | 2 host contract | words, roots, effects, exits, signals, handles | =boot/=, =boot_shim.c= (3880 lines), =host/v4_0/host.patch= (2266 lines) | the declarations and host C |
 | 3 calls | resolve, specialize, bind, enter, return | mechanism modules, composed by hand in =interp/= and =dispatch/= | the composition |
 | 4 guest definition | operator rows, call shapes, lookup rules, value semantics | =interp/= and =dispatch/=, about 9,300 lines | everything |
@@ -176,22 +176,52 @@ The layers sort the code of this tree by what it knows. They are not a stack to 
 layers 2 and 3. The interpreter composes it by hand: the call protocol "is Ruby
 policy, not portable as is" (=interp_definition.org=).
 
-** Layer 1: the patches
+** Layer 1: the RPython fork
 
-| Patch | Offers | Assumes about the host | Stage |
-|-------+--------+------------------------+-------|
-| 0004, 0036 effects of an external, and the check | =host_collects=: an effect between "none" and "random"; =no_host_collect= | the author states what the C function may do | 1 |
-| 0002 mark reads vables without forcing | the host collector reads a virtualizable in place | a collector that calls back to mark | 2 |
-| 0005 mark peeks virtual refs | the same for =virtual_ref= | a marking collector | 2 |
-| 0006 mark-hook reads count | stores the marker must see are not left pending | a marking collector | 2 |
-| 0010 cache opted-in raw reads | a header word is a fact until the next call | the condition list in =bridge_facts.org= | 3 |
-| 0011 raw facts into bridges | the same across a guard | as 0010 | 3 |
-| 0016 portal entry without exception | cheap host-to-guest entry | nothing | later |
-| 0012 declared join points | bridges share a continuation | nothing | - |
-| 0017 direct jitcell cache | the cell hangs off the code object | nothing | - |
-| 0001, 0003 (aarch64), 0007 to 0009, 0035 (trace length, counters), 0018, 0026 to 0028 (x86 placement, constants, fresh stores), 0025 (huge pages), 0030 (bookkeeping) | code generation and tuning | nothing | - |
+The interpreter is translated with the branch =rpyyarv= of [[https://github.com/3tty0n/pypy][our PyPy fork]]. The branch starts at upstream 51fcfcc and holds the design commits first, then one commit per tuning change or general fix. =PYPY_COMMIT= in the Makefile names the commit in use.
 
-[fact] One patch names this project: 0025 reads =RPYYARV_HUGE_PAGES= (=grep -i= over =pypy-patches/=). It is not part of the design. 0002, 0005 and 0006 are needed only by a host that marks. A counting host needs a different primitive: see "What a counting host changes".
+| Commits | Offers | Assumes about the host | Stage |
+|---------+--------+------------------------+-------|
+| Share the check that a marked function never reaches an effect; Let an external function declare a host collection and what it forces; Reject a no_host_collect function that can reach a host collection; Derive forcing a virtualizable from the host collection | =host_collects=: an effect between "none" and "random"; =no_host_collect= | the author states what the C function may do | 1 |
+| jit: let a collector's mark hook read a virtualizable without forcing it | the host collector reads a virtualizable in place | a collector that calls back to mark | 2 |
+| jit: let a collector's mark hook peek at a virtual_ref without forcing it | the same for =virtual_ref= | a marking collector | 2 |
+| Let an analyzer choose the callbacks it follows from an external call; jit: count what a mark hook reads as read by a forcing external call | stores the marker must see are not left pending | a marking collector | 2 |
+| jit: let an array type opt in to caching raw reads in the optimizer | a header word is a fact until the next call | the condition list in =bridge_facts.org= | 3 |
+| jit: keep raw read facts across guards and into bridges | the same across a guard | as for the cached raw reads | 3 |
+| jit: enter compiled code from the portal without an exception | cheap host-to-guest entry | nothing | later |
+| jit: split a finishing bridge at a declared join point | bridges share a continuation | nothing | - |
+| jit: let a driver keep the jitcell on its greens | the cell hangs off the code object | nothing | - |
+| the other twelve: two for aarch64, trace length and counters, x86 placement, constants and fresh stores, huge pages, bookkeeping | code generation and tuning | nothing | - |
+
+[fact] One commit names this project: the one for huge pages reads =RPYYARV_HUGE_PAGES=. It is not part of the design. The stage 2 commits are needed only by a host that marks. A counting host needs a different primitive: see "What a counting host changes".
+
+*** Old patch numbers
+
+Up to cea22dedd7 the changes were numbered patch files on upstream 4eeb73ca, applied by the Makefile. The other notes cite these numbers, and their measurements were taken with them.
+
+| Patch | Commit of the fork |
+|-------+--------------------|
+| 0001 | aarch64: fuse a shifted pair into one rotate instruction |
+| 0002 | jit: let a collector's mark hook read a virtualizable without forcing it |
+| 0003 | aarch64: save the callee-saved floating point registers |
+| 0004, 0036 | the four commits of stage 1 |
+| 0005 | jit: let a collector's mark hook peek at a virtual_ref without forcing it |
+| 0006 | Let an analyzer choose the callbacks it follows from an external call; jit: count what a mark hook reads as read by a forcing external call |
+| 0007 | jit: retry a trace that is too long by segmenting it |
+| 0008 | jit: decay the counters by time only |
+| 0009 | jit: grow the counter table |
+| 0010 | jit: let an array type opt in to caching raw reads in the optimizer |
+| 0011 | jit: keep raw read facts across guards and into bridges; jit: test raw read facts of two widths at one index |
+| 0012 | jit: split a finishing bridge at a declared join point |
+| 0016 | jit: enter compiled code from the portal without an exception |
+| 0017 | jit: let a driver keep the jitcell on its greens |
+| 0018 | x86: split hot and cold code into two pools in one band |
+| 0025 | gc, x86: place arenas and code in huge pages |
+| 0026 | x86: address constants near the code band relative to the code |
+| 0027 | x86: coalesce constant stores to fresh objects |
+| 0028 | x86: share one cell between equal constants |
+| 0030 | jit: mark an emitted operation on the operation |
+| 0035 | jit: blame a callee only for a large share of the trace |
 
 *** A rule for using them: one is-answer test
 
@@ -373,7 +403,7 @@ Evidence, at the commits above:
 - RPython virtualizables keep a frame's fields in registers although the
   frame escapes
   (https://rpython.readthedocs.io/en/latest/jit/virtualizable.html).
-  0002, 0005 and 0006 extend this to an outside reader that is not RPython.
+  Stage 2 extends this to an outside reader that is not RPython.
 - HPy's debug mode finds leaked handles and handles used after closing
   (https://hpy.readthedocs.io/en/0.9.0/debug-mode.html). A counting
   contract needs such a detector, though not handles (=host_stub.org=).
@@ -401,7 +431,7 @@ CPython fits half of the design, on paper: effects, exits and signals fit, owner
 
 | Layer | Owns | Must not know |
 |-------+------+---------------|
-| 1 patches, =rlib= | virtual state, resume data, facts, code layout | any host or guest name |
+| 1 RPython fork, =rlib= | virtual state, resume data, facts, code layout | any host or guest name |
 | 2 contract | what the host does at each entry and which facts it signals | guest syntax, call shapes |
 | 3 calls | order of stages, the commit point, green and red status | method lookup rules, host symbols |
 | 4 guest | lookup rules, shapes, operators, errors | resume data, extern flags |

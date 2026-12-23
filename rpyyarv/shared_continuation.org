@@ -37,7 +37,7 @@ sharing what follows it.
 | =interp/joins.py= | Which positions are join points |
 | =interp/execute.py= | The third green, computed before the merge point; back-edge rekey; the JitDriver hook |
 | =prelude.py= | Marks the prelude as owned when it loads |
-| =pypy-patches/0012= | =JitDriver(is_join_point=...)=, splitting a finishing bridge at its join |
+| RPython (patch 0012) | =JitDriver(is_join_point=...)=, splitting a finishing bridge at its join |
 
 * A: one loop per hot block
 

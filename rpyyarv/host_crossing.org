@@ -152,7 +152,7 @@ leaves =code_of= out and nothing changes.
 Blocks (=call_block_entry=) and calls with more than three arguments
 keep the old entry.
 
-Railsbench, median ms per iteration, with =pypy-patches/0035= in both
+Railsbench, median ms per iteration, with patch 0035 in both
 new binaries: 1,854 -> 1,829 (6 processes a side, 0035 at a quarter) and
 1,858 -> 1,842 (4 a side, the landed eighth). Together -22, standard
 error 6; cycles -1.2%, instructions unchanged: only the misses go. LBR of a prototype showed the crossing about 16 ms
@@ -286,7 +286,7 @@ ns per yield (YJIT about 31).
   =0016=, an =EnterJitAssembler= raised by =maybe_compile_and_run= and
   dispatched in =handle_jitexception=.
 
-=pypy-patches/0016= lets =ll_portal_runner= call the assembler itself:
+Patch 0016 lets =ll_portal_runner= call the assembler itself:
 =find_entry= is =maybe_compile_and_run='s lookup returning the token,
 and =execute_entry= unspecializes the red arguments and runs it. That
 removes the exception object, the raise, the dispatch loop and two

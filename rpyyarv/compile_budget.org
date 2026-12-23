@@ -109,7 +109,7 @@ huge root blames whichever small callee it happened to contain. In
 erubi-rails the compiled template is the root and the callee was =<<=,
 1,824 of about 40,000 trace positions.
 
-=pypy-patches/0035= blames a callee only if it fills at least one
+Patch 0035 blames a callee only if it fills at least one
 =NONINLINABLE_TRACE_SHARE=-th (an eighth) of the trace.
 
 Contract:

@@ -50,7 +50,7 @@ in the body is still its own loop, called with =call_assembler=.
   the push, or it must root the words itself.
 - Roots after it: the Frame is reached through the virtual ref that
   =gcroots.push= publishes, as an inlined callee's is. The mark hook
-  reads it without forcing it (pypy-patch 0005). Backtraces and a Fiber
+  reads it without forcing it (patch 0005). Backtraces and a Fiber
   switch force or keep it the same way.
 - Declined, taking the previous path: keyword splats, callbacks through
   a =define_method= or =instance_exec= identity (its entry is rebuilt per
