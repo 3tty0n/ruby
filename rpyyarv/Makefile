@@ -93,7 +93,7 @@ BIN       ?= .
 .PHONY: all test test-virtual test-host-callee test-host-effects test-scoped-dispatch test-entry-portal test-fold test-settle test-continuation test-lexical-split microbench awfy bench bench-viz eval eval-test setup setup-gems
 .PHONY: bench-bootstrap bench-setup
 .PHONY: gccheck gcscripts compactcheck stresscompactcheck timercompactcheck
-.PHONY: boxcheck ractorcheck purgecheck coveragecompactcheck hugepagecheck
+.PHONY: boxcheck ractorcheck purgecheck coveragecompactcheck splatrootcheck hugepagecheck
 .PHONY: ae-smoke ae-quick ae-full
 .PHONY: build build-cruby build-interp build-jit link clean
 .PHONY: pypy-checkout host
@@ -357,6 +357,11 @@ coveragecompactcheck:
 	$(MAKE) gccheck GCENV='RPYYARV_COVERAGE=1 RPYYARV_GC_STRESS=compact' \
 	  GCSCRIPTS=test/host_calls.rb
 
+splatrootcheck:
+	$(MAKE) gccheck GCENV='RPYYARV_GC_STRESS=compact RPYYARV_GC_STRESS_EVERY=7 \
+	  RPYYARV_JITPARAM=threshold=13,function_threshold=13,trace_eagerness=5' \
+	  GCSCRIPTS=test/splat_roots.rb
+
 # gccheck with every GC a major one and an RPython minor GC in each purge.
 purgecheck:
 	$(MAKE) gccheck GCENV='RPYYARV_GC_STRESS=purge \
@@ -593,6 +598,7 @@ GCSCRIPTS += test/pattern_errors.rb
 GCSCRIPTS += test/eval_return.rb
 GCSCRIPTS += test/struct_accessor_moves.rb
 GCSCRIPTS += test/held_release.rb
+GCSCRIPTS += test/splat_roots.rb
 
 test-handle-table:
 	PYTHONPATH=$(TOP) $(PYTHON) test/target_handle_table.py

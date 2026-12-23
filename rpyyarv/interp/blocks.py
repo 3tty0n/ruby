@@ -238,8 +238,9 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
                 callee.local_set(i, arg_list[i])
                 i += 1
         else:
-            pc = _bind_params(b_iseq, callee, arg_list, True, kw_names, kw_splat,
-                              bound)
+            with gcroots.held_all(arg_list):
+                pc = _bind_params(b_iseq, callee, arg_list, True, kw_names,
+                                  kw_splat, bound)
             if b_iseq.packs_values:
                 _repack(callee)
     elif b_iseq.packs_values and not keyed:

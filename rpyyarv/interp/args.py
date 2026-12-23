@@ -127,6 +127,7 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
             values[i] = args[lead + filled + i]
             i += 1
         with gcroots.held(kw_hash):
+            rubycall.gc_stress_point()
             ary = arrays.new(values)
         assert rest >= 0
         callee.local_set(rest, ary)
@@ -163,6 +164,7 @@ def _kw_to_positional(args, kw_names):
     while i < len(kw_names):
         rubycall.sym_value(kw_names[i])
         i += 1
+    rubycall.gc_stress_point()
     h = rubycall.hash_new(len(kw_names))
     i = 0
     while i < len(kw_names):

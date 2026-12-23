@@ -7,7 +7,7 @@ from rpyyarv import host_effects
 from rpyyarv.error import errinfos
 from rpyyarv import threading
 from rpyyarv import value
-from rpyyarv.rlib import clock_ns, dont_look_inside, gc_mark_state, specialize
+from rpyyarv.rlib import clock_ns, dont_look_inside, gc_mark_state, specialize, unroll_safe
 from rpyyarv.settle import make_settle_returning
 from rpyyarv.settled_walk import WalkClock, make_settled_walk
 
@@ -137,6 +137,23 @@ class held(object):
     def __exit__(self, *args):
         if self.v != 0:
             _release(self.v)
+
+
+class held_all(object):
+    def __init__(self, words):
+        self.words = words
+
+    @unroll_safe
+    def __enter__(self):
+        for v in self.words:
+            state.held.append(v)
+
+    @unroll_safe
+    def __exit__(self, *args):
+        i = len(self.words) - 1
+        while i >= 0:
+            _release(self.words[i])
+            i -= 1
 
 
 def pin_forever(v):

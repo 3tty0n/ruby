@@ -1219,8 +1219,7 @@ def _splat_trailing(frame, args, at, npos, trailing):
 
 def _splat_args(frame, at, npos, trailing):
     args = _splat_list(frame, at, npos, trailing)
-    if not we_are_jitted():
-        frame.splat_args = args
+    frame.splat_args = args
     return args
 
 
