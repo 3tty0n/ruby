@@ -12,7 +12,7 @@
 | yjit | =--yjit= on the CRuby build of 546972c213, as shipped | int11 |
 | yjithuge | the same with [[file:huge_pages_preload.c]] preloaded and =GLIBC_TUNABLES=glibc.malloc.hugetlb=1= | int11 |
 
-RPyYARV uses huge pages by default in int11 and int12, and has none in base. The preloaded library turns CRuby's =prctl= into "except advised" and advises large anonymous mappings; the tunable makes glibc advise the malloc heap (=code_locality.org=).
+RPyYARV uses huge pages by default in int11 and int12, and has none in base. The preloaded library turns CRuby's =prctl= into "except advised" and advises large anonymous mappings; the tunable makes glibc advise the malloc heap ([[file:../docs/rpython_tuning.org]]).
 
 ruby-bench is at 09b76c8b0f94c8182080cdae01e95151f0e22dd9. The number of iterations is fixed. Each round runs every variant once on one core, in an order that rotates and turns around between rounds.
 
@@ -33,7 +33,7 @@ ruby-bench is at 09b76c8b0f94c8182080cdae01e95151f0e22dd9. The number of iterati
 
 * Results
 
-[[file:../framework.org]] has the tables of the first series. The summary pairs the variants of one round, and gives the geometric mean of the ratios with a 95% t interval on their logarithms. "geo" is the geometric mean over the applications and has no interval.
+[[file:applications_summary.rb]] prints the tables of both series from the CSV, and [[file:../docs/design.org]] quotes the first against YJIT. The summary pairs the variants of one round, and gives the geometric mean of the ratios with a 95% t interval on their logarithms. "geo" is the geometric mean over the applications and has no interval.
 
 HexaPDF is the application whose gain is least clear. The last window in both series:
 

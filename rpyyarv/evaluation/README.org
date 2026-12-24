@@ -238,11 +238,11 @@ make build-interp            # rpyyarv       (default translation options)
 make build-jit               # rpyyarv-jit   (-Ojit)
 #+end_src
 
-RPyYARV is translated with the branch =rpyyarv= of [[https://github.com/3tty0n/pypy][our PyPy fork]]; the section "Layer 1" of =framework.org= lists its commits. =pypy-checkout= makes =./pypy= a shallow checkout of =PYPY_COMMIT=. It moves an existing =./pypy= that is at another commit, fetching only if the commit is absent, and stops if tracked files have local changes there. Uncommitted changes at the right commit are built as they are. A checkout given with =PYPY=path= is used as it is and never touched. Both translations depend on =pypy-checkout=, so =make build= does all of this. On the reference machine the translations take 1 min (=rpyyarv=) and 4 min (=rpyyarv-jit=).
+RPyYARV is translated with the branch =rpyyarv= of [[https://github.com/3tty0n/pypy][our PyPy fork]]; [[file:../docs/design.org]] and [[file:../docs/rpython_tuning.org]] say what it changes. =pypy-checkout= makes =./pypy= a shallow checkout of =PYPY_COMMIT=. It moves an existing =./pypy= that is at another commit, fetching only if the commit is absent, and stops if tracked files have local changes there. Uncommitted changes at the right commit are built as they are. A checkout given with =PYPY=path= is used as it is and never touched. Both translations depend on =pypy-checkout=, so =make build= does all of this. On the reference machine the translations take 1 min (=rpyyarv=) and 4 min (=rpyyarv-jit=).
 
 The paper's binaries were built at =1313bdb9d6= with patches 0001 to 0004,
 applied on every architecture; the aarch64-only ones do nothing on x86-64.
-Check out that commit to reproduce them.  The table covers those four patches; "Old patch numbers" in =framework.org= names the commits of the fork that replaced them.
+Check out that commit to reproduce them.  The table covers those four patches. In the fork these commits replaced them: 0001 is "aarch64: fuse a shifted pair into one rotate instruction", 0002 is "jit: let a collector's mark hook read a virtualizable without forcing it", 0003 is "aarch64: save the callee-saved floating point registers", and 0004 became the four commits from "Share the check that a marked function never reaches an effect" to "Derive forcing a virtualizable from the host collection".
 
 | Patch | Files | aarch64 | x86-64 |
 |-------+-------+---------+--------|
@@ -572,8 +572,7 @@ ruby evaluation/run.rb report evaluation/results/RUN
 #+end_src
 
 =make eval EVAL=<command> EVALFLAGS="..."= runs any of these with the
-build tree's Ruby and the benchmark environment already set.  The paper-side
-plan for each item is =docs/evaluation-plan.org=.
+build tree's Ruby and the benchmark environment already set.
 
 Run =make eval= first: its doctor checks that both benchmark checkouts and all
 required engines are present and can start.  Run =make eval-test= for the

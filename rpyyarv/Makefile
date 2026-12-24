@@ -401,12 +401,12 @@ clean:
 
 GCSCRIPTS += test/super_entry.rb test/cvar_holder.rb test/block_entry.rb test/cvar_ractor.rb
 
-# Blocks entered from host iterators (host_entry.org).
+# Blocks entered from host iterators (docs/interpreter.org).
 GCSCRIPTS += test/host_block_entry.rb
 
 GCSCRIPTS += test/array_sum_infinity.rb
 
-# Blocks lent to a host method by super (host_entry.org).
+# Blocks lent to a host method by super (docs/interpreter.org).
 GCSCRIPTS += test/super_lent.rb
 
 GCSCRIPTS += test/memo_class_churn.rb

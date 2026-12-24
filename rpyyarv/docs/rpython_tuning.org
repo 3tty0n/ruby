@@ -11,7 +11,7 @@ The nursery, the arenas and the machine code are mapped in 2 MB pages (=rmmap.al
 - =advise_grown_heap= runs at each mark of the host and advises the part of the =brk= heap that has grown.
 - =RPYYARV_HUGE_PAGES=0= turns all of it off; the default is on. =rmmap.wants_huge_pages= is the only reader. It is C code because the nursery is mapped before =main=.
 - Child processes inherit the weaker setting.
-- Railsbench takes 0.93 of the time and lobsters 0.92 with the switch on; the others are within noise. YJIT gains most of this too when it gets huge pages from outside (0.95 to 0.98). So compare with huge pages for both.
+- Railsbench takes 0.93 of the time and lobsters 0.92 with the switch on; the others are within noise. YJIT gains much of this too when it gets huge pages from outside: 0.95 over the five applications. So compare with huge pages for both.
 - =make hugepagecheck= tests both settings.
 - What is left of the TLB misses on railsbench is in CRuby's own object pages (92%).
 

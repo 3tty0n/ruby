@@ -1,6 +1,6 @@
 #+TITLE: Host call boundary
 
-See [[file:../virtualization.org]] for the argument lifetime and re-entry
+See [[file:../docs/interpreter.org]] for the argument lifetime and re-entry
 contract. The baseline is a57a9693dc. Both binaries use the default
 RPyYARV translation with host YJIT disabled and normal require
 interception. The host owns object storage throughout.
