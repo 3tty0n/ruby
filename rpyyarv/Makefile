@@ -497,3 +497,4 @@ GCSCRIPTS += test/block_proc_roots.rb
 GCSCRIPTS += test/callback_stack.rb test/callback_stack_gc.rb
 GCSCRIPTS += test/ractor_waits.rb
 GCSCRIPTS += test/retry_runs_ensure.rb test/loop_exits_from_rescue.rb test/stack_overflow.rb
+GCSCRIPTS += test/yielded_values.rb

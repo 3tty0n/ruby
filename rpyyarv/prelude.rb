@@ -182,15 +182,14 @@ module Enumerable
     end
     acc = init
     first = !init_given
-    each do |*e|
-      v = e.length == 1 ? e[0] : e
+    each do |*e; argc|
       if first
-        acc = v
+        acc = e
         first = false
       elsif sym
-        acc = acc.__send__(sym, v)
+        acc = acc.__send__(sym, e)
       else
-        acc = yield(acc, v)
+        acc = yield(acc, e)
       end
     end
     acc
@@ -200,8 +199,8 @@ module Enumerable
   def map
     return to_enum(:map) unless block_given?
     out = []
-    each do |*e|
-      out << (e.length == 1 ? yield(e[0]) : yield(e))
+    each do |*e; argc|
+      out << (argc == 1 ? yield(e) : yield(*e))
     end
     out
   end
@@ -209,9 +208,8 @@ module Enumerable
 
   def find
     return to_enum(:find) unless block_given?
-    each do |*e|
-      v = e.length == 1 ? e[0] : e
-      return v if yield(v)
+    each do |*e; argc|
+      return e if argc == 0 ? yield : yield(e)
     end
     nil
   end

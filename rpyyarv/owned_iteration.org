@@ -111,7 +111,7 @@ one can still take the resolved host callee ([[file:host_callee.org]]).
 
 * Packed callbacks: what each yields to an owner
 
-An Enumerable owner (=all?=, =each_cons=, =max_by=) calls the receiver's
+An Enumerable owner (=map=, =find=, =inject=, =all?=, =each_cons=, =max_by=) calls the receiver's
 =each= with a block of its own. In CRuby that block is a C function that
 receives =argc= and =argv= and packs them only when it must
 (=rb_enum_values_pack=: nil for none, the value itself for one, a new
@@ -189,8 +189,7 @@ those semantics; this file's mechanism is not involved.
 
 * Divergences (not hidden)
 
-- Enumerable methods over =each= that yields several values with a lambda
-  block: CRuby packs and force-splats; this change does =yield(e)=.
+- =find= and =max_by= over an =each= that yields several values, with a lambda block: CRuby packs and force-splats; the owner does =yield(e)=. The same holds for =map= over an =each= that yields one Array to a lambda of several parameters.
 - The "given block not used" warning for =all?(pat) { }= has no line number.
 
 * Measured (2f412c3921 base against base plus the earlier version)
