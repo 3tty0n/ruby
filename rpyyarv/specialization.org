@@ -51,8 +51,6 @@ The base case in detail:
 
 * Vocabulary
 
-As in [[file:evaluation/shared_target.org]]:
-
 - observe: every off-trace run of a traced site reports the key it
   carried. The interpreter reports through =observe=. The blackhole
   reports through =key_int=/=key_ref= when it passes the promotion. A
@@ -150,7 +148,7 @@ These places ask the site before they promote a send's receiver class:
   cell alone. =lookup= already went opaque on a variable class.
 
 =W_CallInfo= (=iseq.py=) gains the =rung= slot, next to the
-=shared_target= and =ic_*= state that dispatch already keeps there.
+=ic_*= state that dispatch already keeps there.
 
 * Cost model
 

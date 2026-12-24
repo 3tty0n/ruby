@@ -24,7 +24,7 @@ Two mechanisms remove the copies. A third green key gives each hot
 (iterator, block) pair a loop of its own, so the block guard does not
 fail. Declared join points let a bridge stop where another bridge
 already compiled the rest. Both use the vocabulary of
-[[file:virtualization.org]] and [[file:evaluation/shared_target.org]].
+[[file:virtualization.org]].
 The first is an instance of avoiding the guard exit, the second of
 sharing what follows it.
 

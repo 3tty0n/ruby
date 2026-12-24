@@ -15,8 +15,8 @@ from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv import rubycall
 from rpyyarv import visibility
-from rpyyarv.rlib import (always_inline, dont_look_inside, elidable,
-                          isconstant, promote, we_are_jitted)
+from rpyyarv.rlib import (always_inline, dont_look_inside, isconstant, promote,
+                          we_are_jitted)
 from rpyyarv.dispatch.refine import note_refined_name, bump_refinements
 from rpyyarv.dispatch.core import (entries, own_lookup, registry, MethodEntry,
                                    names, name_version,
@@ -155,48 +155,6 @@ def _remember(table, klass, entry):
         slot.update(klass, entry)
 
 
-class _SharedTarget(object):
-    _immutable_fields_ = ['left', 'right']
-
-    def __init__(self, left, right):
-        self.left = left
-        self.right = right
-
-    def match(self, klass, mid):
-        entry = lookup(self.left, mid)
-        if entry is not None and entry is lookup(self.right, mid):
-            if (klass == self.left) | (klass == self.right):
-                return entry
-        return None
-
-
-_BY_CLASS = _SharedTarget(0, 0)
-
-
-@elidable
-def _specialization(site):
-    if site.shared_target is None:
-        choice = _BY_CLASS
-        table = site.ic_more
-        if (table is not None and site.ic_entry is not None and
-                site.ic_version is registry.recorded.epoch and
-                site.ic_name is name_version(site.mid) and
-                site.ic_cls is site.ic_cell.epoch and
-                not boot.weak_class_p(site.ic_klass)):
-            other = None
-            for slot in table:
-                if slot is None or slot.version is not slot.cell.epoch:
-                    continue
-                if other is not None or slot.entry is not site.ic_entry:
-                    other = None
-                    break
-                other = slot
-            if other is not None and not boot.weak_class_p(other.klass):
-                choice = _SharedTarget(site.ic_klass, other.klass)
-        site.shared_target = choice
-    return site.shared_target
-
-
 BY_CLASS = 0
 BY_TARGET = 1
 SITE_CLASSES = 32
@@ -223,13 +181,6 @@ def site_lookup(site, klass, mid):
     if we_are_jitted():
         at = send_ladder.level(site)
         if at == BY_CLASS:
-            if isconstant(site) and mid == site.mid and \
-                    not isconstant(klass):
-                pair = _specialization(site)
-                if pair is not _BY_CLASS:
-                    entry = pair.match(klass, mid)
-                    if entry is not None:
-                        return entry
             return lookup(send_ladder.key_int(site, BY_CLASS, klass), mid)
         entry = lookup(klass, mid)
         return send_ladder.key_ref(site, BY_TARGET, entry)

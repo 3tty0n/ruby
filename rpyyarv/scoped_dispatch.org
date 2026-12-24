@@ -95,12 +95,7 @@ host send. A refined target never reaches the callee table, which resolves
 without a scope. A blockless send of a block-only name in a scope that
 leaves it unrefined still can.
 
-Two receiver classes that resolve an unrefined name to the same method may
-share one traced send path ([[file:evaluation/shared_target.org]]). The
-scoped lookup promotes the receiver class before the ordinary lookup runs.
-A site under a scope that can refine the name therefore guards on the
-class itself and never takes the shared membership test. Outside such a
-scope nothing changes. =test/refinements_shared.rb= checks a pair refined
+The scoped lookup promotes the receiver class before the ordinary lookup runs. =test/refinements_shared.rb= checks a pair refined
 for one class only, a refinement that gains the method after both paths
 are hot, and a hot host callee whose C method is refined later.
 

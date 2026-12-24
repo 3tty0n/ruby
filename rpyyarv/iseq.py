@@ -153,7 +153,6 @@ class W_CallInfo(object):
         self.argc = argc
         self.simple = simple
         self.fcall = fcall
-        self.shared_target = None
         self.rung = None
         self.ic_klass = 0
         self.ic_version = None

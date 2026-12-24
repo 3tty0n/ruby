@@ -95,8 +95,7 @@ table under the host's iteration lock (=cursor_iteration.org=), so a Hash
 takes the guest loop like any receiver with a guest =each=. A Hash subclass or a single Hash with its own
 =each= keeps the guest loop, which calls that =each= as CRuby does.
 =skips_send(entry, klass, has_block)= decides this at the send. For the
-=each= test it promotes the receiver class, so on a send path that two
-classes share (=evaluation/shared_target.org=) the lookup folds into a class
+=each= test it promotes the receiver class, so the lookup folds into a class
 guard instead of a residual lookup; other block-only entries do not touch
 the class. A declined send runs the host method unchanged, so its result,
 error and Enumerator (name, size) are identical by construction, not by

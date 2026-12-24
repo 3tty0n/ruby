@@ -15,8 +15,6 @@ is generated, not copied.
 
 * Vocabulary
 
-As in [[file:evaluation/shared_target.org]]:
-
 - observe: what a row reads at the site, in the row's order: the green
   name and argument count, then =upto= (the rung of the site's ladder
   above which the row no longer applies), then =needs= (guest condition
