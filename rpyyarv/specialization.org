@@ -147,8 +147,7 @@ These places ask the site before they promote a send's receiver class:
   reuse a version across an include or extend, which bumps the class
   cell alone. =lookup= already went opaque on a variable class.
 
-=W_CallInfo= (=iseq.py=) gains the =rung= slot, next to the
-=ic_*= state that dispatch already keeps there.
+=W_CallInfo= (=iseq.py=) gains the =rung= slot.
 
 * Cost model
 

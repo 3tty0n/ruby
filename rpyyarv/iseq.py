@@ -152,13 +152,6 @@ class W_CallInfo(object):
         self.simple = simple
         self.fcall = fcall
         self.rung = None
-        self.ic_klass = 0
-        self.ic_version = None
-        self.ic_name = None
-        self.ic_cls = None
-        self.ic_cell = None
-        self.ic_entry = None
-        self.ic_more = None
 
     def repr(self):
         return '<W_CallInfo %s argc=%d>' % (symbols.name_of(self.mid),

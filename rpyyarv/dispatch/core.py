@@ -109,47 +109,12 @@ BLOCK_EACH_ONLY = 2
 EACH_MID = symbols.intern('each')
 
 
-class _Definitions(object):
-    SIZE = 1024
-
-    def __init__(self):
-        self.entries = {}
-        self.keys = [0] * self.SIZE
-        self.hot = [None] * self.SIZE
-
-    def _slot(self, key):
-        return ((key >> 4) ^ (key >> 14)) & (self.SIZE - 1)
-
-    def lookup(self, key):
-        i = self._slot(key)
-        if self.keys[i] == key:
-            return self.hot[i]
-        entry = self.entries.get(key, None)
-        self.keys[i] = key
-        self.hot[i] = entry
-        return entry
-
-    def install(self, key, entry):
-        self.entries[key] = entry
-        i = self._slot(key)
-        self.keys[i] = key
-        self.hot[i] = entry
-
-    def discard(self, dropped):
-        for key, entry in self.entries.items():
-            if entry in dropped:
-                del self.entries[key]
-                i = self._slot(key)
-                if self.keys[i] == key:
-                    self.hot[i] = None
-
-
 class Registry(object):
     _immutable_fields_ = ['recorded', 'everything']
 
     def __init__(self):
         self.methods = {}
-        self.defs = _Definitions()
+        self.defs = {}
         self.supers = {}
         self.modules = {}
         self.recorded = Signal()

@@ -74,7 +74,6 @@ Not converted, because the answer does not come from asking the host about keys:
 - =ConstSite= (=dispatch/consts.py=) is the inline cache of one instruction. Its miss needs the lexical scope, which is not a key.
 - =trans= (=host/objects.py=) learns a shape transition by doing the store once.
 - =guest_names=, =refined_names= and =registry.supers= are the interpreter's own state. They use =Signal= under an elidable read.
-- =site.ic_*= and its =_Receiver= rows are inline caches of the interpreter over =lookup=.
 - =_bmethod_idents= keeps identities, not answers.
 - The answer memos ([[file:memo.org]]).
 
@@ -117,8 +116,7 @@ point that has the step:
 
 1. scoped or refined target (=dispatch.refined.active= and
    =refined_name=, then =_site_target=);
-2. =site_lookup= (the shared-target PIC, which leaves the class
-   unpromoted for its membership guard), then =skips_send=;
+2. =site_lookup=, then =skips_send=;
 3. who may call (=dispatch.refusal=, [[file:visibility.org]]), then an
    RPyYARV-owned or resident entry;
 4. =_native_send= (argument dependent);

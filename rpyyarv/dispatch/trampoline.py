@@ -44,7 +44,7 @@ def _install_trampoline(klass, mid, visibility, entry, before):
     finally:
         own_install.now = prev
     if key != 0:
-        registry.defs.install(key, entry)
+        registry.defs[key] = entry
         if mid not in guest_names.tab:
             guest_names.tab[mid] = None
             names.of(mid).fire()
@@ -118,7 +118,7 @@ def bmethod_identity(owner, mid, w_block):
 
 @dont_look_inside
 def trampoline_entry(rid, owner, def_key, recv_klass):
-    entry = registry.defs.lookup(def_key)
+    entry = registry.defs.get(def_key, None)
     if entry is not None:
         return rubycall.intern_rid(rid), entry
     if owner == value.Q_NIL or owner == 0:

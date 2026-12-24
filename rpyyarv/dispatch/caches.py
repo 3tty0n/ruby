@@ -19,8 +19,7 @@ from rpyyarv.rlib import (always_inline, dont_look_inside, isconstant, promote,
                           we_are_jitted)
 from rpyyarv.dispatch.refine import note_refined_name, bump_refinements
 from rpyyarv.dispatch.core import (entries, own_lookup, registry, MethodEntry,
-                                   names, name_version,
-                                   bump_singleton, class_cell, answers,
+                                   names, bump_singleton, class_cell, answers,
                                    class_signals, method_signals,
                                    singleton_cells, _put_row)
 
@@ -95,9 +94,6 @@ def _refinement_changed(rid):
     bump_refinements()
 
 
-LOOKUP_PENDING = MethodEntry(None)
-
-
 entry_memos = make_partitioned_memo(3, 7, True)()
 answer_memos = make_partitioned_memo(3, 7, False)()
 site_memos = make_partitioned_memo(3, 7, True)()
@@ -122,37 +118,6 @@ def forget_memos():
 
 
 lookup = with_memo(entry_memos, entries, True)
-
-
-class _Receiver(object):
-    def __init__(self, klass, entry):
-        self.update(klass, entry)
-
-    def update(self, klass, entry):
-        self.klass = klass
-        self.entry = entry
-        self.cell = class_cell(klass)
-        self.version = self.cell.epoch
-
-
-_RECEIVERS = 8
-
-
-@always_inline
-def _receiver(table, klass):
-    slot = table[((klass >> 3) ^ (klass >> 13)) & (_RECEIVERS - 1)]
-    if slot is not None and slot.klass == klass and slot.version is slot.cell.epoch:
-        return slot.entry
-    return LOOKUP_PENDING
-
-
-def _remember(table, klass, entry):
-    index = ((klass >> 3) ^ (klass >> 13)) & (_RECEIVERS - 1)
-    slot = table[index]
-    if slot is None:
-        table[index] = _Receiver(klass, entry)
-    else:
-        slot.update(klass, entry)
 
 
 BY_CLASS = 0
@@ -185,45 +150,7 @@ def site_lookup(site, klass, mid):
         entry = lookup(klass, mid)
         return send_ladder.key_ref(site, BY_TARGET, entry)
     send_ladder.observe(site, BY_CLASS, klass)
-    if mid != site.mid:
-        return lookup(klass, mid)
-    return _cached_lookup(site, klass, mid)
-
-
-@always_inline
-def _cached_lookup(site, klass, mid):
-    if site.ic_version is registry.recorded.epoch and site.ic_name is name_version(mid):
-        if site.ic_klass != klass:
-            return _other_receiver(site, klass)
-        if site.ic_cls is site.ic_cell.epoch:
-            return site.ic_entry
-
-    return _fill_site(site, klass)
-
-
-def _fill_site(site, klass):
-    mid = site.mid
-    entry = lookup(klass, mid)
-    site.ic_more = None
-    site.ic_entry = entry
-    site.ic_klass = klass
-    site.ic_version = registry.recorded.epoch
-    site.ic_name = name_version(mid)
-    site.ic_cell = class_cell(klass)
-    site.ic_cls = site.ic_cell.epoch
-    return entry
-
-
-def _other_receiver(site, klass):
-    table = site.ic_more
-    if table is None:
-        table = [None] * _RECEIVERS
-        site.ic_more = table
-    entry = _receiver(table, klass)
-    if entry is LOOKUP_PENDING:
-        entry = lookup(klass, site.mid)
-        _remember(table, klass, entry)
-    return entry
+    return lookup(klass, mid)
 
 
 def invalidate_for(mid, only=0):
@@ -597,7 +524,9 @@ def _forget_classes(n):
         forget_const_base(k)
         i += 1
     if len(dropped) > 0:
-        registry.defs.discard(dropped)
+        for key, entry in registry.defs.items():
+            if entry in dropped:
+                del registry.defs[key]
     _drop_pairs(_bmethod_idents, dead)
     answers.forget_words(dead)
 

@@ -30,7 +30,7 @@ def _ask_refined(klass, mid, hash):
     if d == 0:
         return None
     owner = boot.refined_owner(klass, rid, hash)
-    entry = registry.defs.lookup(d)
+    entry = registry.defs.get(d, None)
     if entry is None or entry.owner != owner:
         entry = own_lookup(owner, mid)
     gcroots.register_class(owner)
