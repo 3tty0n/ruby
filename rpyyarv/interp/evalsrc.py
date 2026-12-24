@@ -79,18 +79,17 @@ def _eval_with_locals(frame, recv, cref, source, file_v, line_v):
     mark = gcroots.consts_mark()
     w_body = None
     try:
-        with gcroots.held(file_v):
-            w_iseq = None
-            if text.find('return') >= 0:
-                w_iseq = _load_block(source, declared, file_v, line)
-                w_body = w_iseq.iseqs[0]
-                if not w_body.has_return_throw:
-                    gcroots.consts_rollback(mark)
-                    w_iseq = None
-                    w_body = None
-            if w_iseq is None:
-                w_iseq = _load_compiled(_compile_eval(
-                    boot.str_wrapped(declared, source, ''), file_v, line))
+        w_iseq = None
+        if text.find('return') >= 0:
+            w_iseq = _load_block(source, declared, file_v, line)
+            w_body = w_iseq.iseqs[0]
+            if not w_body.has_return_throw:
+                gcroots.consts_rollback(mark)
+                w_iseq = None
+                w_body = None
+        if w_iseq is None:
+            w_iseq = _load_compiled(_compile_eval(
+                boot.str_wrapped(declared, source, ''), file_v, line))
     except RubyException:
         gcroots.consts_rollback(mark)
         return value.Q_UNDEF
@@ -113,8 +112,7 @@ def _eval_with_locals(frame, recv, cref, source, file_v, line_v):
 def _load_compiled(iseqw):
     from rpyyarv import bootiseq
     from rpyyarv import loader
-    with gcroots.held(iseqw):
-        return loader.load_strict(bootiseq.load(iseqw))
+    return loader.load_strict(bootiseq.load(iseqw))
 
 
 def _load_block(source, declared, file_v, line):
@@ -135,36 +133,33 @@ def _compile_eval(source, file_v, line):
     rubyvm = boot.const_get(value.core_class(value.C_OBJECT),
                             boot.intern('RubyVM'))
     iseq_class = boot.const_get(rubyvm, boot.intern('InstructionSequence'))
-    with gcroots.held(source):
-        return boot.funcallv(iseq_class, boot.intern('compile'),
-                             [source, file_v, file_v, value.int2fix(line)],
-                             COMPILE)
+    return boot.funcallv(iseq_class, boot.intern('compile'),
+                         [source, file_v, file_v, value.int2fix(line)],
+                         COMPILE)
 
 
 @dont_look_inside
 def _binding_rpy(frame):
     src = boot.str_new('binding')
-    with gcroots.held(src):
-        b = rubycall.call1(frame.self_val, INSTANCE_EVAL, src)
+    b = rubycall.call1(frame.self_val, INSTANCE_EVAL, src)
     if value.is_immediate(b):
         return value.Q_UNDEF
-    with gcroots.held(b):
-        f = frame
-        n = 0
-        seen = {}
-        while f is not None and n < MAX_SCOPES:
-            names = f.w_iseq.local_names
-            i = 0
-            while i < len(names):
-                name = names[i]
-                if _is_local_name(name) and name not in seen:
-                    seen[name] = True
-                    rubycall.call2(b, LOCAL_VARIABLE_SET,
-                                   rubycall.sym_value(rubycall.intern(name)),
-                                   f.local_get(i))
-                i += 1
-            f = f.defining_frame
-            n += 1
+    f = frame
+    n = 0
+    seen = {}
+    while f is not None and n < MAX_SCOPES:
+        names = f.w_iseq.local_names
+        i = 0
+        while i < len(names):
+            name = names[i]
+            if _is_local_name(name) and name not in seen:
+                seen[name] = True
+                rubycall.call2(b, LOCAL_VARIABLE_SET,
+                               rubycall.sym_value(rubycall.intern(name)),
+                               f.local_get(i))
+            i += 1
+        f = f.defining_frame
+        n += 1
     return b
 
 

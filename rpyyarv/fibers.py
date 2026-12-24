@@ -172,7 +172,7 @@ def mark(key):
     try:
         st = registry.states.get(key, None)
         if st is not None:
-            gcroots.mark_suspended(st.top)
+            gcroots.mark_suspended(st)
     finally:
         threading.leave_callback(acquired)
 

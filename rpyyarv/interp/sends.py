@@ -706,8 +706,7 @@ def _refused(frame, klass, recv, recv_at, given, mid, refusal, w_block,
 
 @dont_look_inside
 def refuse_now(recv, mid, args, refusal, w_block=None, kw=False):
-    return rubycall.refuse(recv, mid, args, refusal,
-                           _proc_beside(w_block, args), kw)
+    return rubycall.refuse(recv, mid, args, refusal, _to_proc(w_block), kw)
 
 
 @specialize.argtype(1)
@@ -1218,14 +1217,8 @@ def _splat_trailing(frame, args, at, npos, trailing):
     return args
 
 
-def _splat_args(frame, at, npos, trailing):
-    args = _splat_list(frame, at, npos, trailing)
-    frame.splat_args = args
-    return args
-
-
 @unroll_safe
-def _splat_list(frame, at, npos, trailing):
+def _splat_args(frame, at, npos, trailing):
     assert at >= 0
     args = []
     i = 0
@@ -1475,7 +1468,7 @@ def _scoped_call(caller, recv, mid, args, w_block, blockarg, refs_hash, cref,
 def _scoped_call_now(self_v, recv, mid, args, w_block, refs_hash, cref,
                      flags):
     native = boot.native_cref(cref) if cref is not None else 0
-    proc = _proc_beside(w_block, args)
+    proc = _to_proc(w_block)
     return boot.scoped_call(self_v, recv, rubycall.rid(mid), refs_hash,
                             native, args, proc, mid, flags)
 
@@ -1621,7 +1614,7 @@ from rpyyarv.interp.builtins import _iseq_parameters, _array_each_slice, _array_
 from rpyyarv.interp.supers import _ruby2_keywords
 from rpyyarv.interp.defs import _class_new_block, _exec_on_made, _alias_method, _attr_name, _is_class_or_module, _core_method, _define_attrs, _define_bmethod, _define_bmethod_modfunc, _define_singleton_bmethod, _eval_cref, _exec_as, _in_body_of, _module_function, _private_class_method, _visibility_names, _visibility_pragma
 from rpyyarv.interp.evalsrc import _binding_rpy, _eval_receiver, _eval_rpy, _module_eval_rpy
-from rpyyarv.interp.blocks import _blockarg, _block_send, _block_send_args, _is_proxy_call, _proc_beside, _proc_block_of, _run_bmethod, _to_proc, call_block
+from rpyyarv.interp.blocks import _blockarg, _block_send, _block_send_args, _is_proxy_call, _proc_block_of, _run_bmethod, _to_proc, call_block
 from rpyyarv.interp.callbacks import _call_with_block
 from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp import iteration

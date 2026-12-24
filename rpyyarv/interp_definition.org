@@ -121,8 +121,8 @@ translation-time copies of one definition and the isinstance tests fold.
 
 - Rooting is the caller's, as before: argument slots stay on the
   caller's marked stack until _enter or _attr_send has bound them; a list
-  argument is rooted by the caller (the *splat Array or the frame's
-  splat_args).
+  argument is rooted by the local variable that holds it
+  (=rlib.stackroots=).
 - _arg_list copies slots out only where the callee needs a list (complex
   parameters, a bmethod); the simple-parameter path reads the slots one by
   one, as before.

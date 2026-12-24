@@ -43,7 +43,7 @@ set, not a walk count.
 
 =settled_walk.py= imports nothing from the guest or the host.
 
-=make_settled_walk(marks, clock, atomic_epoch, mark_fixed,
+=make_settled_walk(clock, atomic_epoch, mark_fixed,
 mark_mutable, parent)= returns =open_walk()= and =visit(node)=. A node
 has one integer, =marked_gen=: the walk that last visited it, and
 whether its fixed references were all old (SETTLED).

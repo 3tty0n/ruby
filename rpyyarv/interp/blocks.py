@@ -57,14 +57,6 @@ def _to_proc(w_block):
     return v
 
 
-@dont_look_inside
-def _proc_beside(w_block, args):
-    if w_block is None:
-        return value.Q_NIL
-    with gcroots.held_all(args):
-        return _to_proc(w_block)
-
-
 def _proc_block_of(recv):
     if value.is_immediate(recv) or \
             value.heap_type(recv) != value.T_DATA:
@@ -148,7 +140,7 @@ def _block_send_args(mid, w_block, args, kw_names=NO_KEYWORDS,
             return value.newbool(w_block.is_lambda)
     if len(kw_names) > 0:
         args = _kw_to_positional(args, kw_names)
-    proc = _proc_beside(w_block, args)
+    proc = _to_proc(w_block)
     _drop_caller(caller, caller_sp)
     if len(kw_names) > 0 or kw_splat:
         return rubycall.call(proc, mid, args, True)
@@ -158,13 +150,6 @@ def _block_send_args(mid, w_block, args, kw_names=NO_KEYWORDS,
 def _drop_caller(caller, sp):
     if caller is not None:
         _drop(caller, sp)
-
-
-@unroll_safe
-def _bind_params(b_iseq, callee, args, is_block, kw_names, kw_splat, bound):
-    with gcroots.held(bound):
-        return setup_params(b_iseq, callee, args, is_block, kw_names,
-                            kw_splat)
 
 
 @specialize.argtype(0)
@@ -214,15 +199,13 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
         return _call_foreign_block(w_block, arg_list)
     b_iseq = promote(w_block.w_iseq)
     callee = _block_frame(w_block, b_iseq, self_val, cref, entry_override)
-    bound = 0
     if passed is not None and b_iseq.block_start >= 0:
-        bound = _to_proc(passed)
-        callee.local_set(b_iseq.block_start, bound)
+        callee.local_set(b_iseq.block_start, _to_proc(passed))
         callee.block_param_set = True
     if w_block.is_lambda or entry_override is not None:
         arg_list = _barg_list(caller, args, caller_sp)
-        pc = _bind_params(b_iseq, callee, arg_list, False, kw_names, kw_splat,
-                          bound)
+        pc = setup_params(b_iseq, callee, arg_list, False, kw_names,
+                          kw_splat)
         if b_iseq.packs_values:
             _repack(callee)
         _drop_caller(caller, caller_sp)
@@ -242,9 +225,8 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
                 callee.local_set(i, arg_list[i])
                 i += 1
         else:
-            with gcroots.held_all(arg_list):
-                pc = _bind_params(b_iseq, callee, arg_list, True, kw_names,
-                                  kw_splat, bound)
+            pc = setup_params(b_iseq, callee, arg_list, True, kw_names,
+                              kw_splat)
             if b_iseq.packs_values:
                 _repack(callee)
     elif b_iseq.packs_values and not keyed:
@@ -259,8 +241,8 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
             i += 1
     else:
         arg_list = _barg_list(caller, args, caller_sp)
-        pc = _bind_params(b_iseq, callee, arg_list, True, kw_names, kw_splat,
-                          bound)
+        pc = setup_params(b_iseq, callee, arg_list, True, kw_names,
+                          kw_splat)
         if b_iseq.packs_values:
             _repack(callee)
     _drop_caller(caller, caller_sp)
@@ -311,12 +293,10 @@ def _run_bmethod(entry, recv, args, kw_names=NO_KEYWORDS, kw_splat=False,
     callee.defining_frame = outer
     callee.own_block = w_block
     callee.block = w_block.outer
-    bound = 0
     if passed is not None and b_iseq.block_start >= 0:
-        bound = _to_proc(passed)
-        callee.local_set(b_iseq.block_start, bound)
+        callee.local_set(b_iseq.block_start, _to_proc(passed))
         callee.block_param_set = True
-    pc = _bind_params(b_iseq, callee, args, False, kw_names, kw_splat, bound)
+    pc = setup_params(b_iseq, callee, args, False, kw_names, kw_splat)
     if b_iseq.packs_values:
         _repack(callee)
     _drop_caller(caller, caller_sp)

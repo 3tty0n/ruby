@@ -21,10 +21,6 @@ class Node(object):
         self.parent = parent
 
 
-class Marks(object):
-    generation = 0
-
-
 class Host(object):
     def __init__(self):
         self.count = 0
@@ -81,7 +77,7 @@ def make(host):
         return node.parent
 
     clock = WalkClock()
-    return make_settled_walk(Marks(), clock, lambda: host.epoch, mark_fixed,
+    return make_settled_walk(clock, lambda: host.epoch, mark_fixed,
                              mark_mutable, parent)
 
 

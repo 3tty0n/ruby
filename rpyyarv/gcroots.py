@@ -1,4 +1,5 @@
 from rpython.rlib import jit
+from rpython.rlib.stackroots import mark_stack, mark_suspended_stack
 
 from rpyyarv import boot
 from rpyyarv.block import BlockBreak
@@ -7,7 +8,7 @@ from rpyyarv import host_effects
 from rpyyarv.error import errinfos
 from rpyyarv import threading
 from rpyyarv import value
-from rpyyarv.rlib import clock_ns, dont_look_inside, gc_mark_state, specialize, unroll_safe
+from rpyyarv.rlib import clock_ns, dont_look_inside, gc_mark_state, specialize
 from rpyyarv.settle import make_settle_returning
 from rpyyarv.settled_walk import WalkClock, make_settled_walk
 
@@ -22,7 +23,6 @@ class Registry(object):
         self.pinned = []
         self.class_count = 0
         self.class_seen = {}
-        self.held = []
         self.forever_count = 0
         self.blocks = None
         self.fibers = None
@@ -126,56 +126,9 @@ def release_load_temporaries():
     boot.unpin_load_trees()
 
 
-class held(object):
-    def __init__(self, v):
-        self.v = v
-
-    def __enter__(self):
-        if self.v != 0:
-            state.held.append(self.v)
-
-    def __exit__(self, *args):
-        if self.v != 0:
-            _release(self.v)
-
-
-class held_all(object):
-    def __init__(self, words):
-        self.words = words
-
-    @unroll_safe
-    def __enter__(self):
-        for v in self.words:
-            state.held.append(v)
-
-    @unroll_safe
-    def __exit__(self, *args):
-        i = len(self.words) - 1
-        while i >= 0:
-            _release(self.words[i])
-            i -= 1
-
-
 def pin_forever(v):
     state.forever_count += 1
     add_const_root(v)
-
-
-def _release(v):
-    words = state.held
-    if len(words) > 0 and words[-1] == v:
-        words.pop()
-        return
-    _release_below(v)
-
-
-def _release_below(v):
-    i = len(state.held) - 1
-    while i >= 0:
-        if state.held[i] == v:
-            del state.held[i]
-            return
-        i -= 1
 
 
 def push(frame):
@@ -259,8 +212,6 @@ def _mark_frame_mutable(f):
     _mark_words(f.slots, 'frame-slots')
     if f.shared is not None:
         _mark_words(f.shared, 'frame-shared')
-    if f.splat_args is not None:
-        _mark_words(f.splat_args, 'frame-splat')
     _mark_block_proc(f.block)
     _mark_block_proc(f.own_block)
     pending = f.pending
@@ -287,7 +238,7 @@ walk_clock = WalkClock()
 
 
 _open_walk, _mark_frame = make_settled_walk(
-    gc_mark_state, walk_clock, boot.atomic_mark_epoch, _mark_frame_fixed,
+    walk_clock, boot.atomic_mark_epoch, _mark_frame_fixed,
     _mark_frame_mutable, _enclosing_frame)
 
 
@@ -343,19 +294,19 @@ mark_cost = _MarkCost()
 @dont_look_inside
 def mark_roots():
     host_effects.witness.note(host_effects.COLLECTIONS)
-    _run_walk(_mark_roots, state)
+    _run_walk(_mark_roots, state.top)
 
 
-def _mark_roots(roots):
+def _mark_roots(top):
     started = clock_ns()
-    _mark_words(roots.pinned, 'pinned')
-    _mark_words(roots.held, 'held')
+    _mark_words(state.pinned, 'pinned')
     _mark_words(errinfos.stack, 'errinfo')
     i = 0
-    while i < len(roots.bmethods):
-        _mark_block(roots.bmethods[i])
+    while i < len(state.bmethods):
+        _mark_block(state.bmethods[i])
         i += 1
-    _mark_chain(roots.top)
+    _mark_chain(top)
+    mark_stack()
     mark_cost.walks += 1
     mark_cost.ns += clock_ns() - started
 
@@ -367,8 +318,13 @@ def _mark_chain(ref):
         f = f.f_backref()
 
 
-def mark_suspended(ref):
-    _run_walk(_mark_chain, ref)
+def mark_suspended(fiber):
+    _run_walk(_mark_suspended, fiber)
+
+
+def _mark_suspended(fiber):
+    _mark_chain(fiber.top)
+    mark_suspended_stack(fiber.ss)
 
 
 def root_inventory():
@@ -380,11 +336,11 @@ def root_inventory():
     cached = 0
     if state.constants is not None:
         cached = state.constants.size()
-    return ('classes %d, literal roots %d, once caches %d (%d values), pinned %d, held %d, '
+    return ('classes %d, literal roots %d, once caches %d (%d values), pinned %d, '
             'forever %d, bmethods %d, const cache %d, weak classes %d, '
             'perm roots %d barriered %d unbarriered'
             % (state.class_count, len(state.literal_slots), len(state.consts), pools,
-               len(state.pinned), len(state.held), state.forever_count,
+               len(state.pinned), state.forever_count,
                len(state.bmethods), cached,
                len(state.class_seen) - state.class_count,
                boot.perm_root_count(0), boot.perm_root_count(1)))

@@ -3,7 +3,6 @@ from __future__ import absolute_import
 from rpyyarv import boot
 from rpyyarv.host import arrays
 from rpyyarv import debug
-from rpyyarv import gcroots
 from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import value
@@ -46,8 +45,6 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
                  kw_splat=False):
     nkw = len(kw_names)
     takes_kw = len(w_iseq.kw_table) > 0 or w_iseq.kwrest >= 0
-    kw_hash = 0
-    ary = 0
     splat_hash = 0
     if kw_splat:
         splat_hash = args[len(args) - 1]
@@ -94,7 +91,6 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
         assert end >= 0
         if w_iseq.r2k:
             args[end] = boot.kw_hash_dup(args[end])
-        kw_hash = args[end]
         kw_names = NO_KEYWORDS
         nkw = 0
 
@@ -126,11 +122,9 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
         while i < count:
             values[i] = args[lead + filled + i]
             i += 1
-        with gcroots.held(kw_hash):
-            rubycall.gc_stress_point()
-            ary = arrays.new(values)
+        rubycall.gc_stress_point()
         assert rest >= 0
-        callee.local_set(rest, ary)
+        callee.local_set(rest, arrays.new(values))
 
     if post_num > 0:
         assert post_start >= 0
@@ -144,9 +138,8 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
             i += 1
 
     if takes_kw:
-        with gcroots.held(ary):
-            _setup_keywords(w_iseq, callee, args, len(args) - nkw, kw_names,
-                            splat_hash)
+        _setup_keywords(w_iseq, callee, args, len(args) - nkw, kw_names,
+                        splat_hash)
     if opt_num > 0:
         return w_iseq.opt_table[filled]
     return 0

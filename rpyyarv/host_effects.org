@@ -534,7 +534,7 @@ It was not built for three reasons:
 2. A wrong declaration would become fatal. Today a marked entry that runs guest code after all fails =guard_not_forced= and goes on correctly; without the guard, compiled code would run on with a stale frame.
 3. It needs a new operation in the meta-compiler, the optimizer, the resume reader and the backend.
 
-An assumption to know about: the virtualizable path of patch 0002 hands the token to =_mark_jitframe_words= without following =jf_forward=, while the virtual_ref path of 0005 resolves it. When a jitframe is reallocated, the old one is zeroed, so a stale token would hide every live word from the mark. This is safe today because each forcing call stores a fresh token just before it. Any change that stores the token less often has to resolve it there.
+Gone since =mark_stack= finds the jitframes on the shadow stack; it used to be an assumption: the virtualizable path of patch 0002 hands the token to =_mark_jitframe_words= without following =jf_forward=, while the virtual_ref path of 0005 resolves it. When a jitframe is reallocated, the old one is zeroed, so a stale token would hide every live word from the mark. This is safe today because each forcing call stores a fresh token just before it. Any change that stores the token less often has to resolve it there.
 
 * Not done: a leaf ahead of String#<<
 

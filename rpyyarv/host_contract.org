@@ -107,8 +107,9 @@ The classes combine six separate facts:
 [fact] CRuby needs four kinds of root: the frame's live words, read by
 the mark hook in place (patches 0002, 0005, 0006); permanent slots
 behind a write barrier (=rpyyarv_perm_root_add=, =boot_shim.c:1388=);
-values held for a time (=with gcroots.held(v)=, released on every path); and the C stack, scanned
-conservatively.
+values held for a time; and the C stack, scanned conservatively.
+
+[fact] The third kind needs no action of the interpreter any more. =rlib.stackroots.mark_stack=, called by the mark hook, reports the words that RPython locals still reach, in interpreted code, while tracing, in compiled code and in the blackhole interpreter. The rule that remains: a host word is safe in a local variable, in an object that a local variable holds, and in a list of that object; stored deeper, or in a global, or as a constant of a trace, it needs a root. The operation =held(v)= ("this word lives until the end of the block") is therefore empty on a marking host with a conservative stack scan, and RPyYARV does not write it. On a counting host it would take and give back a count.
 
 #+begin_src python
 roots(model=MARKING, conservative_c_stack=True, moves=ONLY_UNPINNED,
@@ -132,7 +133,7 @@ roots(model=COUNTING, incref='Py_IncRef', decref='Py_DecRef',
 a conservative stack. It is the clearest place where a CRuby fact is
 built into a mechanism.
 
-Guest roots by age ([[file:settled_walk.org]]) changed the cost of =permanent= and =hold=, not the obligation.
+Guest roots by age ([[file:settled_walk.org]]) changed the cost of =permanent=, not the obligation.
 
 ** Non-local exit
 

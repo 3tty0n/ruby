@@ -80,8 +80,7 @@ def _require(mid, arg):
                 not os.path.exists(candidate + '.rb'):
             return rubycall.NOT_HANDLED
         fname = boot.absolute_path(arg, boot.str_new(base))
-    with gcroots.held(fname):
-        return _load(fname)
+    return _load(fname)
 
 
 def _load(fname):
@@ -90,11 +89,10 @@ def _load(fname):
         return value.Q_FALSE
     if not boot.is_nil(ticket):
         loaded = False
-        with gcroots.held(ticket):
-            try:
-                loaded = _load_rb(boot.ary_entry(ticket, 0))
-            finally:
-                boot.require_end(ticket, int(loaded))
+        try:
+            loaded = _load_rb(boot.ary_entry(ticket, 0))
+        finally:
+            boot.require_end(ticket, int(loaded))
         if loaded:
             return value.Q_TRUE
     return _delegate(fname)
@@ -144,8 +142,7 @@ def _compile(path):
     iseq_class = boot.const_get(rubyvm, boot.intern('InstructionSequence'))
     iseqw = boot.funcallv(iseq_class, boot.intern(COMPILE_FILE), [path],
                           COMPILE_FILE_MID)
-    with gcroots.held(iseqw):
-        return loader.load(bootiseq.load(iseqw))
+    return loader.load(bootiseq.load(iseqw))
 
 
 def _delegate(fname):

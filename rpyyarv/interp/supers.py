@@ -61,7 +61,7 @@ def _super_to_cruby_args(frame, klass, owner, mid, recv_at, args, kw_splat,
         ret = rubycall.call_super_lent(target, m, recv, mid, args, kw,
                                        _alloc_handle(w_block))
     else:
-        proc = _proc_beside(w_block, args)
+        proc = _to_proc(w_block)
         ret = value.Q_UNDEF
         if target is not None:
             ret = rubycall.call_super_entry(target, recv, mid, args, kw,
@@ -109,7 +109,7 @@ def _super_missing_args(frame, mid, recv_at, args, kw_splat, kw_names,
         i += 1
     _drop(frame, recv_at)
     kw = kw_splat or len(kw_names) > 0
-    proc_v = _proc_beside(w_block, full)
+    proc_v = _to_proc(w_block)
     boot.missing(boot.MISSING_SUPER)
     if proc_v != value.Q_NIL:
         return rubycall.call_with_proc(recv, METHOD_MISSING, full, proc_v, kw)
@@ -195,7 +195,7 @@ def invoke_super(frame, w_ci, w_block=None, has_block=False):
 
 
 from rpyyarv.interp.sends import _attr_send, _enter, _kw_splat_hash, _name_mid, _splat_args, _splat_kw
-from rpyyarv.interp.blocks import _alloc_handle, _blockarg, _proc_beside
+from rpyyarv.interp.blocks import _alloc_handle, _blockarg, _to_proc
 from rpyyarv.interp.stackops import _drop
 
 

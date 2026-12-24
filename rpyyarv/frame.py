@@ -28,7 +28,6 @@ class Frame(object):
     own_block = None
     defining_frame = None
     pending = None
-    splat_args = None
 
     def __init__(self, iseq, self_val, cref=None, entry=None):
         self = hint(self, access_directly=True, fresh_virtualizable=True)

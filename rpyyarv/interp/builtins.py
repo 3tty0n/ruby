@@ -96,31 +96,30 @@ def _param(out, kind, name):
 def _iseq_parameters(w_iseq, is_proc):
     lead = P_OPT if is_proc else P_REQ
     out = arrays.new([])
-    with gcroots.held(out):
-        i = 0
-        while i < w_iseq.nparams:
-            _param(out, lead, _local_name(w_iseq, i))
-            i += 1
-        n_opt = len(w_iseq.opt_table) - 1 if len(w_iseq.opt_table) > 0 else 0
-        i = 0
-        while i < n_opt:
-            _param(out, P_OPT, _local_name(w_iseq, w_iseq.nparams + i))
-            i += 1
-        if w_iseq.rest_start >= 0:
-            _param(out, P_REST, _local_name(w_iseq, w_iseq.rest_start))
-        i = 0
-        while i < w_iseq.post_num:
-            _param(out, lead, _local_name(w_iseq, w_iseq.post_start + i))
-            i += 1
-        i = 0
-        while i < len(w_iseq.kw_table):
-            kind = P_KEYREQ if i < w_iseq.kw_required else P_KEY
-            _param(out, kind, symbols.name_of(w_iseq.kw_table[i]))
-            i += 1
-        if w_iseq.kwrest >= 0:
-            _param(out, P_KEYREST, _local_name(w_iseq, w_iseq.kwrest))
-        if w_iseq.block_start >= 0:
-            _param(out, P_BLOCK, _local_name(w_iseq, w_iseq.block_start))
+    i = 0
+    while i < w_iseq.nparams:
+        _param(out, lead, _local_name(w_iseq, i))
+        i += 1
+    n_opt = len(w_iseq.opt_table) - 1 if len(w_iseq.opt_table) > 0 else 0
+    i = 0
+    while i < n_opt:
+        _param(out, P_OPT, _local_name(w_iseq, w_iseq.nparams + i))
+        i += 1
+    if w_iseq.rest_start >= 0:
+        _param(out, P_REST, _local_name(w_iseq, w_iseq.rest_start))
+    i = 0
+    while i < w_iseq.post_num:
+        _param(out, lead, _local_name(w_iseq, w_iseq.post_start + i))
+        i += 1
+    i = 0
+    while i < len(w_iseq.kw_table):
+        kind = P_KEYREQ if i < w_iseq.kw_required else P_KEY
+        _param(out, kind, symbols.name_of(w_iseq.kw_table[i]))
+        i += 1
+    if w_iseq.kwrest >= 0:
+        _param(out, P_KEYREST, _local_name(w_iseq, w_iseq.kwrest))
+    if w_iseq.block_start >= 0:
+        _param(out, P_BLOCK, _local_name(w_iseq, w_iseq.block_start))
     return out
 
 
@@ -168,22 +167,21 @@ def _running_method(frame):
 @dont_look_inside
 def _backtrace():
     ary = arrays.new([])
-    with gcroots.held(ary):
-        n = 0
-        at = 0
-        for f in gcroots.frames():
-            if n >= MAX_BACKTRACE:
-                break
-            n += 1
-            w_iseq = f.w_iseq
-            path = w_iseq.path
-            if path == COMPILED_PATH or path == '':
-                continue
-            arrays.store(ary, at, boot.str_new(path))
-            arrays.store(ary, at + 1,
-                         value.int2fix(w_iseq.line_for(f.pc)))
-            arrays.store(ary, at + 2, boot.str_new(w_iseq.name))
-            at += 3
+    n = 0
+    at = 0
+    for f in gcroots.frames():
+        if n >= MAX_BACKTRACE:
+            break
+        n += 1
+        w_iseq = f.w_iseq
+        path = w_iseq.path
+        if path == COMPILED_PATH or path == '':
+            continue
+        arrays.store(ary, at, boot.str_new(path))
+        arrays.store(ary, at + 1,
+                     value.int2fix(w_iseq.line_for(f.pc)))
+        arrays.store(ary, at + 2, boot.str_new(w_iseq.name))
+        at += 3
     return ary
 
 
@@ -204,12 +202,11 @@ def _r1_stats():
             if not st.dead:
                 live_fibers += 1
     ary = arrays.new([])
-    with gcroots.held(ary):
-        arrays.store(ary, 0, value.int2fix(block_table.live()))
-        arrays.store(ary, 1, value.int2fix(block_table.size()))
-        arrays.store(ary, 2, value.int2fix(boot.dead_handle_count()))
-        arrays.store(ary, 3, value.int2fix(live_fibers))
-        arrays.store(ary, 4, value.int2fix(rpython_heap_bytes()))
+    arrays.store(ary, 0, value.int2fix(block_table.live()))
+    arrays.store(ary, 1, value.int2fix(block_table.size()))
+    arrays.store(ary, 2, value.int2fix(boot.dead_handle_count()))
+    arrays.store(ary, 3, value.int2fix(live_fibers))
+    arrays.store(ary, 4, value.int2fix(rpython_heap_bytes()))
     return ary
 
 
@@ -269,8 +266,7 @@ def _comparable_op(frame, mid, recv_at):
         if mid == helpers.GT:
             return value.newbool(c > 0)
         return value.newbool(c >= 0)
-    with gcroots.held(recv), gcroots.held(arg):
-        return rubycall.call(recv, mid, [arg])
+    return rubycall.call(recv, mid, [arg])
 
 
 def _encoding_find(frame, recv, recv_at):

@@ -1,6 +1,6 @@
 from __future__ import absolute_import
 
-from rpyyarv import boot, debug, dispatch, gcroots, helpers, insns, optable
+from rpyyarv import boot, debug, dispatch, helpers, insns, optable
 from rpyyarv import rubycall, translation, value
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.host import arrays
@@ -211,13 +211,12 @@ NEWARRAY_SEND_MID = [helpers.MAX, helpers.MIN, helpers.HASH, helpers.PACK,
 
 
 def _compare_pair(frame, a, b, mid):
-    with gcroots.held(a), gcroots.held(b):
-        cmp = _opt_send(frame, helpers.SPACESHIP, 1, ON_SELF)
-        if not value.is_fixnum(cmp):
-            cmp = boot.cmp_sign(cmp, b, a)
-        sign = value.fix2int(cmp)
-        take_b = sign > 0 if mid == helpers.MAX else sign < 0
-        return b if take_b else a
+    cmp = _opt_send(frame, helpers.SPACESHIP, 1, ON_SELF)
+    if not value.is_fixnum(cmp):
+        cmp = boot.cmp_sign(cmp, b, a)
+    sign = value.fix2int(cmp)
+    take_b = sign > 0 if mid == helpers.MAX else sign < 0
+    return b if take_b else a
 
 
 @unroll_safe
@@ -300,16 +299,14 @@ def new_array_send(frame, n, meth):
 
 
 def _pack_buffer(recv, fmt, buffer):
-    with gcroots.held(recv):
-        if send_owners.array_pack != 0 \
-                and dispatch.owner_of(value.class_of(recv), helpers.PACK) \
-                == send_owners.array_pack:
-            result = boot.pack_double_into(recv, fmt, buffer)
-            if result != value.Q_UNDEF:
-                debug.count_native()
-                return result
-        key = rubycall.sym_value(BUFFER)
-        kwargs = boot.hash_new(1)
-        with gcroots.held(kwargs):
-            boot.hash_aset(kwargs, key, buffer)
-            return rubycall.call(recv, helpers.PACK, [fmt, kwargs], True)
+    if send_owners.array_pack != 0 \
+            and dispatch.owner_of(value.class_of(recv), helpers.PACK) \
+            == send_owners.array_pack:
+        result = boot.pack_double_into(recv, fmt, buffer)
+        if result != value.Q_UNDEF:
+            debug.count_native()
+            return result
+    key = rubycall.sym_value(BUFFER)
+    kwargs = boot.hash_new(1)
+    boot.hash_aset(kwargs, key, buffer)
+    return rubycall.call(recv, helpers.PACK, [fmt, kwargs], True)
