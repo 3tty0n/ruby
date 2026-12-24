@@ -320,7 +320,9 @@ def _execute(iseq, frame, pc):
         if we_are_jitted():
             frame.trim_resume_stack(iseq.stack_max)
         code = iseq.code
+        assert pc >= 0
         opcode = code[pc]
+        assert opcode >= 0
         if debug.state.enabled:
             debug.trace_insn(iseq, pc, frame)
         next_pc = pc + optable.WIDTH[opcode]
