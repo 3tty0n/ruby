@@ -8,7 +8,6 @@ from rpyyarv import rawiseq
 from rpyyarv import rubycall
 from rpyyarv import value
 from rpyyarv.error import LoadError, UnsupportedOperation
-from rpyyarv.frame_elision import FrameElisionOps, make_frame_elision_classifier
 from rpyyarv.lexical_split import compute_split
 from rpyyarv.iseq import (CATCH_BREAK, CATCH_ENSURE, CATCH_NEXT, CATCH_REDO,
                           CATCH_RESCUE, CATCH_RETRY, NO_BLOCK_ISEQ, W_Catch,
@@ -319,9 +318,6 @@ class Loader(object):
         if window > 0:
             w_iseq.forward_base = raw.nlocals
             w_iseq.forward_width = window
-        if len(catches) == 0 and not w_iseq.catches_return and \
-                not shares and raw.block_start < 0:
-            w_iseq.no_gc_frame = frame_elision_classify(code)
         self_ops = self.self_ops(opcodes, operands, starts)
         if len(self_ops) > 0:
             w_iseq.self_ops = [at for at in self_ops]
@@ -827,19 +823,6 @@ class Loader(object):
             raise LoadError("%s in '%s' wants a name, got %s"
                             % (insns.NAMES[op], raw.name, operand.describe()))
         return operand.strval
-
-
-frame_elision_ops = FrameElisionOps(
-    insns.NOP, insns.PUTNIL, insns.PUTSELF, insns.PUTOBJECT,
-    insns.GETLOCAL, insns.SETLOCAL, optable.LOCAL_SLOT_MASK,
-    insns.DUP, insns.POP, insns.SWAP, insns.TOPN, insns.SETN,
-    insns.DUPN, insns.ADJUSTSTACK, insns.OPT_REVERSE,
-    insns.JUMP, insns.BRANCHIF, insns.BRANCHUNLESS, insns.BRANCHNIL,
-    insns.LEAVE, insns.CHECKKEYWORD, insns.GETINSTANCEVARIABLE,
-    insns.DEFINEDIVAR, insns.OPT_NIL_P, insns.OPT_NOT,
-    insns.OPT_EQ, insns.OPT_NEQ, insns.OPT_LT, insns.OPT_LE,
-    insns.OPT_GT, insns.OPT_GE, optable.WIDTH)
-frame_elision_classify = make_frame_elision_classifier(frame_elision_ops)
 
 
 def load(program, as_host=False):

@@ -10,7 +10,6 @@ from rpython.rlib.rarithmetic import LONG_BIT, intmask, ovfcheck, r_uint
 from rpython.rlib.rfloat import INFINITY, NAN
 from rpython.rlib.rstackovf import StackOverflow, check_stack_overflow
 from rpython.rlib import rgc, rstack
-from rpython.rlib.rgc import no_host_collect
 from rpython.rlib.rtime import time as _clock
 from rpython.rtyper.annlowlevel import cast_instance_to_gcref
 from rpython.rtyper.lltypesystem import llmemory, lltype, rffi

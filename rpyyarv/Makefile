@@ -90,10 +90,10 @@ GCENV ?=
 BIN       ?= .
 
 TARGET_TESTS = arg-window call-pipeline continuation cursor-iteration \
-               entry-portal frame-elision handle-table host-callee \
-               host-crossing lexical-split memo operators packed residency \
-               settle settled-walk site-cases specialization tail-callback \
-               virtual visibility
+               entry-portal handle-table host-callee host-crossing \
+               lexical-split memo operators packed residency settle \
+               settled-walk site-cases specialization tail-callback virtual \
+               visibility
 UNTRACED_TESTS = handle-table host-callee memo settled-walk specialization \
                  virtual
 TARGET_PYTHON = PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2)

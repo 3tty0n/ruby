@@ -3,7 +3,7 @@ from __future__ import absolute_import
 from rpyyarv.rlib import always_inline, specialize, unrolling_iterable
 
 
-def make_operator_dispatch(rows, steps_aside, send, miss, witness):
+def make_operator_dispatch(rows, steps_aside, send, miss):
     table = unrolling_iterable(rows)
 
     @always_inline
@@ -14,17 +14,12 @@ def make_operator_dispatch(rows, steps_aside, send, miss, witness):
         a = frame.pop()
         v = miss
         if primitive is not None and not (guarded and steps_aside(frame, name)):
-            collections = witness.collections() if witness.checking else 0
             if arity == 1:
                 v = primitive(a)
             elif arity == 2:
                 v = primitive(a, b)
             else:
                 v = primitive(a, b, c)
-            if witness.checking and not frame.gc_pushed and \
-                    witness.collections() != collections:
-                witness.violated('operator %d' % name,
-                                 'collected under an unrooted frame')
         if v != miss:
             frame.push(v)
             return

@@ -31,7 +31,7 @@ and 96 leaf. None releases the runtime lock.
 
 | Layer | Owns |
 |-------+------|
-| RPython (patch 0036) | What a declaration means for the JIT and the GC; the check that a function marked =@rgc.no_host_collect= reaches no collection |
+| RPython (patch 0036) | What a declaration means for the JIT and the GC |
 | RPython (=rlib/hoststubs.py=) | From one declaration: the C wrapper, the prototype, the copy of an array argument, the catch, the drains and the RPython caller. The same for a callback of the host: the C variable that holds it, the envelope and its count. The witness. It names nothing of the host |
 | =boot/_core.py= | =functions=: =HostFunctions=, which collects prototypes and wrappers for =boot_gen.*=; =_ext= translates =reenters= and =gc= to RPython's =random_effects_on_gcobjs= and =host_collects= |
 | =boot/_shim.py= | =shim= and =callback=: =HostStubs= in the words =reenters= and =gc=, with the value type, protect functions, drain and failure of CRuby |
@@ -123,20 +123,6 @@ the call, because an elidable caller must not gain random effects. At
 exit it prints each such entry, what it declared and the callback that ran, then the counts. The flag is
 quasi-immutable. Off, the check folds out of every trace.
 
-An operator primitive has a contract of its own. A method whose body can
-only compare, test and read runs without a root for its frame
-(=frame_elision.py=); the root is pushed when an operator gives up and
-sends. So a primitive tried in such a frame must not collect on any path,
-the cache misses included. =operators.py= compares the collection count
-around each primitive while the frame has no root and
-reports =operator <name id>=.
-
-The translation checks the same contract. =mark_unrooted= gives =@rgc.no_host_collect= to the primitive of every operator and instance variable read that the frame classifier admits, taken from the classifier's own opcode groups. The translation stops when one of them can reach an entry that may collect, and it prints the call path. The check covers paths that no test takes. The witness covers wrong declarations.
-
-Known limit: the check does not see what =_execute= does inline. The classifier also admits opcodes that have no primitive to mark: constants, locals, stack moves, jumps, =checkkeyword= and =leave=. Reading them shows that they touch only the frame and the interpreter's own counters and never call the host. A host call added to one of them would pass the check.
-
-Known limit: the check does not see the order in =_enter=. It drops the arguments from the caller before =execute= roots the callee. Between the two only the frames change and a counter moves, apart from the debug trace, so no collection can come in between. A host call added there would pass the check.
-
 What decides this for the questions about methods is how the host is
 asked. A callable method entry (=rb_callable_method_entry=,
 =rb_method_boundp=, =rb_method_basic_definition_p=) makes the class's call
@@ -144,10 +130,9 @@ cache table on first use, so it allocates. The plain entry
 (=rb_method_entry=, =rb_method_entry_without_refinements=) only walks the
 tables. =method_owner=, =body_owner=, =method_visibility=,
 =innermost_visibility= and =basic_method_p= fill the owner and core
-caches, which the primitives consult; they use the plain entry and are
+caches; they use the plain entry and are
 declared leaf. Entries that need the callable form (=send_entry=,
-=super_entry=) are asked only by a send, whose frame is rooted.
-Test: =elided_owner_fill.rb=.
+=super_entry=) are asked only by a send.
 
 Limits. The witness sees only events that reach a hook. A collection
 that marks no interpreter roots goes unseen. So does a raise through

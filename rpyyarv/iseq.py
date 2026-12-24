@@ -43,7 +43,6 @@ class W_ISeq(EntryTarget):
                           'local_names[*]', 'block_start', 'native', 'r2k?',
                           'iterates', 'forwards', 'key_table',
                           'packs_values', 'forward_base', 'forward_width',
-                          'no_gc_frame',
                           'reads_match',
                           'self_ops[*]']
 
@@ -61,7 +60,6 @@ class W_ISeq(EntryTarget):
     forward_base = -1
     forward_width = 0
     entry_jitcell = NULL_GCREF
-    no_gc_frame = 0
 
     def __init__(self, name, code, consts, iseqs, callinfos, nlocals,
                  stack_max, nparams=0, simple_params=True, catches=None,

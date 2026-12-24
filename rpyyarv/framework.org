@@ -14,7 +14,7 @@ A small addition to RPython lets its existing hints keep working at calls into a
 
 | Stage | Addition | State [fact] |
 |-------+----------+--------------|
-| 1 | =host_collects= on =llexternal=, =rgc.no_host_collect= checked at translation | in use here |
+| 1 | =host_collects= on =llexternal=, =rgc.no_host_collect= checked at translation | declarations in use here |
 | 2 | a host collector reads frames without forcing them | in use here |
 | 3 | raw reads as facts, also in bridges | in use here |
 | 4 | named events: which hooks an external may run | [proposal] |
@@ -124,12 +124,6 @@ These runs are to be repeated on a quiet machine before publication. Every run, 
 
 The signals row tests precision, not whether signals are needed.
 
-*** The effect check
-
-[fact] The interpreter runs some operators and instance variable reads in a frame that the host's collector does not know yet. These functions are marked =@rgc.no_host_collect=. The translation stops if one can reach an entry that may collect, and prints the call path. It covers paths no test takes, trusts the declarations, and has two known limits ([[file:host_effects.org]]). The witness looks for wrong declarations at run time.
-
-[fact] =borrowed-runtime.rst= records what this question found, asked first by a script over the call graph and then by the built check. With the declarations of an older bug put back, a method lookup that allocated in such a frame, the check rejects the translation and prints the path. Three reports that stood after that bug was fixed all led to values freed while in use; they are fixed in 85d3d452a9 and a7ca54b341. One further path, from the operators to =intern=, was judged false by argument, not by a test. The check now reports nothing.
-
 ** The contribution is the design
 
 It is not a list of features yk lacks. [fact] The yk talk names escape
@@ -172,7 +166,7 @@ The layers sort the code of this tree by what it knows. They are not a stack to 
 | 3 calls | resolve, specialize, bind, enter, return | mechanism modules, composed by hand in =interp/= and =dispatch/= | the composition |
 | 4 guest definition | operator rows, call shapes, lookup rules, value semantics | =interp/= and =dispatch/=, about 9,300 lines | everything |
 
-[fact] The mechanism library (22 modules, about 1,800 lines) serves
+[fact] The mechanism library (21 modules, about 1,370 lines) serves
 layers 2 and 3. The interpreter composes it by hand: the call protocol "is Ruby
 policy, not portable as is" (=interp_definition.org=).
 
@@ -259,7 +253,7 @@ would let it record =int_eq= and =guard_true= instead. The extension does
 not add one: a branch on the open case is enough, so this stays a rule for
 the interpreter's author.
 
-** Layers 2 and 3: the 22 mechanism modules
+** Layers 2 and 3: the 21 mechanism modules
 
 | Module | Layer | Role |
 |--------+-------+------|
@@ -275,14 +269,13 @@ the interpreter's author.
 | =specialization= | 3 specialize | ladder of promoted keys |
 | =continuation= | 3 specialize | bounded key as a green |
 | =arg_window=, =packed= | 3 bind | rest arguments and packed parameters |
-| =frame_elision= | 3 enter | callee without a frame |
 | =leaf_callee= | 3 enter | a one-answer body run at the call; used by toy guests only |
 | =entry_portal= | 3 specialize | a host callback compiled with its binding |
 | =tail_callback= | 3 enter | host's last step taken by the guest |
 | =call_pipeline= | 3 | the stages as one factory; used by toy guests only |
 | =site_cases= | 3, 4 | ordered rows a site answers |
 | =operators= | 4 | operator rows |
-| =virtual= | 2, 4 | borrowed stack window, virtual sequence, read plan |
+| =virtual= | 2, 4 | borrowed stack window, virtual sequence |
 | =lexical_split= | 4 | captured and private locals |
 
 ** Leaked assumptions
@@ -292,8 +285,6 @@ Leaks found by reading:
 
 | Where | Assumption | Consequence elsewhere |
 |-------+------------+-----------------------|
-| =frame_elision.py:10-16= | the constructor lists YARV's instruction set (=checkkeyword=, =definedivar=, =opt_nil_p=, ...) | a guest supplies sets of pure and guarded opcodes instead |
-| =frame_elision.py:72-77= | a local's slot and level are packed in one operand | pass a predicate "is own local" |
 | =leaf_callee.py:31-59= | bodies are matched in YARV's stack-code shape, including the =@x ||= y= form | pass patterns, or classify in the loader |
 | =leaf_callee.py:83-85= | a setter answers its argument | Ruby attr_writer; Python's answers None |
 | =packed.py:10-17= | one argument binds itself, none binds nil, many are packed | Ruby =|a|= under several yields |

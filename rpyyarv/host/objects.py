@@ -131,28 +131,21 @@ def _place_slot(place):
     return place & ~value.SLOT_IN_HEAP
 
 
-class NeedsHost(Exception):
-    pass
-
-
-_needs_host = NeedsHost()
-
-
-def _missing(place, defined):
+def _missing(obj, mid, place, defined):
     if place == -1:
         return value.Q_FALSE if defined else value.Q_NIL
-    raise _needs_host
+    return _ask_ivar(obj, mid, defined)
 
 
-def peek_ivar(obj, mid, defined):
+def _read(obj, mid, defined):
     if value.is_immediate(obj):
-        raise _needs_host
+        return _ask_ivar(obj, mid, defined)
     shape_id = promote(value.shape_id(obj))
     if shape_id & value.SHAPE_OBJECT_MASK == 0:
         return _read_fields(obj, mid, defined)
     place = iv_slot(shape_id, rubycall.const_rid(mid))
     if place < 0:
-        return _missing(place, defined)
+        return _missing(obj, mid, place, defined)
     if defined:
         return value.Q_TRUE
     return _field(obj, _place_in_heap(place), _place_slot(place))
@@ -165,13 +158,13 @@ def _read_fields(obj, mid, defined):
     kind = hdr & value.T_MASK
     fields = _fields(obj, flags, hdr, False)
     if fields == 0:
-        raise _needs_host
+        return _ask_ivar(obj, mid, defined)
     if kind != value.T_OBJECT:
         hdr = promote(header_word(fields, value.FLAGS_WORD)
                       & value.IV_HEADER_MASK)
     place = iv_slot(_shape_id(hdr), rid)
     if place < 0:
-        return _missing(place, defined)
+        return _missing(obj, mid, place, defined)
     if defined:
         return value.Q_TRUE
     got = _field(fields, _heap_fields(hdr), _place_slot(place))
@@ -179,7 +172,7 @@ def _read_fields(obj, mid, defined):
             and threading.promotion.active and not (
                 value.is_immediate(got) or header_word(got, value.FLAGS_WORD)
                 & value.FL_SHAREABLE):
-        raise _needs_host
+        return _ask_ivar(obj, mid, defined)
     return got
 
 
@@ -207,13 +200,6 @@ def class_field_peek(klass, mid):
     return got
 
 
-def _read(obj, mid, defined):
-    try:
-        return peek_ivar(obj, mid, defined)
-    except NeedsHost:
-        return ask_ivar(obj, mid, defined)
-
-
 def ivar_get(obj, mid):
     return _read(obj, mid, False)
 
@@ -223,7 +209,7 @@ def ivar_defined(obj, mid):
 
 
 @dont_look_inside
-def ask_ivar(obj, mid, defined):
+def _ask_ivar(obj, mid, defined):
     rid = rubycall.rid(mid)
     if defined:
         return value.newbool(boot.ivar_defined(obj, rid))

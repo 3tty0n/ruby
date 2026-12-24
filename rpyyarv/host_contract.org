@@ -231,7 +231,6 @@ Before this rule the interpreter had the RPython GIL beside the GVL and released
 |-----------+-----------------------+------------|
 | leaf or marked entry runs guest code | witness (=RPYYARV_CHECK_HOST_EFFECTS=1=) | paths not taken |
 | leaf entry collects | witness | a collection that marks no guest root |
-| entry that may collect reached from an unrooted frame | translation (=rgc.no_host_collect=) | a wrong declaration; what =_execute= does inline |
 | non-reentrant entry fires a signal | witness | a change with no hook |
 | callback installed without a declaration | =HostFunctions= refuses a function pointer | a pointer cast to a word |
 | mark hook that changes what compiled code assumes | none needed: its writes and invalidations count for every entry that may collect | a callback declared with =gc=False= |

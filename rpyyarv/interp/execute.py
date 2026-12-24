@@ -7,10 +7,8 @@ from rpyyarv import debug
 from rpyyarv import dispatch
 from rpyyarv import gcroots
 from rpyyarv import threading
-from rpyyarv.frame_elision import make_frame_elision_guard, mark_unrooted
 from rpyyarv import helpers
 from rpyyarv import insns
-from rpyyarv import loader
 from rpyyarv import optable
 from rpyyarv.operators import make_operator_dispatch
 import os
@@ -20,8 +18,7 @@ from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
 from rpyyarv.iseq import NO_BLOCK_ISEQ, W_ISeq
 from rpyyarv.rlib import (JitDriver, NULL_GCREF, always_inline, as_gcref, clock_ns,
-                          dont_look_inside, no_host_collect, promote,
-                          set_user_param, we_are_jitted)
+                          dont_look_inside, promote, set_user_param, we_are_jitted)
 
 from rpyyarv.interp.consts_ids import BANG, TO_S, BINDING, DUP, EACH_SLICE, EACH_WITH_INDEX, EVAL, MATCH, NEW, SEND, SEND2, STEP, SUCC, UNPACK1
 from rpyyarv.interp.cref import _cref_of
@@ -162,7 +159,6 @@ def install():
 
 
 @always_inline
-@no_host_collect
 def _refined_op(frame, mid):
     if not dispatch.refined_name(mid):
         return False
@@ -232,37 +228,6 @@ def _epc(iseq, pc):
     return pc + optable.WIDTH[iseq.code[pc]]
 
 
-def _frame_elision_ready():
-    return not debug.state.enabled and not threading.promotion.active
-
-
-can_elide_frame = make_frame_elision_guard(_frame_elision_ready)
-
-
-def _rooted(call):
-    def rooted(frame, mid, extra):
-        if frame.gc_pushed:
-            return call(frame, mid, extra)
-        ref = gcroots.push(frame)
-        try:
-            return call(frame, mid, extra)
-        finally:
-            gcroots.pop(frame, ref)
-    return rooted
-
-
-@_rooted
-def _ask_ivar(frame, mid, defined):
-    return objects.ask_ivar(frame.self_val, mid, defined)
-
-
-def _read_ivar(frame, mid, defined):
-    try:
-        return objects.peek_ivar(frame.self_val, mid, defined)
-    except objects.NeedsHost:
-        return _ask_ivar(frame, mid, defined)
-
-
 def execute(iseq, frame, pc=0):
     if iseq.reads_match:
         return last_match.at_home(_run, iseq, frame, pc)
@@ -270,32 +235,24 @@ def execute(iseq, frame, pc=0):
 
 
 def _run(iseq, frame, pc):
-    if iseq.catches_return:
-        return _execute_returnable(iseq, frame, pc)
-    if can_elide_frame(iseq.no_gc_frame):
-        return _execute(iseq, frame, pc)
-    if len(iseq.catches) == 0:
-        ref = gcroots.push(frame)
-        try:
-            return _execute(iseq, frame, pc)
-        finally:
-            gcroots.pop(frame, ref)
-    return _execute_guarded(iseq, frame, pc)
-
-
-def _execute_returnable(iseq, frame, pc):
+    if not iseq.catches_return:
+        return _execute_rooted(iseq, frame, pc)
     try:
-        if len(iseq.catches) == 0:
-            ref = gcroots.push(frame)
-            try:
-                return _execute(iseq, frame, pc)
-            finally:
-                gcroots.pop(frame, ref)
-        return _execute_guarded(iseq, frame, pc)
+        return _execute_rooted(iseq, frame, pc)
     except block_mod.BlockReturn, e:
         if e.frame is not frame:
             raise
         return e.value
+
+
+def _execute_rooted(iseq, frame, pc):
+    if len(iseq.catches) > 0:
+        return _execute_guarded(iseq, frame, pc)
+    ref = gcroots.push(frame)
+    try:
+        return _execute(iseq, frame, pc)
+    finally:
+        gcroots.pop(frame, ref)
 
 
 def _execute_guarded(iseq, frame, pc):
@@ -406,7 +363,7 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.INTERN:
             frame.push(boot.str_intern(frame.pop()))
         elif opcode == insns.GETINSTANCEVARIABLE:
-            frame.push(_read_ivar(frame, code[pc + 1], False))
+            frame.push(objects.ivar_get(frame.self_val, code[pc + 1]))
         elif opcode == insns.SETINSTANCEVARIABLE:
             objects.ivar_set(frame.self_val, code[pc + 1], frame.pop())
         elif opcode == insns.ONCE:
@@ -428,7 +385,7 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.DEFINEDIVAR:
             mid = code[pc + 1]
             pushval = iseq.consts[code[pc + 2]]
-            frame.push(pushval if _read_ivar(frame, mid, True) == value.Q_TRUE
+            frame.push(pushval if objects.ivar_defined(frame.self_val, mid)
                        else value.Q_NIL)
         elif opcode == insns.GETCONSTANT:
             mid = code[pc + 1]
@@ -702,12 +659,5 @@ OPERATORS = [
     (insns.OPT_REGEXPMATCH2, MATCH, None, 2, False),
 ]
 
-unrooted_primitives = {insns.GETINSTANCEVARIABLE: objects.peek_ivar,
-                       insns.DEFINEDIVAR: objects.peek_ivar}
-for _row in OPERATORS:
-    unrooted_primitives[_row[0]] = _row[2]
-mark_unrooted(loader.frame_elision_ops, unrooted_primitives)
-
-run_operator = make_operator_dispatch(OPERATORS, _refined_op,
-                                      _rooted(_opt_send), value.Q_UNDEF,
-                                      boot.witness)
+run_operator = make_operator_dispatch(OPERATORS, _refined_op, _opt_send,
+                                      value.Q_UNDEF)
