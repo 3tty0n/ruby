@@ -192,13 +192,10 @@ change. It is near the noise floor.
   =values[*]=. =gcroots= only reads it.
 - =_Nesting.argv_pool= (=boot/_core.py=):
   =_immutable_fields_ = ['argv_pool']=. It is assigned
-  once, in =__init__=. =release_thread_state= frees the raw buffer of
-  a thread's nesting and drops that nesting from the thread-local in the
-  same step; it returns early for the prebuilt =_nesting=, which is never
-  freed. So when the trace folds the prebuilt nesting's pool addresses to
-  constants, they stay valid for the life of the process. A thread's
-  nesting reaches the trace through the loop-invariant =_thread_nesting=
-  as a box, never as a constant.
+  once, in =__init__=. The interpreter runs on one thread and has one
+  prebuilt =_nesting=, which is never freed. So when the trace folds its
+  pool addresses to constants, they stay valid for the life of the
+  process.
 
 No writer outside =__init__= exists (=git grep= for the field names and
 for =setattr=).
