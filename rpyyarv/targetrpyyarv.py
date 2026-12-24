@@ -45,7 +45,7 @@ def _entry_point(argv):
     if not iseqw:
         return status
 
-    fibers.follow_stack()
+    fibers.follow_ec()
     rubycall.install_names()
 
     debug.configure_coverage()

@@ -47,7 +47,7 @@ endif
 SHIM    := librpyyarv_boot.$(SOEXT)
 PYPY    ?= ./pypy
 PYPY_REPO   ?= https://github.com/3tty0n/pypy
-PYPY_COMMIT ?= 8f735adfa506822ef0f76be47eaa9a05ed751a9c
+PYPY_COMMIT ?= 5ba199b7463e90762b08bd0be21e69426044b1e1
 PYPY_BASE   := 51fcfcc75264fd8622874ab84ad282bbbad94577
 RUBY_BENCH ?= $(CURDIR)/ruby-bench
 RUBY_BENCH_REPO ?= https://github.com/ruby/ruby-bench
@@ -504,6 +504,6 @@ GCSCRIPTS += test/lent_block_kept.rb test/backref_from_host.rb test/yield_roots.
 GCSCRIPTS += test/stored_block_break.rb test/host_hides_operator.rb test/kept_host_block.rb test/proc_beside_args.rb
 GCSCRIPTS += test/block_proc_roots.rb
 GCSCRIPTS += test/callback_stack.rb test/callback_stack_gc.rb
-GCSCRIPTS += test/ractor_waits.rb
+GCSCRIPTS += test/ractor_waits.rb test/interrupts.rb
 GCSCRIPTS += test/retry_runs_ensure.rb test/loop_exits_from_rescue.rb test/stack_overflow.rb
 GCSCRIPTS += test/yielded_values.rb test/last_match_scope.rb test/argument_error_backtrace.rb

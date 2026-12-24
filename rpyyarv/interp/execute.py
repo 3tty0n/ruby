@@ -18,7 +18,8 @@ from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
 from rpyyarv.iseq import NO_BLOCK_ISEQ, W_ISeq
 from rpyyarv.rlib import (JitDriver, NULL_GCREF, always_inline, as_gcref, clock_ns,
-                          dont_look_inside, promote, set_user_param, we_are_jitted)
+                          dont_look_inside, header_half, promote, set_user_param,
+                          we_are_jitted)
 
 from rpyyarv.interp.consts_ids import BANG, TO_S, BINDING, DUP, EACH_SLICE, EACH_WITH_INDEX, EVAL, MATCH, NEW, SEND, SEND2, STEP, SUCC, UNPACK1
 from rpyyarv.interp.cref import _cref_of
@@ -216,8 +217,11 @@ def configure_reselection():
 
 
 def _poll():
-    if threading.promotion.active and boot.interrupted():
+    if header_half(threading.interrupts.flag, 0) != 0:
         boot.check_ints()
+
+
+def _tick_reselection():
     if reselection.enabled:
         reselection.count += 1
         if reselection.count > reselection.at:
@@ -596,6 +600,7 @@ def _execute(iseq, frame, pc):
 
         if next_pc <= pc:
             _poll()
+            _tick_reselection()
             iter_key = iteration.at_backedge(iseq, frame, iter_key)
             jitdriver.can_enter_jit(iseq=iseq, pc=next_pc, key=iter_key, frame=frame)
         pc = next_pc

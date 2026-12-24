@@ -36,6 +36,7 @@ VALUE rb_rpyyarv_jump_new(int tag, VALUE owner);
 VALUE rb_rpyyarv_jump_owner(VALUE errinfo);
 VALUE rb_rpyyarv_frame_owner(void);
 void *rb_rpyyarv_current_ec(void);
+void rb_rpyyarv_check_ints(void);
 VALUE rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate);
 VALUE rb_rpyyarv_protect_ec(void *ec, VALUE (*proc)(VALUE), VALUE data, int *pstate);
 const void *rb_rpyyarv_send_entry(VALUE klass, ID mid);

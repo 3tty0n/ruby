@@ -775,10 +775,10 @@ index 6679ad1588..831ff97878 100644
  
 diff --git a/rpyyarv.h b/rpyyarv.h
 new file mode 100644
-index 0000000000..2ed8a1f352
+index 0000000000..687602a897
 --- /dev/null
 +++ b/rpyyarv.h
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,124 @@
 +#ifndef RPYYARV_H
 +#define RPYYARV_H 1
 +
@@ -817,6 +817,7 @@ index 0000000000..2ed8a1f352
 +VALUE rb_rpyyarv_jump_owner(VALUE errinfo);
 +VALUE rb_rpyyarv_frame_owner(void);
 +void *rb_rpyyarv_current_ec(void);
++void rb_rpyyarv_check_ints(void);
 +VALUE rb_rpyyarv_protect(VALUE (*proc)(VALUE), VALUE data, int *pstate);
 +VALUE rb_rpyyarv_protect_ec(void *ec, VALUE (*proc)(VALUE), VALUE data, int *pstate);
 +const void *rb_rpyyarv_send_entry(VALUE klass, ID mid);
@@ -1335,7 +1336,7 @@ index b4ad304429..a7888bd374 100644
          if (block->type != block_type_symbol) rb_raise(rb_eRuntimeError, "not supported yet");
  
 diff --git a/vm_eval.c b/vm_eval.c
-index 34560d704a..be4d56a94c 100644
+index 34560d704a..a833a089dc 100644
 --- a/vm_eval.c
 +++ b/vm_eval.c
 @@ -29,7 +29,7 @@ static VALUE rb_eUncaughtThrow;
@@ -1389,7 +1390,7 @@ index 34560d704a..be4d56a94c 100644
  }
  
  /*
-@@ -1566,6 +1572,462 @@ rb_block_call(VALUE obj, ID mid, int argc, const VALUE * argv,
+@@ -1566,6 +1572,468 @@ rb_block_call(VALUE obj, ID mid, int argc, const VALUE * argv,
      return rb_block_call_kw(obj, mid, argc, argv, bl_proc, data2, RB_NO_KEYWORDS);
  }
  
@@ -1432,6 +1433,12 @@ index 34560d704a..be4d56a94c 100644
 +rb_rpyyarv_current_ec(void)
 +{
 +    return (void *)GET_EC();
++}
++
++void
++rb_rpyyarv_check_ints(void)
++{
++    RUBY_VM_CHECK_INTS(GET_EC());
 +}
 +
 +VALUE
@@ -1852,7 +1859,7 @@ index 34560d704a..be4d56a94c 100644
  VALUE
  rb_block_call_kw(VALUE obj, ID mid, int argc, const VALUE * argv,
                rb_block_call_func_t bl_proc, VALUE data2, int kw_splat)
-@@ -1980,6 +2442,8 @@ eval_make_iseq(VALUE src, VALUE fname, int line,
+@@ -1980,6 +2448,8 @@ eval_make_iseq(VALUE src, VALUE fname, int line,
      return iseq;
  }
  
@@ -1861,7 +1868,7 @@ index 34560d704a..be4d56a94c 100644
  static VALUE
  eval_string_with_cref(VALUE self, VALUE src, rb_cref_t *cref, VALUE file, int line)
  {
-@@ -1987,6 +2451,16 @@ eval_string_with_cref(VALUE self, VALUE src, rb_cref_t *cref, VALUE file, int li
+@@ -1987,6 +2457,16 @@ eval_string_with_cref(VALUE self, VALUE src, rb_cref_t *cref, VALUE file, int li
      struct rb_block block;
      const rb_iseq_t *iseq;
      rb_control_frame_t *cfp = rb_vm_get_ruby_level_next_cfp(ec, ec->cfp);

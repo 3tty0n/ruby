@@ -1613,6 +1613,12 @@ rb_rpyyarv_current_ec(void)
     return (void *)GET_EC();
 }
 
+void
+rb_rpyyarv_check_ints(void)
+{
+    RUBY_VM_CHECK_INTS(GET_EC());
+}
+
 VALUE
 rb_rpyyarv_protect_ec(void *ec_ptr, VALUE (*proc)(VALUE), VALUE data, int *pstate)
 {

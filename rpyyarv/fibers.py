@@ -10,12 +10,14 @@ from rpyyarv import boot
 from rpyyarv import gcroots
 from rpyyarv import requires
 from rpyyarv import rubycall
+from rpyyarv import threading
 
 SIZEADDR = llmemory.sizeof(llmemory.Address)
 
 
-def follow_stack():
+def follow_ec():
     rstack.set_stack_bounds(boot.stack_start(), boot.stack_size())
+    threading.interrupts.flag = boot.interrupt_flag()
 
 
 class FiberState(object):
@@ -102,7 +104,7 @@ def park(key):
 
 
 def unpark(key):
-    follow_stack()
+    follow_ec()
     if key not in registry.states:
         return lltype.nullptr(rffi.VOIDP.TO)
     st = registry.states[key]
@@ -112,7 +114,7 @@ def unpark(key):
 
 
 def born(key):
-    follow_stack()
+    follow_ec()
     _reap()
     st = _state_for(key)
     st.top = jit.vref_None

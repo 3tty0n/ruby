@@ -11,6 +11,14 @@ class _Promotion(object):
 promotion = _Promotion()
 
 
+class _Interrupts(object):
+    def __init__(self):
+        self.flag = 0
+
+
+interrupts = _Interrupts()
+
+
 @dont_look_inside
 def activate():
     promotion.active = True

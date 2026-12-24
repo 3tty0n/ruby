@@ -25,12 +25,8 @@ rb_boot = _ext('rpyyarv_boot', [rffi.INT, rffi.CCHARPP, INTP, rffi.INT],
 
 cleanup = shim('ruby_cleanup', 'int status', 'int', raises=False)
 
-interrupted = shim('interrupted', '', 'bool',
-                   'RUBY_VM_INTERRUPTED_ANY(rpyyarv_ec_get())', reenters=False,
-                   gc=False)
-
-check_ints = shim('check_ints', '', 'void', 'rb_thread_check_ints()',
-                  protect='rb_thread_check_ints')
+check_ints = shim('check_ints', '', 'void', 'rb_rpyyarv_check_ints()',
+                  protect='CHECK_INTS')
 
 _run_node = shim('run_node', 'ptr node', 'int',
                  'ruby_run_node((void *)node)', raises=False)
@@ -58,11 +54,15 @@ class _NativeCrefState(object):
 native_cref_state = _NativeCrefState()
 
 
-_MACHINE = '((rb_execution_context_t *)rpyyarv_ec_get())->machine.'
+_EC = '((rb_execution_context_t *)rpyyarv_ec_get())->'
 stack_start = shim('stack_start', '', 'VALUE',
-                   '(VALUE)%sstack_start' % _MACHINE, reenters=False, gc=False)
-stack_size = shim('stack_size', '', 'long', '%sstack_maxsize' % _MACHINE,
+                   '(VALUE)%smachine.stack_start' % _EC, reenters=False,
+                   gc=False)
+stack_size = shim('stack_size', '', 'long', '%smachine.stack_maxsize' % _EC,
                   reenters=False, gc=False)
+interrupt_flag = shim('interrupt_flag', '', 'VALUE',
+                      '(VALUE)&%sinterrupt_flag' % _EC, reenters=False,
+                      gc=False)
 
 top_self = shim('rpyyarv_top_self', '', 'VALUE', reenters=False)
 
