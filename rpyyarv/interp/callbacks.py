@@ -14,8 +14,7 @@ from rpyyarv import value
 from rpyyarv.error import RPyYarvError, RubyException, UnsupportedOperation
 from rpyyarv.entry_portal import make_entry_portal
 from rpyyarv.frame import Frame
-from rpyyarv.rlib import (StackOverflow, check_stack_overflow,
-                          dont_look_inside, set_user_param)
+from rpyyarv.rlib import dont_look_inside, set_user_param
 
 from rpyyarv.interp.consts_ids import NEW
 from rpyyarv.interp.jumps import jump_tag, park
@@ -108,9 +107,6 @@ def run_method(recv, rid, owner_v, def_v, n, argv, blockv, kw_splat):
         block_mod.close(w_block)
 
 
-STACK_TOO_DEEP = 'the call is nested too deeply for RPyYARV\'s stack'
-
-
 TRAMP_RAISE = 1
 TRAMP_UNSUPPORTED = 2
 TRAMP_JUMP = 3
@@ -119,7 +115,7 @@ TRAMP_JUMP = 3
 @dont_look_inside
 def _report_exit(e):
     try:
-        raise e
+        raise guest_exit(e)
     except RubyException, e:
         boot.set_guest_exit(TRAMP_RAISE, e.value)
     except boot.ForeignJump, e:
@@ -130,9 +126,6 @@ def _report_exit(e):
         _refuse("a call to '%s' failed" % e.mid)
     except RPyYarvError, e:
         _refuse(e.msg)
-    except StackOverflow:
-        check_stack_overflow()
-        boot.set_guest_exit(TRAMP_RAISE, boot.stack_error())
 
 
 def _refuse(msg):
@@ -224,3 +217,4 @@ from rpyyarv.interp.defs import _bmethod_identity
 from rpyyarv.interp.blocks import (_alloc_handle, _run_bmethod, blocks,
                                    call_block)
 from rpyyarv.interp.execute import eagerness_tick, execute
+from rpyyarv.interp.throws import guest_exit

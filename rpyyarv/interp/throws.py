@@ -10,10 +10,26 @@ from rpyyarv.error import GuestExit, RubyException, UnsupportedOperation, errinf
 from rpyyarv.frame import Frame
 from rpyyarv.iseq import (CATCH_BREAK, CATCH_ENSURE, CATCH_NEXT, CATCH_REDO,
                           CATCH_RESCUE, CATCH_RETRY)
-from rpyyarv.rlib import dont_look_inside
+from rpyyarv.rlib import (StackOverflow, check_stack_overflow,
+                          dont_look_inside)
 
 
 MAX_SCOPES = 256
+
+
+def guest_exit(e):
+    if isinstance(e, GuestExit):
+        return e
+    return _stack_exit(e)
+
+
+@dont_look_inside
+def _stack_exit(e):
+    try:
+        raise e
+    except StackOverflow:
+        check_stack_overflow()
+        return RubyException(boot.stack_error(), 'SystemStackError')
 
 
 def _owns_return(f):
@@ -144,8 +160,8 @@ def _unwind(iseq, frame, leaving, epc):
         frame.pc = entry.cont
         try:
             result = _run_catch(frame, entry, leaving)
-        except GuestExit, e:
-            leaving = e
+        except Exception, e:
+            leaving = guest_exit(e)
         else:
             frame.reset_sp(entry.sp)
             frame.push(result)

@@ -16,7 +16,7 @@ from rpyyarv.operators import make_operator_dispatch
 import os
 from rpyyarv import rubycall
 from rpyyarv import value
-from rpyyarv.error import GuestExit, UnsupportedOperation
+from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
 from rpyyarv.iseq import NO_BLOCK_ISEQ, W_ISeq
 from rpyyarv.rlib import (JitDriver, NULL_GCREF, always_inline, as_gcref, clock_ns,
@@ -296,8 +296,8 @@ def _execute_guarded(iseq, frame, pc):
     try:
         try:
             return _execute(iseq, frame, pc)
-        except GuestExit, e:
-            leaving = e
+        except Exception, e:
+            leaving = guest_exit(e)
         return _execute_unwinding(iseq, frame, leaving)
     finally:
         gcroots.pop(frame, ref)
@@ -308,8 +308,8 @@ def _execute_unwinding(iseq, frame, leaving):
         pc = _unwind(iseq, frame, leaving, _epc(iseq, frame.pc))
         try:
             return _execute(iseq, frame, pc)
-        except GuestExit, e:
-            leaving = e
+        except Exception, e:
+            leaving = guest_exit(e)
 
 
 def _execute(iseq, frame, pc):
@@ -656,7 +656,7 @@ from rpyyarv.interp.defs import define_method
 from rpyyarv.interp.blocks import _to_proc, blocks, invoke_block
 from rpyyarv.interp.callbacks import (install_run_block, install_run_method,
                                       set_entry_params)
-from rpyyarv.interp.throws import _throw, _unwind
+from rpyyarv.interp.throws import _throw, _unwind, guest_exit
 from rpyyarv.interp.stackops import (_concat, _drop, _dupn, _expand, _get_local,
                                       _local_frame, _newhash, _pushtoarray,
                                       _reverse, _set_local, _words_from)

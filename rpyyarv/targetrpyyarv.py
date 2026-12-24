@@ -16,7 +16,7 @@ from rpyyarv import rubycall
 from rpyyarv import value, translation
 from rpyyarv.translation import get_additional_config_options, print_help
 from rpyyarv.error import RPyYarvError, RubyException
-from rpyyarv.rlib import StackOverflow, check_stack_overflow, set_stack_length
+from rpyyarv.rlib import StackOverflow, set_stack_length
 from rpython.rlib import rgil
 
 STACK_LIMIT = 4 * 1024 * 1024
@@ -126,11 +126,8 @@ def _entry_point(argv):
     except boot.RubyError, e:
         print '[rpyyarv] Ruby exception in %s' % e.mid
         return 1
-    except StackOverflow:
-        debug.dump_frames('main')
-        check_stack_overflow()
-        print '[rpyyarv] %s' % interp.STACK_TOO_DEEP
-        return 1
+    except StackOverflow, e:
+        return boot.cleanup_with_error(interp.guest_exit(e).value)
 
     return boot.cleanup(0)
 
