@@ -159,7 +159,7 @@ def forget_memos():
     attr_memos.forget_all()
 
 
-find_entry = with_memo(entry_memos, entries.find, True)
+find_entry = with_memo(entry_memos, entries, True)
 
 
 @dont_look_inside
@@ -437,7 +437,7 @@ def _memo_answer(klass, mid):
     return kept.answer
 
 
-_find_answer = with_memo(answer_memos, method_answers.find, False)
+_find_answer = with_memo(answer_memos, method_answers, False)
 
 
 def answer_of(klass, mid):
@@ -578,7 +578,7 @@ def _ask_attr(klass, mid):
 
 cruby_attr = with_memo(attr_memos,
                        answers.table('host attribute', _ask_attr,
-                                     method_signals, [0]).find, False)
+                                     method_signals, [0]), False)
 
 
 class _PinnedEntries(object):
@@ -643,7 +643,7 @@ callees = make_host_entry(rubycall.call_entry_words,
 host_callee = with_memo(site_memos,
                         answers.table('send entry', _ask_send_entry,
                                       method_signals, [0],
-                                      _same_callee).find, True)
+                                      _same_callee), True)
 
 
 def super_signals(klass, owner, mid):

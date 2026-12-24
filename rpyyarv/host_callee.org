@@ -33,15 +33,11 @@ on every iteration.
 | =virtual.make_stack_call= | Operand snapshot and stack drop before the re-entrant call, reused unchanged |
 | =interp/sends.py= =_host_callee= | Which sites may ask: no RPyYARV method for the name, no block, no debug tracing |
 | =rubycall.py= | =has_send_policy= (require, raise, Ractor waits keep =_invoke=), =callee_mode=, the bound host entries |
-| =dispatch/caches.py= | Binding: version cells passed as epochs, the invalidation edges that call =forget=, =clear=, =forget_keys=, pinning |
+| =dispatch/caches.py= | Binding: the question, its signals, pinning |
 | =boot/klass.py=, =boot/proc.py=, =boot_shim.c= | CRuby ABI: =send_entry=, =cross_entry3= (up to three arguments), =call_entryv= (more) |
 | =vm_eval.c= | =rb_rpyyarv_send_entry= decides which entries may be handed out; =rb_rpyyarv_call_entry= enters one |
 
-The table is separate from =owners.tab= because its value is a host
-handle with a different lifetime. Everything else is reused: the version
-cells, the invalidation edges, =gcroots.register_class=, =pin_forever=
-and the pinned name IDs (=rubycall.rid=). =resolve= takes no call mode:
-the handle does not depend on it. Who may call is settled before the
+The answers live in the table =send entry= ([[file:host_answers.org]]). The question takes no call mode: the handle does not depend on it. Who may call is settled before the
 site asks for a callee ([[file:visibility.org]]).
 
 The send site is a few lines. It asks the policy, then either uses
@@ -51,19 +47,8 @@ token that adapter passes through unchanged is the =Callee=.
 
 * Contract
 
-- Trace-constant: the =Callee= returned by =find(key, name, e1, e2,
-  e3)=. The lookup is elidable in all five arguments and the object
-  is immutable. RPyYARV passes the class VALUE (promoted), the method
-  id, and its three quasi-immutable version cells (global, per name,
-  per class), so a hit costs no operation in the optimized loop.
-- Invalidation: the adapter never decides validity. RPyYARV's
-  =rb_clear_method_cache= hook (=method_state_changed=) already
-  replaces a version cell and drops cached answers on every def, undef,
-  alias, visibility change, include, prepend, extend and refinement.
-  The same edges (=invalidate_for=, =_purge_tables=, =classes_gone=)
-  now also call =forget=, =clear= and =forget_keys=. A replaced cell
-  kills the traces that folded an answer; the dropped entry makes the
-  interpreter resolve again.
+- Trace-constant: the =Callee= the table answers for a class (promoted) and a method id. A hit costs no operation in the optimized loop.
+- Invalidation: the adapter never decides validity. CRuby's =rb_clear_method_cache= hook (=method_state_changed=) fires the signal of the name or of the class on every def, undef, alias, visibility change, include, prepend, extend and refinement. That kills the traces that folded an answer and makes the interpreter ask again.
 - Host check: =rb_rpyyarv_call_entry= still compares =CLASS_OF(recv)=
   with the key and tests =METHOD_ENTRY_INVALIDATED=. If either check
   fails, it performs the generic send. The check is weaker than a
@@ -124,7 +109,7 @@ stay in =interp/sends.py=, =rubycall.py= and =vm_eval.c=.
 Not covered: splat sends, a block passed as a Proc (=&blk=), and =send= /
 =public_send= with a name the trace does not know.
 These keep using =rb_funcallv= or =rb_call=. Super into a host method
-has its own request kind ([[file:site_resolution.org]]).
+has its own table ([[file:host_answers.org]]).
 
 * Sends with a block
 

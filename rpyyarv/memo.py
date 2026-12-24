@@ -456,11 +456,11 @@ def make_partitioned_memo(min_bits, max_bits, with_refs=True):
     return PartitionedMemo
 
 
-def with_memo(memos, find, with_refs):
+def with_memo(memos, table, with_refs):
     @dont_look_inside
     def miss(memo, key, part):
-        got = find(key, part)
-        if key != 0:
+        got = table.find(key, part)
+        if key != 0 and table.peek(key, part) is not None:
             if with_refs:
                 memo.keep_ref(key, got)
             else:
@@ -480,6 +480,6 @@ def with_memo(memos, find, with_refs):
     def lookup(key, part):
         if we_are_jitted() and isconstant(part) and not isconstant(key):
             return probe(memos.for_key(part), key, part)
-        return find(key, part)
+        return table.find(key, part)
 
     return lookup

@@ -39,7 +39,7 @@ return", both forced by the code:
   ladder promotes the class before lookup; at =BY_TARGET= it looks up with
   a red class and promotes the result (=dispatch/caches.py:381-395=). It
   wraps resolve as =select(key)= and =select(target)=.
-- [fact] There is not one resolve. =site_resolution.org= lists eight
+- [fact] There is not one resolve. =host_answers.org= lists eight
   producers in a fixed order, and some answer without a target.
 
 ** Stage table
@@ -71,7 +71,7 @@ work. Per stage:
   answer, not a miss.
 - a host entry may decline inside the call. It then performs the generic
   send itself (=rpyyarv_call_entry_body=) or returns the declared word
-  with nothing done (=rb_rpyyarv_enter_super=, =site_resolution.org=).
+  with nothing done (=rb_rpyyarv_enter_super=, =host_answers.org=).
   Both are =declines= or =exit= in [[file:host_contract.org]].
 
 =site_cases.py= already has this shape. A row is =ANSWER= (returns a word,
@@ -373,8 +373,8 @@ rows (shadowing, reflection, arity as a word) and into a function around
 the pipeline (a default on lookup failure).
 
 Two existing modules carry Ruby or CRuby shapes that the toy guests had
-to work around: =site_resolution.py= takes exactly three epochs and uses
-handle 0 as none, and =make_stack_call= has three short words.
+to work around: =site_resolution.py= took exactly three epochs and used
+handle 0 as none (gone with [[file:host_answers.org]]), and =make_stack_call= has three short words.
 
 ** Not tested
 
@@ -457,7 +457,7 @@ we know of.
 | Layer | Owns |
 |-------+------|
 | =call_pipeline.py= (imports only =rpyyarv.rlib=; toy guests) | stage order, commit, select policies, catch |
-| =site_resolution.py=, =memo.py=, =scoped_dispatch.py=, =residency.py= | answers under epochs |
+| =rlib/hostanswers.py=, =memo.py=, =residency.py= | answers under epochs |
 | =specialization.py= | what =select= promotes |
 | =arg_window.py=, =packed.py= | bind variants |
 | =leaf_callee.py=, =frame_elision.py=, =tail_callback.py=, =entry_portal.py= | enter variants |

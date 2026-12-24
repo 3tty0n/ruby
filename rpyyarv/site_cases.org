@@ -151,7 +151,7 @@ Still hand-written: the rest of =_native_send= (106 branches: method
 definition and visibility, eval and binding, block-taking primitives,
 prelude primitives, keyword natives), the type-test sends answered
 outside BINARY_NATIVES, the =respond_to?= answer cache itself, the
-site_resolution kinds, the call shapes (=...= forwarding, =|*e|=, block
+tables of host entries, the call shapes (=...= forwarding, =|*e|=, block
 handles), and =operators.py='s OPERATORS rows, which keep
 their own row format (=make_operator_dispatch=).
 

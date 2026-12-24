@@ -115,8 +115,7 @@ definition to find the function: two dependent loads that miss the
 cache, because each site's entry is touched once per pass. The trace
 has already folded the entry, so it can fold what the entry says.
 
-=site_resolution.Target= carries an optional =code=, made by
-=code_of(handle)= when the answer is resolved. RPyYARV's is
+A =Callee= carries an optional =code=, made when the host is asked. RPyYARV's is
 =boot.CalleeCode=: function, invoker, arity. =host_callee=
 calls =call_code= when =code.takes(count, mode)= holds and the old
 entry otherwise. In a trace both the choice and the words fold to

@@ -280,7 +280,7 @@ coverage on):
   - =skips_send='s =each= lookup (=dispatch/core.py=);
   - =invoke_super= (=interp/supers.py=);
   - =&:sym= sends (=_sym_send=, =interp/blocks.py=);
-  - =scoped_dispatch='s refinement scope;
+  - the refinement scope in =refined_lookup=;
   - the self-class promotes in =_is_kin= (protected methods) and =_cruby_attr_send=;
   - helpers reached from opt_* instructions, which have no ladder site.
   Each can take the ladder when a profile shows it.

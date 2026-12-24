@@ -21,53 +21,24 @@ folds away too.
 
 | Layer | Owns |
 |-------+------|
-| =scoped_dispatch.py= | Per-scope answer cache, name filter, epoch, trace folding |
-| =dispatch/refine.py= | Binds the resolver: CRuby query, method-version stamp, scope objects |
+| =rlib/hostanswers.py= | The table of answers and its folding ([[file:host_answers.org]]) |
+| =dispatch/refine.py= | The question to CRuby, its signals, the names that are refined, scope objects |
 | =interp/cref.py= | Lexical scope: =using= makes a sibling scope, pushed scopes inherit it |
 | =interp/sends.py= | =using=, =refine=, visibility, fallback to a host call under the scope |
 | =interp/execute.py=, =interp/consts.py=, =interp/blocks.py= | Implicit sends: opt_* fast paths, =when=/=rescue= ===, =&obj=, =&:sym= |
 | =loader.py= | Which written forms of =using= / =refine= stay in the interpreter |
-| =dispatch/caches.py= | Relays the host's method hook for a refinement to the resolver |
+| =dispatch/caches.py= | Relays the host's method hook for a refinement to the refinement signal |
 | =boot/*.py=, =boot_shim.c=, =eval.c=, =vm.c= | Refinement setup, refined lookup, calls under a scope's cref |
-
-=scoped_dispatch.py= imports only =rpyyarv.rlib=. No Ruby class, opcode,
-symbol, header constant or C pointer type appears in it.
 
 * Contract
 
-=make_scoped_resolver(query, stamp)= is bound once at translation time.
-
-- *Key.* (class token, name token, scope). The interpreter promotes the
-  class and the scope. The name is green at a send site. The scope is the
-  =Cref= of the code unit, which is constant per ISeq and frame kind, or
-  promoted from it.
-- *Answer.* =query(class, name, token)= runs outside the trace and may not
-  re-enter guest code. It returns a guest object, or None when the scope
-  leaves that send unchanged. The guest owns what the answer means.
-- *Trace-constant.* The scope object, the activated-refinement set behind
-  it (the host Hash, pinned for the process), the resolver's =active= flag,
-  its name set version and its epoch. All three are quasi-immutable, so a
-  hit costs no operation in the optimized loop.
-- *Validity.* =stamp(class, name)= gives three version tokens of the
-  unscoped lookup. An answer is reused only while those three tokens and
-  the epoch are the same objects. The stamp is read before =query=, so an
-  invalidation during the query leaves a stale entry that the next lookup
-  refills.
-- *Who signals.* CRuby's method hook reports every method change. When it
-  names a refinement module, =caches.method_state_changed= calls
-  =note_name= and =invalidate=. That covers a later =def= in a refine
-  block, =remove_method= and =define_method= (tested). =undef_method= and
-  an =include= into a refinement rely on the same hook and are not
-  tested. =using= and =refine= signal the change of the
-  scope content. A redefinition on the class itself moves the class
-  version in =stamp=.
-- *Misses.* A miss calls the host once and caches the answer. A None answer
-  means the send continues as an unrefined send. A miss performs no
-  guest-visible work. Raises and re-entry happen only in the send that
-  follows, never in the resolver.
-- *Roots.* The cache keys are class words that the guest registers as
-  permanent roots in =query=. The scope tokens are pinned. The resolver
-  does not root anything.
+- *Key.* (class, name, Hash of the scope). The interpreter promotes the class and the scope object, whose =hash= is immutable. The name is green at a send site. The scope is the =Cref= of the code unit, which is constant per ISeq and frame kind, or promoted from it.
+- *Answer.* =_ask_refined= returns a =RefinedTarget=, or None when the scope leaves that send unchanged. It runs no guest code.
+- *Signals.* Those of the unscoped lookup, and =refinements_signal=.
+- *Name filter.* =refined_name(mid)= reads a flag and the epoch of the set of refined names, both quasi-immutable. In a program without refinements a send pays nothing in the trace.
+- *Who signals.* CRuby's method hook reports every method change. When it names a refinement module, =caches.method_state_changed= calls =note_refined_name= and =bump_refinements=. That covers a later =def= in a refine block, =remove_method= and =define_method= (tested). =undef_method= and an =include= into a refinement rely on the same hook and are not tested. =using= and =refine= signal the change of the scope content. A redefinition on the class itself fires the class signal.
+- *Misses.* A None answer means the send continues as an unrefined send. A miss performs no guest-visible work. Raises and re-entry happen only in the send that follows.
+- *Roots.* The table holds the class; the Hashes are pinned.
 
 * What stays a host call, and why
 
@@ -135,13 +106,12 @@ are hot, and a hot host callee whose C method is refined later.
 
 * Conditions for reuse
 
-The portable part is =scoped_dispatch.py=. A second guest with lexically
+The portable part is the table. A second guest with lexically
 scoped method resolution would supply:
 - a scope object per lexical scope that is constant per code unit, and a
   host token for it;
-- =query=, a host lookup under that token that cannot re-enter and that
-  returns "unchanged" or an answer;
-- =stamp=, the version tokens of its unscoped lookup;
+- the question, a host lookup under that token that cannot re-enter and that returns "unchanged" or an answer;
+- the signals of its unscoped lookup;
 - a signal on every change of a scope's content.
 
 Examples are module-scoped extension methods, open-class shadowing or
@@ -197,14 +167,7 @@ Other host-side pieces:
 From =rpyyarv/=:
 
 #+begin_src sh
-make test-scoped-dispatch          # toy host, no libruby: hit, miss, both invalidations
-PYTHONPATH=.. python2 pypy/rpython/bin/rpython --batch -Ojit --output=scoped-vm test/target_scoped_dispatch.py
-PYPYLOG=jit-log-opt:/tmp/scoped.log ./scoped-vm   # every loop: 7 ops, scoped hit or not
 for t in test/refinements.rb test/refinements_probe.rb test/refinements_hot.rb test/refinements_shared.rb; do
   diff <(../build/ruby -I../lib $t) <(./rpyyarv-jit $t); done
 RPYYARV_GC_STRESS=compact ./rpyyarv test/refinements.rb
 #+end_src
-
-In the toy VM, the optimized loop for a scoped hit, an unscoped name and
-an inactive resolver is the same seven operations:
-=guard_not_invalidated=, two =int_add=, =int_lt=, =guard_true= and =jump=.

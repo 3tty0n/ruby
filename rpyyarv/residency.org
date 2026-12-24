@@ -47,8 +47,8 @@ Two causes, both reproduced in =test/residency.rb=:
 
 | Layer | Owns |
 |-------+------|
-| =residency.py= (mechanism, imports only =rpyyarv.rlib=) | =make_residency(own_impl, guest_of)=: a =reside= hook for the site resolver and =resident(target)= |
-| =site_resolution.py= | =make_site_resolver(resolve, retain, reside)=: a Target carries the immutable =resident= computed once at fill |
+| =residency.py= (mechanism, imports only =rpyyarv.rlib=) | =make_residency(own_impl, guest_of)=: =reside=, called when the host is asked for a callee, and =resident(target)= |
+| =host_callee.py= | =Callee= carries the immutable =resident= |
 | =dispatch/caches.py= (Ruby policy) | =_guest_of=: same name, entry chosen by =trampoline_entry=; =resident_entry= (every send, after =site_class=), =resident_super= |
 | =dispatch/trampoline.py= | =trampoline_entry=: the one selection shared by the trampoline and residency, so the native call runs what the round trip would have run; =guest_named= gate |
 | =interp/sends.py=, =interp/supers.py= | after a guest lookup miss, a resident entry goes to =_call_entry= (kw, splat, block and break handling reused) |
@@ -118,8 +118,7 @@ design does not provide.
 
 * A stale respond_to? answer
 
-The cached answer of =Kernel#respond_to?= (=owners.rtab=, read through
-the elidable =_responds=) was not dropped when =respond_to?= or
+The cached answer of =Kernel#respond_to?= (now the table =responds=) was not dropped when =respond_to?= or
 =respond_to_missing?= was defined after an answer was cached: the base
 answered =false= for =x.respond_to?(:foo)= after =X#respond_to_missing?=
 started returning true, also when it arrived by =include= or
@@ -159,11 +158,10 @@ the rows only. It does not depend on which classes the guest has recorded
   =method_added= that removes or redefines the method is seen.
 - *Visibility of an inherited method.* =public :m= in a subclass makes
   the host store a visibility-only entry (ZSUPER). The guest stores
-  nothing: =_fill_answer= derives an entry with the host's visibility and
+  nothing: =_ask_entry= derives an entry with the host's visibility and
   the row of the class that owns the body (=rb_rpyyarv_body_owner=, which
   skips every visibility-only entry in between). Its owner stays the class
-  of the body, so =super= starts there. The derived entry (=owners.shown=) lives and dies
-  with the owner answer. It names the re-exporting class (=shown_by=), which is
+  of the body, so =super= starts there. The derived entry has the signals of the owner answer. It names the re-exporting class (=shown_by=), which is
   what the protected check asks about.
 - *An alias copies the body, not the view.* Its row keeps the owner and
   the name of the body, for =define_method= bodies as for =def=, and takes
@@ -186,7 +184,7 @@ the rows only. It does not depend on which classes the guest has recorded
   alias keeps the body's name, and a cache clear drops rows that are
   still in force; a search by owner and name then answers with an
   ancestor's method or with a later redefinition.
-- *Natives for core methods* hold while =lookup_core= answers None: the
+- *Natives for core methods* hold while =core_stands=: the
   guest has no row and the host's method is still the one CRuby booted
   with (=core_intact=, =rb_method_basic_definition_p=). It covers undef,
   alias and =define_method= from a method object, which leave no row.

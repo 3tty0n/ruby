@@ -66,7 +66,7 @@ functions. Owned and derived systems have it.
 The contract is written in RPython: declarations on external functions, hooks that write ordinary quasi-immutable fields, and hints. The design holds for a host with a tracing, conservative collector. A counting host needs a separate design for ownership.
 
 [fact] The four hold on CRuby, each within the limits its note gives
-(=virtualization.org=, =host_effects.org=, =site_resolution.org=,
+(=virtualization.org=, =host_effects.org=, =host_answers.org=,
 =owned_iteration.org=). [open] That they hold on another host.
 
 ** Contributions
@@ -75,7 +75,7 @@ The contract is written in RPython: declarations on external functions, hooks th
 |-+--------------+-------------+----------|
 | a | host contract: effects, roots, exits, change signals, lifetimes | all five in use on CRuby; each entry's effect is declared to RPython, checked at translation and witnessed at run time | [proposal] named events |
 | b | the RPython extension that keeps optimizations across the boundary | stages 1 to 3, as commits of the fork on upstream RPython | [proposal] a visible body; [open] ownership for a counting host |
-| c | an interpreter design that uses it: mechanisms kept apart from Ruby policy | 26 modules, each with a host-free target | [open] use by a second real guest |
+| c | an interpreter design that uses it: mechanisms kept apart from Ruby policy | 24 modules, each with a host-free target | [open] use by a second real guest |
 | d | evidence at Rails scale, and what each contract item buys | performance runs; roots ablated, signals coarsened | [open] the other items, and the cost of adding a second host |
 
 *** Performance, 2026-12-24
@@ -172,7 +172,7 @@ The layers sort the code of this tree by what it knows. They are not a stack to 
 | 3 calls | resolve, specialize, bind, enter, return | mechanism modules, composed by hand in =interp/= and =dispatch/= | the composition |
 | 4 guest definition | operator rows, call shapes, lookup rules, value semantics | =interp/= and =dispatch/=, about 9,300 lines | everything |
 
-[fact] The mechanism library (26 modules, about 2,400 lines) serves
+[fact] The mechanism library (24 modules, about 2,200 lines) serves
 layers 2 and 3. The interpreter composes it by hand: the call protocol "is Ruby
 policy, not portable as is" (=interp_definition.org=).
 
@@ -253,7 +253,7 @@ would let it record =int_eq= and =guard_true= instead. The extension does
 not add one: a branch on the open case is enough, so this stays a rule for
 the interpreter's author.
 
-** Layers 2 and 3: the 26 mechanism modules
+** Layers 2 and 3: the 24 mechanism modules
 
 | Module | Layer | Role |
 |--------+-------+------|
@@ -264,8 +264,7 @@ the interpreter's author.
 | =settle= | 2 | force a frame that outlives its call |
 | =handle_table= | 2 | guest objects a host object names by number; dead handles are taken back before one is given out |
 | =settled_walk= | 2 | which guest roots a minor host GC has to visit again |
-| =site_resolution=, =host_callee= | 3 resolve | typed Target under epochs |
-| =scoped_dispatch= | 3 resolve | lexically scoped answers |
+| =host_callee= | 3 resolve | a callee the host named, and the calls that enter it |
 | =memo= | 3 resolve | red-key answers |
 | =visibility= | 3 resolve | who may call the answer |
 | =residency= | 3 resolve | who runs the callee |
@@ -297,10 +296,10 @@ Leaks found by reading:
 | =host_effects.py:5-21= | effects are a chain: whatever raises is declared REENTRANT | false for a host that reports errors by value |
 | =virtual.py:26-36= | operands leave the marked stack before the host call | needs a host that scans C frames conservatively; breaks counting |
 | =virtual.py:7-12,29,45=, =site_cases.py:18= | a short call has three words, absent ones 0 | make the width a parameter; never read past =count= |
-| =site_resolution.py:31,67=, =scoped_dispatch.py:61= | exactly three epochs | pad today (cvar passes one twice); take a tuple |
-| =site_resolution.py:40= | handle 0 means none | a host with valid zero handles must encode |
-| =site_resolution.py:32=, =memo.py:102-104= | integer keys compare by address, in 64-bit words | needs non-moving or pinned keys and a death signal |
+| =memo.py=, and the word keys of =rlib/hostanswers.py= | integer keys compare by address, in 64-bit words | needs non-moving or pinned keys and a death signal; the tables take both as =hold= and =forget_words= |
 | =cursor_iteration.py:10-11= | the container has an iteration lock | stated in =cursor_iteration.org=; a host without one cannot bind it |
+
+[fact] Two leaks are closed: exactly three epochs, and handle 0 as none. =site_resolution= and =scoped_dispatch= are gone; =rlib/hostanswers.py= in the fork takes their place and that of the tables written by hand ([[file:host_answers.org]]). It takes any number of signals, a question that raises, a signal that must be armed again, and an answer that cannot be kept. The last two exist for a counting host such as CPython and are tested with a toy host only. [open] That a second host uses it unchanged.
 
 Most of these are missing parameters. Two are structural, and belong to
 the host contract: the effect chain and the rooting of outgoing arguments.

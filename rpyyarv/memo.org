@@ -73,25 +73,20 @@ apart from their smallest table, so the binary no longer carries
   Symbol. Its authority, =sym_names=, is only ever filled, so its
   copies never go stale, but it is flushed with the others.
 - Growth runs in =settle_memos()=, called at the top of the slow paths
-  =lookup_opaque=, =_fill_answer= and =_fill_sym_name=, which already
+  =lookup_opaque=, =_settled_answer= and =_settled_sym_name=, which already
   allocate and may raise. While a memo is due, =memo_lookup=,
-  =_memo_owner= and =_memo_sym_name= answer "not known" (=LOOKUP_PENDING=,
+  =_memo_answer= and =_memo_sym_name= answer "not known" (=LOOKUP_PENDING=,
   =OWNER_UNKNOWN=, 0) without probing, so the next probe takes the slow
   path, which settles every due memo and answers from the authority.
 
 The memos are read only on a trace and only for a red class
 (=we_are_jitted() and not isconstant(klass)=). A green class still folds
-through the elidable, versioned tables, as before.
+through the tables of host answers ([[file:host_answers.org]]).
 
-- =lookup= asks =memo_lookup= first. It answers from the memo or from
-  =resolved()=, and returns =LOOKUP_PENDING= only when the interpreter
-  has never resolved the pair. Then =lookup_opaque= runs as before, and
-  its =keep_resolved= lets the next probe fill the memo.
+- =lookup= asks =memo_lookup= first. It answers from the memo or from a =peek= into the table, and returns =LOOKUP_PENDING= only when the table has no answer. Then =lookup_opaque= asks the table, and the next probe fills the memo.
 - =is_known_class= asks =memo_known=, which reads =registry.supers=.
-- =owner_of= and =sym_name= ask =_memo_owner= and =_memo_sym_name=.
-  These read =owners.tab= and =sym_names= directly. No version is read, so no
-  =_class_version_opaque= call is made. An unknown answer goes to the
-  same =_fill_*= as before.
+- =answer_of= and =sym_name= ask =_memo_answer= and =_memo_sym_name=, which =peek= as well. An unknown answer goes to =find=.
+- =with_memo(memos, table, with_refs)= puts a memo per name in front of a table, for a constant name and a red class. Method entries, owners, host attributes and send entries use it. It keeps an answer only if the table kept it: an answer whose signal fired during the question is used once.
 
 The memo helpers are =dont_look_inside= and reach nothing that can
 force a frame. The trace makes a plain residual call, with no
@@ -99,44 +94,26 @@ force a frame. The trace makes a plain residual call, with no
 
 * Contract
 
-- The memo holds copies of answers whose authority is the owners tables
-  (=tab=, =res=), =registry.supers= and =sym_names=. A
-  copy is valid for one epoch.
-- Whatever removes or overwrites an authority answer calls
-  =forget_memos()= before the next guest send:
-  - =_purge_tables= and =_forget_classes= remove answers, and each
-    flushes;
-  - =invalidate_for= removes the answers that name one method. It
-    flushes only when that name has an answer to remove, i.e. it is in
-    =res_by_mid= or =by_mid=. Most named
-    invalidations name a method no red-class question has asked about;
-  - =record_class= adds to =registry.supers=, which can turn a negative
-    =memo_known= answer positive, and flushes.
-  Adding a method, module or class without removing an answer does not
-  flush. The memo mirrors the authority tables, not the method tables,
-  and the interpreter reads the same tables. A class that dies is
-  removed by =_forget_classes=, so its answers cannot reach a new class
-  at the same address.
-- Filling an authority table never flushes. A filled answer was already
-  the authority's answer.
+- The memo holds copies of answers whose authority is a table or =registry.supers=. A copy is valid for one epoch of the memo. It carries no signals, so it must be flushed.
+- Whatever fires a signal of an answer flushes the copies before the next guest send:
+  - =invalidate_class=, =invalidate_owners= and =_forget_classes= flush all;
+  - =invalidate_for= flushes the memos of the name. The =target_memo= has one table for all names, so it is flushed only when it kept an answer about this name since the last flush (=memo_names=). Most named invalidations name a method no red-class question has asked about;
+  - =record_class= adds to =registry.supers=, which can turn a negative =memo_known= answer positive, and flushes.
+- Asking never flushes. A class that dies is removed by =_forget_classes=, so its answers cannot reach a new class at the same address.
 - A probe performs no guest-visible work and cannot force. A miss costs
   one probe more than the call it replaces, then the fill.
 - A resize changes no answer: it keeps the current epoch's entries (and
   dropping any of them would only cost a refill). A probe that declines
   while the memo is due sends the caller to the authority, which gives
   the same answer.
-- Every key the memo holds positively belongs to a class the owners
+- Every key the memo holds positively belongs to a class the
   tables registered with =gcroots=: a held class lives for the process,
   and a weak one dies only through =_forget_classes=. =memo_known= also
   keeps negative answers for any class. A negative answer turns
   positive only through =record_class=, which flushes.
 - Traces never fold a memo answer. Whatever the trace promotes from it
   (the method entry at =BY_TARGET=) is guarded as before.
-- The word for "not asked yet" lies outside the range of the answers.
-  The attribute table once shared -3 with the native entry of ~Hash#[]=~.
-  Every such send then filled again and noted its class again: 0.6 to 1.0% of
-  railsbench, lobsters and erubi-rails, and a list that grew with every
-  iteration. =test/attr_fill_once.rb= bounds the memory of such sends.
+- A table has no word for "not asked yet". The attribute table once shared -3 with the native entry of ~Hash#[]=~; every such send then filled again and noted its class again: 0.6 to 1.0% of railsbench, lobsters and erubi-rails, and a list that grew with every iteration. =test/attr_fill_once.rb= bounds the memory of such sends. The memos still reserve =OWNER_UNKNOWN= and 0.
 
 * Measured
 

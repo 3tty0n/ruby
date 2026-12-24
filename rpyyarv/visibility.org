@@ -16,9 +16,7 @@ refuses it. The module imports only =rpyyarv.rlib=; =is_kin= is bound by
 =dispatch/caches.py=.
 
 The answer is one word, the owner with the visibility in its two low
-bits. It lives in the cells that already held the owner
-(=owners.tab=, =answer_memos=), under the epochs that already kept them:
-registry version, name version, class version. So
+bits. It lives where the owner did (the table =method answer=, =answer_memos=), under the same signals. So
 
 - in a trace the word is a constant, the test folds and no guard is
   added. =test/target_visibility.py --jit= compares the loop with one
@@ -34,7 +32,7 @@ differed from CRuby.
 
 * Contract
 
-- The host is the authority. =_fill_answer= asks it and makes the guest
+- The host is the authority. =_ask_answer= asks it and makes the guest
   row agree. A method set again with an identical definition keeps its
   old visibility in CRuby (=rb_method_entry_make= returns the old entry
   without clearing caches); asking the host reproduces that without
