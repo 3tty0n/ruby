@@ -115,7 +115,7 @@ The rule for host words is in the rst: a word is safe in a local variable, in an
 - The interpreter holds no lock, and RPyYARV is translated without threads.
 - Hooks that the host calls on another thread go through =without_guest=, which stops the other Ractors with a barrier. The guest joins a barrier only inside a host call, so no half-done change is visible.
 - A loop that never calls the host would delay the barrier. So backward jumps ask for interrupts once a Ractor exists (=threading.promotion.active=). Before that a trace has no operation for it.
-- CRuby's stack is 8 MB; RPython's limit is set to 4 MB, so that a guest recursion raises =SystemStackError= before the host's own check. The rst describes the check. Once a Ractor runs, the check is off below a callback, because the bounds of the other stack are not known.
+- CRuby's stack is 8 MB; RPython's limit is set to 4 MB, so that a guest recursion raises =SystemStackError= before the host's own check. The rst describes the check. It also covers the shadow stack, and callbacks that call the host contain it.
 
 * Headers, shapes and containers
 

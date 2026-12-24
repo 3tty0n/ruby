@@ -65,7 +65,20 @@ Each was built or measured and then left out. Do not repeat one without a new re
 
 ** Removed to make the interpreter smaller
 
-These worked and were deleted on 2026-12-24, because each asked for rules that a person who writes an interpreter would have to keep: literals that stay virtual until first use, a second memo of lookups per call site, calls of attribute methods and one-expression methods without a frame, two receiver classes tested per site, and frames left out of inlined calls. =git log -S= finds the code. If one of them is wanted again, show the gain on an application first.
+These worked and were deleted on 2026-12-24, because the applications did not need them. The ratios are the time of the five applications in steady state after the deletion to the time before it, from trials that removed one after the other (two or three pairs per application).
+
+| Deleted | Lines | Applications | Small programs |
+|---------+-------+--------------+----------------|
+| literals that stay virtual until first use | 395 | 0.985 ± 0.028 | up to 1.21 times the instructions |
+| a second kind of memo of lookups | 317 | 1.000 ± 0.017 | none seen |
+| attribute and one-expression methods without a frame of their own | 40 | 0.995 ± 0.026 | small |
+| two receiver classes tested per site | 42 | 0.993 ± 0.020 | none seen |
+| frames left out of inlined calls | 150 | 1.006 ± 0.016 | none seen |
+| caches of methods per call site, beside the tables of answers | 88 | 1.002 ± 0.016 | up to 1.27 times the instructions without the JIT, all six together |
+
+=git log -S= finds the code. If one of them is wanted again, show the gain on an application first.
+
+Tried in the same way and kept: loops over a Hash in the guest (1.027 without them), primitives that only pass work to the host (1.020), sends to Array, Struct, Encoding and Integer (1.030, erubi-rails 1.097), and the two compile thresholds (loading takes 1.32 times as long without them).
 
 * How to measure
 

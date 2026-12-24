@@ -59,7 +59,7 @@ There is no generator and no declarative language above RPython. Such a layer wo
 | =host_collects=, =random_effects_on_gcobjs= | the effect of an external call; =shim=, =_ext= and =callback= derive both from =reenters= and =gc= |
 | =rgc.no_host_collect= | a function that must not reach a host collection; translation refuses it otherwise |
 | =gc_mark_state= | lets a mark hook read a frame that lives in registers |
-| =rgc.mark_stack= | the words that suspended RPython frames still hold |
+| =rlib.stackroots.mark_stack= | the words that suspended RPython frames still hold |
 | =cache_raw_reads= | raw reads of host headers become facts for the optimizer |
 | =rlib.hostanswers= | cached answers of the host and the signals that end them |
 | =rlib.hoststubs= | generated C entries, exits and callbacks |
@@ -112,7 +112,7 @@ What may be written from which evidence:
 | one guest and one host (now) | shown on CRuby, with stated conditions for a host with a tracing, conservative collector |
 | toy guests use the modules unchanged (now) | the modules do not depend on Ruby or CRuby |
 | a small second real host with its contract written | the contract carries over to a host of that kind |
-| a second host with other ownership and exits, on applications | the claim in general form |
+| a second host with other ownership and exits, on applications (CPython runs, without speed) | the claim in general form |
 
 | Avoid | Write |
 |-------+-------|
@@ -140,7 +140,11 @@ What would refute the design:
 
 ** CPython as the second host
 
-[open] Nothing has been run. The rst has a table of what fits. On paper effects, exits and signals fit, and ownership does not. The nearer test of the claim is a host with a tracing, conservative collector. CPython would allow a comparison of owned, derived and contracted on one language, and reference counting tests what CRuby cannot. [proposal] Then compare lines written, modules reused unchanged and residual operations, not speed: yk already runs CPython.
+[fact] A first prototype runs on an unmodified CPython 3.15.3 (local branches =rpython-guest= of CPython and =cpython-guest= of the fork). It is another form of guest: a loop in RPython that borrows the body of every instruction from the host's own C, on the host's own frames. The author writes about 360 lines and no instruction. An instruction written in RPython is an optional shortcut that may decline. 21,020 tests of CPython run without a crash. It uses the entries and callbacks of the extension and none of the mechanism modules above.
+
+[fact] It is slower than CPython as long as it has no shortcuts: 417 ms against 250 on an integer loop, one run each. [open] How many instructions must be written in RPython before it is faster, and whether ownership of counted references can be kept simple in them.
+
+The nearer test of the claim for CRuby's kind of host remains one with a tracing, conservative collector. CPython allows a comparison of owned, derived and contracted on one language, and reference counting tests what CRuby cannot. Compare lines written and rules to keep beside speed: yk already runs CPython.
 
 Facts from the documentation and source of CPython 3.14, for whoever starts:
 
