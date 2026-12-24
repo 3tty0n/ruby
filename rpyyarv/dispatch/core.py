@@ -1,5 +1,7 @@
 from __future__ import absolute_import
 
+from rpython.rlib.hostanswers import AnswerDomain, Signal, Signals
+
 from rpyyarv import boot
 from rpyyarv import gcroots
 from rpyyarv import symbols
@@ -8,7 +10,6 @@ from rpyyarv import visibility
 from rpyyarv import rubycall
 from rpyyarv.entry_portal import EntryTarget
 from rpyyarv.error import UnsupportedOperation
-from rpyyarv.host_answers import AnswerDomain, Signal, Signals
 from rpyyarv.rlib import (always_inline, elidable, dont_look_inside, isconstant,
                           promote, we_are_jitted)
 

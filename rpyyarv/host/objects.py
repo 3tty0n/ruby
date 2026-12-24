@@ -1,12 +1,13 @@
 from __future__ import absolute_import
 
+from rpython.rlib.hostanswers import Signal
+
 from rpyyarv import boot
 from rpyyarv import dispatch
 from rpyyarv import host_effects
 from rpyyarv import value
 from rpyyarv import rubycall
 from rpyyarv import threading
-from rpyyarv.host_answers import Signal
 from rpyyarv.rlib import (elidable, dont_look_inside, header_word, isconstant,
                           promote, raw_word, set_raw_word, we_are_jitted)
 

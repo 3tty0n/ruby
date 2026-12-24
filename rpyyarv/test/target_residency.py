@@ -1,8 +1,9 @@
 from __future__ import print_function
 
+from rpython.rlib.hostanswers import AnswerDomain, Signal
+
 from rpyyarv.rlib import JitDriver, dont_look_inside, promote
 from rpyyarv.residency import make_residency
-from rpyyarv.host_answers import AnswerDomain, Signal
 from rpyyarv.host_callee import Callee
 
 

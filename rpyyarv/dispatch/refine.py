@@ -1,9 +1,10 @@
 from __future__ import absolute_import
 
+from rpython.rlib.hostanswers import Signal
+
 from rpyyarv import boot
 from rpyyarv import gcroots
 from rpyyarv import rubycall
-from rpyyarv.host_answers import Signal
 from rpyyarv.rlib import dont_look_inside, elidable, promote
 from rpyyarv.dispatch.core import (answers, method_signals, own_lookup,
                                    registry)

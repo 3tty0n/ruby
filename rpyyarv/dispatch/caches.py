@@ -1,13 +1,13 @@
 from __future__ import absolute_import
 
 from rpython.rlib import rgc
+from rpython.rlib.hostanswers import Signal, Signals
 
 from rpyyarv import boot
 from rpyyarv.boot import native
 from rpyyarv import debug
 from rpyyarv import host_effects
 from rpyyarv import gcroots
-from rpyyarv.host_answers import Signal, Signals
 from rpyyarv.host_callee import Callee, make_host_entry
 from rpyyarv.memo import make_memo, make_partitioned_memo, with_memo
 from rpyyarv.residency import make_residency

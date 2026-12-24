@@ -1,5 +1,7 @@
 from __future__ import absolute_import
 
+from rpython.rlib.hostanswers import Signals
+
 from rpyyarv import boot
 from rpyyarv import gcroots
 from rpyyarv import host_effects
@@ -7,7 +9,6 @@ from rpyyarv import rubycall
 from rpyyarv import value
 from rpyyarv.rlib import dont_look_inside
 from rpyyarv.dispatch.core import answers, class_cell
-from rpyyarv.host_answers import Signals
 
 
 class HeldValue(object):

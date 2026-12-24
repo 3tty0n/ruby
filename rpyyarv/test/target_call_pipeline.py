@@ -12,7 +12,7 @@ from rpyyarv.rlib import (JitDriver, always_inline, dont_look_inside,
                           elidable, hint, isconstant, promote, specialize,
                           unroll_safe, unrolling_iterable, we_are_jitted)
 from rpyyarv.site_cases import Case, make_case_table
-from rpyyarv.host_answers import AnswerDomain, Signal
+from rpython.rlib.hostanswers import AnswerDomain, Signal
 from rpyyarv.host_callee import Callee
 from rpyyarv.specialization import make_ladder
 from rpyyarv.virtual import copy_slots, make_stack_call, short_slots
