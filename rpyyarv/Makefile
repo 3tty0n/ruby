@@ -361,7 +361,10 @@ ractorcheck:
 	   jo=`timeout -k 5 120 $(BIN)/rpyyarv-jit test/$$s.rb`; \
 	   [ "$$io" = "$$co" ] && [ "$$jo" = "$$co" ] || exit 1; \
 	   echo "ok $$s"; \
-	 done
+	 done; \
+	 for e in rpyyarv rpyyarv-jit; do \
+	   timeout -k 5 60 $(BIN)/$$e test/foreign_thread.rb || exit 1; \
+	 done; echo "ok foreign_thread"
 
 hugepagecheck:
 	@export $(LIBPATH); \
