@@ -6,7 +6,7 @@ from rpyyarv import iseqdump
 from rpyyarv import optable
 from rpyyarv import rawiseq
 from rpyyarv import rubycall
-from rpyyarv import value, projections
+from rpyyarv import value
 from rpyyarv.error import LoadError, UnsupportedOperation
 from rpyyarv.frame_elision import FrameElisionOps, make_frame_elision_classifier
 from rpyyarv.leaf_callee import LeafOps, make_leaf_classifier
@@ -311,7 +311,6 @@ class Loader(object):
                         [p for p in line_pcs], [n for n in line_nums],
                         shares, [n for n in raw.local_names],
                         raw.block_start, raw.native,
-                        projections.analyze(raw, simple, shares, pool, code, starts),
                         shared_count, private_count, local_map)
         if raw.forwardable:
             w_iseq.r2k = True

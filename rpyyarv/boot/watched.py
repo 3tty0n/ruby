@@ -102,7 +102,5 @@ def _project(klass, names):
 _MEASURES = ['length', 'size', 'empty?']
 STRING_MEASURE = _project('rb_cString', _MEASURES)
 HASH_MEASURE = _project('rb_cHash', _MEASURES)
-ARRAY_FIRST = _project('rb_cArray', ['first'])
-ARRAY_LAST = _project('rb_cArray', ['last'])
 projection_mask = shim('projection_mask', '', 'int', ' | '.join(_projections),
                        raises=False)

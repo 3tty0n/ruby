@@ -24,7 +24,6 @@ not finished (see /Inlined frames/ below).
 | interp/execute.py  |   983 | _execute 646 (94 opcode branches, 30 of them opt_* fast paths) |
 | interp/builtins.py |   386 | natives _native_send hands work to                             |
 | interp/args.py     |   320 | setup_params, keyword binding                                  |
-| interp/literals.py |   304 | literal fusion (trace-only)                                    |
 | interp/throws.py   |   199 | catch tables, throw                                            |
 | yarv_map.py        |   179 | the loader's instruction map                                   |
 
@@ -48,8 +47,7 @@ block of the ten interp files) ran the 197 gccheck scripts, with and
 without RPYYARV_COVERAGE=1, and one measured iteration of railsbench,
 lobsters, rubocop and hexapdf. Every instruction handler of _execute ran.
 The probes never hit are error raises, the debug and coverage
-diagnostics, the trace-only paths (we_are_jitted: all of literal fusion,
-trim_resume_stack) which an interpreter binary cannot reach, and rare
+diagnostics, the trace-only trim_resume_stack, which an interpreter binary cannot reach, and rare
 but reachable Ruby paths (Array#slice(b, l) by send, Hash#[]= by send,
 a refined CRuby method called with keywords, Data.define with keywords
 and a block, Array#bsearch with a non-Integer block result). None is

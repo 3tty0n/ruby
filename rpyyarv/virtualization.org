@@ -1,143 +1,6 @@
-#+TITLE: Virtualizing host objects in a runtime-preserving meta-tracer
+#+TITLE: Operands and frames across a host call
 
-* What the trace can remove
-
-The host owns identity, object layout and collection. A call to its allocator
-is opaque to the meta-tracer. Delay that call until an operation needs the
-object. In the meantime, describe the value using ordinary RPython fields.
-When the consumer is visible in the same trace, the optimizer can remove
-the descriptor itself.
-
-For example, consider =[a, b][i]=. Both expressions producing the elements
-run in order. The frame still roots their results. With a local fixnum index
-and the built-in Array reader, the trace can select one slot, discard both
-input slots and push the result. A range index or a replaced reader requires
-a fresh array. The interpreter materializes it and resumes at the instruction
-that supplies the index. Neither element expression runs twice.
-
-* Division of responsibilities
-
-| Layer | Owns |
-|-------+------|
-| =translation.py= | RPyYARV target options, frozen before annotation |
-| =virtual.py= | Borrowed ranges, template descriptors and transfer of slot values |
-| =interp/sends.py= | Call semantics and stack commit before host entry |
-| =host/arrays.py= | Operations on actual CRuby arrays and their write barriers |
-| =interp/literals.py= | Ruby semantics, guards, PC advancement and fallback |
-| =interp/execute.py= | Dispatch and the JIT merge point |
-
-The instruction sequence and PC are green. Looking at the next instruction
-therefore specializes the trace without a runtime bytecode search. The frame
-is virtualizable. Keep it out of the descriptor and pass it explicitly when
-reading slots. Short dynamic choices are unrolled to keep the slot numbers
-constant. The eight-element bound is a Ruby adapter policy.
-
-A string literal can also be borrowed directly from the constant pool when
-the selected operation only reads it. The native append operation may mutate
-the receiver. It must decline before mutation if it cannot finish. Ordinary
-Ruby calls get fresh arguments. The separate fused array-send bytecodes
-already specify their consumer and share the same allocation path.
-
-** Several reads through private locals
-
-The loader calls =projections.analyze= once per ISeq. This Ruby bytecode
-adapter counts reads, recognizes straight-line uses and records a bounded
-=ReadPlan= for a literal stored in a private local. The plan identifies
-the initial store PC, the resume PC, all aliases and a sequence of
-projections, independent operands and scalar operations. A result can
-feed another step, reach a local or stay on the operand stack. The interpreter checks the initial PC
-before reusing a plan for a slot.
-
-For example, these operations can share one borrowed range.
-
-#+begin_src ruby
-pair = [x, y]
-other = pair
-a = pair.first
-b = other.last
-a + b
-#+end_src
-
-The plan ends after the final reader. Normal execution handles the last
-store and the addition. In =pair.first + pair.last= both results stay
-on the stack. An independent local such as the accumulator in
-=sum + pair.last= can precede a projection.
-
-The loader uses step indices as a symbolic operand stack. An intermediate
-store records the step that computed its value. A later local load reads
-that staged value, even though the frame still contains its old value.
-For example, the product below travels from a projection through a
-temporary and a staged local to the stack, before the second projection.
-
-#+begin_src ruby
-pair = [i, i + 1]
-weighted = pair.first * 2
-sum += weighted + pair.last
-#+end_src
-
-The optional scalar adapter implements constants and guarded operations.
-Ruby accepts addition, subtraction and multiplication when both operands
-and the result are immediate integers and the operator retains its basic
-definition. An overflow, a non-integer or a replaced method declines
-before any promotion or callback. The independent vector VM uses its
-own scalar adapter and checks that a late miss rolls back the entire
-group, including computed stores.
-
-=virtual.make_read_executor= binds the guest reader at translation time.
-The executor stages scalar results in order. All guards must succeed
-before it drops the source operands, clears the dead aliases and
-publishes the results. A later miss leaves the original frame intact.
-The interpreter then materializes one receiver and executes the original
-stores and reads. Neither operand expressions nor a partially executed
-mutation need replay. Only pure non-reentrant operations qualify. The test
-vector VM exercises this protocol without libruby.
-
-The analysis admits simple methods with private locals, no nested code,
-block parameter or catch table, and only first/last as retained call
-names. A plan must cover every static read of each alias. A label inside
-the region, a mutation, an unsupported consumer, a staged index in an
-array read or a stack dependency preceding the producer ends eligibility. The combined bound of eight steps and additional
-aliases limits trace growth. This leaves branches, general arithmetic,
-captured locals and escaping receivers to ordinary execution.
-
-** Reading a template without exposing it
-
-=make_template_consumer(read, restore, miss)= binds two host operations
-at translation time. The caller passes a rooted template, a creation mode
-and an operation. A successful read returns a scalar and consumes the
-operation. On a miss, restore creates one fresh receiver with the original
-mode and leaves the operation pending. The caller owns stack and PC
-updates. No guest class, opcode or C pointer is stored in this adapter.
-The independent vector VM exercises both exits, including mutation after
-a miss.
-
-| Ruby producer | Read without allocating | Fallback |
-|---------------+-------------------------+----------|
-| String, chilled string | length, size, empty? | Resurrect with original chilled flag |
-| Constant hash, empty hash | length, size, empty? | Duplicate template or create empty hash |
-| Array template or stack range | first, last without arguments | Ordinary send on a fresh array |
-
-The measurements for plain materialized receivers and templates use
-the same guards. The host reports which methods retain their basic
-definition on operator refresh. RPyYARV also checks its method registry.
-An owner class alone cannot detect a new body defined on the same class.
-String length counts characters. A nonempty dynamic Hash must still run
-all insertions, including key callbacks and duplicate resolution. Array
-endpoints select existing element references, preserving their identity.
-
-** Crossing the boundary
-
-There are three outcomes for a borrowed range.
-
-1. A guarded read can use the slots directly. No host allocation occurs.
-2. A consumer needs a host object. =allocate(frame, start, count)= is
-   shared by eager creation and materialization. Hosts may supply
-   =new_short(count, a, b, c)= to =make_virtual_sequence=. For zero to
-   three words the adapter passes scalars and pads unused arguments with
-   zero. The host must ignore the padding. Other calls receive a fresh
-   exact-length list through =new=. The adapter is fixed at translation.
-3. A call needs the words as arguments. Bind =make_stack_call= at
-   translation time to the guest stack discipline and host ABI below.
+* Passing words to the host
 
 ** Calls that can re-enter the interpreter
 
@@ -197,30 +60,6 @@ The vector VM in [[file:test/target_virtual.py]] exercises both host
 signatures without Ruby. [[file:test/host_calls.rb]] covers Ruby argument
 packing, exceptions, nested re-entry past the pool depth and break.
 
-** Reducing a borrowed range
-
-=fold(frame, step, op, miss)= reduces a borrowed range left to right.
-=step(acc, item, op)= must do no guest-visible work: it orders words it
-can order and answers =miss= for anything else. On a miss the slots are
-untouched, so the consumer materializes once and runs the general path.
-The result is a word already in the range, and no host object is made.
-An empty range answers =miss=.
-
-=[a, b, c].max= (=opt_newarray_send= with =max= or =min=) folds with
-=helpers.pair_minmax= while =Array#max= and =#min= are the core ones,
-for up to eight operands. That is what =vm_opt_newarray_max= does in
-CRuby, which allocates nothing either. A tie keeps the accumulator,
-as =vm_opt_newarray_max= does. A pair that needs =<=>= is a miss, and
-the consumer walks the slots again, sending =item <=> best= through
-=rb_funcallv= as =OPTIMIZED_CMP= does. The operands stay in their slots
-for the whole walk, and the best one is kept as a slot index, so neither
-path makes an Array. (The fallback used to be =Array#max= on a fresh
-array, which sends =best <=> item=: the operand order and error text
-differed from CRuby's.)
-[[file:test/target_fold.py]] tests the contract without libruby;
-[[file:test/newarray_minmax.rb]] covers ties, identity, redefinition and a
-=<=>= that collects.
-
 ** Reusing a result from a materialized receiver
 
 A host-owned method may return a value without observing anything
@@ -233,8 +72,7 @@ can skip execution. The host runs the other arm including its writes.
 
 A second runtime would need its own method validity and observation
 checks. The portable part is the contract that a miss has performed
-no guest-visible work. Neither the Ruby bytecode patterns nor its
-visibility rules belong in ReadPlan.
+no guest-visible work.
 
 ** Recovering a frame on exit
 
@@ -245,8 +83,6 @@ The tracer can represent these entries by constants on side exits.
 Any runtime sharing this technique must prove that its exception
 and re-entry paths cannot read retired operands. This does not
 authorize dropping live references to a borrowed object.
-
-See [[file:evaluation/parallel.org]] for mechanism and application measurements.
 
 ** Settling a captured frame before it returns
 
@@ -289,27 +125,6 @@ they cost under 1 ms per iteration, so they were left.
 
 * Conditions for reuse
 
-- Bind a storage adapter with =make_virtual_sequence= before translation.
-  =new(words)= creates an independent host sequence, =resurrect(template)=
-  copies a template, and =length= and =at= read the template. Handles and
-  elements here are machine words. The frame exposes a =slots= list.
-- Retain the source roots until the operation commits, including during
-  allocation. A descriptor owns neither a root nor a raw pointer. A moving
-  collector needs pinned roots, updated slots or stable handles.
-- The guest adapter checks types, overrides, bounds, observable effects and
-  error behavior. Keep the producer PC and input stack recoverable through
-  every guard. Do not replay a partially completed operation.
-- Materialize before identity observation, mutation of the borrowed source,
-  callbacks, unrecognized consumers or escape. Never put a descriptor in a
-  host slot. Each descriptor feeds one group of guarded reads. Aliases across instructions
-  would require shared materialization and explicit side-exit reconstruction.
-- This scheme fits transient tuples, argument vectors and read-only literal
-  uses. Constructors with user code, allocation hooks, weak references and
-  mandatory allocation accounting need additional checks or eager allocation.
-  GC allocation counts and collection timing can change.
-- A reduction over a range (=fold=) needs a step without effects, which
-  answers a miss rather than call back into the guest. The answer must be
-  one of the items or a word the step builds without allocating.
 - A frame that outlives its call and must be settled after it: write
   it back in the trace as its last access (=settle_returning=), not
   from the caller. That needs a frame that knows it is captured, and no
@@ -318,33 +133,3 @@ they cost under 1 ms per iteration, so they were left.
 * Reproduce
 
 From =rpyyarv/=, run =make test-virtual= for the independent vector VM.
-To exercise the translator with the project's patched PyPy checkout, run
-
-#+begin_src sh
-PYTHONPATH=.. python2 pypy/rpython/bin/rpython -Ojit --output=vector-vm test/target_virtual.py
-./vector-vm
-#+end_src
-
-Both runs inside the VM must compute 200430000. The eager path creates
-80000 host vectors and the borrowing path creates 40000. The VM mutates
-exported vectors and checks that the template is unchanged. This tests
-the adapter contract. It does not model another production runtime's GC.
-
-RPyYARV defines its own options in =translation.py=. The RPython target
-accepts =--virtual-literals= (default) and
-=--no-virtual-literals= after =targetrpyyarv.py=. The translator sees a
-constant before annotation. Changing the policy requires rebuilding.
-With the CRuby build environment set up, compare the two binaries.
-
-#+begin_src sh
-make build-jit RPYYARV_TRANSLATION_FLAGS=--no-virtual-literals
-PYPYLOG=jit-log-opt:/tmp/eager.log ./rpyyarv-jit benchmark/literal_loop.rb
-make build-jit
-PYPYLOG=jit-log-opt:/tmp/virtual.log ./rpyyarv-jit benchmark/literal_loop.rb
-make stresscompactcheck GCSCRIPTS="test/literal_reads.rb test/literal_proxy.rb test/pairminmax.rb test/strwire.rb"
-#+end_src
-
-The switch leaves ordinary JIT compilation, existing fused bytecodes and
-array write barriers unchanged. Compare the checksums and inspect
-=PYPYLOG= output for allocation calls in the optimized loop. Use application
-benchmarks separately to assess how often those operations matter.

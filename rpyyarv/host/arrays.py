@@ -4,7 +4,6 @@ from rpyyarv import boot
 from rpyyarv import value
 from rpyyarv.host import objects
 from rpyyarv.rlib import dont_look_inside
-from rpyyarv.value import ary_at as at, ary_len as length
 
 
 @dont_look_inside

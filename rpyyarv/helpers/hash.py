@@ -12,7 +12,7 @@ from rpyyarv.rlib import promote
 def hash_measure(recv, mid):
     if not measure_allowed(value.C_HASH, boot.HASH_MEASURE, mid):
         return value.Q_UNDEF
-    n = 0 if recv == 0 else boot.hash_size(recv)
+    n = boot.hash_size(recv)
     if mid == EMPTY_P:
         return value.newbool(n == 0)
     return value.int2fix(n)

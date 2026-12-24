@@ -1,7 +1,7 @@
 #+TITLE: Slot transfer across the host boundary
 
 Compare =de24709396= (before) with =a7170fac8e= (after).
-=slot-transfer.csv= uses the [[file:virtual-literals.org][previous experiment's method]] and a fresh
+=slot-transfer.csv= uses 16 headline workloads of ruby-bench with =scripts/ruby-bench/harness.rb= in place of the harness loader, and a fresh
 YJIT run on the same ruby-bench revision. Both RPyYARV binaries use
 their default translation policy. Times in the CSV are per-iteration
 medians in milliseconds. Peak RSS includes warmup and initialization.
@@ -87,5 +87,4 @@ remains unresolved. The CSV retains the original run for all workloads.
 
 A later stderr audit found background ThreadError in the after logs
 for activerecord, railsbench, lobsters and shipit despite DONE. Treat
-these rows and the all-workload ratios as provisional. See
-[[file:materialization.org]] for the allocation comparison.
+these rows and the all-workload ratios as provisional.

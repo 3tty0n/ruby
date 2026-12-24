@@ -25,7 +25,6 @@ class W_Catch(object):
         self.w_iseq = w_iseq
 
 
-NO_READS = []
 NO_SELF_OPS = []
 
 
@@ -41,7 +40,7 @@ class W_ISeq(EntryTarget):
                           'kw_start', 'kw_bits', 'kwrest', 'path',
                           'line_pcs[*]', 'line_nums[*]', 'shares_locals',
                           'shared_count', 'private_count', 'local_map[*]',
-                          'local_names[*]', 'read_plans[*]', 'block_start', 'native', 'r2k?',
+                          'local_names[*]', 'block_start', 'native', 'r2k?',
                           'iterates', 'forwards', 'key_table',
                           'packs_values', 'forward_base', 'forward_width',
                           'leaf_kind', 'leaf_operand', 'no_gc_frame',
@@ -75,9 +74,8 @@ class W_ISeq(EntryTarget):
                  kw_required=0, kw_start=-1, kw_bits=-1, kwrest=-1, path='',
                  case_tables=None, line_pcs=None, line_nums=None,
                  shares_locals=False, local_names=None,
-                 block_start=-1, native=0, read_plans=None,
+                 block_start=-1, native=0,
                  shared_count=-1, private_count=-1, local_map=None):
-        self.read_plans = read_plans if read_plans is not None else NO_READS
         self.native = native
         self.block_start = block_start
         self.local_names = local_names if local_names is not None else []

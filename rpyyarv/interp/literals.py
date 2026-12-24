@@ -1,200 +1,16 @@
 from __future__ import absolute_import
 
-from rpyyarv import boot, debug, dispatch, helpers, insns, optable
-from rpyyarv import rubycall, translation, value
+from rpyyarv import boot, debug, dispatch, helpers, optable
+from rpyyarv import rubycall, value
 from rpyyarv.host import arrays
-from rpyyarv.virtual import make_virtual_sequence, make_template_consumer, make_read_executor
-from rpyyarv.rlib import ovfcheck, unroll_safe, we_are_jitted
+from rpyyarv.virtual import copy_slots
+from rpyyarv.rlib import unroll_safe
 from rpyyarv.visibility import ON_SELF
-from rpyyarv.interp.consts_ids import BUFFER, FIRST, LAST
+from rpyyarv.interp.consts_ids import BUFFER
 from rpyyarv.interp.stackops import _drop
 from rpyyarv.interp.sends import _opt_send, send_owners
 
-ArrayProxy = make_virtual_sequence(arrays, arrays.new_short)
-MAX_VIRTUAL_ITEMS = 8
-
-
-def _can_fuse():
-    return translation.VIRTUAL_LITERALS and we_are_jitted() and not debug.state.enabled
-
-
-def _plan_at(iseq, pc):
-    if iseq.code[pc] == insns.SETLOCAL:
-        slot = iseq.code[pc + 1]
-        if slot < len(iseq.read_plans):
-            plan = iseq.read_plans[slot]
-            if plan is not None and plan.start == pc:
-                return plan
-    return None
-
-
-def _measure_mid(op):
-    if op == insns.OPT_LENGTH:
-        return helpers.LENGTH
-    if op == insns.OPT_SIZE:
-        return helpers.SIZE
-    if op == insns.OPT_EMPTY_P:
-        return helpers.EMPTY_P
-    return -1
-
-
-def _restore_hash(template, mode):
-    if template == 0:
-        return rubycall.hash_new(0)
-    return rubycall.hash_resurrect(template)
-
-
-def _scalar(iseq, pc, a, b):
-    op = iseq.code[pc]
-    if op == insns.PUTOBJECT:
-        return iseq.consts[iseq.code[pc + 1]]
-    try:
-        if op == insns.OPT_PLUS and helpers._fix2(a, b, helpers.B_INT_PLUS):
-            return value.fix_add(a, b)
-        if op == insns.OPT_MINUS and helpers._fix2(a, b, helpers.B_INT_MINUS):
-            return value.fix_sub(a, b)
-        if op == insns.OPT_MULT and helpers._fix2(a, b, helpers.B_INT_MULT):
-            n = ovfcheck(value.fix2int(a) * value.fix2int(b))
-            if value.fixable(n):
-                return value.int2fix(n)
-    except OverflowError:
-        pass
-    return value.Q_UNDEF
-
-
-def _template_reader(measure, restore):
-    consume = make_template_consumer(measure, restore, value.Q_UNDEF)
-
-    def project(frame, iseq, pc, source):
-        return measure(source, _measure_mid(iseq.code[pc]))
-
-    execute = make_read_executor(project, value.Q_UNDEF, value.Q_NIL, _scalar)
-
-    def read(frame, iseq, pc, template, mode):
-        plan = _plan_at(iseq, pc)
-        if plan is not None and execute(plan, frame, iseq, template, frame.sp):
-            return plan.end
-        result, consumed = consume(template, mode, _measure_mid(iseq.code[pc]))
-        frame.push(result)
-        return pc + int(consumed)
-
-    return read
-
-
-_read_hash = _template_reader(helpers.hash_measure, _restore_hash)
-_read_string = _template_reader(helpers.string_measure, boot.str_resurrect)
-
-
-def put_hash(frame, iseq, pc, template):
-    if _can_fuse():
-        return _read_hash(frame, iseq, pc, template, 0)
-    frame.push(_restore_hash(template, 0))
-    return pc
-
-
-def put_string(frame, iseq, pc, literal, chilled):
-    if _can_fuse():
-        if _borrow_string(frame, iseq.code[pc], literal):
-            return pc + 1
-        return _read_string(frame, iseq, pc, literal, chilled)
-    frame.push(boot.str_resurrect(literal, chilled))
-    return pc
-
-
-def _borrow_string(frame, op, literal):
-    if op != insns.OPT_EQ and op != insns.OPT_LTLT:
-        return False
-    top = frame.below(1)
-    recv = frame.slots[top]
-    if not value.is_plain_string(recv):
-        return False
-    if op == insns.OPT_EQ:
-        if not helpers._core_op(value.C_STRING, helpers.B_STR_EQ):
-            return False
-        result = boot.str_eq(recv, literal)
-    else:
-        if not helpers._core_op(value.C_STRING, helpers.B_STR_LTLT):
-            return False
-        result = boot.str_append(recv, literal)
-    if result == value.Q_UNDEF:
-        return False
-    frame.slots[top] = result
-    return True
-
-
-def new_array(frame, iseq, pc, n):
-    at = frame.below(n)
-    if _can_fuse() and n <= MAX_VIRTUAL_ITEMS:
-        return _consume_array(frame, iseq, pc, ArrayProxy.from_stack(at, n))
-    result = ArrayProxy.allocate(frame, at, n)
-    _drop(frame, at)
-    frame.push(result)
-    return pc
-
-
-def dup_array(frame, iseq, pc, template):
-    if _can_fuse():
-        return _consume_array(frame, iseq, pc, ArrayProxy.from_template(template))
-    frame.push(arrays.resurrect(template))
-    return pc
-
-
-def _consume_array(frame, iseq, pc, proxy):
-    plan = _plan_at(iseq, pc)
-    start = proxy.start if proxy.start >= 0 else frame.sp
-    if plan is not None and _read_array(plan, frame, iseq, proxy, start):
-        return plan.end
-    result, next_pc = _try_array_read(frame, iseq, pc, proxy)
-    if result == value.Q_UNDEF:
-        result = proxy.materialize(frame)
-    _drop(frame, start)
-    frame.push(result)
-    return next_pc
-
-
-def _project_array(frame, iseq, pc, proxy):
-    return _try_array_read(frame, iseq, pc, proxy)[0]
-
-
-_read_array = make_read_executor(_project_array, value.Q_UNDEF, value.Q_NIL, _scalar)
-
-
-def _try_array_read(frame, iseq, pc, proxy):
-    code = iseq.code
-    op = code[pc]
-    if op == insns.OPT_LENGTH and helpers._ary_op(helpers.B_ARY_LENGTH):
-        return value.int2fix(proxy.count), pc + 1
-    if op == insns.OPT_SIZE and helpers._ary_op(helpers.B_ARY_SIZE):
-        return value.int2fix(proxy.count), pc + 1
-    if op == insns.OPT_EMPTY_P and helpers._ary_op(helpers.B_ARY_EMPTY_P):
-        return value.newbool(proxy.count == 0), pc + 1
-    if op == insns.OPT_SEND_WITHOUT_BLOCK:
-        ci = iseq.callinfos[code[pc + 1]]
-        if ci.simple and not ci.blockarg and ci.argc == 0 and (ci.mid == FIRST or ci.mid == LAST):
-            bit = boot.ARRAY_FIRST if ci.mid == FIRST else boot.ARRAY_LAST
-            if helpers.projection_allowed(value.C_ARRAY, bit, ci.mid):
-                if proxy.count == 0:
-                    return value.Q_NIL, pc + 2
-                index = 0 if ci.mid == FIRST else proxy.count - 1
-                return proxy.at(frame, index), pc + 2
-    if (op == insns.PUTOBJECT or op == insns.GETLOCAL) and pc + 2 < len(code) \
-            and code[pc + 2] == insns.OPT_AREF:
-        operand = code[pc + 1]
-        index = value.Q_UNDEF
-        if op == insns.PUTOBJECT:
-            index = iseq.consts[operand]
-        elif operand == (operand & optable.LOCAL_SLOT_MASK):
-            assert operand >= 0
-            index = frame.local_get_iseq(iseq, operand)
-        if value.is_fixnum(index) and helpers._ary_op(helpers.B_ARY_AREF):
-            i = value.fix2int(index)
-            if i < 0:
-                i += proxy.count
-            if 0 <= i < proxy.count:
-                return proxy.at(frame, i), pc + 3
-            return value.Q_NIL, pc + 3
-    return value.Q_UNDEF, pc
-
+MAX_UNROLLED = 8
 
 NEWARRAY_SEND_MID = [helpers.MAX, helpers.MIN, helpers.HASH, helpers.PACK,
                      helpers.PACK, helpers.INCLUDE_P]
@@ -210,7 +26,7 @@ def _compare_pair(frame, a, b, mid):
 
 
 @unroll_safe
-def _minmax_sending(frame, at, count, mid):
+def _minmax(frame, at, count, mid):
     best = at
     i = 1
     while i < count:
@@ -256,22 +72,17 @@ def new_array_send(frame, n, meth):
             debug.count_native()
             return result
     if (mid == helpers.MAX or mid == helpers.MIN) and count != 2 \
-            and count <= MAX_VIRTUAL_ITEMS:
+            and count <= MAX_UNROLLED:
         bit = helpers.B_ARY_MAX if mid == helpers.MAX else helpers.B_ARY_MIN
         if helpers._core_op(value.C_ARRAY, bit):
             if count == 0:
                 _drop(frame, at)
                 return value.Q_NIL
-            result = ArrayProxy.from_stack(at, count).fold(
-                frame, helpers.pair_minmax, mid, value.Q_UNDEF)
-            if result == value.Q_UNDEF:
-                result = _minmax_sending(frame, at, count, mid)
-            else:
-                debug.count_native()
+            result = _minmax(frame, at, count, mid)
             _drop(frame, at)
             return result
 
-    recv = ArrayProxy.allocate(frame, at, count)
+    recv = arrays.new(copy_slots(frame, at, count))
     if argc == 2:
         result = _pack_buffer(recv, frame.slots[at + count],
                               frame.slots[at + count + 1])

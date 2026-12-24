@@ -68,7 +68,7 @@ AWFY_RUBYLIB ?= $(HOST_SRC)/lib
 PYTHONPATH ?= $(TOP)
 # RPython needs a Python 2; Linux distributions now ship pypy2, not python2.
 PYTHON2 ?= $(shell command -v python2 || command -v pypy2 || echo python2)
-# Target options follow targetrpyyarv.py, e.g. --no-virtual-literals.
+# Target options follow targetrpyyarv.py, e.g. --no-trace-requires.
 RPYYARV_TRANSLATION_FLAGS ?=
 RPYTHON ?= $(PYTHON2) $(PYPY)/rpython/bin/rpython
 RUBY    ?= $(BUILD)/ruby
@@ -90,13 +90,12 @@ GCENV ?=
 BIN       ?= .
 
 TARGET_TESTS = arg-window call-pipeline continuation cursor-iteration \
-               entry-portal fold frame-elision handle-table host-callee \
-               host-crossing leaf-callee \
-               lexical-split memo operators packed residency \
-               settle settled-walk site-cases \
-               specialization tail-callback virtual visibility
-UNTRACED_TESTS = fold handle-table host-callee memo \
-                 settled-walk specialization virtual
+               entry-portal frame-elision handle-table host-callee \
+               host-crossing leaf-callee lexical-split memo operators packed \
+               residency settle settled-walk site-cases specialization \
+               tail-callback virtual visibility
+UNTRACED_TESTS = handle-table host-callee memo settled-walk specialization \
+                 virtual
 TARGET_PYTHON = PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2)
 
 .PHONY: all test $(TARGET_TESTS:%=test-%) microbench awfy bench bench-viz eval eval-test setup setup-gems

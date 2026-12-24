@@ -343,9 +343,9 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.PUTOBJECT:
             frame.push(iseq.consts[code[pc + 1]])
         elif opcode == insns.PUTSTRING or opcode == insns.PUTCHILLEDSTRING:
-            next_pc = literals.put_string(
-                frame, iseq, next_pc, iseq.consts[code[pc + 1]],
-                int(opcode == insns.PUTCHILLEDSTRING))
+            frame.push(boot.str_resurrect(
+                iseq.consts[code[pc + 1]],
+                int(opcode == insns.PUTCHILLEDSTRING)))
         elif opcode == insns.GETLOCAL:
             frame.push(_get_local(frame, iseq, code[pc + 1]))
         elif opcode == insns.SETLOCAL:
@@ -555,19 +555,16 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.OPT_REVERSE:
             _reverse(frame, code[pc + 1])
         elif opcode == insns.NEWARRAY:
-            next_pc = literals.new_array(frame, iseq, next_pc, code[pc + 1])
+            at = frame.below(code[pc + 1])
+            ary = arrays.new(_words_from(frame, at))
+            _drop(frame, at)
+            frame.push(ary)
         elif opcode == insns.DUPARRAY:
-            next_pc = literals.dup_array(frame, iseq, next_pc,
-                                         iseq.consts[code[pc + 1]])
+            frame.push(arrays.resurrect(iseq.consts[code[pc + 1]]))
         elif opcode == insns.NEWHASH:
-            n = code[pc + 1]
-            if n == 0:
-                next_pc = literals.put_hash(frame, iseq, next_pc, 0)
-            else:
-                frame.push(_newhash(frame, n))
+            frame.push(_newhash(frame, code[pc + 1]))
         elif opcode == insns.DUPHASH:
-            next_pc = literals.put_hash(frame, iseq, next_pc,
-                                        iseq.consts[code[pc + 1]])
+            frame.push(rubycall.hash_resurrect(iseq.consts[code[pc + 1]]))
         elif opcode == insns.SPLATARRAY:
             flag = value.is_true(iseq.consts[code[pc + 1]])
             frame.push(rubycall.splat_array(frame.pop(), flag))
