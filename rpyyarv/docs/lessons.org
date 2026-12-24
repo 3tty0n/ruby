@@ -128,4 +128,5 @@ Differences from CRuby, each seen on 2026-12-24 with a build of 22766f8b72:
 
 - hexapdf once lost time with compiled block entries, and rubocop may be 5% slower with join points. Neither was explained.
 - A major collection under deeply nested host iterators is slow: 17 to 35 ms each at 860 to 2,040 levels of =test/callback_stack_gc.rb=, which therefore needs 75 s with the JIT.
+- A program that makes classes and drops them grows with the JIT: about 100 kB for each class that was called once and died, over 480 classes. Without the JIT, or without new classes, the memory stays flat. Which part keeps it is not known.
 - Nothing forces the reuse of the address of a dead class. A mode that does so would test the signals of death.
