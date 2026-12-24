@@ -1,0 +1,136 @@
+#+TITLE: The border to CRuby: rules for whoever adds or changes a host entry
+
+The host is CRuby 4.0.6 with =host/v4_0/host.patch=. How a declaration is checked, how raw reads become facts, how the tables of answers and the callbacks work is in the rst ([[file:design.org]] says where). This file holds what the rst cannot know: facts about CRuby, and the rules that nothing checks.
+
+* Declaring an entry
+
+| Form | Where | Meaning |
+|------+-------+---------|
+| =shim= | =boot/_shim.py= | a C body; the wrapper, prototype and caller are generated |
+| =_ext= | =boot/_core.py= | a C function written by hand in =boot_shim.c= or in the patch |
+| =callback= | =boot/_shim.py= | a function that the host calls |
+
+Two flags, =reenters= and =gc=, both true by default, give three classes:
+
+| Class | Flags | May do |
+|-------+-------+--------|
+| leaf | =reenters=False, gc=False= | read and write host memory |
+| marked | =reenters=False= | also collect |
+| reentrant | none | also run guest code, raise, change what compiled code assumes |
+
+Marked matters because CRuby collects at an allocation: a live frame then has to be readable by the mark hook, but the trace need not commit it. In CRuby a raise allocates a backtrace and leaves by =longjmp=, so whatever can raise is reentrant and needs =protect= or =raises=False=. A wrong =raises=False= is seen by nothing until the path runs.
+
+Ask in this order before choosing a class; the first yes decides:
+
+1. Can it run guest code? Method calls, =respond_to?=, =hash=, =eql?=, =<=>=, =to_*= conversions, =method_missing=, finalizers, TracePoints, blocks. Then reentrant.
+2. Can it raise or throw? Type and frozen checks, encodings, interrupts. Then reentrant.
+3. Can it change what compiled code assumes: methods, constants, class variables, allocators? Then reentrant.
+4. Can it allocate or collect? Objects, growing tables, inline caches, making an ID or a Symbol, lazy conversions. Then marked.
+5. Otherwise leaf.
+
+Every class may write host memory, so a header read before a call is not valid after it.
+
+Functions of CRuby that look harmless and are not:
+
+- =rb_callable_method_entry=, =rb_method_boundp= and =rb_method_basic_definition_p= allocate the call cache of a class on first use. Leaf questions about methods walk with =rb_method_entry= instead.
+- The regexp engine asks for interrupts while it backtracks, so a match can raise and is never leaf.
+- Writing to a chilled String calls =Warning.warn=. The macros =RPYYARV_STR_WRITABLE= and =RPYYARV_HASH_WRITABLE= in =boot_shim.c= test this; decline when they say no.
+- =rb_set_errinfo= can raise. Use =rb_rpyyarv_swap_errinfo=.
+- =rb_intern= may allocate. =ruby_cleanup= runs =at_exit= blocks.
+
+An entry that declines returns a word that no completed operation returns (=Qundef=, =RPYYARV_DECLINED=) and must have done nothing.
+
+* What catches a violation
+
+| Violation | Seen by | Not seen |
+|-----------+---------+----------|
+| leaf or marked entry runs guest code; leaf entry collects; an entry that is not reentrant fires a signal | =RPYYARV_CHECK_HOST_EFFECTS=1= | paths that do not run; a collection that marks no guest root; a change without a hook |
+| =rgc.no_host_collect= function reaches a collection; a reentrant entry that says nothing about raising; a function pointer passed without =callback= | translation | a pointer cast to a word |
+| a table kept an answer that a signal should have ended | =RPYYARV_CHECK_ANSWERS=1= prints "stale answer" | questions the run does not repeat |
+| missing root | =make gccheck=, =purgecheck= | words that are still on the C stack |
+| a handle or key moved | =make compactcheck=, =stresscompactcheck=, =timercompactcheck=, =splatrootcheck= | objects pinned by accident |
+| a crossing into a replaced C method | a =libruby= built with =-DRPYYARV_CHECK_CROSSING=1= | |
+| an address used again after its class died | =test/singletongc.rb=, =test/purgegc.rb= | most reuse; nothing forces it |
+| exits and jumps | =test/exit_*.rb=, =test/jump_*.rb= | |
+| Ruby::Box, Ractors, huge pages | =make boxcheck=, =ractorcheck=, =hugepagecheck= | |
+
+=evaluation/host_effects/survey.sh= compiles CRuby to LLVM IR and lists entries that can reach an effect their declaration excludes. It is a list for reading. It rests on 59 waivers judged by hand, and one more had turned out wrong, so it proves nothing. Nothing checks that the set of signals is complete or that a =before= body does not raise.
+
+* Change signals and answers
+
+The tables of host answers are made with =answers.table= in =dispatch/=, each with a function that names its signals. The rst says what a table guarantees. What remains for the author:
+
+- The signals must cover every host path that changes the answer. This is a proof about CRuby's source.
+- A handler only fires or forgets. It never asks the host and never refills. =rb_method_entry_make= clears caches before it inserts the new entry, so during the signal the host still gives the old answer.
+- A signal does not mean a redefinition. CRuby also clears the caches of a superclass once per method of an included module. Too many signals are safe for a version and unsafe for a handler that drops guest state.
+- A question runs no guest code, unless it is declared reentrant. Only constants need that (=const_missing=, autoload).
+- An allocator is set in two places, =rb_define_alloc_func= and =rb_mod_init_copy=; both signal.
+- Including a module into a singleton class does not fire the class variable signal. That is right only because =_cvar_base= never answers a singleton class.
+- A signal carries the host's ID of a name. =_put_row= therefore gives a name its host ID (=rubycall.rid=) when it writes a row; without that a later signal for the name finds nothing.
+- One answer has no signal: the native body behind a method, while a TracePoint is on. The call tests for it again.
+- A singleton class of a plain object has a signal of its own (=singleton_cells=), so that such a class can die.
+
+RPython detail: a quasi-immutable field that is read through an object the trace does not know as a constant records no dependency. =class_version= therefore makes a residual call for a class that is not constant.
+
+A result that can be one of several "no answer" words is tested with one call of =value.answered=. Two comparisons with constants become a =switch=, whose guard counts failures per value and may never get a bridge. On railsbench this cost 1,100 exits to the interpreter per iteration, about 9 ms.
+
+* Exits
+
+- The rule: no =longjmp= skips an RPython frame. The shadow stack, the depth of nesting and =finally= blocks would be wrong afterwards. So each call has its own catch point.
+- An exit out of guest code that has to pass host frames is parked in a table (=interp/jumps.py=) and leaves the callback as a CRuby jump. It belongs to one host exit. Only the protected entry that catches this exit resumes it. Cleanup code in between does not see it. If the host replaces or swallows the exit, the parked jump is dropped.
+- A =throw= of the host (=ForeignJump=) keeps its tag and value; on its way only =ensure= entries of guest frames run.
+- Before a =break= or =return= leaves, its target is tested: a =break= needs the frame of the call still open and on the same stack, a =return= needs the frame of the method still running on the same stack. Otherwise =LocalJumpError= is raised, before any =ensure= body runs. A =break= from a lambda or a =define_method= body is always legal.
+- The crossing entries (=cross_entry3=, =cross_code3=, =cross_block3=) return =Qundef= if and only if they caught an exit. Its cause is read before any other crossing.
+- =nesting.status= is raised around a crossing. A callback finds the frame that called the host by this depth.
+
+* Crossing with a resolved method
+
+- =host_callee= asks the host once for the method entry and keeps it in a =Callee=. The C side tests the class of the receiver and the entry again, and takes the ordinary path if either is stale, inside the same catch point.
+- If the arity fits and no keywords are passed, the call goes straight to the C function (=CalleeCode=). This path does not test for a replaced entry. It is right because CRuby clears the method cache after every change of an entry in place, and that signal ends the answer.
+- A method entry that a trace embeds is pinned forever (=pin_forever=). So the host refuses entries owned by the singleton class of a plain object: the pin would keep the object alive.
+- Entries of any other kind than a C function or an ISeq are refused: undefined, refined, alias, =zsuper=, attribute, =define_method=. The guest resolves them or sends normally.
+- The host pushes its frame as before. Backtraces, =c_call= events and =caller= need it.
+
+* Roots
+
+The rule for host words is in the rst: a word is safe in a local variable, in an object that a local holds, or in a list of that object. Deeper, in a global, or as a constant of a trace it needs a root.
+
+- Permanent roots live in cards with a write barrier (=rpyyarv_perm_root_add=), so a minor collection scans only cards with young values. Objects without a write barrier go into a card of their own that is always scanned.
+- The walk of the frames is by age. Frames that did not run since the last minor collection are settled, and only their changing part is read. *A new field of =Frame= that holds a host word and can change must be marked in =_mark_frame_mutable=.* =_mark_frame_fixed= holds only the receiver and the classes of the lexical scope. A mistake here is a crash long after.
+- Frames may be skipped only in a minor collection. A major one, or a call from outside a collection, reads all of them (=rpyyarv_atomic_mark_epoch= is 0).
+- Each frame names one parent for the walk (=_enclosing_frame=). A new way for a frame to refer to another needs a decision which one is the parent.
+- Vectors of arguments (=_enter_argv=) are raw buffers and no roots. The generated entry copies them to the C stack before it calls the host; nothing may allocate in between.
+- New code that marks roots from a callback runs inside =_run_walk=, because a virtual frame is read only there.
+- Singleton classes of plain objects are held weakly. The collector notes that one died, and =classes_gone= is drained before guest code runs and before a reentrant entry, so that a dead address is never taken for a new class.
+
+* Procs that stand for guest blocks
+
+- A guest block is given to the host as a Proc with a C function. All of them share one environment (=rpyyarv_handle_ep=), which is never written and owns itself. Its frame type is =VM_FRAME_MAGIC_DUMMY=, because Ruby::Box rejects a local environment of a C block. An earlier form with the environment inside the Proc crashed in GC marking in 7 of 7 railsbench runs.
+- For most calls a Proc is lent from a pool and settled on return (=settle_lent_proc=). Every path by which the host keeps a Proc must call =rb_rpyyarv_block_escaped=. There are three such paths in the patch. A new one that is missed gives a Proc that later runs another block.
+- =Ractor.new= never gets a lent Proc.
+
+* Threads
+
+- The guest runs on the main thread only. =enter_guest= raises =ThreadError= on another one. Other threads and Ractors run the host's own copy of a method (=native_me_for=).
+- The interpreter holds no lock, and RPyYARV is translated without threads.
+- Hooks that the host calls on another thread go through =without_guest=, which stops the other Ractors with a barrier. The guest joins a barrier only inside a host call, so no half-done change is visible.
+- A loop that never calls the host would delay the barrier. So backward jumps ask for interrupts once a Ractor exists (=threading.promotion.active=). Before that a trace has no operation for it.
+- CRuby's stack is 8 MB; RPython's limit is set to 4 MB, so that a guest recursion raises =SystemStackError= before the host's own check. The rst describes the check. Once a Ractor runs, the check is off below a callback, because the bounds of the other stack are not known.
+
+* Headers, shapes and containers
+
+- Flags and class words are read with =header_word= and =header_half=. They stay facts in a trace until a call, a raw store or an allocation. Other raw loads use =raw_word=. Never use the header forms for a word that changes on its own, such as a mark bit or a lock.
+- The two widths are separate facts. Read one word in one width.
+- An instance variable access guards on the shape id, if =RPYYARV_SHAPE_OBJECT_MASK= says that the shape belongs to a plain object. The shape then decides the place of the field, embedded or not, too complex, frozen. It does not decide class or module, typed data, or shareable.
+- Gap: a C extension that sets the frozen flag directly, without a new shape, is not noticed. CRuby's own =vm_setivar= has the same gap.
+- An instance variable store writes the field, then the shape, then calls the write barrier.
+- =hash_probe= is leaf because it answers only for keys whose =hash= and =eql?= run no guest code: Fixnum, flonum, Symbol, nil, true, false, plain String, and objects that keep =Kernel#hash= and =eql?=. For anything else it returns =DECLINED= and the protected entry runs. Stores decline also for a frozen Hash, one under iteration and a full small table.
+- Layouts are read from the host's headers at translation (=hostconsts.py=). There is no copy to keep in step, but a =libruby.so= built from other headers is not noticed.
+
+* Loading and definitions
+
+- =$LOADED_FEATURES= changes only in the host. =require_begin= gives false (already loaded), nil (not a Ruby file for us) or a ticket, and each ticket is ended exactly once with =require_end=.
+- The ISeqs are read from CRuby's own compiler. Children are taken in the order of the catch table, then the operands. Each child is registered as a root of its own: the wrapper object is no root, and marking only the parent would let compaction move the child.
+- A file with one unsupported ISeq runs in CRuby as a whole, and its methods are then host methods. The main program does the same. =gccheck= fails if a test is delegated this way.
+- =class= and =module= go through =rb_rpyyarv_define_scope=, which is CRuby's =vm_find_or_create_class_by_id=. =rb_define_class_id_under= is no substitute: it trusts the scope and compares the superclass with included modules.
+- =host/v4_1= describes a development version of CRuby 4.1. It lacks functions that this tree calls and is kept on purpose.

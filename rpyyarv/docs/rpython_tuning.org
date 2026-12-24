@@ -1,0 +1,57 @@
+#+TITLE: Changes to RPython that are not about the border
+
+The fork also changes parts of RPython that any interpreter could use. =borrowed-runtime.rst= does not describe them; their code is in the fork, under =rpython/=. This file gives the rule each one relies on. Times are from the applications in =evaluation/=, on trees older than the present one.
+
+* Huge pages
+
+The nursery, the arenas and the machine code are mapped in 2 MB pages (=rmmap.alloc_huge=, =CodeBand=).
+
+- *Advice alone does nothing under CRuby.* =ruby_setup= calls =prctl(PR_SET_THP_DISABLE)= for the whole process; =madvise= then succeeds and has no effect. =keep_advised_huge_pages= in =boot_shim.c= changes this to "disabled except where advised". Check =AnonHugePages= of the running process, not the return value.
+- That form of the =prctl= needs Linux 6.18. On an older kernel nothing is gained, and sizes are still rounded to 2 MB.
+- =advise_grown_heap= runs at each mark of the host and advises the part of the =brk= heap that has grown.
+- =RPYYARV_HUGE_PAGES=0= turns all of it off; the default is on. =rmmap.wants_huge_pages= is the only reader. It is C code because the nursery is mapped before =main=.
+- Child processes inherit the weaker setting.
+- Railsbench takes 0.93 of the time and lobsters 0.92 with the switch on; the others are within noise. YJIT gains most of this too when it gets huge pages from outside (0.95 to 0.98). So compare with huge pages for both.
+- =make hugepagecheck= tests both settings.
+- What is left of the TLB misses on railsbench is in CRuby's own object pages (92%).
+
+* Placement of machine code (x86)
+
+- =CodeBand= reserves 1 GB just below the binary, cold code in the lower half, hot code in the upper. From the band, other compiled code and the binary's text and data are in reach of a 32-bit displacement. =contains_reach= is the only question an encoder asks; it answers no if the band had to go elsewhere.
+- The displacement is written when the final address is known (=copy_to_raw_memory=).
+- *A call keeps at least 5 bytes*, because =guard_not_invalidated= overwrites 5.
+- A trace has a hot and a cold buffer. A jump between them is stated with =mc.link= and resolved after both have an address. Without a split memory manager both are the same buffer.
+- 64-bit constants are kept once in shared cells (=ConstantCells=), at most 262,144, never freed.
+- =StoreCoalescer= joins constant stores to an object that was just allocated. Any operation other than a store, a write barrier, a load of a constant reference or a nursery bump writes them out first. A backend opts in with =supports_coalesced_stores=.
+
+* Raw facts in bridges
+
+What =cache_raw_reads= promises is in the rst. A bridge also starts with the facts that held at its guard, at most eight (=RAW_FACTS_PER_GUARD=).
+
+- This is right because the load came earlier on the same path and no operation that ends facts lies between it and the guard.
+- =guard_not_forced=, =guard_not_forced_2= and =guard_not_invalidated= carry no facts: host code has run, or may have.
+- An allocation ends facts but has no side effect for RPython. So it also stops the next guard from sharing the resume data of the one before.
+- A host opts in only for words that change through a call, a raw store or an allocation, on an object that does not move otherwise, and with no other thread that writes between calls.
+
+* Join points
+
+Bridges of one loop often end in the same long tail. =JitDriver(is_join_point=...)= names positions where a bridge may stop.
+
+- Only the outermost frame of a bridge joins, and only from the second arrival at a position (=JC_JOIN_SEEN=). Traces that start in the interpreter ignore the hook.
+- The function must depend on the greens alone.
+- The shared tail starts from the state of the merge point. Classes, constants and heap facts of the bridge are checked again, and virtual objects are allocated at the jump. Bridges that cross a join are therefore longer than before; the tails they no longer copy pay for it.
+- A bridge that ends in a jump to a loop is not split.
+
+* Limits of a trace
+
+- A trace that is too long is retried and cut into segments (=prepare_trace_segmenting=) instead of being given up.
+- RPython then forbids inlining of the biggest callee, for good and at every call site. The fork does this only if the callee fills at least an eighth of the trace (=NONINLINABLE_TRACE_SHARE=). Otherwise a huge root blames a small callee: in erubi-rails it was =<<=, with 1,824 of about 40,000 positions. Without the mark the retry still ends, because of the segmenting. =make test-too-long-callee= tests it.
+- The counter table is larger and decays by time only.
+
+* Bookkeeping
+
+- An optimizer marks an operation it emitted with its own serial number (=as_operation=), not in a dict. This needs one optimizer to finish before the next begins. If the order were wrong, a rewrite would be refused, not made wrongly.
+- Three checks of RPython's own invariants run only untranslated.
+- The portal enters compiled code without an exception.
+- A driver may keep the jitcell on an object among its greens (=get_cached_jitcell=, =set_cached_jitcell=). The object can be used with several values of the other greens, so the guest must check them before it answers: =entry_portal.py= compares the shape.
+- On aarch64 the backend saves the callee-saved floating point registers. Without this, C callers lose values.

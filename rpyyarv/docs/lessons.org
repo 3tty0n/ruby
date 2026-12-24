@@ -1,0 +1,108 @@
+#+TITLE: Lessons: what did not work, how to measure, what is still wrong
+
+* Rejected experiments
+
+Each was built or measured and then left out. Do not repeat one without a new reason. Times are ratios to the tree without the change unless a unit is given; "share" is the share of the time of an application.
+
+** Calls into the host
+
+| Experiment | Result |
+|------------+--------|
+| A declared stub per host function, cheaper by class of effect | upper bound over all sites: railsbench 0.4%, lobsters 0.6%, hexapdf 3.0%, rubocop 0.6% |
+| Leave out the frame of a host C function | wrong backtraces and no =c_call= event; allowed only for functions that neither raise nor collect |
+| One catch point around a loop instead of one per crossing | saves at most 2.7 of 38 ns; an exit would skip RPython frames |
+| A table of leaf functions that skips the catch point | below 0.5% on hexapdf |
+| Treat marked calls without the protocol that forces frames | at most 1% on railsbench, 0.5% on erubi-rails; a wrong declaration would become a crash |
+| A leaf attempt before =String#<<= | -0.5%, +0.4%, +1.2% on three applications |
+| =match?= as a leaf, or filtered by pattern | saves at most 6 ns; unsafe, because the engine asks for interrupts |
+| The host's write barrier inline for young owners | upper bound 0.16 to 0.79% |
+| Scan a small Hash with a Symbol key in the trace | the leaf call it replaces is 0.15 to 0.52% |
+| Mark by =rb_gc_mark_locations= instead of word by word | 0.06 to 0.32% |
+
+** Sites and lookup
+
+| Experiment | Result |
+|------------+--------|
+| A third level of the ladder: plain host send after 32 different methods | rubocop 159.8 ms against 151.7 |
+| A separate ladder per row of the site cases | never climbed; the failures were at the class guard that the row had added |
+| A limit on =promote= inside RPython | unsound: the trace needs the value as a constant, and only the guest can say what to do without it |
+| Rows for ~!=~ over a guest ~==~, and for =method_missing= with a splat | railsbench 1.024; why was not found |
+| A row for =Class#new= | at most 0.5 ms per iteration |
+| A direct-mapped table in front of a dict, in RPython code | rubocop 1.076 |
+| One generated pipeline for all kinds of calls | the same traces in 51 of 53 toy scenarios, but 315 lines of source instead of 234 |
+
+** Loops, bridges and entries
+
+| Experiment | Result |
+|------------+--------|
+| A second JitDriver for the loops of the prelude | it is not inlined into Ruby traces |
+| The block's ISeq as the green key, or a key given on the second call | unbounded copies of the loop, or keys for blocks that never get hot |
+| =can_enter_jit= at each join point | cuts every inlined method at each call return |
+| Reach a continuation by =call_assembler= | each exit through it adds a native frame |
+| Compile a join at its first bridge | most join positions are reached by one bridge only |
+| A prepared entry for each block, a pool of frames, a cached jitcell at loop headers | at most 1.5%, 0.15% and 0.30% |
+| Compiled entries for blocks under =define_method= and for =&:sym= | 1.5 and 3.7 ms per railsbench iteration at most |
+
+** Compile policy
+
+- A higher =trace_eagerness= (100000) made the measured program three times slower (872.7 against 292 ms). A lower one (5) made 38% more bridges and no gain at the end. =loop_longevity= changed nothing.
+- No policy can win much on the late compilation of lobsters: 4% if it cost nothing.
+
+** Host objects in the guest
+
+- Hash loops over a copied list of pairs lose CRuby's meaning: no error for a new key, deleted keys still visited, changed values not seen.
+- A Proc for the host cannot stay virtual. Its slot would have to hold something that is not a host word.
+- =String= concatenation with a pooled buffer: a non-local exit out of =to_s= did not give the buffer back.
+- Header facts for instance variables, class fields and array lengths removed loads and guards and changed no time. Only the reads that also removed guards were kept.
+- Array indexes compared as tagged words: 5.3 million more instructions per iteration on hexapdf.
+- Running =eval= under a dummy host frame with the right scope crashed in the host's =eval_make_iseq=.
+
+** Machine code
+
+- Storing the address of the guard's descriptor instead of the descriptor before a call removed 27% of the L2 misses of compiled code on railsbench (1081k to 790k) and moved no application (0.994 to 1.008).
+- Placing hot traces next to each other: the hot cache lines were 98% full already.
+- Blaming a callee for a trace that is too long only above a quarter of the trace instead of an eighth: hexapdf 1.3% more instructions.
+
+** Removed to make the interpreter smaller
+
+These worked and were deleted on 2026-12-24, because each asked for rules that a person who writes an interpreter would have to keep: literals that stay virtual until first use, a second memo of lookups per call site, calls of attribute methods and one-expression methods without a frame, two receiver classes tested per site, and frames left out of inlined calls. =git log -S= finds the code. If one of them is wanted again, show the gain on an application first.
+
+* How to measure
+
+- The applications are noisy: railsbench 2%, hexapdf 4%, rubocop 6%, lobsters 5 to 8%. Times also drift within a session. So alternate the binaries, turn the order around, and compare pairs.
+- Include the same binary twice to see the floor.
+- lobsters is not warm when the harness says so. The harness declares it warm at iteration 18 to 31, and it compiles until about 80. A change that moves the warmup moves its ratio.
+- Compare with YJIT either with huge pages for both or for none ([[file:rpython_tuning.org]]).
+- hexapdf writes files with fixed names in =/tmp=. Two runs at a time disturb each other.
+- To compare traces, switch off address randomization (=setarch -R=) and fix =RPYYARV_JITPARAM=. Even then the number of bridges of =test/megamorphic_send.rb= depends on the shape of the jitcode; compare operations per instruction, not totals.
+- A count of saved instructions, loads or allocations is no speedup. Most rows above began with a true count.
+- =make gccheck= is not enough for roots: the crash of the shared environment of Procs was seen only on railsbench.
+
+* Known limits
+
+By design:
+
+- The guest runs on the main thread. A file that creates a =Thread= by name runs in CRuby as a whole.
+- A file with one ISeq that the loader does not support runs in CRuby as a whole.
+- Methods that CRuby writes in Ruby with =Primitive= run in the host.
+- Only the outermost frame of a bridge can reach a join point.
+- Host functions are not inlined.
+- A loaded ISeq is never released. railsbench gains about 9,400 host objects in 20 iterations, and each =eval= keeps about 5 kB. Recorded on an older tree.
+
+Differences from CRuby, each seen on 2026-12-24 with a build of 22766f8b72:
+
+| Program | CRuby | Here |
+|---------+-------+------|
+| =super= when one module is in the chain twice | each body runs once per place | =SystemStackError=: the position is found by the class that owns the method |
+| ~private :==~ in =Symbol= | ignored by the instruction | =NoMethodError= |
+| =find= or =max_by= with a lambda of two parameters, over an =each= that yields two values | the values are spread | =ArgumentError= |
+| =Hash.new(&->(h) {})= | =TypeError= for the arity | accepted |
+| =eval("g(...)")= inside =def f(...)= | works | =SyntaxError= |
+| =1.method(*[:name])= for a refined method | found | =NameError= |
+| a kept block with =break=, called while a later call from the same place runs | leaves that later call | =LocalJumpError= |
+| "given block not used" | with a line number | without |
+
+[open]:
+
+- hexapdf once lost time with compiled block entries, and rubocop may be 5% slower with join points. Neither was explained.
+- Nothing forces the reuse of the address of a dead class. A mode that does so would test the signals of death.

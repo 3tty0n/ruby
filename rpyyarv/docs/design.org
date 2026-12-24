@@ -1,0 +1,198 @@
+#+TITLE: RPyYARV: a meta-tracing interpreter on a borrowed runtime
+
+RPyYARV is a YARV interpreter written in RPython. It runs guest methods itself and compiles them with RPython's meta-tracing JIT, and it keeps CRuby as a library for objects, garbage collection, exceptions, constants and most built-in methods. This file says what the design claims, who provides what, and where the rest is written.
+
+[fact] marks what the code or a run shows, [open] a question, [proposal] something not built. A statement without a mark describes the tree as it is.
+
+* Where to look
+
+| File | Holds |
+|------+-------|
+| =design.org= | the claim, the division of work, evidence, related systems |
+| [[file:host_border.org]] | rules at the border to CRuby: declaring an entry, roots, exits, signals, handles, layouts |
+| [[file:interpreter.org]] | how calls, methods, blocks, loops and frames work, and what a change must keep |
+| [[file:lessons.org]] | experiments that failed, traps in measuring, known limits and open bugs |
+| [[file:rpython_tuning.org]] | changes to RPython that are not about the border: code placement, huge pages, bridges, trace limits |
+| =rpython/doc/borrowed-runtime.rst= in the fork | the reference for the RPython extension: declarations, checks, walks, answers, callbacks |
+| =../evaluation/= | protocols, data and reports of the measurements |
+
+The fork is the branch =rpyyarv= of https://github.com/3tty0n/pypy. =PYPY_COMMIT= in the Makefile pins the commit and =make pypy-checkout= fetches it. "The rst" in these files means its =borrowed-runtime.rst=.
+
+* The claim
+
+#+begin_quote
+By designing the border to the host as a contract, the optimizations that RPython gets from owning the runtime can be kept without owning it.
+#+end_quote
+
+A meta-tracer can stand to the runtime in three ways:
+
+| Kind | Example | What the optimizer knows about the runtime |
+|------+---------+--------------------------------------------|
+| owned | PyPy | everything: the runtime is RPython code |
+| derived | yk | what the compiler finds in the C code of the host |
+| contracted | RPyYARV | what the author declares at the border, and what the host signals |
+
+The optimizations meant are four:
+
+- guest frames stay virtual, across host calls that can collect or re-enter;
+- allocations of the interpreter are removed until the object escapes to the host;
+- host state that can still change is folded, and a change invalidates the code;
+- guest code is inlined, also a block into a loop over a host container, because the guest runs the loop.
+
+One is not kept: the bodies of host functions are not inlined. Owned and derived systems have that.
+
+[fact] The four hold on CRuby. [open] That they hold on another host. A host with a tracing collector that marks conservatively is the condition; a counting host needs a separate design for ownership.
+
+* Who provides what
+
+| Part | Where | Provides | Must not know |
+|------+-------+----------+---------------|
+| RPython extension | the fork | effects of an external call and their check, reading a virtual frame from a collector, raw reads as facts, tables of host answers, generated C entries, callbacks that run alone, stack bounds | any name of a guest or a host |
+| host border | =boot/=, =boot_shim.c=, =host/v4_0/= | what the host does at each entry, which facts it signals, layouts, roots, exits | guest syntax and call shapes |
+| mechanism modules | files directly in =rpyyarv/= that import only =rpyyarv.rlib= | the parts of a call or loop that name no Ruby rule | method lookup, host symbols |
+| guest definition | =interp/=, =dispatch/=, =helpers/=, =prelude.rb= | operators, call shapes, lookup rules, values, errors, owned loops | resume data, flags of external functions |
+
+There is no generator and no declarative language above RPython. Such a layer would need effects and checks of its own, and those belong in RPython. So work that is not about Ruby moves down into the fork, and a change is judged by the rules it removes for a person who writes an interpreter. The RPython primitives that carry the design:
+
+| Primitive | Use |
+|-----------+-----|
+| =host_collects=, =random_effects_on_gcobjs= | the effect of an external call; =shim=, =_ext= and =callback= derive both from =reenters= and =gc= |
+| =rgc.no_host_collect= | a function that must not reach a host collection; translation refuses it otherwise |
+| =gc_mark_state= | lets a mark hook read a frame that lives in registers |
+| =rgc.mark_stack= | the words that suspended RPython frames still hold |
+| =cache_raw_reads= | raw reads of host headers become facts for the optimizer |
+| =rlib.hostanswers= | cached answers of the host and the signals that end them |
+| =rlib.hoststubs= | generated C entries, exits and callbacks |
+
+The mechanism modules, each with its own toy guest in =test/target_*.py=:
+
+| Module | Mechanism |
+|--------+-----------|
+| =site_cases=, =operators= | tables of special cases for sends and operators, unrolled at translation |
+| =specialization=, =continuation= | how far a call site is specialized; which loops share machine code |
+| =arg_window=, =packed=, =virtual= | arguments that stay on the caller's stack or virtual |
+| =host_crossing=, =host_callee=, =residency= | a call into the host, a resolved host method, a host method that is guest code after all |
+| =entry_portal=, =tail_callback= | host to guest: compiled entry, a callback the guest runs itself |
+| =cursor_iteration= | a guest loop over a host container |
+| =settle=, =settled_walk=, =handle_table= | root walks by age, objects the host holds by number |
+| =visibility=, =lexical_split= | owner and visibility in one word; locals that a block captures |
+
+[fact] The toy guests show that the modules run without Ruby and CRuby. They do not show that the modules are free of assumptions. Those found by reading:
+
+- =virtual.make_stack_call= drops the operands from the frame before the host call. Only a host that scans C frames conservatively still finds them. A counting host needs them owned.
+- A short call has three words, and an absent one is 0. Never read past =count=.
+- =visibility= puts three kinds of visibility in the two low bits of the owner, so owners must be aligned to four.
+- =packed= binds one argument as itself, none as nil and many as an Array, like a Ruby =|a|= block.
+- =cursor_iteration= needs a container with an iteration lock.
+- Tables of answers compare host addresses. Keys must not move, and the host must report a death (=forget_words=) or keep them (=hold=).
+
+* Evidence
+
+[fact] Speed, measured on 2026-12-24 for commit c5dabc9576 on a shared machine, as time ratios against YJIT; [[file:../evaluation/applications.org]] has the setup and the data, and =evaluation/applications_summary.rb= prints every ratio with its interval.
+
+| | railsbench | lobsters | rubocop | hexapdf | erubi-rails | all five |
+|-+------------+----------+---------+---------+-------------+----------|
+| steady state | 1.29 | 1.25 | 1.26 | 1.23 | 1.26 | 1.26 |
+| steady state, huge pages for both | 1.39 | 1.35 | 1.30 | 1.30 | 1.32 | 1.33 |
+| warmup | 1.38 | 2.87 | 5.89 | 2.04 | 1.30 | 2.28 |
+| memory | 5.22 | 2.86 | 5.44 | 2.18 | 3.94 | 3.71 |
+
+RPyYARV is slower than YJIT on all five. The runs must be repeated on a quiet machine before publication, and the tree has lost several mechanisms since then ([[file:lessons.org]]).
+
+[fact] What a contract item buys, from the campaign in =evaluation/README.org= on an older tree:
+
+- Without the mark hook, 69 of 85 benchmarks fail.
+- With one global signal for methods, classes or constants the time is 0.98 to 1.01. Precise signals bought no measurable speed there. This says nothing about whether signals are needed.
+- [open] Effects, exits and lifetimes have no ablation result. =evaluation/experiments.rb= names the commits of the fork to revert.
+
+What may be written from which evidence:
+
+| Evidence | Wording |
+|----------+---------|
+| one guest and one host (now) | shown on CRuby, with stated conditions for a host with a tracing, conservative collector |
+| toy guests use the modules unchanged (now) | the modules do not depend on Ruby or CRuby |
+| a small second real host with its contract written | the contract carries over to a host of that kind |
+| a second host with other ownership and exits, on applications | the claim in general form |
+
+| Avoid | Write |
+|-------+-------|
+| "the first meta-tracer that keeps an existing runtime" | a contracted design, next to the derived one of yk, which came first |
+| "inlining host functions is new" | guest blocks are inlined into loops over host containers, because the guest runs the loop |
+| "inlined across a host call" | only where the host call is replaced; a callback from inside one enters separately compiled code |
+| "idempotent or promote hints are new" | host state that can still change is folded, under signals |
+| "yk cannot virtualize" | not found in yk's source at the commits below |
+| "the runtime is unmodified" | the runtime is kept, with a patch (=host/v4_0/host.patch=) |
+
+* Conditions for another host
+
+- The guest interpreter can be written in RPython and kept up to date. If the C interpreter may be recompiled and few changes are wanted, yk is the better choice.
+- The host can be linked as a library and entered from outside its interpreter loop.
+- A host value fits one machine word.
+- Host state that compiled code folds has a change signal, or can get one.
+- The collector marks conservatively from words that the interpreter shows it, and objects do not move or can be pinned.
+- One thread runs the guest.
+
+What would refute the design:
+
+- a second host needs changes in more than a few mechanism modules, or a new kind of declaration for most of its functions;
+- a stage of the extension meets its stop condition in the rst;
+- removing a contract item changes neither speed nor correctness.
+
+** CPython as the second host
+
+[open] Nothing has been run. The rst has a table of what fits. On paper effects, exits and signals fit, and ownership does not. The nearer test of the claim is a host with a tracing, conservative collector. CPython would allow a comparison of owned, derived and contracted on one language, and reference counting tests what CRuby cannot. [proposal] Then compare lines written, modules reused unchanged and residual operations, not speed: yk already runs CPython.
+
+Facts from the documentation and source of CPython 3.14, for whoever starts:
+
+- There are no immediates, and NULL is both "nothing" and "error".
+- Ownership differs per function: =PyList_SetItem= and =PyTuple_SetItem= steal a reference, =PyList_GetItem= borrows one, =PyList_GetItemRef= gives one.
+- A decrement can run any code. The cycle collector runs only at the eval breaker or in =PyErr_CheckSignals=.
+- A vectorcall callee may overwrite =args[-1]= if the caller allows it. The callee checks the recursion depth.
+- =PyType_AddWatcher=, =PyDict_AddWatcher= and =PyFunction_AddWatcher= call before the change. There are eight ids per kind, some of them reserved. The function watcher is global, so its callback must filter.
+- A type watcher stays silent while the type has no version tag. So assign one with =PyUnstable_Type_AssignVersionTag= after each signal, and fold only if it returned 1. A class gets at most 1000 tags.
+- No signal reports an instance attribute that hides a class attribute. That test stays in the trace.
+
+[open] For ownership, one idea is that a reference held only by a virtual frame is not counted, and a guard failure creates the counts while the frame is rebuilt. =rpython/rlib/rawrefcount.py= is related work.
+
+* Related systems
+
+** yk
+
+yk makes a tracing JIT from an existing C interpreter. It kept existing runtimes, of Lua and CPython, before we did. A fork of LLVM compiles the interpreter and embeds its IR; the author marks the loop and adds annotations. Read at these commits:
+
+- [yk] https://github.com/ykjit/yk at 7d53ca5aca (2026-12-20); [ykllvm] https://github.com/ykjit/ykllvm at 90925f346a
+- [yklua] https://github.com/ykjit/yklua at c09926668c; [ykcpython] https://github.com/ykjit/ykcpython at 9dbf007e65
+- [T1] Tratt, 2026-04-15, https://tratt.net/laurie/blog/2026/retrofitting_jit_compilers_into_c_interpreters.html
+- [T2] Tratt, 2026-11-12, https://tratt.net/laurie/blog/2026/adapting_cpython_for_yk.html
+- [T3] Tratt, talk, 2026-08-05, https://www.infoq.com/presentations/yk-meta-tracing-jit-compiler/
+
+| | yk | RPyYARV |
+|-+----+---------|
+| host code | open to the tracer unless =yk_outline= closes it | closed; a call stays in the trace |
+| what is traced | the C interpreter of the host | a new interpreter in RPython |
+| effects of a closed call | LLVM's memory class: none, read, write or both | declared, checked at translation, witnessed at run time |
+| guest frame | in memory, where the C interpreter keeps it | virtual |
+| removal of allocations | none found in the source; named as wanted in [T3] | virtual objects |
+| state that changes | a code id can be retired and is never used again | the same fact can change, be signalled and be folded again |
+| non-local exit | =yk_longjmp= aborts the recorded trace | caught at the border, continued as an RPython exception |
+
+yk has no effect class for re-entry, collection or invalidation. It does not need one for correctness, because its frames are in memory.
+
+What yk does better:
+
+- Effort: about 400 added lines for Lua ([T1]) and just under 450 for CPython ([T2]). Our guest definition is a whole interpreter that must follow Ruby by hand.
+- It inlines the host: =len(list)= becomes a load ([T2]).
+- Frames, backtraces and errors are the host's own. We rebuild each one we replace.
+- It follows upstream easily: Lua 5.4.6 to 5.5.0 in under two hours ([T1]).
+- It runs CPython faster than CPython 3.15.1 on 12 of 13 are-we-fast-yet programs ([T2]).
+
+If yk adds escape analysis, the claim here does not change: it is about a host that is closed by default. Our own arXiv:2609.23759 also says that yk has no virtualizables; do not cite it as independent evidence.
+
+[proposal] Two ideas to take from yk: ids that are never reused in place of addresses as keys, which would remove the duty to report deaths; and an RPython body for a small host function, as =header_word= reads do by hand. The survey in =evaluation/host_effects/= already uses its way of deriving effects from IR, as a review list.
+
+** Others
+
+- PyPy: virtualizables, promotion, quasi-immutable fields and version tags of types are RPython's and PyPy's, not ours (https://rpython.readthedocs.io/en/latest/jit/virtualizable.html). New here is a reader of the frame that is not RPython code, the host collector.
+- Truffle: an =Assumption= is a flag that starts true and can be invalidated (https://www.graalvm.org/truffle/javadoc/com/oracle/truffle/api/Assumption.html). Our signals are assumptions that a foreign runtime ends. Assumptions as such are no contribution.
+- HPy: handles, and a debug mode that finds leaked ones (https://hpy.readthedocs.io/en/0.9.0/debug-mode.html). A contract with counting would need such a detector.
+- ZJIT leaves out the frame of a C function only if CRuby marks the method leaf and free of collection. The same condition holds here: a host function that can raise needs its frame for the backtrace.

@@ -1,0 +1,117 @@
+#+TITLE: The interpreter: calls, methods, blocks, loops and frames
+
+This file says how the parts of =interp/=, =dispatch/= and =prelude.rb= work together and what a change must keep. The code shows the steps; the reasons are here. The rules for entries into CRuby are in [[file:host_border.org]].
+
+* Four rules for every part
+
+- *A miss has done nothing.* A fast path that declines has popped no operand, written nothing, called no guest code and raised nothing. The next path then sees the state as it was. This holds for operator primitives, site cases, answers of the host and block-only methods.
+- *Decide before entering.* Whether a path applies is decided from values that are constant in the trace. A path that is entered and may still miss costs a compare and a guard on each use.
+- *Promote once, at the right place.* After a site has stopped keying on the receiver class, nothing on its way may promote the class again, or call something that folds on it. That adds back the guard chain that was removed.
+- *Hot helpers are =always_inline=.* The shape of the jitcode decides which guard gets a bridge first. A helper left as a call changes no operation and still reorders the bridges.
+
+* A send
+
+=invoke= in =interp/sends.py= tries in this order:
+
+1. An empty =**= splat is dropped. =send=, =__send__= and =public_send= are replaced by the send they mean.
+2. A refined target, if a refinement in scope names the method.
+3. The guest's own method: =site_lookup= gives the entry, unless a block-only method declines this send. If the host says that the method behind a host entry is guest code after all, that entry is taken.
+4. The visibility check. A refused call goes to the host, which raises or calls =method_missing=.
+5. Natives: the rows of =SEND_CASES= and the attribute methods of host classes.
+6. =method_missing=, if nobody owns the name.
+7. The resolved host method (=host_callee=), and last the general host send.
+
+=_opt_send=, =_splat_invoke= and =invoke_super= look alike and are not merged. Each promotes the class at another place, and one body would move a guard. A super begins at the class where the running method was found, asked with =rb_rpyyarv_super_body=. It never falls back to a plain send, which would start again at the receiver's class.
+
+** Arguments
+
+- The source of the arguments is a count of slots on the caller's stack, or an RPython list. Both are copies of one body, made by =specialize.argtype=.
+- The operands stay on the caller's stack until the callee has bound them. Only then they are dropped, since the stack is what roots them. For a host call they are copied out and dropped first (=virtual.make_stack_call=), and then the C stack roots them.
+- The values of keywords stay on the stack until the host Hash holds all of them.
+- =def f(...)= gets a window of four hidden locals (=FORWARD_WINDOW=) instead of an Array. The loader proves that =...= is read only by a forwarding call in the same frame; otherwise the method keeps the Array. If =eval= ever learns to read =...=, this proof breaks.
+
+** Tables
+
+- =OPERATORS= in =interp/execute.py= has one row per operator instruction. A primitive that misses gets its operands pushed back in their order, and the send sees the stack of the instruction.
+- A =Case= in =site_cases.py= is one special answer: name, argument count, conditions (=needs=, =test=, =owner=), the answer. =ANSWER= pops the operands for it, =TAKE= has done so itself. =sure= says that it never misses.
+- *A row that promotes the receiver class or calls guest code must be bounded by =upto= or by the condition that the site keeps the class.* A row for =respond_to?= without the bound cost rubocop 8 to 10%.
+
+** How far a site is specialized
+
+=specialization.py= gives each site a level. =BY_CLASS= promotes the receiver class. After 32 different classes seen outside compiled code (=SITE_CLASSES=) the site moves to =BY_TARGET=, which promotes only the method that was found. The move ends the traces that used the old level.
+
+- The limit is 32 because the higher level loses natives and inlining of host attributes. Hot sites of railsbench stay at 10 classes or fewer and those of hexapdf at 17. On rubocop 38 sites above 32 classes had 97% of the guard failures, and the ladder brought its time to 0.54.
+- The interpreter counts classes too, not only the blackhole. Guards share resume data, so the blackhole may resume after the promotion and never see it.
+
+* Method tables
+
+- CRuby decides who answers a name (=rb_method_entry=). A row of the guest only describes a body for an entry that the host has. So every row has a host method behind it, and there is no row for "undefined".
+- =_put_row= is the only writer of rows. If the host refuses a definition, the previous row comes back (=Install=).
+- The definition of a method notifies the interpreter about itself. =Install= ignores the signals of its own installation.
+- The host Proc or C function behind a guest method is =rpyyarv_trampoline=. =trampoline_entry= finds the row again from the host's definition, so that an alias, a Method object and a C caller reach the same body as a send.
+- An alias copies the body. A method shown again with another visibility in a subclass (CRuby's =ZSUPER=) is a row derived from the original: =owner= is where the body lives and =shown_by= is the class that shows it.
+- A row for a =define_method= body is the running method only if its block is the same closure, not only the same ISeq. The class where =super= starts is the class that the definition went into, not the class of an alias.
+- An attribute or a small host method can be answered from the object without a call (=boot/native.py=). For the form =@x ||= ...= only a truthy value answers; otherwise the host runs the method, with its write.
+- Natives for core methods hold only while the core method is untouched (=core_stands=, =core_intact=).
+
+* Visibility and refinements
+
+- Owner and visibility are one word (=visibility.py=). A site is =ON_SELF=, =EXPLICIT= or =ANONYMOUS=. =make_refusal= decides; the host raises the error, so its text is right.
+- =super= never asks for visibility.
+- A native answer to an operator must know that the method is public. The mask of watched operators (=boot/watched.py=) includes visibility and refinement for this.
+- Files of the prelude are loaded so that all their sends count as =ON_SELF=.
+- A refinement is found by class, name and the scope's Hash of refinements. An operator steps aside only if its name is refined *and* the scope of the site has refinements. Stepping aside everywhere sent 390,800 integer operations to the host on lobsters.
+- Some files with refinements run in CRuby as a whole (=check_refinement_call= in =loader.py=): =using= or =refine= in an unusual place, or in one file with a =super=, an =eval= or =import_methods=.
+
+* Blocks
+
+- =lending= makes the block of a send and closes it when the send ends. =with_own_break= is the only place that catches the =break= of a block written at the site; a block passed as =&b= has its =break= elsewhere.
+- A =super= with a block lends it to the host as a send does. A block that already has a Proc is passed as that Proc.
+- A block or method that the host calls has a compiled entry of its own (=entry_portal.py=): binding, frame and body are one trace. The greens are the target and the shape, which is the number of words. The host's =argv= is read while binding and never kept.
+- These take the general entry: keyword splats, blocks run under =define_method= or =instance_exec=, =&:sym=, Proc blocks and attributes.
+- The default proc of a Hash runs in the guest without a second trip through the host (=tail_callback.py=, =interp/hash_default.py=). Conditions: the first lookup has declined or missed, the key runs no code, =default= is the core method, and the proc is a guest block.
+- =eval= of a String runs in the guest. The locals that the text names are copied in and written back. Text that cannot be loaded goes to the host.
+
+* Loops over host containers
+
+Many iterators of Array, Hash, Range, Integer and Enumerable are written in =prelude.rb=. The guest then runs the loop and the block is inlined, while the host keeps the container. The container's own reads are primitives, sends such as =__rpyyarv_array_entry__= that the interpreter answers in place.
+
+- *Cache nothing across a yield.* Read the length and the element again after each block call, as the C loop does. When the array shrinks, adjust the index as the C function does.
+- State of the host that is held across the block is released in an =ensure=.
+- After =__rpyyarv_block_only__= a method answers only sends with a block. After =__rpyyarv_block_each_only__= it also declines a receiver whose =each= is a host method. A declined send runs the C method, so its Enumerator and its errors are CRuby's own.
+- A user's alias of such a method becomes an alias of the C method.
+- A block of the prelude written =|*e; argc|= is packed: =e= is nil, the value, or a new Array, and =argc= is how many values came. Outside the prelude the same text keeps its Ruby meaning.
+- =__rpyyarv_pair_yield__= is true if yielding two values binds the block as yielding one pair would: a plain block, not a lambda, that takes more than one parameter.
+
+A loop over a Hash walks the live table (=cursor_iteration.py=):
+
+- =begin= raises the host's iteration level, =end= in an =ensure= lowers it. While it is raised the host refuses new keys, which is the error that Ruby programs expect.
+- Each step is a leaf call. What can raise or run =eql?= is a separate protected call, chosen by the result of the step. For small tables the step repeats CRuby's own search for the current key, because a user's =eql?= can observe it.
+- =select= and =reject= walk a private copy, as in C.
+- =merge!= and =update= stay in the host. A guest loop with the same meaning needs the lock around each yield, and the form with a block is rare.
+
+* Loops and shared code
+
+- An iterator of the prelude is one loop in the code, used with many blocks. =continuation.py= gives a hot block its own key, a green of the merge point, so that it gets a loop of its own. Up to 64 blocks per iterator (=BOUND=) are admitted, by a trace or after 128 interpreted iterations; the rest share key 0. A key is a label: correct code never depends on it.
+- *The green =iter_key= is assigned only by =iteration.key_of= and at a backward jump.* One other assignment cost railsbench 2% and a small loop a factor of 8. =test/target_continuation.py= checks the mechanism, not this rule.
+- Bridges of one loop may meet at a join point, declared in =interp/joins.py=: the place after a call, with at least 8 instructions left and no loop header. The second bridge that arrives there ends, and the rest is compiled once. =RPYYARV_JOINS=0= switches this off. How it works in RPython is in [[file:rpython_tuning.org]].
+
+* Frames
+
+- =sp=, =pc= and the slots of a frame are virtualizable. Locals that a block or a binding captures live in a list of their own (=shared=, chosen by =lexical_split.py=), so that the rest stays virtual.
+- *=settle_returning= is the last access to a frame on its way out.* On a captured frame it writes the fields back in the trace. An access after it undoes this, and the frame is then forced from outside, which on railsbench happened 139,000 times a run instead of 31,000.
+- =trim_resume_stack= clears dead operand slots before a call so that guards store less. An exception path must not read such a slot.
+- =$~= belongs to the method that reads it. =interp/last_match.py= publishes a match only if the method, or a block in it, has such a read.
+- A new String, Array or Hash literal is built where it is written. There is no virtual form of host objects: its address could escape at any use.
+
+* Values
+
+- Fixnums keep their tag. An addition overflows the machine word exactly when the result leaves the Fixnum range, so one overflow check is enough, and compares use the words as they are. =test/fixnum_limits.rb= crosses both limits.
+- =value.is_array= and =value.is_hash= compare the class first. After a guard on the class the test costs nothing.
+- An access to a class variable promotes the class where the search starts, not the scope: =instance_exec= makes a new scope for each call.
+
+* Tests
+
+- =make test= runs the toy guests and the Python tests. =test-too-long-callee= runs in it too.
+- =make gccheck= compares the output of each script in =GCSCRIPTS= with CRuby's under frequent collections. Add a script there for each new behaviour; =test/*.rb= files outside the list are not run by it.
+- =test/handle_proc.rb= passes on a build with the environment bug described in [[file:host_border.org]]. Only railsbench showed it, so run an application before trusting a change to Procs or roots.
