@@ -26,14 +26,14 @@ _call0 = shim('call0', 'VALUE recv, str mid', 'VALUE',
 
 funcalln = shim('funcalln',
                 'VALUE recv, ID rid, VALUE a0, VALUE a1, VALUE a2, int argc, '
-                'mid mid, flag blocking, flag kw', 'VALUE', """
+                'mid mid, flag kw', 'VALUE', """
     const VALUE args[3] = {a0, a1, a2};
-    return funcallv_caught(recv, rid, argc, args, blocking, kw);""",
+    return funcallv_caught(recv, rid, argc, args, kw);""",
                 fail_arg='mid', catches=True)
 
 _funcallv = shim('funcallv', 'VALUE recv, ID rid, VALUES args, mid mid, '
-                 'flag blocking, flag kw', 'VALUE',
-                 'funcallv_caught(recv, rid, nargs, args, blocking, kw)',
+                 'flag kw', 'VALUE',
+                 'funcallv_caught(recv, rid, nargs, args, kw)',
                  fail_arg='mid', catches=True)
 
 _call_entryv = shim('call_entryv', 'VALUE recv, ID rid, VALUE klass, '
@@ -162,15 +162,15 @@ def call0(recv, mid):
     return v
 
 
-def funcallv(recv, rid, args, mid, blocking=False, kw=False):
+def funcallv(recv, rid, args, mid, kw=False):
     argc = len(args)
     if kw and argc == 0:
         raise RubyError(symbols.name_of(mid))
     if argc <= 3:
         return funcalln(recv, rid, args[0] if argc else 0,
                         args[1] if argc > 1 else 0, args[2] if argc > 2 else 0,
-                        argc, mid, blocking, kw)
-    return _funcallv(recv, rid, args, mid, blocking, kw)
+                        argc, mid, kw)
+    return _funcallv(recv, rid, args, mid, kw)
 
 
 class CalleeCode(object):

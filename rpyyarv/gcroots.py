@@ -5,7 +5,6 @@ from rpyyarv import boot
 from rpyyarv.block import BlockBreak
 from rpyyarv import debug
 from rpyyarv.error import errinfos
-from rpyyarv import threading
 from rpyyarv import value
 from rpyyarv.rlib import clock_ns, gc_mark_state, specialize
 from rpyyarv.settle import make_settle_returning
@@ -340,8 +339,8 @@ def root_inventory():
                boot.perm_root_count(0), boot.perm_root_count(1)))
 
 
-install_mark_roots = boot.mark_roots(mark_roots, threading.attached)
-install_mark_handle = boot.mark_handle(mark_handle, threading.attached)
+install_mark_roots = boot.mark_roots(mark_roots)
+install_mark_handle = boot.mark_handle(mark_handle)
 
 
 def install():

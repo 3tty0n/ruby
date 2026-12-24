@@ -18,7 +18,8 @@ _stubs = HostStubs(
     drain='rpyyarv_maybe_flush_classes_gone();',
     open_call=_core.open_crossing, close_call=_core.close_crossing,
     limit=MAX_ARGC, on_c_stack=True, refuse=_core._refuse,
-    take_vector=_core._enter_argv, give_vector=_core._leave_argv)
+    take_vector=_core._enter_argv, give_vector=_core._leave_argv,
+    alone='without_guest')
 
 
 @not_rpython

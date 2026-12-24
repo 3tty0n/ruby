@@ -1,7 +1,6 @@
 from rpython.rlib import jit
 from rpython.rlib import rgc
 from rpython.rlib import rstack
-from rpython.rlib import rthread
 from rpython.rlib._stacklet_shadowstack import (STACKLET, alloc_stacklet,
                                                 lambda_customtrace)
 from rpython.rtyper.lltypesystem import llmemory, lltype, rffi
@@ -11,8 +10,6 @@ from rpyyarv import boot
 from rpyyarv import gcroots
 from rpyyarv import requires
 from rpyyarv import rubycall
-from rpyyarv import threading
-from rpyyarv.rlib import unchecked_stack_start, unchecked_stack_stop
 
 SIZEADDR = llmemory.sizeof(llmemory.Address)
 
@@ -20,7 +17,6 @@ SIZEADDR = llmemory.sizeof(llmemory.Address)
 class _MainStack(object):
 
     def __init__(self):
-        self.thread = 0
         self.end = 0
         self.length = 0
 
@@ -29,8 +25,6 @@ main_stack = _MainStack()
 
 
 def _anchor_stack(base, size):
-    if rthread.get_ident() != main_stack.thread:
-        return
     if base == 0:
         rstack.set_stack_bounds(main_stack.end, main_stack.length)
     else:
@@ -47,7 +41,6 @@ class FiberState(object):
         self.stack = 0
         self.status_depth = boot.SHIM_DEPTH
         self.argv_depth = boot.SHIM_DEPTH
-        self.foreign_depth = 0
         self.files = []
         self.relative = ''
 
@@ -85,7 +78,6 @@ def _save(st):
     st.top = gcroots.state.top
     st.stack = gcroots.state.stack
     st.status_depth, st.argv_depth = boot.nesting_depths()
-    st.foreign_depth = boot.foreign_depth()
     st.files = requires.files.stack
     st.relative = rubycall.relative.path
 
@@ -95,13 +87,8 @@ def _restore(st):
     gcroots.state.stack = st.stack
     st.top = jit.vref_None
     boot.set_nesting_depths(st.status_depth, st.argv_depth)
-    boot.set_foreign_depth(st.foreign_depth)
     requires.files.stack = st.files
     rubycall.relative.path = st.relative
-    if st.foreign_depth > 0:
-        unchecked_stack_start()
-    else:
-        unchecked_stack_stop()
 
 
 def park(key):
@@ -144,7 +131,6 @@ def born(key, stack_base, stack_size):
     st.top = jit.vref_None
     st.status_depth = boot.SHIM_DEPTH
     st.argv_depth = boot.SHIM_DEPTH
-    st.foreign_depth = 0
     st.files = []
     st.relative = ''
     _restore(st)
@@ -173,14 +159,13 @@ install_park = boot.fiber_park(park)
 install_unpark = boot.fiber_unpark(unpark)
 install_born = boot.fiber_born(born)
 install_died = boot.fiber_died(died)
-install_mark = boot.fiber_mark(mark, threading.attached)
+install_mark = boot.fiber_mark(mark)
 
 
 def install():
     gcroots.register_fibers(registry)
     rgc.register_custom_trace_hook(STACKLET, lambda_customtrace)
     rstack.stack_check()
-    main_stack.thread = rthread.get_ident()
     main_stack.end = rstack._stack_get_end()
     main_stack.length = rstack._stack_get_length()
     base_slot = rffi.cast(rffi.VOIDPP,

@@ -2,11 +2,9 @@ from __future__ import absolute_import
 import os
 import sys
 
-from rpython.rlib import jit
 from rpython.rtyper.lltypesystem import lltype, rffi
 from rpython.rlib.hoststubs import HostFunctions
 from rpython.rlib.objectmodel import not_rpython
-from rpython.rlib.rthread import ThreadLocalReference
 from rpython.translator.tool.cbuild import ExternalCompilationInfo
 
 from rpyyarv import host
@@ -82,139 +80,56 @@ def _v(n):
 SHIM_DEPTH = 64
 
 
-class ActivatableThreadLocalReference(object):
-    _immutable_fields_ = ['_activated?']
-
-    @not_rpython
-    def __init__(self, Cls, initial=None, loop_invariant=False):
-        assert isinstance(initial, Cls) or initial is None
-        self._tls = ThreadLocalReference(Cls, loop_invariant=loop_invariant)
-        self._main_value = initial
-        self._activated = False
-
-    def get(self):
-        if self._activated:
-            return self._tls.get()
-        return self._main_value
-
-    def set(self, value):
-        if self._activated:
-            self._tls.set(value)
-        else:
-            self._main_value = value
-
-    def activate(self):
-        if self._activated:
-            return
-        self._tls.set(self._main_value)
-        self._activated = True
-
-
 class _Nesting(object):
     _immutable_fields_ = ['argv_pool']
 
     def __init__(self):
         self.status = 0
         self.argv = 0
-        self.foreign = 0
         self.argv_pool = lltype.malloc(
             rffi.CArray(VALUE), SHIM_DEPTH * (MAX_ARGC + 1),
             flavor='raw', zero=True)
 
 
 _nesting = _Nesting()
-_nesting_tls = ActivatableThreadLocalReference(_Nesting, _nesting)
-
-
-def activate_thread_state():
-    _nesting_tls.activate()
-
-
-def release_thread_state():
-    nesting = _nesting_tls.get()
-    if nesting is None or nesting is _nesting:
-        return
-    assert (nesting.status == 0 and nesting.argv == 0
-            and nesting.foreign == 0)
-    lltype.free(nesting.argv_pool, flavor='raw')
-    _nesting_tls.set(None)
-
-
-def _current_nesting():
-    if not _nesting_tls._activated:
-        return _nesting
-    return _thread_nesting()
-
-
-@jit.loop_invariant
-def _thread_nesting():
-    nesting = _nesting_tls.get()
-    if nesting is None:
-        nesting = _Nesting()
-        _nesting_tls.set(nesting)
-    return nesting
 
 
 def nesting_depth():
-    return _current_nesting().status
+    return _nesting.status
 
 
 def set_nesting_depths(status, argv):
-    nesting = _current_nesting()
-    nesting.status = status
-    nesting.argv = argv
+    _nesting.status = status
+    _nesting.argv = argv
 
 
 def nesting_depths():
-    nesting = _current_nesting()
-    return nesting.status, nesting.argv
-
-
-def foreign_depth():
-    return _current_nesting().foreign
-
-
-def set_foreign_depth(depth):
-    _current_nesting().foreign = depth
-
-
-def enter_foreign_depth():
-    nesting = _current_nesting()
-    nesting.foreign += 1
-
-
-def leave_foreign_depth():
-    nesting = _current_nesting()
-    nesting.foreign -= 1
-    return nesting.foreign
+    return _nesting.status, _nesting.argv
 
 
 @always_inline
 def open_crossing():
-    nesting = _current_nesting()
-    d = nesting.status
-    nesting.status = d + 1
+    d = _nesting.status
+    _nesting.status = d + 1
     return d
 
 
 @always_inline
 def close_crossing(d):
-    _current_nesting().status = d
+    _nesting.status = d
 
 
 def _enter_argv(n):
-    nesting = _current_nesting()
-    d = nesting.argv
-    nesting.argv = d + 1
+    d = _nesting.argv
+    _nesting.argv = d + 1
     if d >= SHIM_DEPTH:
         return lltype.malloc(rffi.CArray(VALUE), n + 1, flavor='raw')
-    return rffi.ptradd(nesting.argv_pool, d * (MAX_ARGC + 1))
+    return rffi.ptradd(_nesting.argv_pool, d * (MAX_ARGC + 1))
 
 
 def _leave_argv(p):
-    nesting = _current_nesting()
-    d = nesting.argv - 1
-    nesting.argv = d
+    d = _nesting.argv - 1
+    _nesting.argv = d
     if d >= SHIM_DEPTH:
         lltype.free(p, flavor='raw')
 

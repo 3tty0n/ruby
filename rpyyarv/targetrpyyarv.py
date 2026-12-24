@@ -13,7 +13,6 @@ from rpyyarv import loader
 from rpyyarv import prelude
 from rpyyarv import requires
 from rpyyarv import rubycall
-from rpyyarv import threading
 from rpyyarv import value, translation
 from rpyyarv.translation import get_additional_config_options, print_help
 from rpyyarv.error import RPyYarvError, RubyException
@@ -65,7 +64,6 @@ def _entry_point(argv):
         return status
 
     rubycall.install_names()
-    threading.install()
 
     debug.configure_coverage()
     if os.environ.get('RPYYARV_FAST_PATHS') == '0':
@@ -144,7 +142,6 @@ def target(driver, args):
     translation.configure(driver.config, args)
     driver.exe_name = 'rpyyarv'
     driver.config.translation.continuation = True
-    driver.config.translation.thread = True
     return entry_point, None
 
 

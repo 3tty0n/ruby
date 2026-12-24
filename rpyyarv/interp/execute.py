@@ -92,11 +92,6 @@ def eagerness_tick():
         _reconsider(clock_ns())
 
 
-def disable_jit_for_ractor():
-    set_user_param(jitdriver, 'off')
-    set_entry_params('off')
-
-
 def get_cached_jitcell(pc, key, iseq):
     if pc == 0 and key == 0:
         return iseq.entry_jitcell
@@ -223,7 +218,9 @@ def configure_reselection():
     reselection.enabled = at > 0
 
 
-def _tick_reselection():
+def _poll():
+    if threading.promotion.active and boot.interrupted():
+        boot.check_ints()
     if reselection.enabled:
         reselection.count += 1
         if reselection.count > reselection.at:
@@ -613,7 +610,7 @@ def _execute(iseq, frame, pc):
             backward = target < pc
             pc = target
             if backward:
-                _tick_reselection()
+                _poll()
                 iter_key = iteration.at_backedge(iseq, frame, iter_key)
                 jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=iter_key, frame=frame)
         elif opcode == insns.BRANCHIF:
@@ -623,7 +620,7 @@ def _execute(iseq, frame, pc):
                 backward = target < pc
                 pc = target
                 if backward:
-                    _tick_reselection()
+                    _poll()
                     iter_key = iteration.at_backedge(iseq, frame, iter_key)
                     jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=iter_key, frame=frame)
         elif opcode == insns.BRANCHUNLESS:
@@ -633,7 +630,7 @@ def _execute(iseq, frame, pc):
                 backward = target < pc
                 pc = target
                 if backward:
-                    _tick_reselection()
+                    _poll()
                     iter_key = iteration.at_backedge(iseq, frame, iter_key)
                     jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=iter_key, frame=frame)
         elif opcode == insns.BRANCHNIL:
@@ -643,7 +640,7 @@ def _execute(iseq, frame, pc):
                 backward = target < pc
                 pc = target
                 if backward:
-                    _tick_reselection()
+                    _poll()
                     iter_key = iteration.at_backedge(iseq, frame, iter_key)
                     jitdriver.can_enter_jit(iseq=iseq, pc=pc, key=iter_key, frame=frame)
         elif opcode == insns.CHECKMATCH:

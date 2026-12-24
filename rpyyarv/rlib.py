@@ -30,14 +30,6 @@ def set_stack_length(nbytes):
     return rstack._stack_get_length()
 
 
-def unchecked_stack_start():
-    rstack._stack_criticalcode_start()
-
-
-def unchecked_stack_stop():
-    rstack._stack_criticalcode_stop()
-
-
 _HEADERP = lltype.Ptr(lltype.Array(rffi.LONG, hints={
     'nolength': True, 'cache_raw_reads': True}))
 

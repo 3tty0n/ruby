@@ -16,7 +16,7 @@ MARK_HOOK = ctypes.CFUNCTYPE(None)
 SIGNATURES = {
     "rpyyarv_boot": ([ctypes.c_int, ctypes.POINTER(ctypes.c_char_p), INTP,
                       ctypes.c_int], ctypes.c_void_p),
-    "rpyyarv_cleanup": ([ctypes.c_int], ctypes.c_int),
+    "ruby_cleanup": ([ctypes.c_int], ctypes.c_int),
     "rpyyarv_str_len": ([VALUE], ctypes.c_long),
     "rpyyarv_str_ptr": ([VALUE], ctypes.c_void_p),
     "rpyyarv_is_string": ([VALUE], ctypes.c_int),

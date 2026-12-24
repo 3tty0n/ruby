@@ -10,14 +10,12 @@ from rpyyarv import dispatch
 from rpyyarv import gcroots
 from rpyyarv import rubycall
 from rpyyarv import symbols
-from rpyyarv import threading
 from rpyyarv import value
 from rpyyarv.error import RPyYarvError, RubyException, UnsupportedOperation
 from rpyyarv.entry_portal import make_entry_portal
 from rpyyarv.frame import Frame
 from rpyyarv.rlib import (StackOverflow, check_stack_overflow,
-                          dont_look_inside, set_user_param,
-                          unchecked_stack_start, unchecked_stack_stop)
+                          dont_look_inside, set_user_param)
 
 from rpyyarv.interp.consts_ids import NEW
 from rpyyarv.interp.jumps import jump_tag, park
@@ -55,20 +53,6 @@ enter_method, method_driver = make_entry_portal(
 def set_entry_params(spec):
     set_user_param(block_driver, spec)
     set_user_param(method_driver, spec)
-
-
-def _enter_callback():
-    state = threading.enter_callback()
-    if threading.promotion.active:
-        _enter_foreign_stack()
-        state |= FOREIGN_STACK
-    return state
-
-
-def _leave_callback(state):
-    if state & FOREIGN_STACK:
-        _leave_foreign_stack()
-    threading.leave_callback(state)
 
 
 def _passed_block(proc_v):
@@ -127,8 +111,6 @@ def run_method(recv, rid, owner_v, def_v, n, argv, blockv, kw_splat):
 STACK_TOO_DEEP = 'the call is nested too deeply for RPyYARV\'s stack'
 
 
-FOREIGN_STACK = 4
-
 TRAMP_RAISE = 1
 TRAMP_UNSUPPORTED = 2
 TRAMP_JUMP = 3
@@ -159,21 +141,7 @@ def _refuse(msg):
     boot.set_guest_exit(TRAMP_UNSUPPORTED, boot.str_new('[rpyyarv] %s' % msg))
 
 
-@dont_look_inside
-def _enter_foreign_stack():
-    if boot.foreign_depth() == 0:
-        unchecked_stack_start()
-    boot.enter_foreign_depth()
-
-
-@dont_look_inside
-def _leave_foreign_stack():
-    if boot.leave_foreign_depth() == 0:
-        unchecked_stack_stop()
-
-
-_guest = Envelope(_enter_callback, _leave_callback, _report_exit,
-                  value.FAILED)
+_guest = Envelope(report=_report_exit, failed=value.FAILED)
 install_run_block = boot.run_block(run_block, _guest)
 install_run_method = boot.run_method(run_method, _guest)
 

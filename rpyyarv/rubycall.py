@@ -37,8 +37,6 @@ CORE_RAISE = symbols.intern('core#raise')
 REQUIRE = symbols.intern('require')
 REQUIRE_RELATIVE = symbols.intern('require_relative')
 NEW = symbols.intern('new')
-RACTOR_VALUE = symbols.intern('value')
-RACTOR_TAKE = symbols.intern('take')
 COMPACT = symbols.intern('compact')
 
 NOT_HANDLED = -1
@@ -184,20 +182,14 @@ def _invoke(recv, mid, args, argc, a0, a1, a2, kw):
                 return v
     if debug.coverage.enabled:
         debug.count_foreign_site(mid, recv, first, 'kw ' if kw else '')
-    wait = (not kw and (mid == RACTOR_VALUE or mid == RACTOR_TAKE)
-            and boot.ractor_p(recv))
-    native_wait = wait and boot.native_ractors_p()
-    blocking = wait and not native_wait
     prev = _publish_errinfo(mid)
     try:
         if args is None:
             return boot.funcalln(recv, rid(mid), a0, a1, a2, argc, mid,
-                                 blocking, kw)
-        return boot.funcallv(recv, rid(mid), args, mid, blocking, kw)
+                                 kw)
+        return boot.funcallv(recv, rid(mid), args, mid, kw)
     finally:
         _restore_errinfo(prev)
-        if native_wait:
-            boot.native_ractors_poll(recv)
 
 
 @dont_look_inside
@@ -212,8 +204,7 @@ def calln(recv, mid, a0, a1, a2, argc, kw=False):
 
 def has_send_policy(mid):
     return (mid == REQUIRE or mid == REQUIRE_RELATIVE or mid == RAISE
-            or mid == CORE_RAISE
-            or mid == RACTOR_VALUE or mid == RACTOR_TAKE)
+            or mid == CORE_RAISE)
 
 
 def callee_mode(kw):
@@ -276,19 +267,19 @@ def call_entry_vector(recv, klass, mid, cme, args, mode):
 @dont_look_inside
 def call1(recv, mid, arg):
     debug.count_foreign_site(mid, recv, arg)
-    return boot.funcalln(recv, rid(mid), arg, 0, 0, 1, mid, False, False)
+    return boot.funcalln(recv, rid(mid), arg, 0, 0, 1, mid, False)
 
 
 @dont_look_inside
 def call0(recv, mid):
     debug.count_foreign_site(mid, recv, value.Q_UNDEF, '0 ')
-    return boot.funcalln(recv, rid(mid), 0, 0, 0, 0, mid, False, False)
+    return boot.funcalln(recv, rid(mid), 0, 0, 0, 0, mid, False)
 
 
 @dont_look_inside
 def call2(recv, mid, a, b):
     debug.count_foreign_site(mid, recv, value.Q_UNDEF, '2 ')
-    return boot.funcalln(recv, rid(mid), a, b, 0, 2, mid, False, False)
+    return boot.funcalln(recv, rid(mid), a, b, 0, 2, mid, False)
 
 
 @dont_look_inside

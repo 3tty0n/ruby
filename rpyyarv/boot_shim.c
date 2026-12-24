@@ -49,7 +49,6 @@ VALUE rb_iseqw_new(const struct rb_iseq_struct *iseq);
 static _Thread_local int guest_exit;
 static _Thread_local VALUE guest_exit_value;
 static _Thread_local int failed_tag;
-static _Thread_local int rpyyarv_ractor_callback_depth;
 
 #if defined(__GNUC__) && !defined(__APPLE__)
 static __thread void *rpyyarv_cached_ec __attribute__((tls_model("initial-exec")));
@@ -170,21 +169,6 @@ rpyyarv_cross_block_cached(VALUE recv, VALUE klass, const void *cme, int mode,
 
 static pthread_t rpyyarv_main_thread;
 static int rpyyarv_main_thread_known;
-static VALUE rpyyarv_main_ractor;
-static rb_ractor_local_key_t rpyyarv_callback_depth_key;
-static rb_ractor_local_key_t rpyyarv_main_marker_key;
-static pthread_mutex_t rpyyarv_foreign_lock = PTHREAD_MUTEX_INITIALIZER;
-struct rpyyarv_pending_handle {
-    long handle;
-    unsigned int unstarted;
-    struct rpyyarv_pending_handle *next;
-};
-static struct rpyyarv_pending_handle *rpyyarv_pending_handles;
-static int rpyyarv_pending_ractor_blocks;
-static int rpyyarv_gc_pending;
-static int rpyyarv_ractors_used;
-static int rpyyarv_threaded;
-static int rpyyarv_native_gc_disabled;
 struct rpyyarv_native_method {
     const void *def;
     VALUE klass;
@@ -196,17 +180,48 @@ struct rpyyarv_native_method {
 };
 static struct rpyyarv_native_method *rpyyarv_native_methods;
 static st_table *rpyyarv_native_by_def;
-static pthread_mutex_t rpyyarv_native_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int
+guest_thread_p(void)
+{
+    return !rpyyarv_main_thread_known ||
+        pthread_equal(pthread_self(), rpyyarv_main_thread);
+}
+
+struct stopped_call {
+    void (*body)(void *);
+    void *arg;
+};
+
+static VALUE
+stopped_body(void *p)
+{
+    struct stopped_call *call = p;
+    call->body(call->arg);
+    return Qnil;
+}
+
+static void
+with_world_stopped(void (*body)(void *), void *arg)
+{
+    struct stopped_call call = { body, arg };
+    rb_vm_lock_with_barrier(stopped_body, &call);
+}
+
+static void
+without_guest(void (*body)(void *), void *arg)
+{
+    if (LIKELY(guest_thread_p())) body(arg);
+    else with_world_stopped(body, arg);
+}
 
 static const void *
 native_iseq_for(const void *def)
 {
     st_data_t iseq = 0;
-    pthread_mutex_lock(&rpyyarv_native_lock);
     if (rpyyarv_native_by_def) {
         st_lookup(rpyyarv_native_by_def, (st_data_t)def, &iseq);
     }
-    pthread_mutex_unlock(&rpyyarv_native_lock);
     return (const void *)iseq;
 }
 struct rpyyarv_native_proc {
@@ -216,27 +231,6 @@ struct rpyyarv_native_proc {
     struct rpyyarv_native_proc *next;
 };
 static struct rpyyarv_native_proc *rpyyarv_native_procs;
-struct rpyyarv_native_ractor {
-    VALUE value;
-    int waited;
-    struct rpyyarv_native_ractor *next;
-};
-static struct rpyyarv_native_ractor *rpyyarv_native_ractors;
-
-static void
-remember_native_ractor(VALUE value)
-{
-    struct rpyyarv_native_ractor *entry = malloc(sizeof(*entry));
-    if (!entry) rb_memerror();
-    entry->value = value;
-    entry->waited = 0;
-    rb_gc_register_mark_object(value);
-    pthread_mutex_lock(&rpyyarv_native_lock);
-    entry->next = rpyyarv_native_ractors;
-    rpyyarv_native_ractors = entry;
-    pthread_mutex_unlock(&rpyyarv_native_lock);
-}
-
 static VALUE
 native_proc_for(const void *iseq, const void *cref)
 {
@@ -255,262 +249,27 @@ native_proc_for(const void *iseq, const void *cref)
     return entry->proc;
 }
 
-static int
-callback_depth(void)
-{
-    VALUE depth = rb_ractor_local_storage_value(rpyyarv_callback_depth_key);
-    return NIL_P(depth) ? 0 : FIX2INT(depth);
-}
-
 static void
-set_callback_depth(int depth)
+make_native_me(void *p)
 {
-    rb_ractor_local_storage_value_set(rpyyarv_callback_depth_key,
-                                      INT2FIX(depth));
-}
-
-static int
-foreign_thread_p(void)
-{
-    if (!rpyyarv_main_thread_known) return 0;
-    if (!pthread_equal(pthread_self(), rpyyarv_main_thread)) return 1;
-    return rpyyarv_threaded &&
-        rb_ractor_local_storage_value(rpyyarv_main_marker_key) != Qtrue;
+    struct rpyyarv_native_method *entry = p;
+    if (!entry->me) {
+        entry->me = rb_rpyyarv_method_iseq(entry->klass, entry->mid,
+                                           entry->iseq, entry->cref);
+    }
 }
 
 static const void *
 native_me_for(uintptr_t defkey)
 {
-    const void *me = NULL;
-    pthread_mutex_lock(&rpyyarv_native_lock);
-    for (struct rpyyarv_native_method *it = rpyyarv_native_methods;
-            it != NULL; it = it->next) {
-        if (it->def == (const void *)defkey && it->klass != Qfalse) {
-            if (!it->me) {
-                it->me = rb_rpyyarv_method_iseq(it->klass, it->mid,
-                                                it->iseq, it->cref);
-            }
-            me = it->me;
-            break;
-        }
+    struct rpyyarv_native_method *entry = rpyyarv_native_methods;
+    while (entry && (entry->def != (const void *)defkey ||
+                     entry->klass == Qfalse)) {
+        entry = entry->next;
     }
-    pthread_mutex_unlock(&rpyyarv_native_lock);
-    return me;
-}
-
-static void *
-enter_rpython_without_gvl(void *unused)
-{
-    (void)unused;
-    rpyyarv_thread_enter();
-    return NULL;
-}
-
-static int
-reserve_ractor_block(long handle)
-{
-    struct rpyyarv_pending_handle **link = &rpyyarv_pending_handles;
-    struct rpyyarv_pending_handle *entry;
-    int reserved = 0;
-
-    pthread_mutex_lock(&rpyyarv_foreign_lock);
-    while ((entry = *link) != NULL) {
-        if (entry->handle == handle) {
-            entry->unstarted--;
-            reserved = 1;
-            if (entry->unstarted == 0) {
-                *link = entry->next;
-                free(entry);
-            }
-            break;
-        }
-        link = &entry->next;
-    }
-    pthread_mutex_unlock(&rpyyarv_foreign_lock);
-    return reserved;
-}
-
-static int
-enter_rpython(long handle)
-{
-    if (!rpyyarv_threaded &&
-            !pthread_equal(pthread_self(), rpyyarv_main_thread)) {
-        rb_raise(rb_eThreadError,
-                 "rpyyarv runs Ruby on the main thread only");
-    }
-    if (!rpyyarv_threaded) return 0;
-    int depth = callback_depth();
-    int flags = 0;
-    if (depth == 0 &&
-            rb_funcallv(rb_cRactor, rb_intern("current"), 0, NULL) !=
-            rpyyarv_main_ractor) {
-        flags |= 2;
-        if (reserve_ractor_block(handle)) flags |= 4;
-    }
-    if (depth == 0 &&
-            !pthread_equal(pthread_self(), rpyyarv_main_thread)) {
-        rb_thread_call_without_gvl(enter_rpython_without_gvl, NULL, NULL,
-                                   NULL);
-        flags |= 1;
-    }
-    set_callback_depth(depth + 1);
-    if (flags & 2) rpyyarv_ractor_callback_depth++;
-    return flags;
-}
-
-static void
-leave_rpython(int flags)
-{
-    if (!rpyyarv_threaded) return;
-    if (flags & 2) rpyyarv_ractor_callback_depth--;
-    set_callback_depth(callback_depth() - 1);
-    if (flags & 1) rpyyarv_thread_leave();
-    if (!(flags & 4)) return;
-    pthread_mutex_lock(&rpyyarv_foreign_lock);
-    if (--rpyyarv_pending_ractor_blocks == 0) {
-        rpyyarv_gc_pending = 1;
-    }
-    pthread_mutex_unlock(&rpyyarv_foreign_lock);
-}
-
-static void *
-acquire_rpython_gil(void *unused)
-{
-    (void)unused;
-    rpyyarv_gil_acquire();
-    return NULL;
-}
-
-static void
-reacquire_rpython_gil(void)
-{
-    rb_thread_call_without_gvl(acquire_rpython_gil, NULL, NULL, NULL);
-}
-
-static void
-collect_after_ractors(void)
-{
-    int collect = 0;
-    pthread_mutex_lock(&rpyyarv_foreign_lock);
-    if (rpyyarv_gc_pending && rpyyarv_pending_ractor_blocks == 0) {
-        rpyyarv_gc_pending = 0;
-        collect = 1;
-    }
-    pthread_mutex_unlock(&rpyyarv_foreign_lock);
-    if (!collect) return;
-    rpyyarv_gil_release();
-    collect_guarded();
-    rb_gc_disable();
-    reacquire_rpython_gil();
-}
-
-void
-rpyyarv_activate_threads(void)
-{
-    if (rpyyarv_threaded) return;
-    rpyyarv_main_thread = pthread_self();
-    rpyyarv_main_thread_known = 1;
-    rpyyarv_callback_depth_key = rb_ractor_local_storage_value_newkey();
-    rpyyarv_main_marker_key = rb_ractor_local_storage_value_newkey();
-    rb_ractor_local_storage_value_set(rpyyarv_main_marker_key, Qtrue);
-    rpyyarv_main_ractor = rb_funcallv(rb_cRactor, rb_intern("current"),
-                                      0, NULL);
-    rpyyarv_threaded = 1;
-}
-
-void
-rpyyarv_native_ractors_poll(uintptr_t waited)
-{
-    int active = 0;
-    if (!rpyyarv_native_gc_disabled) return;
-    struct rpyyarv_native_ractor *entry;
-    pthread_mutex_lock(&rpyyarv_native_lock);
-    for (entry = rpyyarv_native_ractors; entry; entry = entry->next) {
-        if (entry->value == (VALUE)waited) entry->waited = 1;
-        if (!entry->waited) active++;
-    }
-    pthread_mutex_unlock(&rpyyarv_native_lock);
-    if (active) return;
-    rpyyarv_native_gc_disabled = 0;
-    rpyyarv_gil_release();
-    rb_gc_enable();
-    collect_guarded();
-    reacquire_rpython_gil();
-}
-
-static void
-prepare_ractor_block(long handle)
-{
-    struct rpyyarv_pending_handle *entry;
-
-    collect_after_ractors();
-    entry = malloc(sizeof(*entry));
-    if (entry == NULL) rb_memerror();
-    pthread_mutex_lock(&rpyyarv_foreign_lock);
-    for (struct rpyyarv_pending_handle *it = rpyyarv_pending_handles;
-            it != NULL; it = it->next) {
-        if (it->handle == handle) {
-            it->unstarted++;
-            free(entry);
-            entry = NULL;
-            break;
-        }
-    }
-    if (entry != NULL) {
-        entry->handle = handle;
-        entry->unstarted = 1;
-        entry->next = rpyyarv_pending_handles;
-        rpyyarv_pending_handles = entry;
-    }
-    rpyyarv_ractors_used = 1;
-    rpyyarv_pending_ractor_blocks++;
-    pthread_mutex_unlock(&rpyyarv_foreign_lock);
-    rpyyarv_gil_release();
-    rb_gc_disable();
-    reacquire_rpython_gil();
-}
-
-static void
-prepare_native_ractors(void)
-{
-    if (rpyyarv_native_gc_disabled) return;
-    pthread_mutex_lock(&rpyyarv_native_lock);
-    for (struct rpyyarv_native_method *entry = rpyyarv_native_methods;
-            entry; entry = entry->next) {
-        if (!entry->me && entry->klass != Qfalse) {
-            entry->me = rb_rpyyarv_method_iseq(
-                entry->klass, entry->mid, entry->iseq, entry->cref);
-        }
-    }
-    pthread_mutex_unlock(&rpyyarv_native_lock);
-    rpyyarv_native_gc_disabled = 1;
-    rpyyarv_ractors_used = 1;
-    rpyyarv_gil_release();
-    rb_gc_disable();
-    reacquire_rpython_gil();
-}
-
-static void
-cancel_ractor_block(long handle)
-{
-    struct rpyyarv_pending_handle **link = &rpyyarv_pending_handles;
-    struct rpyyarv_pending_handle *entry;
-
-    pthread_mutex_lock(&rpyyarv_foreign_lock);
-    while ((entry = *link) != NULL) {
-        if (entry->handle == handle) {
-            entry->unstarted--;
-            rpyyarv_pending_ractor_blocks--;
-            if (entry->unstarted == 0) {
-                *link = entry->next;
-                free(entry);
-            }
-            if (rpyyarv_pending_ractor_blocks == 0) rpyyarv_gc_pending = 1;
-            break;
-        }
-        link = &entry->next;
-    }
-    pthread_mutex_unlock(&rpyyarv_foreign_lock);
+    if (!entry) return NULL;
+    if (!entry->me) with_world_stopped(make_native_me, entry);
+    return entry->me;
 }
 
 int
@@ -617,18 +376,6 @@ rpyyarv_boot(int argc, char **argv, int *status_out, int wants_huge_pages)
     return n;
 }
 
-int
-rpyyarv_cleanup(int status)
-{
-    int result;
-    if (!rpyyarv_ractors_used) return ruby_cleanup(status);
-    rpyyarv_gil_release();
-    rb_gc_enable();
-    result = ruby_cleanup(status);
-    rpyyarv_gil_acquire();
-    return result;
-}
-
 static VALUE
 getspecial(int t)
 {
@@ -661,18 +408,12 @@ funcallv_body(VALUE argp)
 }
 
 static VALUE
-funcallv_caught(VALUE recv, ID mid, int argc, const VALUE *argv, int blocking,
-                int kw)
+funcallv_caught(VALUE recv, ID mid, int argc, const VALUE *argv, int kw)
 {
     struct funcallv_args a = { recv, mid, argc, argv, kw };
     int state = 0;
     VALUE r;
-    if (blocking) rpyyarv_gil_release();
     r = rpyyarv_protect_guest(funcallv_body, (VALUE)&a, &state);
-    if (blocking) {
-        reacquire_rpython_gil();
-        collect_after_ractors();
-    }
     return state ? RPYYARV_FAILED : r;
 }
 
@@ -1290,14 +1031,13 @@ rpyyarv_pop_dead_jump(void)
     return index_list_pop(&dead_jumps);
 }
 
-static long *foreign_dead_fibers;
-static int n_foreign_dead, cap_foreign_dead;
 static void **fiber_ss_base;
 static void **fiber_ss_top;
 
 static void
 fiber_park(long key)
 {
+    if (!guest_thread_p()) return;
     rpyyarv_cached_ec = NULL;
     char *buf = rpyyarv_fiber_park(key);
     char *base = (char *)*fiber_ss_base;
@@ -1311,6 +1051,7 @@ fiber_park(long key)
 static void
 fiber_unpark(long key, long stack_base, long stack_size)
 {
+    if (!guest_thread_p()) return;
     rpyyarv_cached_ec = NULL;
     char *buf = rpyyarv_fiber_unpark(key, stack_base, stack_size);
     char *base = (char *)*fiber_ss_base;
@@ -1325,41 +1066,9 @@ fiber_unpark(long key, long stack_base, long stack_size)
 static void
 fiber_born(long key, long stack_base, long stack_size)
 {
+    if (!guest_thread_p()) return;
     rpyyarv_cached_ec = NULL;
     rpyyarv_fiber_born(key, stack_base, stack_size);
-}
-
-static void
-fiber_died(long key)
-{
-    int n, i;
-    long *keys = NULL;
-    pthread_mutex_lock(&rpyyarv_foreign_lock);
-    if (rpyyarv_main_thread_known &&
-            !pthread_equal(pthread_self(), rpyyarv_main_thread)) {
-        if (n_foreign_dead == cap_foreign_dead) {
-            int cap = cap_foreign_dead ? cap_foreign_dead * 2 : 16;
-            long *grown = realloc(foreign_dead_fibers, cap * sizeof(long));
-            if (grown) {
-                foreign_dead_fibers = grown;
-                cap_foreign_dead = cap;
-            }
-        }
-        if (n_foreign_dead < cap_foreign_dead)
-            foreign_dead_fibers[n_foreign_dead++] = key;
-        pthread_mutex_unlock(&rpyyarv_foreign_lock);
-        return;
-    }
-    n = n_foreign_dead;
-    if (n) {
-        keys = foreign_dead_fibers;
-        foreign_dead_fibers = NULL;
-        n_foreign_dead = cap_foreign_dead = 0;
-    }
-    pthread_mutex_unlock(&rpyyarv_foreign_lock);
-    for (i = 0; i < n; i++) rpyyarv_fiber_died(keys[i]);
-    free(keys);
-    rpyyarv_fiber_died(key);
 }
 
 void
@@ -1370,7 +1079,6 @@ rpyyarv_install_fibers(void **base_slot, void **top_slot)
     rb_rpyyarv_hooks.fiber_park = fiber_park;
     rb_rpyyarv_hooks.fiber_unpark = fiber_unpark;
     rb_rpyyarv_hooks.fiber_born = fiber_born;
-    rb_rpyyarv_hooks.fiber_died = fiber_died;
 }
 
 static void
@@ -1411,22 +1119,22 @@ block_escaped(VALUE procval)
         FL_SET_RAW(owner, OWNER_ESCAPED);
 }
 
-static int
-enter_guest(long handle)
+static void
+enter_guest(void)
 {
-    int acquired;
+    if (UNLIKELY(!guest_thread_p())) {
+        rb_raise(rb_eThreadError,
+                 "rpyyarv runs Ruby on the main thread only");
+    }
     rpyyarv_cached_ec = NULL;
-    acquired = enter_rpython(handle);
     rpyyarv_maybe_flush_classes_gone();
-    return acquired;
 }
 
 static VALUE
-leave_guest(int acquired, VALUE result)
+leave_guest(VALUE result)
 {
     int status = guest_exit;
     VALUE value = guest_exit_value;
-    leave_rpython(acquired);
     if (LIKELY(result != RPYYARV_FAILED)) return result;
     if (status == RPYYARV_TRAMP_RAISE) rb_exc_raise(value);
     if (status >= RPYYARV_TRAMP_JUMP)
@@ -1450,11 +1158,10 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
     VALUE bowner = Qnil, bproc = Qnil;
     ID bmid = 0;
     long handle;
-    int acquired;
 
     (void)yielded;
     handle = callback_handle(callback_arg);
-    acquired = enter_guest(handle);
+    enter_guest();
     if (n < 0) n = 0;
     if (n > RPYYARV_MAX_ARGC) n = RPYYARV_MAX_ARGC;
     if (n <= 2) {
@@ -1476,7 +1183,7 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
                                  (uintptr_t)bowner, (uintptr_t)bmid,
                                  (uintptr_t)blockarg,
                                  rb_keyword_given_p() ? 1 : 0);
-    return leave_guest(acquired, r);
+    return leave_guest(r);
 }
 
 static VALUE
@@ -1558,11 +1265,7 @@ call_with_block(VALUE recv, ID mid, int argc, const VALUE *argv, long handle,
     int state = 0;
     VALUE r;
 
-    if (ractor_new && native_iseq) prepare_native_ractors();
-    if (ractor_new && !native_iseq) prepare_ractor_block(handle);
     r = rpyyarv_protect_guest(call_with_block_body, (VALUE)&a, &state);
-    if (ractor_new && native_iseq && !state) remember_native_ractor(r);
-    if (ractor_new && !native_iseq && state) cancel_ractor_block(handle);
     if (!ractor_new) settle_lent_proc(a.owner, a.proc);
     return state ? RPYYARV_FAILED : r;
 }
@@ -1632,9 +1335,8 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
     VALUE blockproc = rb_block_given_p() ? rb_block_proc() : Qnil;
     int kw = rb_keyword_given_p() ? 1 : 0;
     VALUE r;
-    int acquired;
 
-    if (foreign_thread_p()) {
+    if (!guest_thread_p()) {
         const void *native_me = native_me_for(defkey);
         if (native_me) {
             return rb_rpyyarv_call_method_iseq(
@@ -1643,12 +1345,23 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
         }
     }
 
-    acquired = enter_guest(-1);
+    enter_guest();
     r = (VALUE)rpyyarv_run_method((uintptr_t)self, (uintptr_t)mid,
                                   (uintptr_t)owner, defkey, argc,
                                   (uintptr_t *)argv, (uintptr_t)blockproc,
                                   kw);
-    return leave_guest(acquired, r);
+    return leave_guest(r);
+}
+
+static void
+add_native_method(void *p)
+{
+    struct rpyyarv_native_method *entry = p;
+    entry->next = rpyyarv_native_methods;
+    rpyyarv_native_methods = entry;
+    if (!rpyyarv_native_by_def) rpyyarv_native_by_def = st_init_numtable();
+    st_insert(rpyyarv_native_by_def, (st_data_t)entry->def,
+              (st_data_t)entry->iseq);
 }
 
 static VALUE
@@ -1668,13 +1381,7 @@ define_method(VALUE klass, ID mid, int visibility, const void *native_iseq,
         entry->iseq = native_iseq;
         entry->cref = native_cref;
         entry->me = NULL;
-        pthread_mutex_lock(&rpyyarv_native_lock);
-        entry->next = rpyyarv_native_methods;
-        rpyyarv_native_methods = entry;
-        if (!rpyyarv_native_by_def) rpyyarv_native_by_def = st_init_numtable();
-        st_insert(rpyyarv_native_by_def, (st_data_t)def,
-                  (st_data_t)native_iseq);
-        pthread_mutex_unlock(&rpyyarv_native_lock);
+        with_world_stopped(add_native_method, entry);
     }
     return (VALUE)def;
 }

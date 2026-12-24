@@ -12,10 +12,6 @@ from rpyyarv.boot._shim import callback, shim
 ractor_class_p = shim('ractor_class_p', 'VALUE v', 'bool', 'v == rb_cRactor',
                       reenters=False, gc=False)
 
-ractor_p = shim('ractor_p', 'VALUE v', 'bool',
-                'rb_obj_is_kind_of(v, rb_cRactor)',
-                reenters=False, gc=False)
-
 vm_core = shim('vm_core', '', 'VALUE', 'rb_mRubyVMFrozenCore', raises=False)
 
 vmcore_merge_ptr_in_place = shim('vmcore_merge_ptr_in_place', '', 'bool', '''
@@ -24,28 +20,17 @@ vmcore_merge_ptr_in_place = shim('vmcore_merge_ptr_in_place', '', 'bool', '''
                        3, args) == args[0];''', raises=False)
 
 
-thread_enter = callback('thread_enter', reenters=False, gc=False)
-thread_leave = callback('thread_leave', reenters=False, gc=False)
-gil_acquire = callback('gil_acquire', reenters=False, gc=False)
-gil_release = callback('gil_release', reenters=False, gc=False)
-
-activate_threads = _ext('rpyyarv_activate_threads', [], lltype.Void,
-                        raises=False)
-
-ractor_callback_p = shim('ractor_callback_p', '', 'bool',
-                         'rpyyarv_ractor_callback_depth > 0',
-                         reenters=False, gc=False)
-
-native_ractors_p = shim('native_ractors_p', '', 'bool',
-                        'rpyyarv_native_gc_disabled', reenters=False, gc=False)
-
-native_ractors_poll = shim('rpyyarv_native_ractors_poll', 'VALUE waited',
-                           'void', raises=False)
-
 rb_boot = _ext('rpyyarv_boot', [rffi.INT, rffi.CCHARPP, INTP, rffi.INT],
                VOIDP, reenters=False)
 
-cleanup = shim('rpyyarv_cleanup', 'int status', 'int', raises=False)
+cleanup = shim('ruby_cleanup', 'int status', 'int', raises=False)
+
+interrupted = shim('interrupted', '', 'bool',
+                   'RUBY_VM_INTERRUPTED_ANY(rpyyarv_ec_get())', reenters=False,
+                   gc=False)
+
+check_ints = shim('check_ints', '', 'void', 'rb_thread_check_ints()',
+                  protect='rb_thread_check_ints')
 
 _run_node = shim('run_node', 'ptr node', 'int',
                  'ruby_run_node((void *)node)', raises=False)
@@ -87,7 +72,8 @@ fiber_unpark = callback('fiber_unpark',
                         'long key, long stack_base, long stack_size', 'ptr')
 fiber_born = callback('fiber_born',
                       'long key, long stack_base, long stack_size')
-fiber_died = callback('fiber_died', 'long key', reenters=False)
+fiber_died = callback('fiber_died', 'long key', reenters=False,
+                      place='rb_rpyyarv_hooks.fiber_died')
 fiber_mark = callback('fiber_mark', 'long key', reenters=False,
                       place='rb_rpyyarv_hooks.fiber_mark')
 install_fibers = _ext('rpyyarv_install_fibers', [rffi.VOIDPP, rffi.VOIDPP],

@@ -26,7 +26,7 @@ SIGNATURES = {
     "rpyyarv_leaf_value": ([VALUE, VALUE], VALUE),
     "rpyyarv_boot": ([ctypes.c_int, ctypes.POINTER(ctypes.c_char_p), INTP,
                       ctypes.c_int], ctypes.c_void_p),
-    "rpyyarv_cleanup": ([ctypes.c_int], ctypes.c_int),
+    "ruby_cleanup": ([ctypes.c_int], ctypes.c_int),
     "rpyyarv_iseqw_new": ([ctypes.c_void_p], VALUE),
     "rpyyarv_call0": ([VALUE, ctypes.c_char_p], VALUE),
     "rpyyarv_str_len": ([VALUE], ctypes.c_long),
@@ -271,7 +271,7 @@ def main(argv):
     check_host_leaves(lib)
 
     print("[rpyyarv] ruby_run_node() was never called.")
-    return lib.rpyyarv_cleanup(0)
+    return lib.ruby_cleanup(0)
 
 
 if __name__ == "__main__":

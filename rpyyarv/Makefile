@@ -47,7 +47,7 @@ endif
 SHIM    := librpyyarv_boot.$(SOEXT)
 PYPY    ?= ./pypy
 PYPY_REPO   ?= https://github.com/3tty0n/pypy
-PYPY_COMMIT ?= e7cf3af74b81e4754f369852d018842d2572ba4b
+PYPY_COMMIT ?= 3689b9d5d94de17e19c9d521ba6be98083f98892
 PYPY_BASE   := 51fcfcc75264fd8622874ab84ad282bbbad94577
 RUBY_BENCH ?= $(CURDIR)/ruby-bench
 RUBY_BENCH_REPO ?= https://github.com/ruby/ruby-bench
@@ -355,10 +355,13 @@ boxcheck:
 ractorcheck:
 	@export $(LIBPATH); \
 	 export RPYYARV_BUILD=$(BUILD) RUBYLIB=$(UNINSTALLED_RUBYLIB); \
-	 co=`$(RUBY) --disable-gems test/ractors.rb`; \
-	 io=`$(BIN)/rpyyarv test/ractors.rb`; \
-	 jo=`$(BIN)/rpyyarv-jit test/ractors.rb`; \
-	 [ "$$io" = "$$co" ] && [ "$$jo" = "$$co" ] && echo "ok ractors"
+	 for s in ractors ractor_parallel ractor_waits; do \
+	   co=`$(RUBY) --disable-gems test/$$s.rb`; \
+	   io=`timeout -k 5 120 $(BIN)/rpyyarv test/$$s.rb`; \
+	   jo=`timeout -k 5 120 $(BIN)/rpyyarv-jit test/$$s.rb`; \
+	   [ "$$io" = "$$co" ] && [ "$$jo" = "$$co" ] || exit 1; \
+	   echo "ok $$s"; \
+	 done
 
 hugepagecheck:
 	@export $(LIBPATH); \
@@ -489,3 +492,4 @@ GCSCRIPTS += test/lent_block_kept.rb test/backref_from_host.rb test/yield_roots.
 GCSCRIPTS += test/stored_block_break.rb test/host_hides_operator.rb test/kept_host_block.rb test/proc_beside_args.rb
 GCSCRIPTS += test/block_proc_roots.rb
 GCSCRIPTS += test/callback_stack.rb test/callback_stack_gc.rb
+GCSCRIPTS += test/ractor_waits.rb
