@@ -76,6 +76,8 @@ These worked and were deleted on 2026-12-24, because the applications did not ne
 | frames left out of inlined calls | 150 | 1.006 ± 0.016 | none seen |
 | caches of methods per call site, beside the tables of answers | 88 | 1.002 ± 0.016 | up to 1.27 times the instructions without the JIT, all six together |
 
+Each row alone is within the noise, but the sum is not. All of them together, with the lookup memo and the bug fixes of the same day, make the interpreter 1,643 lines shorter and the applications 1.015 ± 0.007 times as slow in steady state (railsbench 1.028, slower in all eight pairs). Loading, instructions and memory did not move. So a series of small deletions needs one trial of the whole.
+
 =git log -S= finds the code. If one of them is wanted again, show the gain on an application first.
 
 Tried in the same way and kept: loops over a Hash in the guest (1.027 without them), primitives that only pass work to the host (1.020), sends to Array, Struct, Encoding and Integer (1.030, erubi-rails 1.097), and the two compile thresholds (loading takes 1.32 times as long without them).
@@ -118,4 +120,5 @@ Differences from CRuby, each seen on 2026-12-24 with a build of 22766f8b72:
 [open]:
 
 - hexapdf once lost time with compiled block entries, and rubocop may be 5% slower with join points. Neither was explained.
+- A major collection under deeply nested host iterators is slow: 17 to 35 ms each at 860 to 2,040 levels of =test/callback_stack_gc.rb=, which therefore needs 75 s with the JIT.
 - Nothing forces the reuse of the address of a dead class. A mode that does so would test the signals of death.
