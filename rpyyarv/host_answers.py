@@ -120,7 +120,7 @@ def make_table(domain, name, ask, signals, words, same, release, arm,
                     entry = self._read(*(key + epochs))
             if entry is None:
                 entry = self._fill(*key)
-            elif domain.checking:
+            elif domain.checking and not we_are_jitted():
                 self._check(entry)
             return entry.answer
 

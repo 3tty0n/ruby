@@ -26,7 +26,7 @@ class Registry(object):
         self.forever_count = 0
         self.blocks = None
         self.fibers = None
-        self.const_cache = None
+        self.constants = None
         self.bmethods = []
 
 
@@ -379,8 +379,8 @@ def root_inventory():
         pools += len(state.consts[i])
         i += 1
     cached = 0
-    if state.const_cache is not None:
-        cached = len(state.const_cache.entries) - state.const_cache.dead
+    if state.constants is not None:
+        cached = state.constants.size()
     return ('classes %d, literal roots %d, once caches %d (%d values), pinned %d, held %d, '
             'forever %d, bmethods %d, const cache %d, weak classes %d, '
             'perm roots %d barriered %d unbarriered'
