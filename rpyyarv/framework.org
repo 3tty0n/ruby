@@ -275,7 +275,8 @@ the interpreter's author.
 | =specialization= | 3 specialize | ladder of promoted keys |
 | =continuation= | 3 specialize | bounded key as a green |
 | =arg_window=, =packed= | 3 bind | rest arguments and packed parameters |
-| =leaf_callee=, =frame_elision= | 3 enter | callee without a frame |
+| =frame_elision= | 3 enter | callee without a frame |
+| =leaf_callee= | 3 enter | a one-answer body run at the call; used by toy guests only |
 | =entry_portal= | 3 specialize | a host callback compiled with its binding |
 | =tail_callback= | 3 enter | host's last step taken by the guest |
 | =call_pipeline= | 3 | the stages as one factory; used by toy guests only |

@@ -14,8 +14,6 @@ from rpyyarv import visibility
 from rpyyarv.boot import native as natives
 from rpyyarv.error import UnsupportedOperation
 from rpyyarv.frame import Frame
-from rpyyarv.leaf_callee import LEAF_NONE, make_leaf_callee
-from rpyyarv import threading
 from rpyyarv.site_cases import ANY, CONTEXT, TAKE, Case, Group, make_case_table
 from rpyyarv.virtual import make_stack_call, copy_slots
 from rpyyarv.visibility import ANONYMOUS, EXPLICIT, ON_SELF, owner_in
@@ -1323,37 +1321,11 @@ def _splat_invoke(frame, w_ci, recv_at, argc, w_block, mid):
     return rubycall.call(recv, mid, args, pass_kw)
 
 
-@always_inline
-def _leaf_ready(recv):
-    return not debug.state.enabled and not threading.promotion.active
-
-
-@always_inline
-def _leaf_settable(recv):
-    return not value.is_immediate(recv) and not value.heap_frozen(recv)
-
-
-_leaf_admits, _leaf_answer, _leaf_holds = make_leaf_callee(
-    value.Q_NIL, _leaf_ready, objects.ivar_get, _leaf_settable,
-    objects.ivar_set, value.is_true)
-
-
 @specialize.argtype(4)
 @unroll_safe
 def _enter(frame, entry, recv, recv_at, args, mid, w_block=None,
            kw_names=NO_KEYWORDS, kw_splat=False):
     callee_iseq = promote(entry.w_iseq)
-    kind = callee_iseq.leaf_kind
-    if isinstance(args, int) and kind != LEAF_NONE and \
-            len(kw_names) == 0 and not kw_splat and \
-            args == callee_iseq.nparams and _leaf_admits(kind, recv):
-        first = frame.slots[recv_at + 1] if args > 0 else value.Q_NIL
-        v = _leaf_answer(kind, callee_iseq.leaf_operand, callee_iseq.consts,
-                         recv, first)
-        if _leaf_holds(kind, v):
-            _drop(frame, recv_at)
-            debug.count_native()
-            return v
     callee = Frame(callee_iseq, recv, None, entry)
     callee.block = w_block
     pc = 0

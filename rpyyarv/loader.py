@@ -9,7 +9,6 @@ from rpyyarv import rubycall
 from rpyyarv import value
 from rpyyarv.error import LoadError, UnsupportedOperation
 from rpyyarv.frame_elision import FrameElisionOps, make_frame_elision_classifier
-from rpyyarv.leaf_callee import LeafOps, make_leaf_classifier
 from rpyyarv.lexical_split import compute_split
 from rpyyarv.iseq import (CATCH_BREAK, CATCH_ENSURE, CATCH_NEXT, CATCH_REDO,
                           CATCH_RESCUE, CATCH_RETRY, NO_BLOCK_ISEQ, W_Catch,
@@ -320,11 +319,6 @@ class Loader(object):
         if window > 0:
             w_iseq.forward_base = raw.nlocals
             w_iseq.forward_width = window
-        if simple and len(catches) == 0 and raw.type == 'method' and \
-                raw.block_start < 0 and not raw.forwardable:
-            kind, operand = leaf_classify(code, raw.lead_num)
-            w_iseq.leaf_kind = kind
-            w_iseq.leaf_operand = operand
         if len(catches) == 0 and not w_iseq.catches_return and \
                 not shares and raw.block_start < 0:
             w_iseq.no_gc_frame = frame_elision_classify(code)
@@ -835,16 +829,6 @@ class Loader(object):
         return operand.strval
 
 
-_LEAF_WIDTHS = [(insns.PUTNIL, 1), (insns.PUTSELF, 1), (insns.DUP, 1),
-                (insns.LEAVE, 1), (insns.PUTOBJECT, 2), (insns.GETLOCAL, 2),
-                (insns.GETINSTANCEVARIABLE, 2),
-                (insns.SETINSTANCEVARIABLE, 2), (insns.BRANCHIF, 2)]
-for _op, _width in _LEAF_WIDTHS:
-    assert optable.WIDTH[_op] == _width
-leaf_classify = make_leaf_classifier(LeafOps(
-    insns.PUTNIL, insns.PUTOBJECT, insns.PUTSELF, insns.GETLOCAL,
-    insns.GETINSTANCEVARIABLE, insns.SETINSTANCEVARIABLE, insns.DUP,
-    insns.BRANCHIF, insns.LEAVE))
 frame_elision_ops = FrameElisionOps(
     insns.NOP, insns.PUTNIL, insns.PUTSELF, insns.PUTOBJECT,
     insns.GETLOCAL, insns.SETLOCAL, optable.LOCAL_SLOT_MASK,
