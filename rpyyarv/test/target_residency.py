@@ -2,11 +2,8 @@ from __future__ import print_function
 
 from rpyyarv.rlib import JitDriver, dont_look_inside, promote
 from rpyyarv.residency import make_residency
-from rpyyarv.site_resolution import make_site_resolver
-
-
-class Epoch(object):
-    pass
+from rpyyarv.host_answers import AnswerDomain, Signal
+from rpyyarv.host_callee import Callee
 
 
 class Impl(object):
@@ -17,13 +14,13 @@ class Impl(object):
 
 
 class World(object):
-    _immutable_fields_ = ['epoch?']
+    _immutable_fields_ = ['moved']
 
     def __init__(self):
         self.methods = {}
         self.own = {}
         self.guest = {}
-        self.epoch = Epoch()
+        self.moved = Signal()
         self.host_calls = 0
         self.callbacks = 0
         self.guest_work = 0
@@ -34,22 +31,34 @@ world = World()
 SEND = 0
 
 
-@dont_look_inside
-def resolve(kind, key, name, qual):
-    world.resolves += 1
-    return world.methods.get((key, name), 0)
-
-
 def own_impl(handle):
     return world.own.get(handle, 0)
 
 
-def guest_of(kind, key, name, qual, handle, token):
+def guest_of(kind, key, name, handle, token):
     return world.guest.get(token, None)
 
 
 reside, Residency = make_residency(own_impl, guest_of)
-Sites = make_site_resolver(resolve, None, reside)
+
+
+def resolve(key, name):
+    world.resolves += 1
+    handle = world.methods.get((key, name), 0)
+    if handle == 0:
+        return None
+    return Callee(key, name, handle, reside(SEND, key, name, handle))
+
+
+def hold(word):
+    pass
+
+
+def moves(key, name):
+    return (world.moved,)
+
+
+find = AnswerDomain(hold).table('callee', resolve, moves, [0]).find
 
 
 def guest_run(impl, arg):
@@ -69,8 +78,7 @@ def host_call(handle, arg):
 
 def send(klass, name, arg):
     klass = promote(klass)
-    t = Sites.find(SEND, klass, name, 0, world.epoch, world.epoch,
-                   world.epoch)
+    t = find(klass, name)
     impl = Residency.resident(t)
     if impl is not None:
         return guest_run(impl, arg)
@@ -84,8 +92,7 @@ def define(klass, name, handle, token=0, scale=0):
     if token != 0:
         world.own[handle] = token
         world.guest[token] = Impl(scale)
-    world.epoch = Epoch()
-    Sites.forget(name)
+    world.moved.fire()
 
 
 def checks():
@@ -93,7 +100,7 @@ def checks():
     define(1, 6, 60, 1, 3)
     define(1, 7, 70, 2, 4)
     work = world.guest_work
-    t = Sites.find(SEND, 1, 6, 0, world.epoch, world.epoch, world.epoch)
+    t = find(1, 6)
     if world.guest_work != work or world.callbacks != 0:
         return 1
     if Residency.resident(t) is not world.guest[1]:
@@ -116,8 +123,7 @@ def checks():
     define(1, 6, 62, 3, 9)
     if send(1, 6, 2) != 18 or world.callbacks != 1:
         return 9
-    if Sites.find(SEND, 1, 8, 0, world.epoch, world.epoch,
-                  world.epoch) is not None or send(1, 8, 1) != -1:
+    if find(1, 8) is not None or send(1, 8, 1) != -1:
         return 10
     if Residency.resident(None) is not None:
         return 11

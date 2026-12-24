@@ -301,14 +301,10 @@ entries = answers.table('method entry', _ask_entry, method_signals, [0],
 
 
 def lookup(klass, mid):
-    if we_are_jitted() and not (isconstant(klass) and isconstant(mid)):
-        if isconstant(mid):
-            return entry_memo_lookup(klass, mid)
+    if we_are_jitted() and not isconstant(mid):
         entry = memo_lookup(klass, mid)
-        if entry is LOOKUP_PENDING:
-            entry = lookup_opaque(klass, mid)
-        return entry
-    return entries.find(klass, mid)
+        return lookup_opaque(klass, mid) if entry is LOOKUP_PENDING else entry
+    return find_entry(klass, mid)
 
 
 @dont_look_inside
@@ -359,7 +355,7 @@ def owns_identity(klass, mid):
 
 from rpyyarv.dispatch.caches import (LOOKUP_PENDING, invalidate_for, heirless,
                                      answer_of, shown_as, memo_lookup,
-                                     entry_memo_lookup, memo_known,
+                                     find_entry, memo_known,
                                      forget_memos, settle_memos)
 from rpyyarv.dispatch.trampoline import (flush_trampoline_cache,
                                          _install_trampoline, _record_ancestry)

@@ -305,7 +305,7 @@ def report():
             chain += n
     note('invalidations: named %d, chain %d' % (named, chain))
     note('method-cache invalidations: %d (skipped %d)'
-         % (dispatch.owners.invalidations, dispatch.owners.skipped))
+         % (dispatch.invalidations.count, dispatch.invalidations.skipped))
     note('constant invalidations: %d (skipped %d)'
          % (dispatch.const_invalidations.count,
             dispatch.const_invalidations.skipped))

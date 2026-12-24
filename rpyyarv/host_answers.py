@@ -64,14 +64,15 @@ class AnswerDomain(object):
             table.drop_stale()
 
     def table(self, name, ask, signals, words, same=None, release=None,
-              reenters=False):
+              arm=None, reenters=False):
         table = make_table(self, name, ask, signals, words, same, release,
-                           reenters)
+                           arm, reenters)
         self.tables.append(table)
         return table
 
 
-def make_table(domain, name, ask, signals, words, same, release, reenters):
+def make_table(domain, name, ask, signals, words, same, release, arm,
+               reenters):
     hold = domain.hold
     nkeys = ask.__code__.co_argcount
     nsignals = len(signals(*([1] * nkeys)))
@@ -126,9 +127,11 @@ def make_table(domain, name, ask, signals, words, same, release, reenters):
                 for i in each_word:
                     hold(key[i])
                 epochs = _epochs(key)
+                lasting = arm is None or arm(*key)
                 entry = Entry(ask(*key), epochs)
-                self._drop(key)
-                self.entries[key] = entry
+                if lasting:
+                    self._drop(key)
+                    self.entries[key] = entry
             return entry
 
         @not_in_trace

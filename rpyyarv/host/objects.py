@@ -1,14 +1,14 @@
 from __future__ import absolute_import
 
 from rpyyarv import boot
-from rpyyarv import gcroots
+from rpyyarv import dispatch
 from rpyyarv import host_effects
 from rpyyarv import value
 from rpyyarv import rubycall
 from rpyyarv import threading
+from rpyyarv.host_answers import Signal
 from rpyyarv.rlib import (elidable, dont_look_inside, header_word, isconstant,
                           promote, raw_word, set_raw_word, we_are_jitted)
-from rpyyarv.site_resolution import make_site_resolver
 
 
 @dont_look_inside
@@ -24,44 +24,27 @@ def _alloc_with(klass, func):
     return boot.alloc_with(klass, func)
 
 
-class _AllocVersion(object):
-    pass
+alloc_signal = Signal()
 
 
-class _AllocState(object):
-    _immutable_fields_ = ['version?']
-
-    def __init__(self):
-        self.version = _AllocVersion()
+def _alloc_signals(klass):
+    return (alloc_signal,)
 
 
-alloc_state = _AllocState()
-ALLOCATOR = 0
-
-
-@dont_look_inside
-def _resolve_allocator(kind, key, name, qual):
-    func = boot.alloc_entry(key)
-    if func != 0:
-        gcroots.register_class(key)
-    return func
-
-
-allocators = make_site_resolver(_resolve_allocator)
+allocator = dispatch.answers.table('allocator', boot.alloc_entry,
+                                   _alloc_signals, [0]).find
 
 
 def allocators_changed():
     host_effects.witness.note(host_effects.INVALIDATIONS)
-    alloc_state.version = _AllocVersion()
-    allocators.clear()
+    alloc_signal.fire()
 
 
 def alloc(klass):
     if not we_are_jitted() or isconstant(klass):
-        v = alloc_state.version
-        target = allocators.find(ALLOCATOR, klass, 0, 0, v, v, v)
-        if target is not None:
-            return _alloc_with(klass, target.handle)
+        func = allocator(klass)
+        if func != 0:
+            return _alloc_with(klass, func)
     return _alloc_checked(klass)
 
 

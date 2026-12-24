@@ -89,9 +89,9 @@ def _cvar_base(cref):
 def _cvar_get(cref, mid):
     base = promote(_cvar_base(cref))
     if not threading.promotion.active:
-        target = dispatch.cvar_holder(base, mid)
-        if target is not None:
-            v = objects.class_field_peek(target.handle, mid)
+        holder = dispatch.cvar_holder(base, mid)
+        if holder != 0:
+            v = objects.class_field_peek(holder, mid)
             if v != value.Q_UNDEF:
                 return v
     return _cvar_get_slow(base, mid)

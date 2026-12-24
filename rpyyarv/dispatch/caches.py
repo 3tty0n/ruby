@@ -8,10 +8,9 @@ from rpyyarv import debug
 from rpyyarv import host_effects
 from rpyyarv import gcroots
 from rpyyarv.host_answers import Signal, Signals
-from rpyyarv.host_callee import make_host_entry
-from rpyyarv.memo import make_memo, make_partitioned_memo
+from rpyyarv.host_callee import Callee, make_host_entry
+from rpyyarv.memo import make_memo, make_partitioned_memo, with_memo
 from rpyyarv.residency import make_residency
-from rpyyarv.site_resolution import make_site_resolver
 from rpyyarv.specialization import make_ladder
 from rpyyarv import symbols
 from rpyyarv import value
@@ -24,26 +23,9 @@ from rpyyarv.rlib import (always_inline, dont_look_inside, elidable,
 from rpyyarv.dispatch.refine import note_refined_name, bump_refinements
 from rpyyarv.dispatch.core import (lookup, entries, own_lookup, registry, MethodEntry,
                                    names, name_version,
-                                   bump_singleton, class_version, class_cell, answers,
+                                   bump_singleton, class_cell, answers,
                                    class_signals, method_signals,
                                    singleton_cells, _put_row)
-
-
-class _Owners(object):
-    def __init__(self):
-        self.reset()
-        self.invalidations = 0
-        self.skipped = 0
-
-    def reset(self):
-        self.atab = {}
-        self.by_mid = {}
-
-    def empty(self):
-        return len(self.atab) == 0
-
-
-owners = _Owners()
 
 
 class _InvalidationScope(object):
@@ -58,8 +40,9 @@ invalidation_scope = _InvalidationScope()
 
 
 class _Invalidations(object):
-
     def __init__(self):
+        self.count = 0
+        self.skipped = 0
         self.hook = None
 
 
@@ -99,7 +82,7 @@ def method_state_changed(klass, rid):
         _refinement_changed(own_rid)
     install = own_install.now
     if install is not None and install.announces(own_rid):
-        owners.skipped += 1
+        invalidations.skipped += 1
         return
     debug.count_invalidation(own_klass, own_rid)
     mid = rubycall.mid_of_rid(own_rid) if own_rid != 0 else rubycall.NO_MID
@@ -119,15 +102,6 @@ def _refinement_changed(rid):
 
 
 OWNER_UNKNOWN = -1
-
-
-def _note_key(index, name, klass):
-    if name in index:
-        index[name].append(klass)
-    else:
-        index[name] = [klass]
-
-
 LOOKUP_PENDING = MethodEntry(None)
 
 
@@ -186,25 +160,7 @@ def forget_memos():
     attr_memos.forget_all()
 
 
-@dont_look_inside
-def _miss_entry_memo(memo, klass, mid):
-    entry = entries.find(klass, mid)
-    if klass != 0:
-        memo.keep_ref(klass, entry)
-    return entry
-
-
-@dont_look_inside
-def _probe_entry_memo(memo, klass, mid):
-    slot = memo.probe(klass)
-    if slot >= 0:
-        return memo.ref_at(slot)
-    return _miss_entry_memo(memo, klass, mid)
-
-
-@always_inline
-def entry_memo_lookup(klass, mid):
-    return _probe_entry_memo(entry_memos.for_key(mid), klass, mid)
+find_entry = with_memo(entry_memos, entries.find, True)
 
 
 @dont_look_inside
@@ -378,7 +334,7 @@ def invalidate_for(mid, only=0):
         flush_trampoline_cache()
         invalidate_owners()
         return
-    owners.skipped += 1
+    invalidations.skipped += 1
     entry_memos.forget_part(mid, only)
     answer_memos.forget_part(mid, only)
     site_memos.forget_part(mid, only)
@@ -386,31 +342,12 @@ def invalidate_for(mid, only=0):
     if mid in memo_names:
         target_memo.forget_all()
         memo_names.clear()
-    sites.forget(mid, only)
-    klasses = owners.by_mid.get(mid, None)
-    if klasses is not None:
-        for klass in klasses:
-            if only != 0 and klass != only:
-                continue
-            key = (klass, mid)
-            _drop_key(owners.atab, key)
-        if only == 0:
-            del owners.by_mid[mid]
     if only != 0:
         bump_singleton(only)
     else:
         names.of(mid).fire()
         _responds_changed(mid)
     flush_trampoline_cache()
-
-
-def _purge_tables():
-    if owners.empty() and sites.size() == 0:
-        return False
-    forget_memos()
-    sites.clear()
-    owners.reset()
-    return True
 
 
 def heirless(klass):
@@ -423,20 +360,20 @@ def invalidate_class(klass):
         invalidate_owners()
         return
     if not gcroots.seen_class(klass):
-        owners.skipped += 1
+        invalidations.skipped += 1
         return
     class_cell(klass).fire()
-    if _purge_tables():
-        owners.invalidations += 1
-        if invalidations.hook is not None:
-            invalidations.hook()
+    forget_memos()
+    invalidations.count += 1
+    if invalidations.hook is not None:
+        invalidations.hook()
     flush_trampoline_cache()
 
 
 def invalidate_owners():
-    _purge_tables()
-    owners.invalidations += 1
-    debug.note_invalidation(owners.invalidations)
+    forget_memos()
+    invalidations.count += 1
+    debug.note_invalidation(invalidations.count)
     if invalidations.hook is not None:
         invalidations.hook()
     registry.everything.fire()
@@ -506,34 +443,14 @@ def _memo_answer(klass, mid):
     return kept.answer
 
 
-@dont_look_inside
-def _miss_answer_memo(memo, klass, mid):
-    got = method_answers.find(klass, mid)
-    if klass != 0:
-        memo.keep_int(klass, got)
-    return got
-
-
-@dont_look_inside
-def _probe_answer_memo(memo, klass, mid):
-    slot = memo.probe(klass)
-    if slot >= 0:
-        return memo.int_at(slot)
-    return _miss_answer_memo(memo, klass, mid)
-
-
-@always_inline
-def answer_memo_lookup(klass, mid):
-    return _probe_answer_memo(answer_memos.for_key(mid), klass, mid)
+_find_answer = with_memo(answer_memos, method_answers.find, False)
 
 
 def answer_of(klass, mid):
-    if we_are_jitted() and not isconstant(klass):
-        if isconstant(mid):
-            return answer_memo_lookup(klass, mid)
+    if we_are_jitted() and not isconstant(mid):
         got = _memo_answer(klass, mid)
         return got if got != OWNER_UNKNOWN else _settled_answer(klass, mid)
-    return method_answers.find(klass, mid)
+    return _find_answer(klass, mid)
 
 
 def owner_of(klass, mid):
@@ -650,68 +567,24 @@ def is_struct(v, klass):
 
 
 ATTR_NONE = -1
-ATTR_UNKNOWN = -2
 NATIVE_BASE = -3
 
 
-@elidable
-def _cruby_attr(klass, mid, version, nversion, cversion):
-    return owners.atab.get((klass, mid), ATTR_UNKNOWN)
-
-
-@dont_look_inside
-def _fill_cruby_attr(klass, mid):
-    got = owners.atab.get((klass, mid), ATTR_UNKNOWN)
-    if got != ATTR_UNKNOWN:
-        return got
+def _ask_attr(klass, mid):
     writer = symbols.name_of(mid).endswith('=')
     r = boot.attr_ivar(klass, rubycall.rid(mid), 1 if writer else 0)
-    got = ATTR_NONE
     if r != 0:
         ivar = rubycall.intern_rid(r)
-        if ivar != rubycall.NO_MID:
-            got = ivar * 2 + (1 if writer else 0)
-    else:
-        n = native.index(klass, rubycall.rid(mid))
-        if n != 0:
-            got = NATIVE_BASE - (n - 1)
-    gcroots.register_class(klass)
-    owners.atab[(klass, mid)] = got
-    _note_key(owners.by_mid, mid, klass)
-    return got
+        if ivar == rubycall.NO_MID:
+            return ATTR_NONE
+        return ivar * 2 + (1 if writer else 0)
+    n = native.index(klass, rubycall.rid(mid))
+    return NATIVE_BASE - (n - 1) if n != 0 else ATTR_NONE
 
 
-@dont_look_inside
-def _miss_attr_memo(memo, klass, mid):
-    got = owners.atab.get((klass, mid), ATTR_UNKNOWN)
-    if got == ATTR_UNKNOWN:
-        got = _fill_cruby_attr(klass, mid)
-    if klass != 0:
-        memo.keep_int(klass, got)
-    return got
-
-
-@dont_look_inside
-def _probe_attr_memo(memo, klass, mid):
-    slot = memo.probe(klass)
-    if slot >= 0:
-        return memo.int_at(slot)
-    return _miss_attr_memo(memo, klass, mid)
-
-
-@always_inline
-def attr_memo_lookup(klass, mid):
-    return _probe_attr_memo(attr_memos.for_key(mid), klass, mid)
-
-
-def cruby_attr(klass, mid):
-    if we_are_jitted() and isconstant(mid) and not isconstant(klass):
-        return attr_memo_lookup(klass, mid)
-    got = _cruby_attr(klass, mid, registry.recorded.epoch, name_version(mid),
-                      class_version(klass))
-    if got == ATTR_UNKNOWN:
-        got = _fill_cruby_attr(klass, mid)
-    return got
+cruby_attr = with_memo(attr_memos,
+                       answers.table('host attribute', _ask_attr,
+                                     method_signals, [0]).find, False)
 
 
 class _PinnedEntries(object):
@@ -722,46 +595,41 @@ class _PinnedEntries(object):
 pinned_entries = _PinnedEntries()
 
 
-@dont_look_inside
-def _resolve_callee(klass, mid):
+SEND_ENTRY = 0
+SUPER_ENTRY = 1
+
+
+def _callee(kind, klass, mid, cme):
+    if cme == 0:
+        return None
+    if cme not in pinned_entries.tab:
+        pinned_entries.tab[cme] = None
+        gcroots.pin_forever(cme)
+    return Callee(klass, mid, cme, _reside(kind, klass, mid, cme),
+                  boot.callee_code(cme))
+
+
+def _same_callee(a, b):
+    if a is None or b is None:
+        return a is b
+    return a.handle == b.handle and a.resident is b.resident
+
+
+def _ask_send_entry(klass, mid):
     cme = boot.send_entry(klass, rubycall.rid(mid))
     if cme == 0:
         debug.note_host_why(klass, mid)
     elif debug.coverage.enabled:
         debug.note_host_iseq(klass, mid, boot.entry_iseq_kind(cme))
-    gcroots.register_class(klass)
-    return cme
+    return _callee(SEND_ENTRY, klass, mid, cme)
 
 
-def _retain_callee(cme):
-    if cme not in pinned_entries.tab:
-        pinned_entries.tab[cme] = None
-        gcroots.pin_forever(cme)
+def _ask_super_entry(klass, owner, mid):
+    return _callee(SUPER_ENTRY, klass, mid,
+                   boot.super_entry(klass, owner, rubycall.rid(mid)))
 
 
-@dont_look_inside
-def _resolve_super_entry(klass, owner, mid):
-    gcroots.register_class(klass)
-    gcroots.register_class(owner)
-    return boot.super_entry(klass, owner, rubycall.rid(mid))
-
-
-SEND_ENTRY = 0
-SUPER_ENTRY = 1
-
-
-def _resolve_method_site(kind, key, name, qual):
-    if kind == SEND_ENTRY:
-        return _resolve_callee(key, name)
-    return _resolve_super_entry(key, qual, name)
-
-
-def _retain_method_site(kind, handle):
-    _retain_callee(handle)
-
-
-@dont_look_inside
-def _guest_of(kind, key, name, qual, handle, token):
+def _guest_of(kind, key, name, handle, token):
     rid = boot.entry_original_id(handle)
     if rid != rubycall.rid(name):
         debug.note_round_trip(key, name, kind, 'renamed')
@@ -775,45 +643,21 @@ def _guest_of(kind, key, name, qual, handle, token):
 
 
 _reside, residency = make_residency(boot.entry_guest_def, _guest_of)
-sites = make_site_resolver(_resolve_method_site, _retain_method_site,
-                           _reside, boot.callee_code)
 callees = make_host_entry(rubycall.call_entry_words,
                           rubycall.call_entry_vector,
                           rubycall.call_entry_code)
+host_callee = with_memo(site_memos,
+                        answers.table('send entry', _ask_send_entry,
+                                      method_signals, [0],
+                                      _same_callee).find, True)
 
 
-@dont_look_inside
-def _miss_site_memo(memo, klass, mid):
-    got = sites.find(SEND_ENTRY, klass, mid, 0, registry.recorded.epoch,
-                     name_version(mid), class_version(klass))
-    if klass != 0:
-        memo.keep_ref(klass, got)
-    return got
+def super_signals(klass, owner, mid):
+    return method_signals(klass, mid)
 
 
-@dont_look_inside
-def _probe_site_memo(memo, klass, mid):
-    slot = memo.probe(klass)
-    if slot >= 0:
-        return memo.ref_at(slot)
-    return _miss_site_memo(memo, klass, mid)
-
-
-@always_inline
-def site_memo_lookup(klass, mid):
-    return _probe_site_memo(site_memos.for_key(mid), klass, mid)
-
-
-def host_callee(klass, mid):
-    if we_are_jitted() and isconstant(mid) and not isconstant(klass):
-        return site_memo_lookup(klass, mid)
-    return sites.find(SEND_ENTRY, klass, mid, 0, registry.recorded.epoch,
-                      name_version(mid), class_version(klass))
-
-
-def super_callee(klass, owner, mid):
-    return sites.find(SUPER_ENTRY, klass, mid, owner, registry.recorded.epoch,
-                      name_version(mid), class_version(klass))
+super_callee = answers.table('super entry', _ask_super_entry, super_signals,
+                             [0, 1], _same_callee).find
 
 
 @always_inline
@@ -841,36 +685,25 @@ def resident_super(klass, owner, mid, has_block):
 
 
 cvar_signal = Signal()
-CVAR_HOLDER = 0
 
 
-@dont_look_inside
-def _resolve_cvar_site(kind, key, name, qual):
-    holder = boot.cvar_holder(key, rubycall.rid(name))
-    gcroots.register_class(key)
+def _cvar_signals(base, mid):
+    return cvar_signal, class_cell(base)
+
+
+def _ask_cvar_holder(base, mid):
+    holder = boot.cvar_holder(base, rubycall.rid(mid))
+    gcroots.register_class(holder)
     return holder
 
 
-def _retain_cvar_site(kind, holder):
-    gcroots.register_class(holder)
-
-
-cvar_sites = make_site_resolver(_resolve_cvar_site, _retain_cvar_site)
-
-
-def cvar_holder(base, mid):
-    return cvar_sites.find(CVAR_HOLDER, base, mid, 0, cvar_signal.epoch,
-                           cvar_signal.epoch, class_version(base))
+cvar_holder = answers.table('class variable holder', _ask_cvar_holder,
+                            _cvar_signals, [0]).find
 
 
 def cvar_state_changed():
     host_effects.witness.note(host_effects.INVALIDATIONS)
     cvar_signal.fire()
-    cvar_sites.clear()
-
-
-def _super_signals(klass, owner, mid):
-    return method_signals(klass, mid)
 
 
 def _ask_super_owner(klass, owner, mid):
@@ -879,7 +712,7 @@ def _ask_super_owner(klass, owner, mid):
     return found
 
 
-super_owner = answers.table('super owner', _ask_super_owner, _super_signals,
+super_owner = answers.table('super owner', _ask_super_owner, super_signals,
                             [0, 1]).find
 
 
@@ -889,8 +722,12 @@ def _ask_super_method(klass, owner, mid):
     return m
 
 
+def _made_anew(a, b):
+    return True
+
+
 super_method = answers.table('super method', _ask_super_method,
-                             _super_signals, [0, 1]).find
+                             super_signals, [0, 1], _made_anew).find
 
 
 struct_arity = answers.table('struct arity', boot.struct_arity, class_signals,
@@ -909,12 +746,6 @@ def classes_gone(n):
 
 
 @specialize.call_location()
-def _drop_key(tab, key):
-    if key in tab:
-        del tab[key]
-
-
-@specialize.call_location()
 def _drop_pairs(tab, dead):
     keys = []
     for key in tab:
@@ -922,14 +753,6 @@ def _drop_pairs(tab, dead):
             keys.append(key)
     for key in keys:
         del tab[key]
-
-
-def _drop_listed(index, dead):
-    names = []
-    for name in index:
-        names.append(name)
-    for name in names:
-        index[name] = [k for k in index[name] if k not in dead]
 
 
 def _forget_classes(n):
@@ -956,12 +779,8 @@ def _forget_classes(n):
         i += 1
     if len(dropped) > 0:
         registry.defs.discard(dropped)
-    _drop_pairs(owners.atab, dead)
     _drop_pairs(_bmethod_idents, dead)
     answers.forget_words(dead)
-    sites.forget_keys(dead)
-    cvar_sites.forget_keys(dead)
-    _drop_listed(owners.by_mid, dead)
     i = 0
     while i < _TC_SIZE:
         if _tc_klasses[i] in dead:

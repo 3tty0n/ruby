@@ -3,6 +3,17 @@ from __future__ import absolute_import
 from rpyyarv.rlib import always_inline
 
 
+class Callee(object):
+    _immutable_fields_ = ['key', 'name', 'handle', 'resident', 'code']
+
+    def __init__(self, key, name, handle, resident=None, code=None):
+        self.key = key
+        self.name = name
+        self.handle = handle
+        self.resident = resident
+        self.code = code
+
+
 def make_host_entry(call_words, call_vector, call_code=None):
     class HostEntry(object):
         @staticmethod

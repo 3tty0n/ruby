@@ -1,7 +1,8 @@
 from __future__ import absolute_import
 
-from rpyyarv.rlib import (LONG_BIT, always_inline, elidable, intmask,
-                          move_to_end, r_uint)
+from rpyyarv.rlib import (LONG_BIT, always_inline, dont_look_inside,
+                          elidable, intmask, isconstant, move_to_end, r_uint,
+                          we_are_jitted)
 
 _MUL_A = r_uint(0x9E3779B97F4A7C15)
 _MUL_B = r_uint(0xC2B2AE3D27D4EB4F)
@@ -453,3 +454,32 @@ def make_partitioned_memo(min_bits, max_bits, with_refs=True):
             return total, grows
 
     return PartitionedMemo
+
+
+def with_memo(memos, find, with_refs):
+    @dont_look_inside
+    def miss(memo, key, part):
+        got = find(key, part)
+        if key != 0:
+            if with_refs:
+                memo.keep_ref(key, got)
+            else:
+                memo.keep_int(key, got)
+        return got
+
+    @dont_look_inside
+    def probe(memo, key, part):
+        slot = memo.probe(key)
+        if slot >= 0:
+            if with_refs:
+                return memo.ref_at(slot)
+            return memo.int_at(slot)
+        return miss(memo, key, part)
+
+    @always_inline
+    def lookup(key, part):
+        if we_are_jitted() and isconstant(part) and not isconstant(key):
+            return probe(memos.for_key(part), key, part)
+        return find(key, part)
+
+    return lookup

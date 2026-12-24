@@ -1,8 +1,8 @@
 from __future__ import print_function
 
 from rpyyarv.rlib import JitDriver, dont_look_inside, elidable, promote
-from rpyyarv.host_callee import make_host_entry
-from rpyyarv.site_resolution import make_site_resolver
+from rpyyarv.host_callee import Callee, make_host_entry
+from rpyyarv.host_answers import AnswerDomain, Signal
 from rpyyarv.virtual import make_stack_call
 
 
@@ -10,12 +10,8 @@ class HostError(Exception):
     pass
 
 
-class Epoch(object):
-    pass
-
-
 class FakeHost(object):
-    _immutable_fields_ = ['epoch?']
+    _immutable_fields_ = ['moved']
 
     def __init__(self):
         self.methods = {}
@@ -24,7 +20,7 @@ class FakeHost(object):
         self.coded = 0
         self.resolves = 0
         self.retained = []
-        self.epoch = Epoch()
+        self.moved = Signal()
 
     def define(self, klass, name, body):
         self.methods[(klass, name)] = body
@@ -57,14 +53,10 @@ def class_of(recv):
 
 
 @dont_look_inside
-def resolve(kind, key, name, qual):
+def resolve(key, name):
     host.resolves += 1
     body = host.methods.get((key, name), -1)
     return body + 1 if body >= 0 else 0
-
-
-def retain(kind, handle):
-    host.retained.append(handle)
 
 
 @dont_look_inside
@@ -108,14 +100,33 @@ def call_code(recv, key, name, handle, code, a, b, c, count, mode):
     return host.run(code.body, recv, a, b, c, count)
 
 
-Callees = make_site_resolver(resolve, retain)
-Coded = make_site_resolver(resolve, retain, None, code_of)
+def callee(key, name):
+    handle = resolve(key, name)
+    if handle == 0:
+        return None
+    host.retained.append(handle)
+    return Callee(key, name, handle)
+
+
+def coded_callee(key, name):
+    handle = resolve(key, name)
+    return None if handle == 0 else \
+        Callee(key, name, handle, None, code_of(handle))
+
+
+def hold(word):
+    pass
+
+
+def moves(key, name):
+    return (host.moved,)
+
+
+answers = AnswerDomain(hold)
+callees = answers.table('callee', callee, moves, [0])
+coded_callees = answers.table('coded callee', coded_callee, moves, [0])
 plain_entry = make_host_entry(call_words, call_vector)
 coded_entry = make_host_entry(call_words, call_vector, call_code)
-
-
-def find(sites, klass, name):
-    return sites.find(0, klass, name, 0, host.epoch, host.epoch, host.epoch)
 
 
 class Frame(object):
@@ -145,7 +156,7 @@ def generic_send(frame, recv, base, name, count):
 def send(frame, base, name, count):
     recv = frame.slots[base]
     klass = promote(class_of(recv))
-    callee = find(Callees, klass, name)
+    callee = callees.find(klass, name)
     if callee is None:
         return generic_send(frame, recv, base, name, count)
     return enter(frame, recv, base, callee, count, 0)
@@ -153,20 +164,14 @@ def send(frame, base, name, count):
 
 def redefine(klass, name, body):
     host.define(klass, name, body)
-    host.epoch = Epoch()
-    Callees.forget(name)
-
-
-def replace(klass, name, body):
-    redefine(klass, name, body)
-    Coded.forget(name)
+    host.moved.fire()
 
 
 def coded_send(recv, name, count, mode, swap):
     klass = promote(class_of(recv))
     frame = Frame([recv, 0, 0, 0])
     frame.slots[1] = argument(klass, name, swap)
-    callee = find(Coded, klass, name)
+    callee = coded_callees.find(klass, name)
     assert callee is not None
     return enter_code(frame, recv, 0, callee, count, mode)
 
@@ -174,12 +179,12 @@ def coded_send(recv, name, count, mode, swap):
 @dont_look_inside
 def argument(klass, name, swap):
     if swap >= 0:
-        replace(klass, name, swap)
+        redefine(klass, name, swap)
     return 2
 
 
 def check_code():
-    replace(1, 20, MUL)
+    redefine(1, 20, MUL)
     coded, direct = host.coded, host.direct
     assert coded_send(5, 20, 1, 0, -1) == 15
     assert (host.coded, host.direct) == (coded + 1, direct)
@@ -196,7 +201,7 @@ code_driver = JitDriver(greens=['every'], reds=['n', 'total'],
 
 
 def redefine_loop(n, every):
-    replace(1, 20, MUL)
+    redefine(1, 20, MUL)
     total = 0
     while n > 0:
         code_driver.jit_merge_point(every=every, n=n, total=total)
@@ -225,7 +230,7 @@ def check_contract():
     host.define(1, 11, RAISE)
     frame = Frame([5, 1, 2])
     lookups = host.lookups
-    assert find(Callees, 1, 99) is None
+    assert callees.find(1, 99) is None
     assert host.lookups == lookups and host.direct == 0
     assert send(frame, 0, 99, 2) == -1000 - 99
     assert host.lookups == lookups + 1 and frame.slots == [0, 0, 0]
@@ -246,7 +251,7 @@ def check_contract():
     frame = Frame([5, 2])
     assert send(frame, 0, 10, 1) == 15
     assert host.resolves == resolves + 1 and host.lookups == lookups
-    stale = find(Callees, 1, 10)
+    stale = callees.find(1, 10)
     host.define(1, 10, ADD)
     assert enter(Frame([5, 2]), 5, 0, stale, 1, 0) == 5 + 2 + 1
     assert host.lookups == lookups + 1
@@ -258,19 +263,19 @@ def check_contract():
     except HostError:
         pass
     assert frame.slots == [0, 0]
-    size = Callees.size()
+    size = callees.size()
     resolves = host.resolves
     try:
         send(Frame([5, 1]), 0, 11, 1)
         assert False
     except HostError:
         pass
-    assert host.resolves == resolves and Callees.size() == size
+    assert host.resolves == resolves and callees.size() == size
     assert send(Frame([-5, 1]), 0, 10, 1) == -1000 - 10
-    Callees.forget_keys({1: None})
-    assert find(Callees, 2, 10) is None
+    callees.forget_words({1: None})
+    assert callees.find(2, 10) is None
     resolves = host.resolves
-    assert find(Callees, 1, 10) is not None
+    assert callees.find(1, 10) is not None
     assert host.resolves == resolves + 1
 
 
@@ -292,7 +297,7 @@ def _direct_known(key, name, epoch):
 
 @dont_look_inside
 def _direct_fill(key, name):
-    handle = resolve(0, key, name, 0)
+    handle = resolve(key, name)
     direct.tab[(key, name)] = handle
     return handle
 
@@ -300,7 +305,7 @@ def _direct_fill(key, name):
 def direct_send(frame, base, name):
     recv = frame.slots[base]
     klass = promote(class_of(recv))
-    handle = _direct_known(klass, name, host.epoch)
+    handle = _direct_known(klass, name, host.moved.epoch)
     if handle == 0:
         handle = _direct_fill(klass, name)
     a = frame.slots[base + 1]

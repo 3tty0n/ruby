@@ -12,7 +12,8 @@ from rpyyarv.rlib import (JitDriver, always_inline, dont_look_inside,
                           elidable, hint, isconstant, promote, specialize,
                           unroll_safe, unrolling_iterable, we_are_jitted)
 from rpyyarv.site_cases import Case, make_case_table
-from rpyyarv.site_resolution import make_site_resolver
+from rpyyarv.host_answers import AnswerDomain, Signal
+from rpyyarv.host_callee import Callee
 from rpyyarv.specialization import make_ladder
 from rpyyarv.virtual import copy_slots, make_stack_call, short_slots
 
@@ -44,10 +45,6 @@ def fix(n):
 
 def num(w):
     return w >> 1
-
-
-class Epoch(object):
-    pass
 
 
 class Code(object):
@@ -114,13 +111,14 @@ PICKED_CLASS = 20
 
 
 class World(object):
-    _immutable_fields_ = ['epoch?']
+    _immutable_fields_ = ['moved']
 
     def __init__(self):
+        self.moved = Signal()
         self.reset()
 
     def reset(self):
-        self.epoch = Epoch()
+        self.moved.fire()
         self.methods = {}
         self.host = {}
         self.klass_of = [FIX] * 64
@@ -203,28 +201,30 @@ def _method_opaque(key, name):
 def lookup(key, name):
     if we_are_jitted() and not isconstant(key):
         return _method_opaque(key, name)
-    return _method(key, name, world.epoch)
+    return _method(key, name, world.moved.epoch)
 
 
-@dont_look_inside
-def _resolve_host(kind, key, name, qual):
-    return world.host.get((key, name), -1) + 1
+def _resolve_host(key, name):
+    body = world.host.get((key, name), -1)
+    return None if body < 0 else Callee(key, name, body + 1)
 
 
-Hosts = make_site_resolver(_resolve_host)
+def _hold(word):
+    pass
 
 
-@always_inline
-def host_entry(key, name):
-    e = world.epoch
-    return Hosts.find(0, key, name, 0, e, e, e)
+def _method_signals(key, name):
+    return (world.moved,)
+
+
+host_entry = AnswerDomain(_hold).table('callee', _resolve_host,
+                                       _method_signals, [0]).find
 
 
 def redefine(key, name, code):
     world.methods[(key, name)] = Method(code)
     if world.tick_kills:
-        world.epoch = Epoch()
-        Hosts.forget(name)
+        world.moved.fire()
 
 
 class Frame(object):
@@ -996,7 +996,7 @@ def code_of(function):
 
 
 def find_shadow(recv, key, name):
-    if isconstant(key) and not _has_dict(key, world.epoch):
+    if isconstant(key) and not _has_dict(key, world.moved.epoch):
         return None
     function = instance_find(recv, name)
     if function == 0:
@@ -1662,7 +1662,6 @@ RUNS = unrolling_iterable([
 
 def run_one(which, s, n):
     world.reset()
-    Hosts.clear()
     world.trips = n
     world.first = int(which == B_BY_HAND or which == B_PIPELINE)
     code = SCENARIOS[s].setup(world.new(OBJ, fix(5)))

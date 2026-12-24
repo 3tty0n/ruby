@@ -4,11 +4,11 @@ from rpyyarv.rlib import always_inline
 
 
 def make_residency(own_impl, guest_of):
-    def reside(kind, key, name, qual, handle):
+    def reside(kind, key, name, handle):
         token = own_impl(handle)
         if token == 0:
             return None
-        return guest_of(kind, key, name, qual, handle, token)
+        return guest_of(kind, key, name, handle, token)
 
     class Residency(object):
         @staticmethod
