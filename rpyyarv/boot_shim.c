@@ -1048,11 +1048,11 @@ fiber_park(long key)
 }
 
 static void
-fiber_unpark(long key, long stack_base, long stack_size)
+fiber_unpark(long key)
 {
     if (!guest_thread_p()) return;
     rpyyarv_cached_ec = NULL;
-    char *buf = rpyyarv_fiber_unpark(key, stack_base, stack_size);
+    char *buf = rpyyarv_fiber_unpark(key);
     char *base = (char *)*fiber_ss_base;
     long len;
     if (!buf) return;
@@ -1063,11 +1063,11 @@ fiber_unpark(long key, long stack_base, long stack_size)
 }
 
 static void
-fiber_born(long key, long stack_base, long stack_size)
+fiber_born(long key)
 {
     if (!guest_thread_p()) return;
     rpyyarv_cached_ec = NULL;
-    rpyyarv_fiber_born(key, stack_base, stack_size);
+    rpyyarv_fiber_born(key);
 }
 
 void

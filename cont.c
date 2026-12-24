@@ -950,7 +950,7 @@ fiber_entry(struct coroutine_context * from, struct coroutine_context * to)
 
     fiber_restore_thread(thread, fiber);
 
-    if (rb_rpyyarv_hooks.fiber_born) rb_rpyyarv_hooks.fiber_born((long)fiber, (long)fiber->stack.base, (long)fiber->stack.size);
+    if (rb_rpyyarv_hooks.fiber_born) rb_rpyyarv_hooks.fiber_born((long)fiber);
 
     rb_fiber_start(fiber);
 
@@ -1729,8 +1729,6 @@ fiber_setcontext(rb_fiber_t *new_fiber, rb_fiber_t *old_fiber)
 
     struct coroutine_context * from = coroutine_transfer(&old_fiber->context, &new_fiber->context);
 
-    if (rb_rpyyarv_hooks.fiber_unpark) rb_rpyyarv_hooks.fiber_unpark((long)old_fiber, (long)old_fiber->stack.base, (long)old_fiber->stack.size);
-
 #if defined(COROUTINE_SANITIZE_ADDRESS)
     __sanitizer_finish_switch_fiber(old_fiber->context.fake_stack, NULL, NULL);
 #endif
@@ -1741,6 +1739,8 @@ fiber_setcontext(rb_fiber_t *new_fiber, rb_fiber_t *old_fiber)
 
     /* restore thread context */
     fiber_restore_thread(th, old_fiber);
+
+    if (rb_rpyyarv_hooks.fiber_unpark) rb_rpyyarv_hooks.fiber_unpark((long)old_fiber);
 
     // It's possible to get here, and new_fiber is already freed.
     // if (DEBUG) fprintf(stderr, "fiber_setcontext: %p[%p] <- %p[%p]\n", (void*)old_fiber, old_fiber->stack.base, (void*)new_fiber, new_fiber->stack.base);

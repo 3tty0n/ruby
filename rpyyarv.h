@@ -19,8 +19,8 @@ typedef struct rb_rpyyarv_hooks {
     const void *(*iseq)(const void *def);
     void (*escape)(VALUE procval);
     void (*fiber_park)(long key);
-    void (*fiber_unpark)(long key, long stack_base, long stack_size);
-    void (*fiber_born)(long key, long stack_base, long stack_size);
+    void (*fiber_unpark)(long key);
+    void (*fiber_born)(long key);
     void (*fiber_died)(long key);
     void (*fiber_mark)(long key);
 } rb_rpyyarv_hooks_t;

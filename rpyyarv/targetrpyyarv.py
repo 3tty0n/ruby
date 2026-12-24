@@ -16,22 +16,7 @@ from rpyyarv import rubycall
 from rpyyarv import value, translation
 from rpyyarv.translation import get_additional_config_options, print_help
 from rpyyarv.error import RPyYarvError, RubyException
-from rpyyarv.rlib import StackOverflow, set_stack_length
-
-STACK_LIMIT = 4 * 1024 * 1024
-
-
-def _raise_stack_limit():
-    want = STACK_LIMIT
-    spec = os.environ.get('RPYYARV_STACK_LIMIT')
-    if spec is not None:
-        try:
-            want = int(spec)
-        except ValueError:
-            want = STACK_LIMIT
-    got = set_stack_length(want)
-    if spec is not None:
-        debug.note('stack limit %d byte(s)' % got)
+from rpyyarv.rlib import StackOverflow
 
 
 def entry_point(argv):
@@ -47,7 +32,6 @@ def _entry_point(argv):
         print 'usage: %s SCRIPT.rb' % argv[0]
         return 1
 
-    _raise_stack_limit()
     if os.environ.get('RPYYARV_CHECK_HOST_EFFECTS'):
         boot.witness.enable()
     if os.environ.get('RPYYARV_CHECK_ANSWERS'):
@@ -61,6 +45,7 @@ def _entry_point(argv):
     if not iseqw:
         return status
 
+    fibers.follow_stack()
     rubycall.install_names()
 
     debug.configure_coverage()

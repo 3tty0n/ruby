@@ -14,21 +14,8 @@ from rpyyarv import rubycall
 SIZEADDR = llmemory.sizeof(llmemory.Address)
 
 
-class _MainStack(object):
-
-    def __init__(self):
-        self.end = 0
-        self.length = 0
-
-
-main_stack = _MainStack()
-
-
-def _anchor_stack(base, size):
-    if base == 0:
-        rstack.set_stack_bounds(main_stack.end, main_stack.length)
-    else:
-        rstack.set_stack_bounds(base + size, size - (size >> 2))
+def follow_stack():
+    rstack.set_stack_bounds(boot.stack_start(), boot.stack_size())
 
 
 class FiberState(object):
@@ -114,8 +101,8 @@ def park(key):
     return rffi.cast(rffi.VOIDP, buf)
 
 
-def unpark(key, stack_base, stack_size):
-    _anchor_stack(stack_base, stack_size)
+def unpark(key):
+    follow_stack()
     if key not in registry.states:
         return lltype.nullptr(rffi.VOIDP.TO)
     st = registry.states[key]
@@ -124,8 +111,8 @@ def unpark(key, stack_base, stack_size):
     return rffi.cast(rffi.VOIDP, st.ss.s_sscopy)
 
 
-def born(key, stack_base, stack_size):
-    _anchor_stack(stack_base, stack_size)
+def born(key):
+    follow_stack()
     _reap()
     st = _state_for(key)
     st.top = jit.vref_None
@@ -165,9 +152,6 @@ install_mark = boot.fiber_mark(mark)
 def install():
     gcroots.register_fibers(registry)
     rgc.register_custom_trace_hook(STACKLET, lambda_customtrace)
-    rstack.stack_check()
-    main_stack.end = rstack._stack_get_end()
-    main_stack.length = rstack._stack_get_length()
     base_slot = rffi.cast(rffi.VOIDPP,
                           llop.gc_adr_of_root_stack_base(llmemory.Address))
     top_slot = rffi.cast(rffi.VOIDPP,

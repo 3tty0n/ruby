@@ -58,6 +58,12 @@ class _NativeCrefState(object):
 native_cref_state = _NativeCrefState()
 
 
+_MACHINE = '((rb_execution_context_t *)rpyyarv_ec_get())->machine.'
+stack_start = shim('stack_start', '', 'VALUE',
+                   '(VALUE)%sstack_start' % _MACHINE, reenters=False, gc=False)
+stack_size = shim('stack_size', '', 'long', '%sstack_maxsize' % _MACHINE,
+                  reenters=False, gc=False)
+
 top_self = shim('rpyyarv_top_self', '', 'VALUE', reenters=False)
 
 constant_changed = callback('constant_changed', 'ID rid',
@@ -68,10 +74,8 @@ cvar_changed = callback('cvar_changed', place='rb_rpyyarv_hooks.cvar')
 alloc_changed = callback('alloc_changed', place='rb_rpyyarv_hooks.alloc')
 
 fiber_park = callback('fiber_park', 'long key', 'ptr')
-fiber_unpark = callback('fiber_unpark',
-                        'long key, long stack_base, long stack_size', 'ptr')
-fiber_born = callback('fiber_born',
-                      'long key, long stack_base, long stack_size')
+fiber_unpark = callback('fiber_unpark', 'long key', 'ptr')
+fiber_born = callback('fiber_born', 'long key')
 fiber_died = callback('fiber_died', 'long key', reenters=False,
                       place='rb_rpyyarv_hooks.fiber_died')
 fiber_mark = callback('fiber_mark', 'long key', reenters=False,

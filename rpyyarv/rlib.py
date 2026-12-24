@@ -9,7 +9,7 @@ from rpython.rlib.longlong2float import float2longlong, longlong2float
 from rpython.rlib.rarithmetic import LONG_BIT, intmask, ovfcheck, r_uint
 from rpython.rlib.rfloat import INFINITY, NAN
 from rpython.rlib.rstackovf import StackOverflow, check_stack_overflow
-from rpython.rlib import rgc, rstack
+from rpython.rlib import rgc
 from rpython.rlib.rtime import time as _clock
 from rpython.rtyper.annlowlevel import cast_instance_to_gcref
 from rpython.rtyper.lltypesystem import llmemory, lltype, rffi
@@ -19,13 +19,6 @@ NULL_GCREF = lltype.nullptr(llmemory.GCREF.TO)
 
 def as_gcref(obj):
     return cast_instance_to_gcref(obj)
-
-
-def set_stack_length(nbytes):
-    cur = rstack._stack_get_length()
-    if cur > 0 and nbytes > cur:
-        rstack._stack_set_length_fraction(float(nbytes) / float(cur))
-    return rstack._stack_get_length()
 
 
 _HEADERP = lltype.Ptr(lltype.Array(rffi.LONG, hints={
