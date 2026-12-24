@@ -2,7 +2,7 @@ class Key
   attr_reader :n
   def initialize(n) = @n = n
   def hash = 1
-  def eql?(o) = (puts "eql? #{n}"; o.is_a?(Key) && o.n == n)
+  def eql?(o) = o.is_a?(Key) && (puts "eql? #{n} #{o.n}"; o.n == n)
 end
 
 def run(label)
@@ -22,6 +22,7 @@ run(:mixed_hit) { mixed[:m] }
 run(:mixed_miss) { mixed[:zz] }
 run(:mixed_key) { mixed.key?(:zz) }
 run(:mixed_str) { mixed["s"] }
+p mixed[Key.new(1)], mixed[Key.new(2)]
 
 holed = { x: 1, y: 2, z: 3 }
 holed.delete(:x)
