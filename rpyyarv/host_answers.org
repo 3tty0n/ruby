@@ -26,7 +26,7 @@ The question, the signals its answer depends on, and which keys are host words. 
 * Rules that remain
 
 - The list of signals is complete. =RPYYARV_CHECK_ANSWERS=1= asks the host again on every hit outside compiled code and prints =stale answer: TABLE KEYS= at the end; it finds a missing signal only on a path that runs.
-- A signal fires at every change. The callbacks of CRuby are in =dispatch/caches.py=.
+- A signal fires at every change. The callbacks of CRuby are declared in =boot/vm.py= and =boot/gc.py= and written in =dispatch/caches.py= and =dispatch/consts.py=. They fire and forget, and never ask: none of them says =calls_host=, so the translation refuses a =find= in one.
 - A question runs no guest code, or its table says =reenters= (only the constants do).
 - A red key past the ladder asks the memo first ([[file:memo.org]]), and =forget_memos= or =forget_part= stands next to the signal. =with_memo= in =memo.py= is the only connection between a table and a memo: without it, =find= takes red keys itself, in one closed call.
 
