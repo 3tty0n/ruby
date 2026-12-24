@@ -24,6 +24,24 @@ stack_error = shim('stack_error', '', 'VALUE', '''
     return rb_exc_new_cstr(rb_eSysStackError, "stack level too deep");''',
                    protect='SystemStackError')
 
+frame_line = shim('frame_line', 'str path, long line, str label, '
+                  'VALUE owner, str method', 'VALUE', '''
+    rb_encoding *utf8 = rb_utf8_encoding();
+    int head = (int)strlen(label) - (int)strlen(method);
+    int single = owner && RCLASS_SINGLETON_P(owner);
+    VALUE shown = single ? rb_class_attached_object(owner) : owner;
+    VALUE name = shown && (RB_TYPE_P(shown, T_CLASS) || RB_TYPE_P(shown, T_MODULE))
+        ? rb_mod_name(shown) : Qnil;
+    if (NIL_P(name) || head < 0 || strcmp(label + head, method))
+        return rb_enc_sprintf(utf8, "%s:%ld:in '%s'", path, line, label);
+    return rb_enc_sprintf(utf8, "%s:%ld:in '%.*s%"PRIsVALUE"%c%s'", path, line,
+                          head, label, name, single ? '.' : '#', method);''',
+                  protect='backtrace')
+
+set_backtrace = shim('set_backtrace', 'VALUE exc, VALUE lines', 'void', '''
+    rb_funcall(exc, rb_intern("set_backtrace"), 1, lines);''',
+                     protect='set_backtrace')
+
 arity_error = shim('arity_error', 'int given, int min, int max', 'VALUE', """
     VALUE mesg = rb_sprintf("wrong number of arguments (given %d, expected %d",
                             given, min);

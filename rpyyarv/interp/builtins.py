@@ -152,6 +152,10 @@ MAX_BACKTRACE = 4096
 COMPILED_PATH = '<compiled>'
 
 
+def has_place(w_iseq):
+    return w_iseq.path != COMPILED_PATH and w_iseq.path != ''
+
+
 def _running_method(frame):
     f = frame
     n = 0
@@ -174,10 +178,9 @@ def _backtrace():
             break
         n += 1
         w_iseq = f.w_iseq
-        path = w_iseq.path
-        if path == COMPILED_PATH or path == '':
+        if not has_place(w_iseq):
             continue
-        arrays.store(ary, at, boot.str_new(path))
+        arrays.store(ary, at, boot.str_new(w_iseq.path))
         arrays.store(ary, at + 1,
                      value.int2fix(w_iseq.line_for(f.pc)))
         arrays.store(ary, at + 2, boot.str_new(w_iseq.name))

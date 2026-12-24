@@ -48,6 +48,8 @@ class W_ISeq(EntryTarget):
                           'reads_match',
                           'self_ops[*]']
 
+    DEFINITION = -1
+
     iterates = False
     forwards = False
     packs_values = False

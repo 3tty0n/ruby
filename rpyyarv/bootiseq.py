@@ -5,7 +5,7 @@ from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import to_a_layout
 from rpyyarv.error import LoadError
-from rpyyarv.to_a_layout import (I_BODY, I_CATCH, I_LABEL, I_LOCALS, I_MAGIC, I_MISC,
+from rpyyarv.to_a_layout import (I_BODY, I_CATCH, I_LABEL, I_LINENO, I_LOCALS, I_MAGIC, I_MISC,
                          I_PARAMS, I_TYPE)
 
 EVENT_PREFIX = 'RUBY_EVENT_'
@@ -143,6 +143,7 @@ def _read_iseq(program, pending, me):
                         % (raw.name, _MOVED))
     raw.parent = pending.parents[me]
     raw.native = pending.natives[me]
+    raw.first_line = boot.num2long(boot.ary_entry(ary, I_LINENO))
     program.add_iseq(raw)
 
     body = boot.ary_entry(ary, I_BODY)

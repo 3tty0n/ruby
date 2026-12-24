@@ -165,11 +165,11 @@ def _attr_from_cruby(entry, recv, argv, argc, w_block):
         return _run_bmethod(entry, recv, args, NO_KEYWORDS, False, w_block)
     if entry.kind == dispatch.KIND_ATTR_READER:
         if argc != 0:
-            _arity_error(argc, 0, 0)
+            _arity_error(None, argc, 0, 0)
         debug.count_native()
         return objects.ivar_get(recv, entry.ivar)
     if argc != 1:
-        _arity_error(argc, 1, 1)
+        _arity_error(None, argc, 1, 1)
     v = boot.read_value_at(argv, 0)
     objects.ivar_set(recv, entry.ivar, v)
     debug.count_native()

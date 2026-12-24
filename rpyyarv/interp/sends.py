@@ -1012,12 +1012,12 @@ def _attr_send(frame, entry, recv, recv_at, args, w_block=None,
                             frame, recv_at)
     if entry.kind == dispatch.KIND_ATTR_READER:
         if argc != 0:
-            _arity_error(argc, 0, 0)
+            _arity_error(None, argc, 0, 0)
         _drop(frame, recv_at)
         debug.count_native()
         return objects.ivar_get(recv, entry.ivar)
     if argc != 1:
-        _arity_error(argc, 1, 1)
+        _arity_error(None, argc, 1, 1)
     v = _arg(frame, args, recv_at, 0)
     objects.ivar_set(recv, entry.ivar, v)
     return _answered(frame, recv_at, v)
@@ -1360,7 +1360,8 @@ def _enter(frame, entry, recv, recv_at, args, mid, w_block=None,
     argc = _count(args)
     if callee_iseq.simple_params and len(kw_names) == 0 and not kw_splat:
         if argc != callee_iseq.nparams:
-            _arity_error(argc, callee_iseq.nparams, callee_iseq.nparams)
+            _arity_error(callee, argc, callee_iseq.nparams,
+                         callee_iseq.nparams)
         i = 0
         while i < argc:
             callee.local_set(i, _arg(frame, args, recv_at, i))

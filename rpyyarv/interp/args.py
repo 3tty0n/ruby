@@ -7,8 +7,10 @@ from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv.arg_window import make_arg_window
-from rpyyarv.error import RubyException, UnsupportedOperation
+from rpyyarv.error import UnsupportedOperation
 from rpyyarv.rlib import dont_look_inside, unroll_safe
+
+from rpyyarv.interp.errors import guest_error
 
 NO_KEYWORDS = []
 
@@ -79,10 +81,10 @@ def setup_params(w_iseq, callee, args, is_block, kw_names=NO_KEYWORDS,
         n += 1
     if n < min_argc:
         if not is_block:
-            _arity_error(n, min_argc, max_argc)
+            _arity_error(callee, n, min_argc, max_argc)
     elif max_argc >= 0 and n > max_argc:
         if not is_block:
-            _arity_error(n, min_argc, max_argc)
+            _arity_error(callee, n, min_argc, max_argc)
         n = max_argc
 
     if fold:
@@ -208,7 +210,7 @@ def _setup_keywords(w_iseq, callee, args, base, kw_names, splat_hash=0):
             bits |= 1 << (i - required)
         i += 1
     if len(missing) > 0:
-        _keyword_error('missing', missing)
+        _keyword_error(callee, 'missing', missing)
 
     if w_iseq.kwrest >= 0:
         j = 0
@@ -236,9 +238,9 @@ def _setup_keywords(w_iseq, callee, args, base, kw_names, splat_hash=0):
                 unknown.append(kw_names[j])
             j += 1
         if len(unknown) > 0:
-            _keyword_error('unknown', unknown)
+            _keyword_error(callee, 'unknown', unknown)
         if splat_hash != 0 and used != rubycall.hash_size(splat_hash):
-            _splat_unknown(w_iseq, splat_hash, used)
+            _splat_unknown(w_iseq, callee, splat_hash, used)
 
     if w_iseq.kw_bits >= 0:
         slot = w_iseq.kw_bits
@@ -256,26 +258,26 @@ def _splat_leftovers(w_iseq, splat_hash, used):
 
 
 @dont_look_inside
-def _splat_unknown(w_iseq, splat_hash, used):
+def _splat_unknown(w_iseq, callee, splat_hash, used):
     keys = rubycall.hash_keys(_splat_leftovers(w_iseq, splat_hash, used))
-    raise RubyException(rubycall.keyword_error('unknown', keys),
-                        'ArgumentError')
+    raise guest_error(rubycall.keyword_error('unknown', keys),
+                      'ArgumentError', callee)
 
 
 @dont_look_inside
-def _keyword_error(kind, names):
+def _keyword_error(callee, kind, names):
     keys = []
     for mid in names:
         keys.append(rubycall.sym_value(mid))
-    raise RubyException(
-        rubycall.keyword_error(kind, arrays.new(keys)), 'ArgumentError')
+    raise guest_error(rubycall.keyword_error(kind, arrays.new(keys)),
+                      'ArgumentError', callee)
 
 
 @dont_look_inside
-def _arity_error(given, min_argc, max_argc):
+def _arity_error(callee, given, min_argc, max_argc):
     debug.dump_frames('arity')
-    raise RubyException(boot.arity_error(given, min_argc, max_argc),
-                        'ArgumentError')
+    raise guest_error(boot.arity_error(given, min_argc, max_argc),
+                      'ArgumentError', callee)
 
 
 def _iseq_arity(w_iseq):

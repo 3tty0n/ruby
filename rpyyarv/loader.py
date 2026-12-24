@@ -246,8 +246,8 @@ class Loader(object):
             at = raw.labels[name]
             labels[name] = pc if at >= len(starts) else starts[at]
 
-        line_pcs = []
-        line_nums = []
+        line_pcs = [W_ISeq.DEFINITION]
+        line_nums = [raw.first_line]
         for i in range(len(starts)):
             n = raw.lines[i] if i < len(raw.lines) else 0
             if len(line_nums) == 0 or line_nums[len(line_nums) - 1] != n:

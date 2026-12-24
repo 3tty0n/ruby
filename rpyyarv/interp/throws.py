@@ -8,6 +8,7 @@ from rpyyarv import value
 from rpyyarv.dispatch.core import KIND_BMETHOD
 from rpyyarv.error import GuestExit, RubyException, UnsupportedOperation, errinfos
 from rpyyarv.frame import Frame
+from rpyyarv.interp.errors import guest_error
 from rpyyarv.iseq import (CATCH_BREAK, CATCH_ENSURE, CATCH_NEXT, CATCH_REDO,
                           CATCH_RESCUE, CATCH_RETRY)
 from rpyyarv.rlib import (StackOverflow, check_stack_overflow,
@@ -66,7 +67,7 @@ def _return_target(frame):
 
 @dont_look_inside
 def _local_jump_error(mesg, v, reason):
-    return RubyException(boot.local_jump_error(mesg, v, reason), 'return')
+    return guest_error(boot.local_jump_error(mesg, v, reason), 'return')
 
 
 def _return(frame, v):

@@ -87,6 +87,7 @@ class RawISeq(object):
         self.insns = []
         self.lines = []
         self.cur_line = 0
+        self.first_line = 0
         self.labels = {}
         self.parent = -1
         self.native = 0
