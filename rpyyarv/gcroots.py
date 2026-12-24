@@ -263,7 +263,6 @@ def _mark_frame_mutable(f):
     if f.splat_args is not None:
         _mark_words(f.splat_args, 'frame-splat')
     _mark_block_procs(f.block)
-    _mark_block_procs(f.own_block)
     pending = f.pending
     if pending is not None:
         _mark(pending.value, 'frame-pending')
@@ -364,6 +363,7 @@ def _mark_chain(ref):
     f = ref()
     while f is not None:
         _mark_frame(f)
+        _mark_block_deep(f.own_block)
         f = f.f_backref()
 
 

@@ -119,9 +119,9 @@ def _blockarg(frame, top):
     if dispatch.refined.active:
         refs = promote(_cref_of(frame).refinements)
     w_block = _block_from_value(frame.block, frame.slots[top], refs)
-    frame.pop()
     if w_block is not None and w_block.kind == block_mod.KIND_PROC:
         frame.slots[top] = w_block.proc_value
+    frame.sp = top
     return w_block
 
 

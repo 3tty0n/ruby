@@ -485,3 +485,4 @@ GCSCRIPTS += test/held_release.rb
 GCSCRIPTS += test/splat_roots.rb
 GCSCRIPTS += test/lent_block_kept.rb test/backref_from_host.rb test/yield_roots.rb
 GCSCRIPTS += test/stored_block_break.rb test/host_hides_operator.rb test/kept_host_block.rb test/proc_beside_args.rb
+GCSCRIPTS += test/block_proc_roots.rb
