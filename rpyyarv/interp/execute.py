@@ -500,6 +500,7 @@ def _execute(iseq, frame, pc):
         elif opcode == insns.THROW:
             _throw(frame, code[pc + 1], frame.pop())
         elif opcode == insns.LEAVE:
+            _poll()
             v = frame.pop()
             gcroots.settle_returning(frame)
             return v

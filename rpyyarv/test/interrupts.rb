@@ -20,6 +20,8 @@ eval(<<~'RUBY')
   end
 RUBY
 
+def fib(n) = n < 2 ? n : fib(n - 1) + fib(n - 2)
+
 SPINS = {
   'while' => -> { i = 0; i += 1 while true },
   'until' => -> { i = 0; begin; i += 1; end until i < 0 },
@@ -30,6 +32,7 @@ SPINS = {
   'range' => -> { s = 0; (1..(1 << 60)).each { |i| s ^= i } },
   'float' => -> { x = 1.0; while true; x *= 1.0000001; x = 1.0 if x > 2.0; end },
   'ivar' => -> { @a = 0; while true; @a ^= 1; end },
+  'recursion' => -> { fib(60) },
   'fiber' => -> { Fiber.new { i = 0; i += 1 while true }.resume },
   'beside a fiber' => -> { f = Fiber.new { Fiber.yield 1 }; f.resume; i = 0; i += 1 while true },
 }
@@ -90,7 +93,7 @@ t = signalling(60)
 right = true
 while t.alive? || handled == 0
   right &&= summed(20_000) == ['a20000', 70_000]
-  right &&= recursed(200, 'text') == 'text'
+  right &&= recursed(200, 'text') == 'text' && fib(12) == 144
 end
 t.join
 trap(:USR1, old)
