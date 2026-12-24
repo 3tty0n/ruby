@@ -86,6 +86,8 @@ Not converted, because the answer does not come from asking the host about keys:
 
 [fact] The five applications ran to the end on private copies, one run each, 10 iterations after 10, against 21ae5ef1ee: erubi-rails 7.30 s against 7.38, rubocop 5.57 / 5.56, hexapdf 14.59 / 14.20, railsbench 16.30 / 16.43, lobsters 11.72 / 12.25. One run cannot separate this from noise. Peak memory of erubi-rails was 8% higher here and in an earlier pair of runs (373 MB / 345), of lobsters 6% and 2%; the others are within 1.5%.
 
+[fact] In a first version a table was a direct-mapped array of 1,024 entries before a dict with tuples as keys, and an ended answer stayed until its key was asked again. rubocop keeps about 33,000 keys in each of its two largest tables, so the array mostly missed: 7.6% slower than bbd2c5bfc4 at the end (10 of 10 pairs), with 8 to 13% more cache misses. lobsters kept 457,000 entries, of which 143,000 had ended: 4.5% more peak memory. With one hash array per table, built again from the valid entries when it is half full, the same pairs give rubocop 1.9% ± 3.5% slower with equal instructions and cache misses, and lobsters 5.4% less peak memory and 8% less time than bbd2c5bfc4.
+
 [fact] The check found no missing signal but one: the native entry of a literal method body (=boot/native.py=, =rpyyarv_leaf=) is not available while a TracePoint is on, and CRuby has no signal for that here. The call tests it again, so the answer is only a hint.
 
 * Guard discipline
