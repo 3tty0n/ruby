@@ -5,13 +5,6 @@ from rpyyarv import visibility
 from rpyyarv.rlib import hint
 
 
-class SharedLocals(object):
-    _immutable_fields_ = ['values']
-
-    def __init__(self, n):
-        self.values = [value.Q_NIL] * n
-
-
 class Frame(object):
     _virtualizable_ = ['sp', 'pc', 'slots[*]']
     _immutable_fields_ = ['shared', 'w_iseq', 'self_val', 'entry', 'const_base']
@@ -43,7 +36,7 @@ class Frame(object):
         top = iseq.stack_max
         if iseq.shared_count > 0:
             self.slots = [value.Q_NIL] * (top + iseq.private_count)
-            self.shared = SharedLocals(iseq.shared_count)
+            self.shared = [value.Q_NIL] * iseq.shared_count
         else:
             self.slots = [value.Q_NIL] * (top + iseq.nlocals)
             self.shared = None
@@ -93,7 +86,7 @@ class Frame(object):
             return self.slots[at]
         at = ~at
         assert at >= 0
-        return self.shared.values[at]
+        return self.shared[at]
 
     def local_set_iseq(self, iseq, idx, v):
         at = self._place(iseq, idx)
@@ -104,7 +97,7 @@ class Frame(object):
         else:
             at = ~at
             assert at >= 0
-            self.shared.values[at] = v
+            self.shared[at] = v
 
     def push(self, v):
         sp = self.sp

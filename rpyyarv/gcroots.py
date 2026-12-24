@@ -257,9 +257,8 @@ def _mark_frame_fixed(f):
 
 def _mark_frame_mutable(f):
     _mark_words(f.slots, 'frame-slots')
-    s = f.shared
-    if s is not None:
-        _mark_words(s.values, 'frame-shared')
+    if f.shared is not None:
+        _mark_words(f.shared, 'frame-shared')
     if f.splat_args is not None:
         _mark_words(f.splat_args, 'frame-splat')
     _mark_block_proc(f.block)

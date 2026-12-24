@@ -182,6 +182,8 @@ change. It is near the noise floor.
 
 * Immutable fields: SharedLocals.values and the nesting pools
 
+=SharedLocals= is gone since: =Frame.shared= is the list itself, in an immutable field of the frame. What is said about =SharedLocals.values= holds for =Frame.shared=.
+
 ** Hints and why each holds
 
 - =SharedLocals.values= (=frame.py=): =_immutable_fields_ = ['values']=.

@@ -79,7 +79,7 @@ whether its fixed references were all old (SETTLED).
   old; the host keeps it until the next major GC and may then treat it
   as collectable, so every major GC unsettles every node.
 - No mutation path needs a barrier. Writes of compiled code to
-  =SharedLocals.values=, operand slots of a resumed frame, =block=,
+  =Frame.shared=, operand slots of a resumed frame, =block=,
   =pending= and =proc_value= are all in the mutable part, which every
   minor GC reads again. Only =self_val= and the classes of the lexical
   scope are fixed. =Frame.cref= is assigned once more by =using=, with
