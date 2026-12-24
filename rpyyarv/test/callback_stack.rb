@@ -28,7 +28,7 @@ def overflow(name)
   yield
   puts "#{name}: no error"
 rescue SystemStackError => e
-  puts "#{name}: #{e.message} #{$depth > 200}"
+  puts "#{name}: #{e.message} #{$depth > 50}"
 end
 
 2.times do

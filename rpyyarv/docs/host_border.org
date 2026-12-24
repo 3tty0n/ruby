@@ -52,7 +52,7 @@ An entry that declines returns a word that no completed operation returns (=Qund
 | a crossing into a replaced C method | a =libruby= built with =-DRPYYARV_CHECK_CROSSING=1= | |
 | an address used again after its class died | =test/singletongc.rb=, =test/purgegc.rb= | most reuse; nothing forces it |
 | exits and jumps | =test/exit_*.rb=, =test/jump_*.rb= | |
-| Ruby::Box, Ractors, huge pages | =make boxcheck=, =ractorcheck=, =hugepagecheck= | |
+| Ruby::Box, Ractors, huge pages, other stack sizes | =make boxcheck=, =ractorcheck=, =hugepagecheck=, =stackcheck= | |
 
 =evaluation/host_effects/survey.sh= compiles CRuby to LLVM IR and lists entries that can reach an effect their declaration excludes. It is a list for reading. It rests on 59 waivers judged by hand, and one more had turned out wrong, so it proves nothing. Nothing checks that the set of signals is complete or that a =before= body does not raise.
 
@@ -115,7 +115,9 @@ The rule for host words is in the rst: a word is safe in a local variable, in an
 - The interpreter holds no lock, and RPyYARV is translated without threads.
 - Hooks that the host calls on another thread go through =without_guest=, which stops the other Ractors with a barrier. The guest joins a barrier only inside a host call, so no half-done change is visible.
 - A loop that never calls the host would delay the barrier. So backward jumps ask for interrupts once a Ractor exists (=threading.promotion.active=). Before that a trace has no operation for it.
-- CRuby's stack is 8 MB; RPython's limit is set to 4 MB, so that a guest recursion raises =SystemStackError= before the host's own check. The rst describes the check. It also covers the shadow stack, and callbacks that call the host contain it.
+- RPyYARV has no stack limit of its own. CRuby knows the real stack of the main thread and of each fiber (=machine.stack_start= and =machine.stack_maxsize= of the =ec=), and =follow_stack= in =fibers.py= hands these two words to RPython at the start and at each fiber switch. RPython keeps a quarter in reserve for code without a check: C functions, the mark hook, the building of the exception. CRuby's own check fires 16 KB before the end (=STACKFRAME_FOR_CALL_CFUNC=), and on a native thread it leaves a fifth, at most 1 MB (=space_size=). A quarter is more than both, so our check fires first. The deepest page that an endless recursion touched lay about 12 KB below the limit. A C function that recurses by itself, as =Array#inspect= does, uses the reserve, and CRuby's check raises the same =SystemStackError=.
+- The shadow stack is a second limit, 163840 entries. Blocks that yield to blocks reach it before the C stack. With =ulimit -s unlimited= it is often the only one.
+- The rst describes the check. It also covers callbacks that call the host.
 
 * Headers, shapes and containers
 

@@ -100,7 +100,7 @@ TARGET_PYTHON = PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2)
 .PHONY: all test $(TARGET_TESTS:%=test-%) microbench awfy bench bench-viz eval eval-test setup setup-gems
 .PHONY: bench-bootstrap bench-setup
 .PHONY: gccheck gcscripts compactcheck stresscompactcheck timercompactcheck
-.PHONY: boxcheck ractorcheck purgecheck coveragecompactcheck splatrootcheck hugepagecheck
+.PHONY: boxcheck ractorcheck purgecheck coveragecompactcheck splatrootcheck hugepagecheck stackcheck
 .PHONY: ae-smoke ae-quick ae-full
 .PHONY: build build-cruby build-interp build-jit link clean
 .PHONY: pypy-checkout host
@@ -363,6 +363,17 @@ ractorcheck:
 	 for e in rpyyarv rpyyarv-jit; do \
 	   timeout -k 5 60 $(BIN)/$$e test/foreign_thread.rb || exit 1; \
 	 done; echo "ok foreign_thread"
+
+stackcheck:
+	@export $(LIBPATH); \
+	 export RPYYARV_BUILD=$(BUILD) RUBYLIB=$(UNINSTALLED_RUBYLIB); \
+	 for s in callback_stack stack_overflow; do \
+	   co=`$(RUBY) --disable-gems test/$$s.rb`; \
+	   for u in 1024 8192 unlimited; do for e in rpyyarv rpyyarv-jit; do \
+	     o=`ulimit -Ss $$u && timeout -k 5 120 $(BIN)/$$e test/$$s.rb`; \
+	     [ "$$o" = "$$co" ] || exit 1; \
+	     echo "ok $$e $$s ulimit -s $$u"; \
+	 done; done; done
 
 hugepagecheck:
 	@export $(LIBPATH); \
