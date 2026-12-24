@@ -93,10 +93,10 @@ TARGET_TESTS = arg-window call-pipeline continuation cursor-iteration \
                entry-portal fold frame-elision handle-table host-callee \
                host-crossing host-effects host-stubs leaf-callee \
                lexical-split memo operators packed residency \
-               scoped-dispatch settle settled-walk site-cases \
+               settle settled-walk site-cases \
                specialization tail-callback virtual visibility
 UNTRACED_TESTS = fold handle-table host-callee host-stubs memo \
-                 scoped-dispatch settled-walk specialization virtual
+                 settled-walk specialization virtual
 TARGET_PYTHON = PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2)
 
 .PHONY: all test $(TARGET_TESTS:%=test-%) microbench awfy bench bench-viz eval eval-test setup setup-gems

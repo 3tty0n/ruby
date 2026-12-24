@@ -652,7 +652,7 @@ def _execute(iseq, frame, pc):
             pattern = frame.pop()
             target = frame.pop()
             refs = None
-            if dispatch.refined.active:
+            if dispatch.refined_names.active:
                 refs = promote(_cref_of(frame).refinements)
             frame.push(_checkmatch(target, pattern, flag, refs))
         elif opcode == insns.CHECKKEYWORD:

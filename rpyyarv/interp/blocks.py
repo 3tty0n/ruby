@@ -108,7 +108,7 @@ def _block_from_heap_value(frame_block, v, refs):
 
 def _blockarg(frame, top):
     refs = None
-    if dispatch.refined.active:
+    if dispatch.refined_names.active:
         refs = promote(_cref_of(frame).refinements)
     w_block = _block_from_value(frame.block, frame.slots[top], refs)
     if w_block is not None and w_block.kind == block_mod.KIND_PROC:

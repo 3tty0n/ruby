@@ -192,7 +192,7 @@ def invoke(frame, w_ci, w_block=None):
         mid = target
         how = asked
     target_r = None
-    if dispatch.refined.active:
+    if dispatch.refined_names.active:
         if dispatch.refined_name(mid):
             target_r = _site_target(frame, klass, mid)
         if target_r is None and _scope_sensitive(mid) and w_ci.simple \
