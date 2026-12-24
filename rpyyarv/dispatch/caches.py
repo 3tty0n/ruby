@@ -8,7 +8,7 @@ from rpyyarv.boot import native
 from rpyyarv import debug
 from rpyyarv import gcroots
 from rpyyarv.host_callee import Callee, make_host_entry
-from rpyyarv.memo import make_memo, make_partitioned_memo, with_memo
+from rpyyarv.memo import make_partitioned_memo, with_memo
 from rpyyarv.residency import make_residency
 from rpyyarv.specialization import make_ladder
 from rpyyarv import symbols
@@ -18,7 +18,7 @@ from rpyyarv import visibility
 from rpyyarv.rlib import (always_inline, dont_look_inside, elidable,
                           isconstant, promote, we_are_jitted)
 from rpyyarv.dispatch.refine import note_refined_name, bump_refinements
-from rpyyarv.dispatch.core import (lookup, entries, own_lookup, registry, MethodEntry,
+from rpyyarv.dispatch.core import (entries, own_lookup, registry, MethodEntry,
                                    names, name_version,
                                    bump_singleton, class_cell, answers,
                                    class_signals, method_signals,
@@ -95,17 +95,9 @@ def _refinement_changed(rid):
     bump_refinements()
 
 
-OWNER_UNKNOWN = -1
 LOOKUP_PENDING = MethodEntry(None)
 
 
-_HAVE_ENTRY = 1
-_HAVE_OWNER = 2
-_HAVE_ANSWER = 1
-memo_names = {}
-target_memo = make_memo(6, 14)()
-known_memo = make_memo(8, 10, False)()
-name_memo = make_memo(8, 10, False)()
 entry_memos = make_partitioned_memo(3, 7, True)()
 answer_memos = make_partitioned_memo(3, 7, False)()
 site_memos = make_partitioned_memo(3, 7, True)()
@@ -113,63 +105,23 @@ attr_memos = make_partitioned_memo(3, 7, False)()
 
 
 def memo_stats():
-    return [('target', target_memo.stats()),
-            ('known', known_memo.stats()), ('name', name_memo.stats()),
-            ('entry', entry_memos.stats()), ('owner', answer_memos.stats()),
+    return [('entry', entry_memos.stats()), ('owner', answer_memos.stats()),
             ('site', site_memos.stats()), ('attr', attr_memos.stats())]
 
 
-def keep_memo_census():
-    target_memo.keep_census()
-    known_memo.keep_census()
-    name_memo.keep_census()
-
-
 def memo_shapes():
-    return [('target', target_memo.shape()),
-            ('known', known_memo.shape()), ('name', name_memo.shape()),
-            ('entry', entry_memos.shape()), ('owner', answer_memos.shape()),
+    return [('entry', entry_memos.shape()), ('owner', answer_memos.shape()),
             ('site', site_memos.shape()), ('attr', attr_memos.shape())]
 
 
-def settle_memos():
-    target_memo.settle()
-    known_memo.settle()
-    name_memo.settle()
-
-
-def memo_census():
-    return [('target', target_memo.census_counts()),
-            ('known', known_memo.census_counts()),
-            ('name', name_memo.census_counts())]
-
-
 def forget_memos():
-    target_memo.forget_all()
-    known_memo.forget_all()
-    name_memo.forget_all()
     entry_memos.forget_all()
     answer_memos.forget_all()
     site_memos.forget_all()
     attr_memos.forget_all()
 
 
-find_entry = with_memo(entry_memos, entries, True)
-
-
-@dont_look_inside
-def memo_lookup(klass, mid):
-    if target_memo.due:
-        return LOOKUP_PENDING
-    e = target_memo.find(klass, mid, _HAVE_ENTRY)
-    if e >= 0:
-        return target_memo.ref_at(e)
-    kept = entries.peek(klass, mid)
-    if kept is None:
-        return LOOKUP_PENDING
-    memo_names[mid] = None
-    target_memo.keep_ref(klass, mid, _HAVE_ENTRY, kept.answer)
-    return kept.answer
+lookup = with_memo(entry_memos, entries, True)
 
 
 class _Receiver(object):
@@ -332,9 +284,6 @@ def invalidate_for(mid, only=0):
     answer_memos.forget_part(mid, only)
     site_memos.forget_part(mid, only)
     attr_memos.forget_part(mid, only)
-    if mid in memo_names:
-        target_memo.forget_all()
-        memo_names.clear()
     if only != 0:
         bump_singleton(only)
     else:
@@ -387,12 +336,6 @@ method_answers = answers.table('method answer', _ask_answer, method_signals,
                                [0])
 
 
-@dont_look_inside
-def _settled_answer(klass, mid):
-    settle_memos()
-    return method_answers.find(klass, mid)
-
-
 def shown_as(entry, shown, owner):
     return MethodEntry(
         entry.w_iseq, shown, entry.owner, entry.mid, entry.cref,
@@ -417,29 +360,7 @@ core_intact = answers.table('core intact', _ask_core_intact, method_signals,
                             [0]).find
 
 
-@dont_look_inside
-def _memo_answer(klass, mid):
-    if target_memo.due:
-        return OWNER_UNKNOWN
-    e = target_memo.find(klass, mid, _HAVE_OWNER)
-    if e >= 0:
-        return target_memo.int_at(e)
-    kept = method_answers.peek(klass, mid)
-    if kept is None:
-        return OWNER_UNKNOWN
-    memo_names[mid] = None
-    target_memo.keep_int(klass, mid, _HAVE_OWNER, kept.answer)
-    return kept.answer
-
-
-_find_answer = with_memo(answer_memos, method_answers, False)
-
-
-def answer_of(klass, mid):
-    if we_are_jitted() and not isconstant(mid):
-        got = _memo_answer(klass, mid)
-        return got if got != OWNER_UNKNOWN else _settled_answer(klass, mid)
-    return _find_answer(klass, mid)
+answer_of = with_memo(answer_memos, method_answers, False)
 
 
 def owner_of(klass, mid):
@@ -485,34 +406,8 @@ def _sym_name_signals(sym):
     return ()
 
 
-sym_names = answers.table('symbol name', _ask_sym_name, _sym_name_signals, [0])
-
-
-@dont_look_inside
-def _settled_sym_name(sym):
-    settle_memos()
-    return sym_names.find(sym)
-
-
-@dont_look_inside
-def _memo_sym_name(sym):
-    if name_memo.due:
-        return 0
-    e = name_memo.find(sym, 0, _HAVE_ANSWER)
-    if e >= 0:
-        return name_memo.int_at(e)
-    entry = sym_names.peek(sym)
-    if entry is None:
-        return 0
-    name_memo.keep_int(sym, 0, _HAVE_ANSWER, entry.answer)
-    return entry.answer
-
-
-def sym_name(sym):
-    if we_are_jitted() and not isconstant(sym):
-        got = _memo_sym_name(sym)
-        return got if got != 0 else _settled_sym_name(sym)
-    return sym_names.find(sym)
+sym_name = answers.table('symbol name', _ask_sym_name, _sym_name_signals,
+                         [0]).find
 
 
 def _kind_signals(klass, target):
@@ -520,16 +415,6 @@ def _kind_signals(klass, target):
 
 
 kind_of = answers.table('kind of', boot.class_le, _kind_signals, [0, 1]).find
-
-
-@dont_look_inside
-def memo_known(klass):
-    e = known_memo.find(klass, 0, _HAVE_ANSWER)
-    if e >= 0:
-        return known_memo.int_at(e) != 0
-    got = klass in registry.supers
-    known_memo.keep_int(klass, 0, _HAVE_ANSWER, 1 if got else 0)
-    return got
 
 
 @always_inline

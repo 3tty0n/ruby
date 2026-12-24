@@ -251,7 +251,6 @@ def own_lookup(klass, mid):
 def record_class(klass, superklass):
     registry.supers[klass] = superklass
     registry.recorded.fire()
-    forget_memos()
     gcroots.register_class(klass)
 
 
@@ -260,9 +259,14 @@ def _is_known_class(klass, version, cversion):
     return klass in registry.supers
 
 
+@dont_look_inside
+def _is_known_opaque(klass):
+    return klass in registry.supers
+
+
 def is_known_class(klass):
     if we_are_jitted() and not isconstant(klass):
-        return memo_known(klass)
+        return _is_known_opaque(klass)
     return _is_known_class(klass, registry.recorded.epoch, class_version(klass))
 
 
@@ -298,19 +302,6 @@ def _same_entry(a, b):
 
 entries = answers.table('method entry', _ask_entry, method_signals, [0],
                         _same_entry)
-
-
-def lookup(klass, mid):
-    if we_are_jitted() and not isconstant(mid):
-        entry = memo_lookup(klass, mid)
-        return lookup_opaque(klass, mid) if entry is LOOKUP_PENDING else entry
-    return find_entry(klass, mid)
-
-
-@dont_look_inside
-def lookup_opaque(klass, mid):
-    settle_memos()
-    return lookup(klass, mid)
 
 
 @elidable
@@ -353,8 +344,6 @@ def owns_identity(klass, mid):
     return publicly(klass, mid, value.core_class(value.C_BASIC_OBJECT))
 
 
-from rpyyarv.dispatch.caches import (LOOKUP_PENDING, invalidate_for, heirless,
-                                     answer_of, shown_as, memo_lookup,
-                                     find_entry, memo_known,
-                                     forget_memos, settle_memos)
+from rpyyarv.dispatch.caches import (invalidate_for, heirless, answer_of,
+                                     shown_as, lookup)
 from rpyyarv.dispatch.trampoline import (_install_trampoline, _record_ancestry)
