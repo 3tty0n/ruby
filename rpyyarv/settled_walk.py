@@ -1,8 +1,7 @@
 from __future__ import absolute_import
 
 SETTLED = 1
-DEEP = 2
-SHIFT = 2
+SHIFT = 1
 
 
 class WalkClock(object):
@@ -27,8 +26,6 @@ def make_settled_walk(marks, clock, atomic_epoch, mark_fixed, mark_mutable,
     def visit(node):
         stamp = node.marked_gen
         generation = marks.generation
-        if stamp >> SHIFT == generation:
-            return
         settled = stamp & SETTLED
         if stamp >> SHIFT <= clock.unsettled_at:
             settled = 0
@@ -37,12 +34,10 @@ def make_settled_walk(marks, clock, atomic_epoch, mark_fixed, mark_mutable,
         node.marked_gen = generation << SHIFT | settled
         mark_mutable(node)
 
-    def visit_deep(node):
-        while node is not None:
+    def visit_chain(node):
+        while node is not None \
+                and node.marked_gen >> SHIFT != marks.generation:
             visit(node)
-            if node.marked_gen & DEEP:
-                return
-            node.marked_gen |= DEEP
             node = parent(node)
 
-    return open_walk, visit, visit_deep
+    return open_walk, visit_chain

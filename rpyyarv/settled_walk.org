@@ -44,10 +44,9 @@ set, not a walk count.
 =settled_walk.py= imports nothing from the guest or the host.
 
 =make_settled_walk(marks, clock, atomic_epoch, mark_fixed,
-mark_mutable, parent)= returns =open_walk()=, =visit(node)= and
-=visit_deep(node)=. A node has one integer, =marked_gen=: the walk that
-last visited it, whether that visit also covered its parents (DEEP),
-and whether its fixed references were all old (SETTLED).
+mark_mutable, parent)= returns =open_walk()= and =visit(node)=. A node
+has one integer, =marked_gen=: the walk that last visited it, and
+whether its fixed references were all old (SETTLED).
 
 - =atomic_epoch()= answers a number that names the running mark phase
   if no guest code can run between its callbacks, and 0 otherwise. All
@@ -56,10 +55,14 @@ and whether its fixed references were all old (SETTLED).
 - =mark_fixed(node)= marks the references that never change after the
   node is built, and answers whether each of them was old before this
   GC began. =mark_mutable(node)= marks the rest.
-- =visit= does a node once per walk. It always does the mutable part.
-  It leaves out the fixed part of a node that is SETTLED.
-- =visit_deep= goes up the parents and stops at a node whose parents
-  this walk has already covered.
+- =visit= does a node and its parents, each once per walk: it stops at
+  a node that this walk has visited, because the parents of that node
+  are covered too. It always does the mutable part. It leaves out the
+  fixed part of a node that is SETTLED.
+- The parent of a frame is its defining frame, or for a method body the
+  frame that made the block it was given. One parent is enough: a block
+  body has the block of its defining frame. A block with a Proc ends
+  the way up, because the mark of the Proc visits the same frame.
 
 * Contract
 

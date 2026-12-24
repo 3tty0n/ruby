@@ -86,20 +86,17 @@ def make(host):
 
 
 def collect(host, walk, roots, major):
-    open_walk, visit, visit_deep = walk
+    open_walk, visit = walk
     host.begin(major)
-    for shallow, node in roots:
+    for node in roots:
         open_walk()
-        if shallow:
-            visit(node)
-        else:
-            visit_deep(node)
+        visit(node)
     dead = host.end()
-    for shallow, node in roots:
+    for node in roots:
         while node is not None:
             for o in node.fixed + node.mutable:
                 assert o not in dead
-            node = None if shallow else node.parent
+            node = node.parent
 
 
 def check_random():
@@ -113,18 +110,17 @@ def check_random():
             what = rnd.random()
             if what < 0.3:
                 parent = None
-                live = [n for s, n in roots if not s]
-                if live and rnd.random() < 0.7:
-                    parent = rnd.choice(live)
+                if roots and rnd.random() < 0.7:
+                    parent = rnd.choice(roots)
                 node = Node([host.new()], [host.new()], parent)
                 nodes.append(node)
-                roots.append((rnd.random() < 0.3, node))
+                roots.append(node)
             elif what < 0.5 and roots:
-                rnd.choice(roots)[1].mutable[0] = host.new()
+                rnd.choice(roots).mutable[0] = host.new()
             elif what < 0.55 and roots:
                 roots.pop(rnd.randrange(len(roots)))
             elif what < 0.6 and roots:
-                o = rnd.choice(roots)[1].fixed[0]
+                o = rnd.choice(roots).fixed[0]
                 if o in host.heap:
                     o.barriered = False
                     o.age = 0
@@ -136,7 +132,7 @@ def check_shared_chain_once():
     host = Host()
     walk = make(host)
     base = Node([host.new()], [host.new()], None)
-    roots = [(False, Node([host.new()], [host.new()], base))
+    roots = [Node([host.new()], [host.new()], base)
              for _ in range(10)]
     collect(host, walk, roots, False)
     assert host.visits == 11, host.visits
@@ -148,7 +144,7 @@ def check_shared_chain_once():
 def check_settles():
     host = Host()
     walk = make(host)
-    roots = [(False, Node([host.new()], [host.new()], None))]
+    roots = [Node([host.new()], [host.new()], None)]
     for _ in range(4):
         collect(host, walk, roots, False)
     n = host.fixed_marks

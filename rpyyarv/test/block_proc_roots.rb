@@ -57,3 +57,18 @@ lost("called") { 3000.times { |i| called(i) } }
 lost("splatted") { 3000.times { |i| splatted(i) } }
 lost("missed") { 3000.times { |i| missed(i) } }
 lost("yielded") { 3000.times { |i| yielded(i) } }
+
+def wrapped(i)
+  text = "text#{i}" * 5
+  -> { yield + (text == "text#{i}" * 5 ? 1 : 0) }
+end
+
+chain = -> { 0 }
+300.times do |i|
+  chain = wrapped(i, &chain)
+  GC.start(full_mark: i % 50 == 0) if i % 5 == 0
+  churn
+end
+5.times { GC.start(full_mark: false) }
+churn
+puts "wrapped #{chain.call}"

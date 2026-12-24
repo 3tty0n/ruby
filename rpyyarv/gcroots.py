@@ -262,37 +262,39 @@ def _mark_frame_mutable(f):
         _mark_words(s.values, 'frame-shared')
     if f.splat_args is not None:
         _mark_words(f.splat_args, 'frame-splat')
-    _mark_block_procs(f.block)
+    _mark_block_proc(f.block)
+    _mark_block_proc(f.own_block)
     pending = f.pending
     if pending is not None:
         _mark(pending.value, 'frame-pending')
         if isinstance(pending, BlockBreak):
-            _mark_block_procs(pending.w_block)
+            _mark_block_proc(pending.w_block)
 
 
-def _mark_block_procs(w_block):
-    while w_block is not None:
+def _mark_block_proc(w_block):
+    if w_block is not None:
         _mark(w_block.proc_value, 'block-proc')
-        w_block = w_block.outer
 
 
-def _defining_frame(f):
+def _enclosing_frame(f):
+    w_block = f.block
+    if f.defining_frame is None and w_block is not None \
+            and w_block.proc_value == 0:
+        return w_block.frame
     return f.defining_frame
 
 
 walk_clock = WalkClock()
 
 
-_open_walk, _mark_frame, _mark_frame_deep = make_settled_walk(
+_open_walk, _mark_frame = make_settled_walk(
     gc_mark_state, walk_clock, boot.atomic_mark_epoch, _mark_frame_fixed,
-    _mark_frame_mutable, _defining_frame)
+    _mark_frame_mutable, _enclosing_frame)
 
 
-def _mark_block_deep(w_block):
-    _mark_block_procs(w_block)
-    while w_block is not None:
-        _mark_frame_deep(w_block.frame)
-        w_block = w_block.outer
+def _mark_block(w_block):
+    _mark_block_proc(w_block)
+    _mark_frame(w_block.frame)
 
 
 @specialize.arg(0)
@@ -318,7 +320,7 @@ def _mark_handle(h):
     w_block = b.get(h) if b is not None else None
     if w_block is not None:
         _mark(b.word(h), 'handle-self')
-        _mark_block_deep(w_block)
+        _mark_block(w_block)
 
 
 def _mark_word(w):
@@ -352,7 +354,7 @@ def _mark_roots(roots):
     _mark_words(errinfos.stack, 'errinfo')
     i = 0
     while i < len(roots.bmethods):
-        _mark_block_deep(roots.bmethods[i])
+        _mark_block(roots.bmethods[i])
         i += 1
     _mark_chain(roots.top)
     mark_cost.walks += 1
@@ -363,7 +365,6 @@ def _mark_chain(ref):
     f = ref()
     while f is not None:
         _mark_frame(f)
-        _mark_block_deep(f.own_block)
         f = f.f_backref()
 
 
