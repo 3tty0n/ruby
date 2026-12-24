@@ -8,7 +8,6 @@ from rpyyarv.boot import native
 from rpyyarv import debug
 from rpyyarv import gcroots
 from rpyyarv.host_callee import Callee, make_host_entry
-from rpyyarv.memo import make_partitioned_memo, with_memo
 from rpyyarv.residency import make_residency
 from rpyyarv.specialization import make_ladder
 from rpyyarv import symbols
@@ -94,30 +93,7 @@ def _refinement_changed(rid):
     bump_refinements()
 
 
-entry_memos = make_partitioned_memo(3, 7, True)()
-answer_memos = make_partitioned_memo(3, 7, False)()
-site_memos = make_partitioned_memo(3, 7, True)()
-attr_memos = make_partitioned_memo(3, 7, False)()
-
-
-def memo_stats():
-    return [('entry', entry_memos.stats()), ('owner', answer_memos.stats()),
-            ('site', site_memos.stats()), ('attr', attr_memos.stats())]
-
-
-def memo_shapes():
-    return [('entry', entry_memos.shape()), ('owner', answer_memos.shape()),
-            ('site', site_memos.shape()), ('attr', attr_memos.shape())]
-
-
-def forget_memos():
-    entry_memos.forget_all()
-    answer_memos.forget_all()
-    site_memos.forget_all()
-    attr_memos.forget_all()
-
-
-lookup = with_memo(entry_memos, entries, True)
+lookup = entries.find
 
 
 BY_CLASS = 0
@@ -158,10 +134,6 @@ def invalidate_for(mid, only=0):
         invalidate_owners()
         return
     invalidations.skipped += 1
-    entry_memos.forget_part(mid, only)
-    answer_memos.forget_part(mid, only)
-    site_memos.forget_part(mid, only)
-    attr_memos.forget_part(mid, only)
     if only != 0:
         bump_singleton(only)
     else:
@@ -181,14 +153,12 @@ def invalidate_class(klass):
         invalidations.skipped += 1
         return
     class_cell(klass).fire()
-    forget_memos()
     invalidations.count += 1
     if invalidations.hook is not None:
         invalidations.hook()
 
 
 def invalidate_owners():
-    forget_memos()
     invalidations.count += 1
     debug.note_invalidation(invalidations.count)
     if invalidations.hook is not None:
@@ -238,7 +208,7 @@ core_intact = answers.table('core intact', _ask_core_intact, method_signals,
                             [0]).find
 
 
-answer_of = with_memo(answer_memos, method_answers, False)
+answer_of = method_answers.find
 
 
 def owner_of(klass, mid):
@@ -334,9 +304,8 @@ def _ask_attr(klass, mid):
     return NATIVE_BASE - (n - 1) if n != 0 else ATTR_NONE
 
 
-cruby_attr = with_memo(attr_memos,
-                       answers.table('host attribute', _ask_attr,
-                                     method_signals, [0]), False)
+cruby_attr = answers.table('host attribute', _ask_attr, method_signals,
+                           [0]).find
 
 
 class _PinnedEntries(object):
@@ -398,10 +367,8 @@ _reside, residency = make_residency(boot.entry_guest_def, _guest_of)
 callees = make_host_entry(rubycall.call_entry_words,
                           rubycall.call_entry_vector,
                           rubycall.call_entry_code)
-host_callee = with_memo(site_memos,
-                        answers.table('send entry', _ask_send_entry,
-                                      method_signals, [0],
-                                      _same_callee), True)
+host_callee = answers.table('send entry', _ask_send_entry, method_signals,
+                            [0], _same_callee).find
 
 
 def super_signals(klass, owner, mid):
@@ -502,7 +469,6 @@ def _drop_pairs(tab, dead):
 
 
 def _forget_classes(n):
-    forget_memos()
     dead = {}
     dropped = {}
     i = 0

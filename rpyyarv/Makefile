@@ -91,10 +91,9 @@ BIN       ?= .
 
 TARGET_TESTS = arg-window call-pipeline continuation cursor-iteration \
                entry-portal handle-table host-callee host-crossing \
-               lexical-split memo operators packed residency settle \
-               settled-walk site-cases specialization tail-callback virtual \
-               visibility
-UNTRACED_TESTS = handle-table host-callee memo settled-walk specialization \
+               lexical-split operators packed residency settle settled-walk \
+               site-cases specialization tail-callback virtual visibility
+UNTRACED_TESTS = handle-table host-callee settled-walk specialization \
                  virtual
 TARGET_PYTHON = PYTHONPATH=$(TOP):$(PYPY) $(PYTHON2)
 

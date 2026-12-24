@@ -311,12 +311,6 @@ def report():
     reports, climbs, rungs = dispatch.send_ladder.stats()
     note('send ladder: %d off-trace report(s), %d climb(s), %d site(s)'
          % (reports, climbs, rungs))
-    for label, counts in dispatch.memo_stats():
-        fills, flushes = counts
-        note('%s memo: %d fill(s), %d flush(es)' % (label, fills, flushes))
-    for label, shape in dispatch.memo_shapes():
-        slots, grows = shape
-        note('%s memo: %d slot(s) after %d growth(s)' % (label, slots, grows))
     levels = dispatch.send_ladder.census()
     note('send ladder sites by level: %s'
          % ' '.join([str(n) for n in levels]))
