@@ -23,7 +23,7 @@ from rpyyarv.interp.consts_ids import (ARRAY_ENTRY_PRIM, ARRAY_LENGTH_PRIM,
                                        BSEARCH_SIGN_PRIM)
 from rpyyarv.interp.consts_ids import ABS, ALIAS_METHOD, ARITY, ATTR_ACCESSOR, ATTR_READER, ATTR_WRITER, BACKTRACE_PRIM, BINDING, BLOCK_EACH_ONLY_PRIM, BLOCK_GIVEN, BLOCK_ONLY_PRIM, BUFFER, CALLEE_UNDERSCORE, CGI_CONST, CLASS_EVAL, CLASS_EXEC, CORE_ALIAS, CORE_GVAR_ALIAS, CORE_LAMBDA, CORE_RAISE, CORE_SPRINTF, CORE_UNDEF, DEFINE, DEFINE_METHOD, DEFINE_SINGLETON_METHOD, DIR_UNDERSCORE, EACH_SLICE, EACH_WITH_INDEX, ENC_FIND, EVAL, FIRST, HASH_COERCE, HASH_MERGE_BANG_KWD, HASH_MERGE_BANG_PTR, HASH_MERGE_KWD, HASH_MERGE_PTR, INDEX, INITIALIZE, INSTANCE_EVAL, INSTANCE_EXEC, ITSELF, KERNEL_PROC, LAMBDA_P, LAST, MATCH, METHOD_MISSING, METHOD_UNDERSCORE, MODULE_EVAL, MODULE_EXEC, MODULE_FUNCTION, NEGATIVE_P, NEW, OFFSET, ORD, OWNER, PAIR_YIELD_PRIM, PARAMETERS, PRIVATE, PRIVATE_CLASS_METHOD, PROTECTED, PUBLIC, PUBLIC_SEND, R1_COLLECT_PRIM, R1_STATS_PRIM, REQUIRE_PRIM, REVERSE_EACH, RUBY2_KEYWORDS, SEND, SEND2, SLICE, SOURCE_LOCATION, STEP, TO_A, TO_I, TO_INT, TO_SYM, UNPACK1
 from rpyyarv.interp.args import NO_KEYWORDS, _arity_error, _kw_to_positional, _refuse_iseq, setup_params, spread_window, window_holds
-from rpyyarv.interp.consts_ids import USING, REFINE, METHOD_M, PUBLIC_METHOD, INSTANCE_METHOD, PUBLIC_INSTANCE_METHOD, RESPOND_TO, RESPOND_TO_MISSING, USED_MODULES, USED_REFINEMENTS
+from rpyyarv.interp.consts_ids import ALLOCATE, USING, REFINE, METHOD_M, PUBLIC_METHOD, INSTANCE_METHOD, PUBLIC_INSTANCE_METHOD, RESPOND_TO, RESPOND_TO_MISSING, USED_MODULES, USED_REFINEMENTS
 from rpyyarv.interp.cref import _cref_of, _is_toplevel, _push_cref, _using_cref
 from rpyyarv.interp.last_match import called_from
 
@@ -533,6 +533,8 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall):
             return _answered(frame, recv_at, v)
     if mid == NEW and w_block is None \
             and send_owners.struct_class != 0 \
+            and dispatch.owner_of(klass, ALLOCATE) == \
+            value.core_class(value.C_CLASS) \
             and dispatch.owner_of(promote(recv), INITIALIZE) == \
             send_owners.struct_class:
         v = _struct_new(frame, recv, recv_at, argc)
