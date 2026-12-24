@@ -23,7 +23,6 @@ class W_Block(object):
         self.frame = frame
         self.outer = outer
         self.proc_value = proc_value
-        self.proc_handle = -1
         self.mid = mid
         self.is_lambda = is_lambda
         self.at_depth = at_depth

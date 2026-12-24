@@ -11,7 +11,6 @@ class Thing(object):
 class Host(object):
     def __init__(self):
         self.dead = []
-        self.released = []
 
 
 host = Host()
@@ -23,11 +22,7 @@ def pop_dead():
     return host.dead.pop()
 
 
-def released(h, thing):
-    host.released.append((h, thing.name))
-
-
-table = make_handle_table(pop_dead, released)
+table = make_handle_table(pop_dead)
 plain = make_handle_table(pop_dead)
 
 
@@ -37,13 +32,12 @@ def check_reuse():
     assert a != b and table.live() == 2
     assert table.get(a).name == 'a' and table.word(b) == 20
     host.dead.append(a)
-    assert table.get(a).name == 'a' and host.released == []
+    assert table.get(a).name == 'a'
     c = table.take(Thing('c'), 30)
-    assert c == a and host.released == [(a, 'a')]
+    assert c == a
     assert table.get(c).name == 'c' and table.word(c) == 30
     host.dead.extend([b, c])
     d = table.take(Thing('d'))
-    assert host.released == [(a, 'a'), (c, 'c'), (b, 'b')]
     assert table.live() == 1 and table.size() == 2
     assert table.get(d).name == 'd' and table.word(d) == 0
     assert table.get(a + b - d) is None

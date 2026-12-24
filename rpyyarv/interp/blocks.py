@@ -37,13 +37,7 @@ _bind_packed, _repack = make_packed_binding(
     _local_get, _local_set)
 
 
-def _handle_dead(h, w_block):
-    if w_block.proc_handle == h:
-        w_block.proc_value = 0
-        w_block.proc_handle = -1
-
-
-blocks = make_handle_table(boot.pop_dead_handle, _handle_dead)
+blocks = make_handle_table(boot.pop_dead_handle)
 
 
 @dont_look_inside
@@ -58,10 +52,8 @@ def _to_proc(w_block):
         return value.Q_NIL
     if w_block.proc_value != 0:
         return w_block.proc_value
-    h = _alloc_handle(w_block)
-    v = boot.proc_new(h)
+    v = boot.proc_new(_alloc_handle(w_block))
     w_block.proc_value = v
-    w_block.proc_handle = h
     return v
 
 

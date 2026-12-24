@@ -1,7 +1,7 @@
 from __future__ import absolute_import
 
 
-def make_handle_table(pop_dead, released=None):
+def make_handle_table(pop_dead):
     class HandleTable(object):
         def __init__(self):
             self.table = []
@@ -33,8 +33,6 @@ def make_handle_table(pop_dead, released=None):
         def release(self, h):
             obj = self.table[h]
             if obj is not None:
-                if released is not None:
-                    released(h, obj)
                 self.table[h] = None
                 self.words[h] = 0
                 self.free.append(h)
