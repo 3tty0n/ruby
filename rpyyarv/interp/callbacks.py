@@ -1,12 +1,13 @@
 from __future__ import absolute_import
 
+from rpython.rlib.hoststubs import Envelope
+
 from rpyyarv import block as block_mod
 from rpyyarv import boot
 from rpyyarv.host import objects
 from rpyyarv import debug
 from rpyyarv import dispatch
 from rpyyarv import gcroots
-from rpyyarv import host_effects
 from rpyyarv import rubycall
 from rpyyarv import symbols
 from rpyyarv import threading
@@ -22,8 +23,7 @@ from rpyyarv.interp.consts_ids import NEW
 from rpyyarv.interp.jumps import jump_tag, park
 from rpyyarv.interp.args import NO_KEYWORDS, _arity_error, _refuse_iseq, setup_params
 
-def _sub_self(handle, cruby_self):
-    v = boot.as_signed(cruby_self)
+def _sub_self(handle, v):
     if v == blocks.word(handle):
         return value.Q_UNDEF
     return v
@@ -58,7 +58,6 @@ def set_entry_params(spec):
 
 
 def _enter_callback():
-    host_effects.witness.note(host_effects.REENTRIES)
     acquired = threading.enter_callback()
     _enter_foreign_stack()
     return acquired
@@ -69,159 +68,91 @@ def _leave_callback(acquired):
     threading.leave_callback(acquired)
 
 
-def _note_block_exit(how):
-    if debug.state.channels & debug.SUMMARY:
-        debug.note('Ractor block ' + how)
-
-
-def block_callback(handle, argc, argv, cruby_self, bowner, bmid, blockv, kw):
-    debug.count_yield()
-    acquired = _enter_callback()
-    try:
-        return _block_callback(handle, argc, argv, cruby_self, bowner, bmid,
-                               blockv, kw)
-    finally:
-        _leave_callback(acquired)
-
-
-def _passed_block(blockv):
-    proc_v = boot.as_signed(blockv)
+def _passed_block(proc_v):
     if proc_v == value.Q_NIL:
         return None
     return block_mod.from_proc(proc_v, boot.nesting_depth(),
                                gcroots.state.stack)
 
 
-def _block_callback(handle, argc, argv, cruby_self, bowner, bmid, blockv, kw):
+def run_block(handle, n, argv, cruby_self, bowner, bmid, blockv, kw):
+    debug.count_yield()
     w_block = blocks.get(handle)
     if w_block is None:
-        return _block_failed('a block was called after its handle was '
-                             'released')
-    n = boot.as_int(argc)
-    kw_splat = boot.as_int(kw) != 0 and n > 0
-    override = _bmethod_identity(boot.as_signed(bowner),
-                                 boot.as_signed(bmid), w_block)
+        raise UnsupportedOperation('a block was called after its handle was '
+                                   'released')
+    kw_splat = kw and n > 0
+    override = _bmethod_identity(bowner, bmid, w_block)
     self_val = _sub_self(handle, cruby_self)
     passed = _passed_block(blockv)
     try:
         if override is None and passed is None and not kw_splat \
                 and w_block.kind == block_mod.KIND_ISEQ:
-            return boot.as_value(enter_block(n, w_block.w_iseq, self_val, argv,
-                                             w_block))
+            return enter_block(n, w_block.w_iseq, self_val, argv, w_block)
         words = boot.read_values(argv, n)
         if override is not None and override.w_block is not None \
                 and override.w_block.is_lambda:
-            return boot.as_value(_run_bmethod(override, self_val, words,
-                                              NO_KEYWORDS, kw_splat, passed))
-        return boot.as_value(call_block(w_block, words, NO_KEYWORDS, kw_splat,
-                                        self_val, None, override, passed))
-    except RubyException, e:
-        _note_block_exit('raised RubyException')
-        return _leave_block(TRAMP_RAISE, e.value)
-    except boot.ForeignJump, e:
-        return _leave_block(TRAMP_JUMP + e.tag, e.value)
-    except block_mod.BlockJump, e:
-        _note_block_exit('raised BlockJump')
-        return _leave_block(jump_status(e), park(e))
-    except RPyYarvError, e:
-        return _block_failed(e.msg)
-    except StackOverflow:
-        debug.dump_frames('block')
-        check_stack_overflow()
-        return _block_failed(STACK_TOO_DEEP)
+            return _run_bmethod(override, self_val, words, NO_KEYWORDS,
+                                kw_splat, passed)
+        return call_block(w_block, words, NO_KEYWORDS, kw_splat, self_val,
+                          None, override, passed)
     finally:
         block_mod.close(passed)
+
+
+def run_method(recv, rid, owner_v, def_v, n, argv, blockv, kw_splat):
+    debug.count_trampoline(recv, rid)
+    eagerness_tick()
+    mid, entry = dispatch.trampoline_entry(rid, owner_v, def_v,
+                                           value.class_of(recv))
+    w_block = _passed_block(blockv)
+    try:
+        _check_entry(mid, entry)
+        if entry.kind != dispatch.KIND_ISEQ:
+            return _attr_from_cruby(entry, recv, argv, n, w_block)
+        if kw_splat:
+            return _run_method(entry, recv, argv, n, w_block, True)
+        return enter_method(n, entry, recv, argv, w_block)
+    except block_mod.BlockBreak, e:
+        if e.w_block is w_block:
+            return e.value
+        raise e
+    finally:
+        block_mod.close(w_block)
 
 
 STACK_TOO_DEEP = 'the call is nested too deeply for RPyYARV\'s stack'
 
 
-TRAMP_OK = 0
 TRAMP_RAISE = 1
 TRAMP_UNSUPPORTED = 2
 TRAMP_JUMP = 3
 
 
 @dont_look_inside
-def _leave_block(status, v=value.Q_NIL):
-    boot.set_block_exit(status, v)
-    return boot.as_value(value.Q_NIL)
-
-
-@dont_look_inside
-def _block_failed(msg):
-    _note_block_exit('failed: %s' % msg)
-    return _leave_block(TRAMP_UNSUPPORTED, _refusal(msg))
-
-
-def _refusal(msg):
-    return boot.str_new('[rpyyarv] %s' % msg)
-
-
-def jump_status(jump):
-    return TRAMP_JUMP + jump_tag(jump)
-
-
-def trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
-                        statusp, errp):
-    debug.count_trampoline(boot.as_signed(self_v), boot.as_signed(rid))
-    eagerness_tick()
-    acquired = _enter_callback()
+def _report_exit(e):
     try:
-        return _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv,
-                                    blockv, kw, statusp, errp)
-    finally:
-        _leave_callback(acquired)
-
-
-def _trampoline_callback(self_v, rid, owner_v, def_v, argc, argv, blockv, kw,
-                         statusp, errp):
-    boot.store_int(statusp, TRAMP_OK)
-    boot.store_value(errp, value.Q_NIL)
-    recv = boot.as_signed(self_v)
-    mid, entry = dispatch.trampoline_entry(boot.as_signed(rid),
-                                           boot.as_signed(owner_v),
-                                           boot.as_signed(def_v),
-                                           value.class_of(recv))
-    w_block = _passed_block(blockv)
-    n = boot.as_int(argc)
-    kw_splat = boot.as_int(kw) != 0
-    try:
-        _check_entry(mid, entry)
-        if entry.kind != dispatch.KIND_ISEQ:
-            return boot.as_value(_attr_from_cruby(entry, recv, argv, n,
-                                                  w_block))
-        if kw_splat:
-            return boot.as_value(_run_method(entry, recv, argv, n, w_block,
-                                             True))
-        return boot.as_value(enter_method(n, entry, recv, argv, w_block))
-    except block_mod.BlockBreak, e:
-        if e.w_block is w_block:
-            return boot.as_value(e.value)
-        _tramp_jump(statusp, errp, e)
-    except boot.ForeignJump, e:
-        boot.store_int(statusp, TRAMP_JUMP + e.tag)
-        boot.store_value(errp, e.value)
+        raise e
     except RubyException, e:
-        boot.store_int(statusp, TRAMP_RAISE)
-        boot.store_value(errp, e.value)
+        boot.set_guest_exit(TRAMP_RAISE, e.value)
+    except boot.ForeignJump, e:
+        boot.set_guest_exit(TRAMP_JUMP + e.tag, e.value)
     except block_mod.BlockJump, e:
-        _tramp_jump(statusp, errp, e)
+        boot.set_guest_exit(TRAMP_JUMP + jump_tag(e), park(e))
     except block_mod.BlockNext:
-        _tramp_failed(statusp, errp,
-                      'next out of a method RPyYARV ran for CRuby is not '
-                      'supported')
+        _refuse('next out of a method RPyYARV ran for CRuby is not supported')
     except boot.RubyError, e:
-        _tramp_failed(statusp, errp, "a call to '%s' failed" % e.mid)
+        _refuse("a call to '%s' failed" % e.mid)
     except RPyYarvError, e:
-        _tramp_failed(statusp, errp, e.msg)
+        _refuse(e.msg)
     except StackOverflow:
-        debug.dump_frames('trampoline')
+        debug.dump_frames('callback')
         check_stack_overflow()
-        _tramp_failed(statusp, errp, STACK_TOO_DEEP)
-    finally:
-        block_mod.close(w_block)
-    return boot.as_value(value.Q_NIL)
+        _refuse(STACK_TOO_DEEP)
+
+
+def _refuse(msg):
+    boot.set_guest_exit(TRAMP_UNSUPPORTED, boot.str_new('[rpyyarv] %s' % msg))
 
 
 @dont_look_inside
@@ -237,16 +168,10 @@ def _leave_foreign_stack():
         unchecked_stack_stop()
 
 
-@dont_look_inside
-def _tramp_jump(statusp, errp, jump):
-    boot.store_int(statusp, jump_status(jump))
-    boot.store_value(errp, park(jump))
-
-
-@dont_look_inside
-def _tramp_failed(statusp, errp, msg):
-    boot.store_int(statusp, TRAMP_UNSUPPORTED)
-    boot.store_value(errp, _refusal(msg))
+_guest = Envelope(_enter_callback, _leave_callback, _report_exit,
+                  value.FAILED)
+install_run_block = boot.run_block(run_block, _guest)
+install_run_method = boot.run_method(run_method, _guest)
 
 
 def _check_entry(mid, entry):

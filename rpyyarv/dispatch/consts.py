@@ -4,7 +4,6 @@ from rpython.rlib.hostanswers import Signals
 
 from rpyyarv import boot
 from rpyyarv import gcroots
-from rpyyarv import host_effects
 from rpyyarv import rubycall
 from rpyyarv import value
 from rpyyarv.rlib import dont_look_inside
@@ -103,11 +102,10 @@ def _invalidate_all_consts():
 
 
 def invalidate_consts(rid):
-    host_effects.witness.note(host_effects.INVALIDATIONS)
     if const_invalidation_scope.global_:
         _invalidate_all_consts()
         return
-    mid = rubycall.mid_of_rid(boot.as_signed(rid))
+    mid = rubycall.mid_of_rid(rid)
     if mid == rubycall.NO_MID:
         const_invalidations.skipped += 1
         return

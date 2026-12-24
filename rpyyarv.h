@@ -11,22 +11,25 @@ void rb_rpyyarv_method_state_changed(VALUE klass, ID mid);
 void rb_rpyyarv_chain_moved(VALUE klass);
 const struct rb_method_entry_struct *rb_rpyyarv_super_body(VALUE klass, VALUE owner, ID mid, VALUE *place);
 
-typedef struct rb_rpyyarv_fiber_hooks {
-    void (*park)(long key);
-    void (*unpark)(long key, long stack_base, long stack_size);
-    void (*born)(long key, long stack_base, long stack_size);
-    void (*died)(long key);
-    void (*mark)(long key);
-} rb_rpyyarv_fiber_hooks_t;
+typedef struct rb_rpyyarv_hooks {
+    void (*constant)(ID id);
+    void (*method)(VALUE klass, VALUE mid);
+    void (*cvar)(void);
+    void (*alloc)(void);
+    const void *(*iseq)(const void *def);
+    void (*escape)(VALUE procval);
+    void (*fiber_park)(long key);
+    void (*fiber_unpark)(long key, long stack_base, long stack_size);
+    void (*fiber_born)(long key, long stack_base, long stack_size);
+    void (*fiber_died)(long key);
+    void (*fiber_mark)(long key);
+} rb_rpyyarv_hooks_t;
 
 #define RPYYARV_DECLINED ((VALUE)Qundef | 0x10)
 
 RBIMPL_SYMBOL_EXPORT_BEGIN()
-void rb_rpyyarv_set_constant_hook(void (*fn)(ID id));
-void rb_rpyyarv_set_method_hook(void (*fn)(VALUE, VALUE));
-void rb_rpyyarv_set_iseq_hook(const void *(*fn)(const void *));
+extern rb_rpyyarv_hooks_t rb_rpyyarv_hooks;
 const void *rb_rpyyarv_def_iseq(const void *def);
-void rb_rpyyarv_set_fiber_hooks(const rb_rpyyarv_fiber_hooks_t *hooks);
 void rb_rpyyarv_resume_jump(int tag, VALUE errinfo);
 VALUE rb_rpyyarv_swap_errinfo(VALUE errinfo);
 VALUE rb_rpyyarv_jump_new(int tag, VALUE owner);
@@ -53,7 +56,6 @@ VALUE rb_rpyyarv_enter_super(VALUE recv, ID mid, VALUE klass, const void *cme,
                              int argc, const VALUE *argv, int kw_splat,
                              VALUE block);
 VALUE rb_rpyyarv_cvar_holder(VALUE klass, ID id);
-void rb_rpyyarv_set_cvar_hook(void (*fn)(void));
 void rb_rpyyarv_cvar_state_changed(void);
 long rb_rpyyarv_call_entry_declines(int which);
 VALUE rb_rpyyarv_cross_entry(VALUE recv, VALUE klass, const void *cme, int mode,
@@ -75,7 +77,6 @@ VALUE rb_rpyyarv_cross_code(void *ec, VALUE recv, VALUE klass, const void *cme,
                             rpyyarv_invoker_t invoker,
                             VALUE a0, VALUE a1, VALUE a2);
 int rb_rpyyarv_cross_take_state(void);
-void rb_rpyyarv_set_alloc_hook(void (*fn)(void));
 void rb_rpyyarv_alloc_changed(void);
 const void *rb_rpyyarv_alloc_entry(VALUE klass);
 VALUE rb_rpyyarv_alloc_with(VALUE klass, const void *func);
@@ -91,7 +92,6 @@ VALUE rb_rpyyarv_gvar_defined(ID id);
 VALUE rb_rpyyarv_proc_new(rb_block_call_func_t func, VALUE data, VALUE self_v);
 VALUE rb_rpyyarv_ifunc_data(VALUE procval, rb_block_call_func_t func);
 int rb_rpyyarv_handle_proc_p(VALUE procval);
-void rb_rpyyarv_set_escape_hook(void (*fn)(VALUE));
 void rb_rpyyarv_block_escaped(VALUE procval);
 VALUE rb_rpyyarv_call_with_proc_kw(VALUE obj, ID mid, int argc,
                                    const VALUE *argv, VALUE proc,

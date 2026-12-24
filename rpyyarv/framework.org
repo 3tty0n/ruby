@@ -75,7 +75,7 @@ The contract is written in RPython: declarations on external functions, hooks th
 |-+--------------+-------------+----------|
 | a | host contract: effects, roots, exits, change signals, lifetimes | all five in use on CRuby; each entry's effect is declared to RPython, checked at translation and witnessed at run time | [proposal] named events |
 | b | the RPython extension that keeps optimizations across the boundary | stages 1 to 3, as commits of the fork on upstream RPython | [proposal] a visible body; [open] ownership for a counting host |
-| c | an interpreter design that uses it: mechanisms kept apart from Ruby policy | 23 modules, each with a host-free target | [open] use by a second real guest |
+| c | an interpreter design that uses it: mechanisms kept apart from Ruby policy | 22 modules, each with a host-free target | [open] use by a second real guest |
 | d | evidence at Rails scale, and what each contract item buys | performance runs; roots ablated, signals coarsened | [open] the other items, and the cost of adding a second host |
 
 *** Performance, 2026-12-24
@@ -172,7 +172,7 @@ The layers sort the code of this tree by what it knows. They are not a stack to 
 | 3 calls | resolve, specialize, bind, enter, return | mechanism modules, composed by hand in =interp/= and =dispatch/= | the composition |
 | 4 guest definition | operator rows, call shapes, lookup rules, value semantics | =interp/= and =dispatch/=, about 9,300 lines | everything |
 
-[fact] The mechanism library (23 modules, about 1,900 lines) serves
+[fact] The mechanism library (22 modules, about 1,800 lines) serves
 layers 2 and 3. The interpreter composes it by hand: the call protocol "is Ruby
 policy, not portable as is" (=interp_definition.org=).
 
@@ -189,6 +189,8 @@ The interpreter is translated with the branch =rpyyarv= of [[https://github.com/
 | jit: let an array type opt in to caching raw reads in the optimizer | a header word is a fact until the next call | the condition list in =bridge_facts.org= | 3 |
 | jit: keep raw read facts across guards and into bridges | the same across a guard | as for the cached raw reads | 3 |
 | Generate the C catcher, the prototype and the caller of a host entry from one declaration (=rlib.hoststubs=) | one declaration per host entry; an entry that can raise uncaught is refused | the catch has the C signature of =rb_protect= | - |
+| Let the check behind no_host_collect ask about any effect of an external call | a callback that calls the host without saying so is refused at translation | nothing | - |
+| Declare the callbacks of a host, their envelope and a run-time check of the effects (=rlib.hoststubs=); Count what a mark hook invalidates as invalidated by an external call that collects | the host calls a wrapped, counted function whose class the translator knows | callbacks that run guest code or collect | - |
 | jit: enter compiled code from the portal without an exception | cheap host-to-guest entry | nothing | later |
 | jit: split a finishing bridge at a declared join point | bridges share a continuation | nothing | - |
 | jit: let a driver keep the jitcell on its greens | the cell hangs off the code object | nothing | - |
@@ -254,11 +256,10 @@ would let it record =int_eq= and =guard_true= instead. The extension does
 not add one: a branch on the open case is enough, so this stays a rule for
 the interpreter's author.
 
-** Layers 2 and 3: the 23 mechanism modules
+** Layers 2 and 3: the 22 mechanism modules
 
 | Module | Layer | Role |
 |--------+-------+------|
-| =host_effects= | 2 | the effect classes LEAF, MARKED and REENTRANT, run-time witness |
 | =host_crossing= | 2 | in-band non-local exit |
 | =cursor_iteration= | 2 | guest loop over a locked host container |
 | =settle= | 2 | force a frame that outlives its call |
@@ -282,7 +283,7 @@ the interpreter's author.
 
 ** Leaked assumptions
 
-[fact] They import nothing of the project but =rpyyarv.rlib=, apart from =operators.py=, which imports =host_effects=. That does not make them independent.
+[fact] They import nothing of the project but =rpyyarv.rlib=. That does not make them independent.
 Leaks found by reading:
 
 | Where | Assumption | Consequence elsewhere |
@@ -293,7 +294,6 @@ Leaks found by reading:
 | =leaf_callee.py:83-85= | a setter answers its argument | Ruby attr_writer; Python's answers None |
 | =packed.py:10-17= | one argument binds itself, none binds nil, many are packed | Ruby =|a|= under several yields |
 | =visibility.py= | three visibilities in the two low bits of an aligned owner word | constant =PUBLIC= for a guest without visibility; a side field for unaligned owners |
-| =host_effects.py:5-21= | effects are a chain: whatever raises is declared REENTRANT | false for a host that reports errors by value |
 | =virtual.py:26-36= | operands leave the marked stack before the host call | needs a host that scans C frames conservatively; breaks counting |
 | =virtual.py:7-12,29,45=, =site_cases.py:18= | a short call has three words, absent ones 0 | make the width a parameter; never read past =count= |
 | =memo.py=, and the word keys of =rlib/hostanswers.py= | integer keys compare by address, in 64-bit words | needs non-moving or pinned keys and a death signal; the tables take both as =hold= and =forget_words= |

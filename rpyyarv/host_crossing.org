@@ -268,7 +268,7 @@ ns per yield (YJIT about 31).
 | CRuby's yield path: =rb_yield=, =vm_yield_with_cfunc=, =invoke_block_from_c_bh=, =rb_current_receiver=, TLS | 24 | no: CRuby's own work for an ifunc block |
 | portal entry: =ll_portal_runner=, the jitcell lookup in =maybe_compile_and_run=, =EnterJitAssembler= raised and caught, =execute_token=, =execute_assembler= | 40 | the cell could be; see below |
 | the block's =Frame= and its slot array | 10 | no: the frame is the block's activation |
-| callback glue (=block_callback=, =enter_callback=, the wrapper) | 5 | no |
+| callback glue (=run_block=, =enter_callback=, the wrapper) | 5 | no |
 | the compiled block | 11 | - |
 
 - GIL and thread state: =enter_callback= is one load of a

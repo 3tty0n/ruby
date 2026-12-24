@@ -20,7 +20,7 @@ SIGNATURES = {
     "rpyyarv_str_len": ([VALUE], ctypes.c_long),
     "rpyyarv_str_ptr": ([VALUE], ctypes.c_void_p),
     "rpyyarv_is_string": ([VALUE], ctypes.c_int),
-    "rpyyarv_gc_set_mark_hook": ([MARK_HOOK], None),
+    "rpyyarv_set_mark_roots": ([MARK_HOOK], None),
     "rpyyarv_gc_mark_value": ([VALUE], None),
     "rpyyarv_gc_start": ([], None),
     "rpyyarv_str_new": ([ctypes.c_char_p, ctypes.c_long], VALUE),
@@ -93,7 +93,7 @@ def test_mark_hook_keeps_values_alive(lib):
             lib.rpyyarv_gc_mark_value(v)
 
     HOOK = MARK_HOOK(mark_all)
-    lib.rpyyarv_gc_set_mark_hook(HOOK)
+    lib.rpyyarv_set_mark_roots(HOOK)
     try:
         churn(lib)
         alive = survivors(lib, values)
@@ -101,8 +101,8 @@ def test_mark_hook_keeps_values_alive(lib):
             "%d/%d marked VALUEs lost their contents" % (
                 N_LIVE - len(alive), N_LIVE)
     finally:
-        lib.rpyyarv_gc_set_mark_hook(MARK_HOOK())
-        HOOK = None
+        HOOK = MARK_HOOK(lambda: None)
+        lib.rpyyarv_set_mark_roots(HOOK)
 
     churn(lib)
     print("  after unregistering the hook: %d/%d intact"

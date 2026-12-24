@@ -12,7 +12,7 @@ This note asked whether one declaration module per host should replace what is w
 (=shim=) takes a signature, a C body and flags, and generates the C
 wrapper, its prototype, the RPython extern and the caller. =boot/_core.py=
 (=_ext=) declares an extern whose C is written by hand. Both map their
-flags to an effect class in =host_effects.py= and declare it to RPython. The rest is spread out:
+flags to RPython's two effect arguments. The rest is spread out:
 
 | Item | Where it lives |
 |------+----------------|
@@ -22,7 +22,7 @@ flags to an effect class in =host_effects.py= and declare it to RPython. The res
 | non-local exit | =protect=, =_failed=, =host_crossing.py=, =ForeignJump= |
 | signals | =rb_rpyyarv_*_changed= in =host.patch=, =dispatch/caches.py=, =dispatch/consts.py= |
 | handle lifetime | =retain= in the resolvers, =weak_classes= and =classes_gone= in =boot_shim.c= |
-| callback envelope | =enter_guest= and =leave_guest= in =boot_shim.c=, shared by =rpyyarv_trampoline= and =block_yielder= |
+| callback envelope | =callback= in =boot/= declares the C pointer and the class; =Envelope= in =interp/callbacks.py= and =threading.py= attaches, detaches and reports an exit; =enter_guest= and =leave_guest= in =boot_shim.c= take the locks in order, drain and raise |
 
 ** What a list is for
 
@@ -113,7 +113,7 @@ values held for a time; and the C stack, scanned conservatively.
 
 #+begin_src python
 roots(model=MARKING, conservative_c_stack=True, moves=ONLY_UNPINNED,
-      frame='rpyyarv_gc_set_mark_hook',
+      frame='rpyyarv_mark_roots',
       permanent=Slots('rpyyarv_perm_root_add', 'rpyyarv_perm_root_clear'))
 
 roots(model=COUNTING, incref='Py_IncRef', decref='Py_DecRef',
@@ -197,9 +197,9 @@ it re-checks it, and the signal after which it must not be used.
 
 #+begin_src python
 callback('trampoline', c='rpyyarv_trampoline',
-         args=BORROWED_ARGV, exit=OUT_STATUS,
+         args=BORROWED_ARGV, exit=PARKED,
          enter=['forget_ec', 'attach_thread', 'drain(class_gone)'],
-         leave=['detach_thread', 'raise_status'])
+         leave=['detach_thread', 'raise_parked'])
 
 callback('block', c='block_yielder',
          args=BORROWED_ARGV, exit=PARKED,
@@ -212,7 +212,7 @@ every =GUEST= entry. For the two callbacks =enter_guest= and =leave_guest= do th
 
 * What is generated today
 
-=shim= generates the C wrapper, prototype, extern and caller, the copy of an array argument onto the C stack, the drains around its reentrant entries, and both forms of catch. =_ext= declares every other C function that RPython calls, with a prototype and no wrapper. The C compiler reads all prototypes before the bodies, so a wrong argument type stops the build. The generator is =rlib.hoststubs= of the RPython fork. It takes the value type, the protect functions, the drain and the failure as parameters and names nothing of CRuby. Constants and layouts come from the headers (=hostconsts.py=), and the list of watched operators and of core classes exists once, in =boot/watched.py= and =boot/object.py=. The flags follow from the class, and =bind_entry= registers the entry with the witness. Everything else is written by hand: hook installation, holding values, C bodies that read host structures, the catch points in =vm_eval.c=, the choice of what a signal kills, =host.patch=, and every proof that a class is right.
+=shim= generates the C wrapper, prototype, extern and caller, the copy of an array argument onto the C stack, the drains around its reentrant entries, and both forms of catch. =_ext= declares every other C function that RPython calls, with a prototype and no wrapper. The C compiler reads all prototypes before the bodies, so a wrong argument type stops the build. The generator is =rlib.hoststubs= of the RPython fork. It takes the value type, the protect functions, the drain and the failure as parameters and names nothing of CRuby. Constants and layouts come from the headers (=hostconsts.py=), and the list of watched operators and of core classes exists once, in =boot/watched.py= and =boot/object.py=. The flags follow from the class. =callback= generates the C pointer that the shim calls, or stores into the host's one table of hooks (=rb_rpyyarv_hooks=), with the function that sets it, the wrapper and the count of the witness. Everything else is written by hand: holding values, C bodies that read host structures, the catch points in =vm_eval.c=, the choice of what a signal kills, =host.patch=, and every proof that a class is right.
 
 * What catches a violation
 
@@ -222,6 +222,8 @@ every =GUEST= entry. For the two callbacks =enter_guest= and =leave_guest= do th
 | leaf entry collects | witness | a collection that marks no guest root |
 | entry that may collect reached from an unrooted frame | translation (=rgc.no_host_collect=) | a wrong declaration; what =_execute= does inline |
 | non-reentrant entry fires a signal | witness | a change with no hook |
+| callback installed without a declaration | =HostFunctions= refuses a function pointer | a pointer cast to a word |
+| mark hook that changes what compiled code assumes | none needed: its writes and invalidations count for every entry that may collect | a callback declared with =gc=False= |
 | unprotected raise | =HostFunctions= refuses a reentrant declaration that neither catches nor says =raises=False=; a crash in any run | a wrong =raises=False= or a wrong class, on paths not taken |
 | missing root | =gccheck=, =purgecheck= | words still on the C stack |
 | handle or key moved | =compactcheck=, =stresscompactcheck= | pinned by accident |
@@ -297,8 +299,8 @@ free-threaded builds, which are out of scope.
 
 | Layer | Owns |
 |-------+------|
-| =boot/= | the declaration of each entry with its class |
-| =rlib.hoststubs=, =host_effects.py=, =host_crossing.py= | wrappers and callers from a declaration, classes, witness, in-band exit; no host names |
+| =boot/= | the declaration of each entry and each callback with its class |
+| =rlib.hoststubs=, =host_crossing.py= | wrappers and callers from a declaration, classes, witness, in-band exit; no host names |
 | RPython | what a declared effect means for the trace, and the translation check |
 | host C (=boot_shim.c=, =host.patch=) | bodies, catch points, signal sources |
 | guest policy (=dispatch/=) | what each signal kills |

@@ -126,8 +126,8 @@ def install():
     configure_jitparams()
     boot.rb_patch_method_equality()
     natives.init()
-    boot.install_block_callback(block_callback)
-    boot.install_trampoline_callback(trampoline_callback)
+    install_run_block()
+    install_run_method()
     gcroots.register_blocks(blocks)
     proxy.value = rubycall.sym_value(rubycall.intern(PROXY_NAME))
     send_owners.kernel = dispatch.owner_of(
@@ -832,8 +832,8 @@ from rpyyarv.interp.sends import _opt_send, _splat_invoke, invoke, method_classe
 from rpyyarv.interp.supers import invoke_super, invoke_super_block
 from rpyyarv.interp.defs import define_method
 from rpyyarv.interp.blocks import _outer_frame, _to_proc, blocks, invoke_block
-from rpyyarv.interp.callbacks import (block_callback, set_entry_params,
-                                      trampoline_callback)
+from rpyyarv.interp.callbacks import (install_run_block, install_run_method,
+                                      set_entry_params)
 from rpyyarv.interp.throws import _throw, _unwind
 from rpyyarv.interp.stackops import _adjuststack, _concat, _drop, _dupn, _expand, _local_frame, _newhash, _pushtoarray, _reverse
 from rpyyarv.interp.consts import _cbase, _checkmatch, _const_base, _const_lexical, _const_path, _cvar_get, _cvar_set, _defineclass, _defined, _definesingletonclass, _opt_new_alloc, _run_once
@@ -879,4 +879,5 @@ for _row in OPERATORS:
 mark_unrooted(loader.frame_elision_ops, unrooted_primitives)
 
 run_operator = make_operator_dispatch(OPERATORS, _refined_op,
-                                      _rooted(_opt_send), value.Q_UNDEF)
+                                      _rooted(_opt_send), value.Q_UNDEF,
+                                      boot.witness)

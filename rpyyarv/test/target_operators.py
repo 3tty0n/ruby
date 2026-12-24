@@ -1,5 +1,7 @@
 from __future__ import print_function
 
+from rpython.rlib.hoststubs import Witness
+
 from rpyyarv.rlib import JitDriver, unroll_safe
 from rpyyarv.operators import make_operator_dispatch
 
@@ -78,7 +80,7 @@ ROWS = [
     (ALWAYS, NAME_ALWAYS, None, 2, False),
 ]
 
-run = make_operator_dispatch(ROWS, steps_aside, send, MISS)
+run = make_operator_dispatch(ROWS, steps_aside, send, MISS, Witness())
 
 
 def check_table():

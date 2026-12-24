@@ -5,21 +5,17 @@ import sys
 
 from rpython.rlib.hoststubs import HostFunctions
 
-from rpyyarv import host_effects
-
 
 def record():
     entries = {}
     declare = HostFunctions.__call__
 
-    def recorded(self, name, args, result, random_effects_on_gcobjs=True,
-                 host_collects=True, raises=True, definition=None):
-        effect = host_effects.classify(random_effects_on_gcobjs,
-                                       host_collects)
-        entries[name] = {'class': host_effects.NAMES[effect],
-                         'raises': bool(raises)}
-        return declare(self, name, args, result, random_effects_on_gcobjs,
-                       host_collects, raises, definition)
+    def recorded(self, name, args, result, **options):
+        effect = 'reentrant' if options['random_effects_on_gcobjs'] else (
+            'marked' if options['host_collects'] else 'leaf')
+        entries[name] = {'class': effect,
+                         'raises': bool(options.get('raises', True))}
+        return declare(self, name, args, result, **options)
 
     HostFunctions.__call__ = recorded
     return entries

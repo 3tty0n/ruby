@@ -31,19 +31,6 @@ rpyyarv_maybe_flush_classes_gone(void)
         rpyyarv_flush_classes_gone();
 }
 
-typedef void *(*rpyyarv_fiber_save_fn)(long key);
-typedef void *(*rpyyarv_fiber_arrive_fn)(long key, long stack_base, long stack_size);
-typedef void (*rpyyarv_fiber_born_fn)(long key, long stack_base, long stack_size);
-typedef void (*rpyyarv_fiber_key_fn)(long key);
-
-typedef void (*rpyyarv_handle_mark_fn)(long handle);
-
-typedef uintptr_t (*rpyyarv_block_fn)(long handle, int argc,
-                                      uintptr_t *argv, uintptr_t sub_self,
-                                      uintptr_t bowner, uintptr_t bmid,
-                                      uintptr_t blockarg, int kw);
-
-#define RPYYARV_TRAMP_OK          0
 #define RPYYARV_TRAMP_RAISE       1
 #define RPYYARV_TRAMP_UNSUPPORTED 2
 #define RPYYARV_TRAMP_JUMP        3
@@ -54,12 +41,6 @@ typedef uintptr_t (*rpyyarv_block_fn)(long handle, int argc,
 #define RPYYARV_HASH_WRITABLE(h) \
     (!RB_OBJ_FROZEN_RAW(h) && \
      ((RBASIC(h)->flags >> RHASH_LEV_SHIFT) & RHASH_LEV_MAX) == 0)
-
-typedef uintptr_t (*rpyyarv_tramp_fn)(uintptr_t self, uintptr_t mid,
-                                      uintptr_t owner, uintptr_t defkey,
-                                      int argc,
-                                      uintptr_t *argv, uintptr_t blockproc,
-                                      int kw, int *status, uintptr_t *errval);
 
 uintptr_t rb_rpyyarv_require_begin(uintptr_t fname);
 void rb_rpyyarv_require_end(uintptr_t ticket, int loaded);

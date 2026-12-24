@@ -4294,18 +4294,10 @@ find_cvar(VALUE klass, VALUE * front, VALUE * target, ID id)
     return v;
 }
 
-static void (*rpyyarv_cvar_hook)(void);
-
-void
-rb_rpyyarv_set_cvar_hook(void (*fn)(void))
-{
-    rpyyarv_cvar_hook = fn;
-}
-
 void
 rb_rpyyarv_cvar_state_changed(void)
 {
-    if (rpyyarv_cvar_hook) rpyyarv_cvar_hook();
+    if (rb_rpyyarv_hooks.cvar) rb_rpyyarv_hooks.cvar();
 }
 
 static void

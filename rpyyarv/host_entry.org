@@ -18,7 +18,7 @@ iteration of about 2100):
 | glue outside JIT code | about 70 |
 | =maybe_compile_and_run= (green key hash, cell chain, token) | 16.8 |
 | =execute_token= (jitframe) | 9.6 |
-| =execute=, =Frame.__init__=, =call_block=, =_block_callback= | 19.3 |
+| =execute=, =Frame.__init__=, =call_block=, =run_block= | 19.3 |
 | =rb_rpyyarv_frame_bmethod= | 6.0 |
 | =block_yielder= itself | 5.3 |
 
@@ -252,7 +252,7 @@ what they had (within 0.3% of live objects).
   50.9, and the counts of the pools of 80 bytes and up agree within
   0.1%. There are no extra GCs to remove.
 - Skipping layers between =block_yielder= and =execute=. The RPython
-  layers are thin (=_block_callback= 3.0 ms, =call_block= 4.4 ms). The
+  layers are thin (=run_block= 3.0 ms, =call_block= 4.4 ms). The
   cost sits in the portal entry above.
 
 * Conditions for reuse

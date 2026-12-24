@@ -7,7 +7,7 @@ end by calling a callback: =Hash#[]= looks the key up and, on a miss,
 calls the hash's default proc with =(hash, key)=. When the callback is an
 RPyYARV block, that last step is a host yield: the probe ran in C, the
 C function called =rb_proc_call_with_block=, and the host entered
-RPyYARV again through =block_yielder= and =block_callback=. On
+RPyYARV again through =block_yielder= and =run_block=. On
 railsbench, coverage counted most of the 55k yields per iteration
 labelled =instance_exec= as nested default procs of
 =ActiveSupport::OrderedOptions= and =HashWithIndifferentAccess= reached

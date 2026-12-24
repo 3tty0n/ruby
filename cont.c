@@ -45,14 +45,6 @@ extern int madvise(caddr_t, size_t, int);
 
 static const int DEBUG = 0;
 
-static const rb_rpyyarv_fiber_hooks_t *rpyyarv_fiber_hooks;
-
-void
-rb_rpyyarv_set_fiber_hooks(const rb_rpyyarv_fiber_hooks_t *hooks)
-{
-    rpyyarv_fiber_hooks = hooks;
-}
-
 void
 rb_rpyyarv_resume_jump(int tag, VALUE errinfo)
 {
@@ -958,7 +950,7 @@ fiber_entry(struct coroutine_context * from, struct coroutine_context * to)
 
     fiber_restore_thread(thread, fiber);
 
-    if (rpyyarv_fiber_hooks) rpyyarv_fiber_hooks->born((long)fiber, (long)fiber->stack.base, (long)fiber->stack.size);
+    if (rb_rpyyarv_hooks.fiber_born) rb_rpyyarv_hooks.fiber_born((long)fiber, (long)fiber->stack.base, (long)fiber->stack.size);
 
     rb_fiber_start(fiber);
 
@@ -1235,7 +1227,7 @@ rb_fiber_mark_self(const rb_fiber_t *fiber)
         rb_gc_mark_movable(fiber->cont.self);
     }
     else {
-        if (rpyyarv_fiber_hooks) rpyyarv_fiber_hooks->mark((long)fiber);
+        if (rb_rpyyarv_hooks.fiber_mark) rb_rpyyarv_hooks.fiber_mark((long)fiber);
         rb_execution_context_mark(&fiber->cont.saved_ec);
     }
 }
@@ -1260,7 +1252,7 @@ fiber_mark(void *ptr)
     fiber_verify(fiber);
     rb_gc_mark_movable(fiber->first_proc);
     if (fiber->prev) rb_fiber_mark_self(fiber->prev);
-    if (rpyyarv_fiber_hooks) rpyyarv_fiber_hooks->mark((long)fiber);
+    if (rb_rpyyarv_hooks.fiber_mark) rb_rpyyarv_hooks.fiber_mark((long)fiber);
     cont_mark(&fiber->cont);
     RUBY_MARK_LEAVE("cont");
 }
@@ -1271,7 +1263,7 @@ fiber_free(void *ptr)
     rb_fiber_t *fiber = ptr;
     RUBY_FREE_ENTER("fiber");
 
-    if (rpyyarv_fiber_hooks) rpyyarv_fiber_hooks->died((long)fiber);
+    if (rb_rpyyarv_hooks.fiber_died) rb_rpyyarv_hooks.fiber_died((long)fiber);
 
     if (DEBUG) fprintf(stderr, "fiber_free: %p[%p]\n", (void *)fiber, fiber->stack.base);
 
@@ -1733,11 +1725,11 @@ fiber_setcontext(rb_fiber_t *new_fiber, rb_fiber_t *old_fiber)
 #endif
 
     /* swap machine context */
-    if (rpyyarv_fiber_hooks) rpyyarv_fiber_hooks->park((long)old_fiber);
+    if (rb_rpyyarv_hooks.fiber_park) rb_rpyyarv_hooks.fiber_park((long)old_fiber);
 
     struct coroutine_context * from = coroutine_transfer(&old_fiber->context, &new_fiber->context);
 
-    if (rpyyarv_fiber_hooks) rpyyarv_fiber_hooks->unpark((long)old_fiber, (long)old_fiber->stack.base, (long)old_fiber->stack.size);
+    if (rb_rpyyarv_hooks.fiber_unpark) rb_rpyyarv_hooks.fiber_unpark((long)old_fiber, (long)old_fiber->stack.base, (long)old_fiber->stack.size);
 
 #if defined(COROUTINE_SANITIZE_ADDRESS)
     __sanitizer_finish_switch_fiber(old_fiber->context.fake_stack, NULL, NULL);

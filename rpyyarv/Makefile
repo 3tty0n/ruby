@@ -47,7 +47,7 @@ endif
 SHIM    := librpyyarv_boot.$(SOEXT)
 PYPY    ?= ./pypy
 PYPY_REPO   ?= https://github.com/3tty0n/pypy
-PYPY_COMMIT ?= 16d0b8ddb9b17cb246cd2fb79d0a56ee7b1f5c96
+PYPY_COMMIT ?= 85f799b661bf81286664295d261a0471c4865786
 PYPY_BASE   := 51fcfcc75264fd8622874ab84ad282bbbad94577
 RUBY_BENCH ?= $(CURDIR)/ruby-bench
 RUBY_BENCH_REPO ?= https://github.com/ruby/ruby-bench
@@ -91,7 +91,7 @@ BIN       ?= .
 
 TARGET_TESTS = arg-window call-pipeline continuation cursor-iteration \
                entry-portal fold frame-elision handle-table host-callee \
-               host-crossing host-effects leaf-callee \
+               host-crossing leaf-callee \
                lexical-split memo operators packed residency \
                settle settled-walk site-cases \
                specialization tail-callback virtual visibility

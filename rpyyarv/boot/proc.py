@@ -5,9 +5,8 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 from rpyyarv import symbols
 from rpyyarv.rlib import always_inline, unroll_safe
 from rpyyarv.value import Q_NIL, Q_UNDEF
-from rpyyarv.boot._core import (_ext, VALUE, BLOCK_HOOK, TRAMP_HOOK, _failed,
-                                RubyError)
-from rpyyarv.boot._shim import shim
+from rpyyarv.boot._core import VALUE, _failed, RubyError
+from rpyyarv.boot._shim import callback, shim
 from rpyyarv.boot.klass import entry_arity, entry_code
 
 
@@ -133,11 +132,14 @@ proc_new = shim('proc_new', 'long handle', 'VALUE', """
     return rb_rpyyarv_proc_new(block_yielder, owner, sentinel_self());""",
                 protect='Proc.new')
 
-install_block_callback = _ext('rpyyarv_set_block_callback', [BLOCK_HOOK],
-                              lltype.Void, reenters=False)
+run_block = callback('run_block', 'long handle, VALUES argv, VALUE self, '
+                     'VALUE owner, ID mid, VALUE block, flag kw', 'VALUE',
+                     calls_host=True, then='install_block_pool();')
 
-install_trampoline_callback = _ext('rpyyarv_set_trampoline_callback',
-                                   [TRAMP_HOOK], lltype.Void, reenters=False)
+run_method = callback('run_method', 'VALUE self, ID mid, VALUE owner, '
+                      'VALUE definition, VALUES argv, VALUE block, flag kw',
+                      'VALUE', calls_host=True,
+                      then='rb_rpyyarv_hooks.iseq = native_iseq_for;')
 
 pop_dead_handle = shim('pop_dead_handle', '', 'long',
                        'index_list_pop(&dead_handles)',
@@ -212,22 +214,6 @@ def call_entryv(recv, rid, klass, cme, args, mid, flags):
     return _call_entryv(recv, rid, klass, cme, args, mid, kw)
 
 
-def as_signed(v):
-    return rffi.cast(lltype.Signed, v)
-
-
-def as_int(v):
-    return rffi.cast(lltype.Signed, v)
-
-
-def store_int(p, n):
-    p[0] = rffi.cast(rffi.INT, n)
-
-
-def store_value(p, v):
-    p[0] = rffi.cast(VALUE, v)
-
-
 @unroll_safe
 def read_values(argv, argc):
     out = [0] * argc
@@ -242,5 +228,3 @@ def read_value_at(argv, i):
     return rffi.cast(lltype.Signed, argv[i])
 
 
-def as_value(n):
-    return rffi.cast(VALUE, n)

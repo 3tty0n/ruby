@@ -4,11 +4,10 @@ from rpython.rlib.stackroots import mark_stack, mark_suspended_stack
 from rpyyarv import boot
 from rpyyarv.block import BlockBreak
 from rpyyarv import debug
-from rpyyarv import host_effects
 from rpyyarv.error import errinfos
 from rpyyarv import threading
 from rpyyarv import value
-from rpyyarv.rlib import clock_ns, dont_look_inside, gc_mark_state, specialize
+from rpyyarv.rlib import clock_ns, gc_mark_state, specialize
 from rpyyarv.settle import make_settle_returning
 from rpyyarv.settled_walk import WalkClock, make_settled_walk
 
@@ -249,7 +248,6 @@ def _mark_block(w_block):
 
 @specialize.arg(0)
 def _run_walk(walk, arg):
-    acquired = threading.enter_callback()
     prev = gc_mark_state.marking
     _open_walk()
     gc_mark_state.marking = True
@@ -257,10 +255,8 @@ def _run_walk(walk, arg):
         walk(arg)
     finally:
         gc_mark_state.marking = prev
-        threading.leave_callback(acquired)
 
 
-@dont_look_inside
 def mark_handle(h):
     _run_walk(_mark_handle, h)
 
@@ -291,9 +287,7 @@ class _MarkCost(object):
 mark_cost = _MarkCost()
 
 
-@dont_look_inside
 def mark_roots():
-    host_effects.witness.note(host_effects.COLLECTIONS)
     _run_walk(_mark_roots, state.top)
 
 
@@ -346,10 +340,10 @@ def root_inventory():
                boot.perm_root_count(0), boot.perm_root_count(1)))
 
 
-jit.register_gc_mark_hook(mark_roots)
-jit.register_gc_mark_hook(mark_handle)
+install_mark_roots = boot.mark_roots(mark_roots, threading.attached)
+install_mark_handle = boot.mark_handle(mark_handle, threading.attached)
 
 
 def install():
-    boot.set_mark_hook(mark_roots)
-    boot.set_handle_mark(mark_handle)
+    install_mark_roots()
+    install_mark_handle()

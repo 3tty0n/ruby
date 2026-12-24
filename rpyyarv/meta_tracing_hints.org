@@ -244,7 +244,7 @@ event that can change one of these words is such an operation:
 | fields-object flags (classes, typed data) | host ivar writes; RPyYARV never writes class or data fields inline (=_fields= with =writing= gives 0 for classes, =_data_fields= only reads) | host call |
 | =FL_SHAREABLE= of a value read from a class | =make_shareable=, =freeze= | host call |
 
-- The three effect classes of host_effects.py (leaf, marked,
+- The three effect classes of host_effects.org (leaf, marked,
   reentrant) are all calls, and the heap pass forgets every raw fact at
   every call, so no class needs a proof of its own. A leaf may write
   host memory (=rb_gc_writebarrier= records an old owner), which is the

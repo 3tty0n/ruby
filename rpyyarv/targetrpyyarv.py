@@ -7,7 +7,6 @@ from rpyyarv import debug
 from rpyyarv import dispatch
 from rpyyarv import fibers
 from rpyyarv import gcroots
-from rpyyarv import host_effects
 from rpyyarv import helpers
 from rpyyarv import interp
 from rpyyarv import loader
@@ -39,7 +38,7 @@ def _raise_stack_limit():
 
 def entry_point(argv):
     status = _entry_point(argv)
-    host_effects.witness.report()
+    boot.witness.report()
     for where in dispatch.answers.stale:
         debug.note('stale answer: %s' % where)
     return status
@@ -53,7 +52,7 @@ def _entry_point(argv):
 
     _raise_stack_limit()
     if os.environ.get('RPYYARV_CHECK_HOST_EFFECTS'):
-        host_effects.witness.enable()
+        boot.witness.enable()
     if os.environ.get('RPYYARV_CHECK_ANSWERS'):
         dispatch.answers.checking = True
 

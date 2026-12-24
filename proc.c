@@ -3575,18 +3575,10 @@ rb_proc_new(
     return procval;
 }
 
-static void (*rpyyarv_escape_hook)(VALUE);
-
-void
-rb_rpyyarv_set_escape_hook(void (*fn)(VALUE))
-{
-    rpyyarv_escape_hook = fn;
-}
-
 void
 rb_rpyyarv_block_escaped(VALUE procval)
 {
-    if (rpyyarv_escape_hook) rpyyarv_escape_hook(procval);
+    if (rb_rpyyarv_hooks.escape) rb_rpyyarv_hooks.escape(procval);
 }
 
 VALUE

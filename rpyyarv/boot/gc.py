@@ -1,21 +1,14 @@
 from __future__ import absolute_import
 
-from rpython.rtyper.lltypesystem import lltype
+from rpyyarv.boot._shim import callback, shim
 
-from rpyyarv.boot._core import _ext, MARK_HOOK, HANDLE_MARK_HOOK
-from rpyyarv.boot._shim import shim
+mark_roots = callback('mark_roots', reenters=False,
+                      then='install_mark_object();')
 
+mark_handle = callback('mark_handle', 'long handle', reenters=False)
 
-CLASSES_GONE_HOOK = lltype.Ptr(lltype.FuncType([lltype.Signed], lltype.Void))
-
-set_mark_hook = _ext('rpyyarv_gc_set_mark_hook', [MARK_HOOK], lltype.Void,
-                     reenters=False)
-
-set_handle_mark = _ext('rpyyarv_set_handle_mark_callback', [HANDLE_MARK_HOOK],
-                       lltype.Void, reenters=False)
-
-set_classes_gone_hook = _ext('rpyyarv_set_classes_gone_hook',
-                             [CLASSES_GONE_HOOK], lltype.Void, raises=False)
+classes_gone = callback('classes_gone', 'long n',
+                        then='watch_weak_classes();')
 
 gc_mark_value = shim('gc_mark_value', 'VALUE v', 'bool', """
     int promoted = RB_OBJ_PROMOTED_RAW(v) ? 1 : 0;

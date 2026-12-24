@@ -27,6 +27,12 @@ def shim(name, sig, ret, body=None, reenters=True, gc=True, **options):
                   host_collects=reenters or gc, **options)
 
 
+@not_rpython
+def callback(name, sig='', ret='void', reenters=True, gc=True, **options):
+    return _stubs.callback(name, sig, ret, random_effects_on_gcobjs=reenters,
+                           host_collects=reenters or gc, **options)
+
+
 def _write_if_changed(path, text):
     if os.path.exists(path):
         with open(path) as f:

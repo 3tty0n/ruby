@@ -28,10 +28,10 @@ index 807899e804..638464e740 100644
          if (tbl && rb_id_table_size(tbl)) {
              if (search_super) { // include
 diff --git a/cont.c b/cont.c
-index 56fa073698..8b91c5d6fb 100644
+index 56fa073698..daefb9ba35 100644
 --- a/cont.c
 +++ b/cont.c
-@@ -41,9 +41,35 @@ extern int madvise(caddr_t, size_t, int);
+@@ -41,9 +41,27 @@ extern int madvise(caddr_t, size_t, int);
  #include "vm_sync.h"
  #include "id_table.h"
  #include "ractor_core.h"
@@ -39,14 +39,6 @@ index 56fa073698..8b91c5d6fb 100644
  
  static const int DEBUG = 0;
  
-+static const rb_rpyyarv_fiber_hooks_t *rpyyarv_fiber_hooks;
-+
-+void
-+rb_rpyyarv_set_fiber_hooks(const rb_rpyyarv_fiber_hooks_t *hooks)
-+{
-+    rpyyarv_fiber_hooks = hooks;
-+}
-+
 +void
 +rb_rpyyarv_resume_jump(int tag, VALUE errinfo)
 +{
@@ -67,49 +59,49 @@ index 56fa073698..8b91c5d6fb 100644
  #define RB_PAGE_SIZE (pagesize)
  #define RB_PAGE_MASK (~(RB_PAGE_SIZE - 1))
  static long pagesize;
-@@ -932,6 +958,8 @@ fiber_entry(struct coroutine_context * from, struct coroutine_context * to)
+@@ -932,6 +950,8 @@ fiber_entry(struct coroutine_context * from, struct coroutine_context * to)
  
      fiber_restore_thread(thread, fiber);
  
-+    if (rpyyarv_fiber_hooks) rpyyarv_fiber_hooks->born((long)fiber, (long)fiber->stack.base, (long)fiber->stack.size);
++    if (rb_rpyyarv_hooks.fiber_born) rb_rpyyarv_hooks.fiber_born((long)fiber, (long)fiber->stack.base, (long)fiber->stack.size);
 +
      rb_fiber_start(fiber);
  
  #ifndef COROUTINE_PTHREAD_CONTEXT
-@@ -1207,6 +1235,7 @@ rb_fiber_mark_self(const rb_fiber_t *fiber)
+@@ -1207,6 +1227,7 @@ rb_fiber_mark_self(const rb_fiber_t *fiber)
          rb_gc_mark_movable(fiber->cont.self);
      }
      else {
-+        if (rpyyarv_fiber_hooks) rpyyarv_fiber_hooks->mark((long)fiber);
++        if (rb_rpyyarv_hooks.fiber_mark) rb_rpyyarv_hooks.fiber_mark((long)fiber);
          rb_execution_context_mark(&fiber->cont.saved_ec);
      }
  }
-@@ -1231,6 +1260,7 @@ fiber_mark(void *ptr)
+@@ -1231,6 +1252,7 @@ fiber_mark(void *ptr)
      fiber_verify(fiber);
      rb_gc_mark_movable(fiber->first_proc);
      if (fiber->prev) rb_fiber_mark_self(fiber->prev);
-+    if (rpyyarv_fiber_hooks) rpyyarv_fiber_hooks->mark((long)fiber);
++    if (rb_rpyyarv_hooks.fiber_mark) rb_rpyyarv_hooks.fiber_mark((long)fiber);
      cont_mark(&fiber->cont);
      RUBY_MARK_LEAVE("cont");
  }
-@@ -1241,6 +1271,8 @@ fiber_free(void *ptr)
+@@ -1241,6 +1263,8 @@ fiber_free(void *ptr)
      rb_fiber_t *fiber = ptr;
      RUBY_FREE_ENTER("fiber");
  
-+    if (rpyyarv_fiber_hooks) rpyyarv_fiber_hooks->died((long)fiber);
++    if (rb_rpyyarv_hooks.fiber_died) rb_rpyyarv_hooks.fiber_died((long)fiber);
 +
      if (DEBUG) fprintf(stderr, "fiber_free: %p[%p]\n", (void *)fiber, fiber->stack.base);
  
      if (fiber->cont.saved_ec.local_storage) {
-@@ -1701,8 +1733,12 @@ fiber_setcontext(rb_fiber_t *new_fiber, rb_fiber_t *old_fiber)
+@@ -1701,8 +1725,12 @@ fiber_setcontext(rb_fiber_t *new_fiber, rb_fiber_t *old_fiber)
  #endif
  
      /* swap machine context */
-+    if (rpyyarv_fiber_hooks) rpyyarv_fiber_hooks->park((long)old_fiber);
++    if (rb_rpyyarv_hooks.fiber_park) rb_rpyyarv_hooks.fiber_park((long)old_fiber);
 +
      struct coroutine_context * from = coroutine_transfer(&old_fiber->context, &new_fiber->context);
  
-+    if (rpyyarv_fiber_hooks) rpyyarv_fiber_hooks->unpark((long)old_fiber, (long)old_fiber->stack.base, (long)old_fiber->stack.size);
++    if (rb_rpyyarv_hooks.fiber_unpark) rb_rpyyarv_hooks.fiber_unpark((long)old_fiber, (long)old_fiber->stack.base, (long)old_fiber->stack.size);
 +
  #if defined(COROUTINE_SANITIZE_ADDRESS)
      __sanitizer_finish_switch_fiber(old_fiber->context.fake_stack, NULL, NULL);
@@ -558,19 +550,6 @@ index b638cba42c..a0e1e295c6 100644
          }
  
          break;
-diff --git a/insns.def b/insns.def
-index 0e24e60fb8..ff34ef8e7b 100644
---- a/insns.def
-+++ b/insns.def
-@@ -162,7 +162,7 @@ getblockparamproxy
-                 val = rb_sym_to_proc(VM_BH_TO_SYMBOL(block_handler));
-                 goto INSN_LABEL(set);
-               case block_handler_type_proc:
--                val = VM_BH_TO_PROC(block_handler);
-+                val = rb_vm_bh_to_procval(ec, block_handler);
-                 goto INSN_LABEL(set);
-               default:
-                 VM_UNREACHABLE(getblockparamproxy);
 diff --git a/load.c b/load.c
 index 97831f8a37..0873e4e000 100644
 --- a/load.c
@@ -628,7 +607,7 @@ index 97831f8a37..0873e4e000 100644
  rb_require_internal_silent(VALUE fname)
  {
 diff --git a/proc.c b/proc.c
-index b1417a4729..5fb10ac855 100644
+index b1417a4729..129a68fe2b 100644
 --- a/proc.c
 +++ b/proc.c
 @@ -24,6 +24,7 @@
@@ -707,22 +686,14 @@ index b1417a4729..5fb10ac855 100644
        case VM_METHOD_TYPE_ATTRSET:
        case VM_METHOD_TYPE_IVAR:
        case VM_METHOD_TYPE_ZSUPER:
-@@ -3550,6 +3575,58 @@ rb_proc_new(
+@@ -3550,6 +3575,50 @@ rb_proc_new(
      return procval;
  }
  
-+static void (*rpyyarv_escape_hook)(VALUE);
-+
-+void
-+rb_rpyyarv_set_escape_hook(void (*fn)(VALUE))
-+{
-+    rpyyarv_escape_hook = fn;
-+}
-+
 +void
 +rb_rpyyarv_block_escaped(VALUE procval)
 +{
-+    if (rpyyarv_escape_hook) rpyyarv_escape_hook(procval);
++    if (rb_rpyyarv_hooks.escape) rb_rpyyarv_hooks.escape(procval);
 +}
 +
 +VALUE
@@ -766,7 +737,7 @@ index b1417a4729..5fb10ac855 100644
  /*
   *  call-seq:
   *     meth.to_proc    -> proc
-@@ -3614,6 +3691,17 @@ method_super_method(VALUE method)
+@@ -3614,6 +3683,17 @@ method_super_method(VALUE method)
      return mnew_internal(me, me->owner, iclass, data->recv, mid, rb_obj_class(method), FALSE, FALSE);
  }
  
@@ -799,7 +770,7 @@ index 6679ad1588..831ff97878 100644
  
 diff --git a/rpyyarv.h b/rpyyarv.h
 new file mode 100644
-index 0000000000..5e4d95e68c
+index 0000000000..a085ecb372
 --- /dev/null
 +++ b/rpyyarv.h
 @@ -0,0 +1,123 @@
@@ -816,22 +787,25 @@ index 0000000000..5e4d95e68c
 +void rb_rpyyarv_chain_moved(VALUE klass);
 +const struct rb_method_entry_struct *rb_rpyyarv_super_body(VALUE klass, VALUE owner, ID mid, VALUE *place);
 +
-+typedef struct rb_rpyyarv_fiber_hooks {
-+    void (*park)(long key);
-+    void (*unpark)(long key, long stack_base, long stack_size);
-+    void (*born)(long key, long stack_base, long stack_size);
-+    void (*died)(long key);
-+    void (*mark)(long key);
-+} rb_rpyyarv_fiber_hooks_t;
++typedef struct rb_rpyyarv_hooks {
++    void (*constant)(ID id);
++    void (*method)(VALUE klass, VALUE mid);
++    void (*cvar)(void);
++    void (*alloc)(void);
++    const void *(*iseq)(const void *def);
++    void (*escape)(VALUE procval);
++    void (*fiber_park)(long key);
++    void (*fiber_unpark)(long key, long stack_base, long stack_size);
++    void (*fiber_born)(long key, long stack_base, long stack_size);
++    void (*fiber_died)(long key);
++    void (*fiber_mark)(long key);
++} rb_rpyyarv_hooks_t;
 +
 +#define RPYYARV_DECLINED ((VALUE)Qundef | 0x10)
 +
 +RBIMPL_SYMBOL_EXPORT_BEGIN()
-+void rb_rpyyarv_set_constant_hook(void (*fn)(ID id));
-+void rb_rpyyarv_set_method_hook(void (*fn)(VALUE, VALUE));
-+void rb_rpyyarv_set_iseq_hook(const void *(*fn)(const void *));
++extern rb_rpyyarv_hooks_t rb_rpyyarv_hooks;
 +const void *rb_rpyyarv_def_iseq(const void *def);
-+void rb_rpyyarv_set_fiber_hooks(const rb_rpyyarv_fiber_hooks_t *hooks);
 +void rb_rpyyarv_resume_jump(int tag, VALUE errinfo);
 +VALUE rb_rpyyarv_swap_errinfo(VALUE errinfo);
 +VALUE rb_rpyyarv_jump_new(int tag, VALUE owner);
@@ -858,7 +832,6 @@ index 0000000000..5e4d95e68c
 +                             int argc, const VALUE *argv, int kw_splat,
 +                             VALUE block);
 +VALUE rb_rpyyarv_cvar_holder(VALUE klass, ID id);
-+void rb_rpyyarv_set_cvar_hook(void (*fn)(void));
 +void rb_rpyyarv_cvar_state_changed(void);
 +long rb_rpyyarv_call_entry_declines(int which);
 +VALUE rb_rpyyarv_cross_entry(VALUE recv, VALUE klass, const void *cme, int mode,
@@ -880,7 +853,6 @@ index 0000000000..5e4d95e68c
 +                            rpyyarv_invoker_t invoker,
 +                            VALUE a0, VALUE a1, VALUE a2);
 +int rb_rpyyarv_cross_take_state(void);
-+void rb_rpyyarv_set_alloc_hook(void (*fn)(void));
 +void rb_rpyyarv_alloc_changed(void);
 +const void *rb_rpyyarv_alloc_entry(VALUE klass);
 +VALUE rb_rpyyarv_alloc_with(VALUE klass, const void *func);
@@ -896,7 +868,6 @@ index 0000000000..5e4d95e68c
 +VALUE rb_rpyyarv_proc_new(rb_block_call_func_t func, VALUE data, VALUE self_v);
 +VALUE rb_rpyyarv_ifunc_data(VALUE procval, rb_block_call_func_t func);
 +int rb_rpyyarv_handle_proc_p(VALUE procval);
-+void rb_rpyyarv_set_escape_hook(void (*fn)(VALUE));
 +void rb_rpyyarv_block_escaped(VALUE procval);
 +VALUE rb_rpyyarv_call_with_proc_kw(VALUE obj, ID mid, int argc,
 +                                   const VALUE *argv, VALUE proc,
@@ -1025,7 +996,7 @@ index 8937f7935f..1177bf29e5 100644
   * set_table related code
   */
 diff --git a/variable.c b/variable.c
-index 4397ae339b..566bb8dda9 100644
+index 4397ae339b..2cff19284d 100644
 --- a/variable.c
 +++ b/variable.c
 @@ -21,6 +21,7 @@
@@ -1049,28 +1020,20 @@ index 4397ae339b..566bb8dda9 100644
  rb_gvar_getter_t *
  rb_gvar_getter_function_of(ID id)
  {
-@@ -4287,6 +4294,20 @@ find_cvar(VALUE klass, VALUE * front, VALUE * target, ID id)
+@@ -4287,6 +4294,12 @@ find_cvar(VALUE klass, VALUE * front, VALUE * target, ID id)
      return v;
  }
  
-+static void (*rpyyarv_cvar_hook)(void);
-+
-+void
-+rb_rpyyarv_set_cvar_hook(void (*fn)(void))
-+{
-+    rpyyarv_cvar_hook = fn;
-+}
-+
 +void
 +rb_rpyyarv_cvar_state_changed(void)
 +{
-+    if (rpyyarv_cvar_hook) rpyyarv_cvar_hook();
++    if (rb_rpyyarv_hooks.cvar) rb_rpyyarv_hooks.cvar();
 +}
 +
  static void
  check_for_cvar_table(VALUE subclass, VALUE key)
  {
-@@ -4295,6 +4316,7 @@ check_for_cvar_table(VALUE subclass, VALUE key)
+@@ -4295,6 +4308,7 @@ check_for_cvar_table(VALUE subclass, VALUE key)
      if (RTEST(rb_ivar_defined(subclass, key))) {
          RB_DEBUG_COUNTER_INC(cvar_class_invalidate);
          ruby_vm_global_cvar_state++;
@@ -1078,7 +1041,7 @@ index 4397ae339b..566bb8dda9 100644
          return;
      }
  
-@@ -4379,6 +4401,17 @@ rb_cvar_find(VALUE klass, ID id, VALUE *front)
+@@ -4379,6 +4393,17 @@ rb_cvar_find(VALUE klass, ID id, VALUE *front)
      return (VALUE)value;
  }
  
@@ -1367,7 +1330,7 @@ index b4ad304429..a7888bd374 100644
          if (block->type != block_type_symbol) rb_raise(rb_eRuntimeError, "not supported yet");
  
 diff --git a/vm_eval.c b/vm_eval.c
-index 34560d704a..d28083a1cd 100644
+index 34560d704a..be4d56a94c 100644
 --- a/vm_eval.c
 +++ b/vm_eval.c
 @@ -29,7 +29,7 @@ static VALUE rb_eUncaughtThrow;
@@ -1421,7 +1384,7 @@ index 34560d704a..d28083a1cd 100644
  }
  
  /*
-@@ -1566,6 +1572,470 @@ rb_block_call(VALUE obj, ID mid, int argc, const VALUE * argv,
+@@ -1566,6 +1572,462 @@ rb_block_call(VALUE obj, ID mid, int argc, const VALUE * argv,
      return rb_block_call_kw(obj, mid, argc, argv, bl_proc, data2, RB_NO_KEYWORDS);
  }
  
@@ -1840,18 +1803,10 @@ index 34560d704a..d28083a1cd 100644
 +    return state;
 +}
 +
-+static void (*rpyyarv_alloc_hook)(void);
-+
-+void
-+rb_rpyyarv_set_alloc_hook(void (*fn)(void))
-+{
-+    rpyyarv_alloc_hook = fn;
-+}
-+
 +void
 +rb_rpyyarv_alloc_changed(void)
 +{
-+    if (rpyyarv_alloc_hook) rpyyarv_alloc_hook();
++    if (rb_rpyyarv_hooks.alloc) rb_rpyyarv_hooks.alloc();
 +}
 +
 +static inline int
@@ -1892,7 +1847,7 @@ index 34560d704a..d28083a1cd 100644
  VALUE
  rb_block_call_kw(VALUE obj, ID mid, int argc, const VALUE * argv,
                rb_block_call_func_t bl_proc, VALUE data2, int kw_splat)
-@@ -1980,6 +2450,8 @@ eval_make_iseq(VALUE src, VALUE fname, int line,
+@@ -1980,6 +2442,8 @@ eval_make_iseq(VALUE src, VALUE fname, int line,
      return iseq;
  }
  
@@ -1901,7 +1856,7 @@ index 34560d704a..d28083a1cd 100644
  static VALUE
  eval_string_with_cref(VALUE self, VALUE src, rb_cref_t *cref, VALUE file, int line)
  {
-@@ -1987,6 +2459,16 @@ eval_string_with_cref(VALUE self, VALUE src, rb_cref_t *cref, VALUE file, int li
+@@ -1987,6 +2451,16 @@ eval_string_with_cref(VALUE self, VALUE src, rb_cref_t *cref, VALUE file, int li
      struct rb_block block;
      const rb_iseq_t *iseq;
      rb_control_frame_t *cfp = rb_vm_get_ruby_level_next_cfp(ec, ec->cfp);
@@ -1944,7 +1899,7 @@ index 25f635d55b..32e6f6c706 100644
  vm_scope_visibility_get(const rb_execution_context_t *ec)
  {
 diff --git a/vm_method.c b/vm_method.c
-index f8635664ae..ffea2de22a 100644
+index f8635664ae..20059cf446 100644
 --- a/vm_method.c
 +++ b/vm_method.c
 @@ -3,6 +3,7 @@
@@ -1955,50 +1910,28 @@ index f8635664ae..ffea2de22a 100644
  #include "yjit.h"
  
  #define METHOD_DEBUG 0
-@@ -328,6 +329,226 @@ rb_clear_constant_cache_for_id_i(st_data_t ic, st_data_t arg)
+@@ -328,6 +329,204 @@ rb_clear_constant_cache_for_id_i(st_data_t ic, st_data_t arg)
  // Here for backward compat.
  void rb_clear_constant_cache(void) {}
  
-+static void (*rpyyarv_constant_hook)(ID id);
-+
-+void
-+rb_rpyyarv_set_constant_hook(void (*fn)(ID id))
-+{
-+    rpyyarv_constant_hook = fn;
-+}
++rb_rpyyarv_hooks_t rb_rpyyarv_hooks;
 +
 +void
 +rb_rpyyarv_constant_state_changed(ID id)
 +{
-+    if (rpyyarv_constant_hook) rpyyarv_constant_hook(id);
-+}
-+
-+static void (*rpyyarv_method_hook)(VALUE, VALUE);
-+
-+void
-+rb_rpyyarv_set_method_hook(void (*fn)(VALUE, VALUE))
-+{
-+    rpyyarv_method_hook = fn;
-+}
-+
-+static const void *(*rpyyarv_iseq_hook)(const void *);
-+
-+void
-+rb_rpyyarv_set_iseq_hook(const void *(*fn)(const void *))
-+{
-+    rpyyarv_iseq_hook = fn;
++    if (rb_rpyyarv_hooks.constant) rb_rpyyarv_hooks.constant(id);
 +}
 +
 +const void *
 +rb_rpyyarv_def_iseq(const void *def)
 +{
-+    return rpyyarv_iseq_hook ? rpyyarv_iseq_hook(def) : NULL;
++    return rb_rpyyarv_hooks.iseq ? rb_rpyyarv_hooks.iseq(def) : NULL;
 +}
 +
 +void
 +rb_rpyyarv_method_state_changed(VALUE klass, ID mid)
 +{
-+    if (rpyyarv_method_hook) rpyyarv_method_hook(klass, (VALUE)mid);
++    if (rb_rpyyarv_hooks.method) rb_rpyyarv_hooks.method(klass, (VALUE)mid);
 +}
 +
 +#define RPYYARV_CHAIN_BUDGET 512
@@ -2009,7 +1942,7 @@ index f8635664ae..ffea2de22a 100644
 +    int *budget = (int *)arg;
 +    if (*budget <= 0) return;
 +    --*budget;
-+    if (!RB_TYPE_P(sub, T_ICLASS)) rpyyarv_method_hook(sub, 0);
++    if (!RB_TYPE_P(sub, T_ICLASS)) rb_rpyyarv_hooks.method(sub, 0);
 +    rb_class_foreach_subclass(sub, rpyyarv_chain_moved_i, arg);
 +}
 +
@@ -2017,10 +1950,10 @@ index f8635664ae..ffea2de22a 100644
 +rb_rpyyarv_chain_moved(VALUE klass)
 +{
 +    int budget = RPYYARV_CHAIN_BUDGET;
-+    if (!rpyyarv_method_hook) return;
-+    rpyyarv_method_hook(klass, 0);
++    if (!rb_rpyyarv_hooks.method) return;
++    rb_rpyyarv_hooks.method(klass, 0);
 +    rb_class_foreach_subclass(klass, rpyyarv_chain_moved_i, (VALUE)&budget);
-+    if (budget <= 0) rpyyarv_method_hook(0, 0);
++    if (budget <= 0) rb_rpyyarv_hooks.method(0, 0);
 +}
 +
 +VALUE
@@ -2182,7 +2115,7 @@ index f8635664ae..ffea2de22a 100644
  void
  rb_clear_constant_cache_for_id(ID id)
  {
-@@ -342,6 +563,7 @@ rb_clear_constant_cache_for_id(ID id)
+@@ -342,6 +541,7 @@ rb_clear_constant_cache_for_id(ID id)
  
      rb_yjit_constant_state_changed(id);
      rb_zjit_constant_state_changed(id);
@@ -2190,7 +2123,7 @@ index f8635664ae..ffea2de22a 100644
  }
  
  static void
-@@ -598,6 +820,8 @@ clear_iclass_method_cache_by_id_for_refinements(VALUE klass, VALUE d)
+@@ -598,6 +798,8 @@ clear_iclass_method_cache_by_id_for_refinements(VALUE klass, VALUE d)
  void
  rb_clear_method_cache(VALUE klass_or_module, ID mid)
  {
@@ -2199,7 +2132,7 @@ index f8635664ae..ffea2de22a 100644
      if (RB_TYPE_P(klass_or_module, T_MODULE)) {
          VALUE module = klass_or_module; // alias
  
-@@ -1671,6 +1895,47 @@ rb_add_method_iseq(VALUE klass, ID mid, const rb_iseq_t *iseq, rb_cref_t *cref,
+@@ -1671,6 +1873,47 @@ rb_add_method_iseq(VALUE klass, ID mid, const rb_iseq_t *iseq, rb_cref_t *cref,
      rb_add_method(klass, mid, VM_METHOD_TYPE_ISEQ, &iseq_body, visi);
  }
  
@@ -2247,7 +2180,7 @@ index f8635664ae..ffea2de22a 100644
  static rb_method_entry_t *
  method_entry_set(VALUE klass, ID mid, const rb_method_entry_t *me,
                   rb_method_visibility_t visi, VALUE defined_class)
-@@ -1705,6 +1970,7 @@ rb_define_alloc_func(VALUE klass, VALUE (*func)(VALUE))
+@@ -1705,6 +1948,7 @@ rb_define_alloc_func(VALUE klass, VALUE (*func)(VALUE))
          rb_raise(rb_eTypeError, "can't define an allocator for a singleton class");
      }
      RCLASS_SET_ALLOCATOR(klass, func);
@@ -2255,7 +2188,7 @@ index f8635664ae..ffea2de22a 100644
  }
  
  void
-@@ -2247,6 +2513,7 @@ rb_export_method(VALUE klass, ID name, rb_method_visibility_t visi)
+@@ -2247,6 +2491,7 @@ rb_export_method(VALUE klass, ID name, rb_method_visibility_t visi)
              }
              else {
                  METHOD_ENTRY_VISI_SET(me, visi);
@@ -2263,7 +2196,7 @@ index f8635664ae..ffea2de22a 100644
              }
              rb_clear_method_cache(klass, name);
          }
-@@ -2691,7 +2958,8 @@ rb_method_definition_eq(const rb_method_definition_t *d1, const rb_method_defini
+@@ -2691,7 +2936,8 @@ rb_method_definition_eq(const rb_method_definition_t *d1, const rb_method_defini
        case VM_METHOD_TYPE_CFUNC:
          return
            d1->body.cfunc.func == d2->body.cfunc.func &&

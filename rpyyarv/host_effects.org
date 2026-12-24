@@ -31,17 +31,13 @@ and 96 leaf. None releases the runtime lock.
 
 | Layer | Owns |
 |-------+------|
-| =host_effects.py= | The chain, the witness |
 | RPython (patch 0036) | What a declaration means for the JIT and the GC; the check that a function marked =@rgc.no_host_collect= reaches no collection |
-| RPython (=rlib/hoststubs.py=) | From one declaration: the C wrapper, the prototype, the copy of an array argument, the catch, the drains and the RPython caller. It names nothing of the host |
-| =boot/_core.py= | =functions=: =HostFunctions= with the witness, which collects prototypes and wrappers for =boot_gen.*=; =_ext= translates =reenters= and =gc= to RPython's =random_effects_on_gcobjs= and =host_collects= |
-| =boot/_shim.py= | =shim=: =HostStubs= in the words =reenters= and =gc=, with the value type, protect functions, drain and failure of CRuby |
+| RPython (=rlib/hoststubs.py=) | From one declaration: the C wrapper, the prototype, the copy of an array argument, the catch, the drains and the RPython caller. The same for a callback of the host: the C variable that holds it, the envelope and its count. The witness. It names nothing of the host |
+| =boot/_core.py= | =functions=: =HostFunctions=, which collects prototypes and wrappers for =boot_gen.*=; =_ext= translates =reenters= and =gc= to RPython's =random_effects_on_gcobjs= and =host_collects= |
+| =boot/_shim.py= | =shim= and =callback=: =HostStubs= in the words =reenters= and =gc=, with the value type, protect functions, drain and failure of CRuby |
 | =boot/*.py=, =boot/native.py= | One declaration per entry; the proof obligation sits next to its C body |
-| =interp/callbacks.py=, =gcroots.py=, =dispatch/caches.py=, =dispatch/consts.py= | Reporting re-entry, collection and invalidation to the witness |
+| =interp/callbacks.py=, =gcroots.py=, =fibers.py=, =threading.py=, =dispatch/=, =host/objects.py= | The function behind each callback, and its envelope |
 | =targetrpyyarv.py= | Enabling the witness from =RPYYARV_CHECK_HOST_EFFECTS= and reporting at exit |
-
-=host_effects.py= imports only =rpyyarv.rlib=. It names no Ruby class,
-no C type and no CRuby function.
 
 A declaration says how its entry can end, and =HostFunctions= refuses
 a reentrant entry that does not:
@@ -73,7 +69,7 @@ already has.
   protect wrapper, which requires this class.
 - Every class may write host memory without allocating. Header facts
   are therefore never kept across a call.
-- The binder runs at translation time. With the witness off, the
+- The witness is bound at translation time. When it is off, the
   wrapper folds to the bare call.
 
 * Classifying a host function
@@ -109,18 +105,20 @@ value that only the jitframe held. A missed invalidation leaves a
 trace running past a broken assumption until its next
 guard_not_invalidated.
 
-The witness counts three host events. The two callback entries report
-=reentered()=. The root-marking hook reports =collected()=. The
-method-state and constant-cache hooks report =invalidated()=. With
+The witness counts the callbacks of the host. Each callback has a class in its declaration in =boot/=: it can have any effect (=run_block=, =run_method=, the change signals, a fiber switch), or it runs only while the host collects (=reenters=False=: =mark_roots=, =mark_handle=, =fiber_mark=, =fiber_died=). The generated wrapper counts, so a new callback cannot be forgotten. The four functions that attach a thread or move the lock change nothing that compiled code assumes and are not counted.
+
+Only =run_block= and =run_method= call back into the host (=calls_host=True=). The translation refuses any other callback that can reach an entry that may run guest code, and a mark hook that can reach one that collects. It found three lookups that were declared too wide: =method_def=, =id_symbol= and =id_string= are asked while a method changes.
+
+With
 =RPYYARV_CHECK_HOST_EFFECTS=1= the wrapper of every non-reentrant
 entry compares the counts before and after the call:
 
 - leaf: none may change.
-- marked: only collections.
+- marked: only the callbacks of a collection.
 
 The witness notes each offending entry once. It writes nothing during
 the call, because an elidable caller must not gain random effects. At
-exit it prints each such entry, then the counts. The flag is
+exit it prints each such entry, what it declared and the callback that ran, then the counts. The flag is
 quasi-immutable. Off, the check folds out of every trace.
 
 An operator primitive has a contract of its own. A method whose body can
@@ -128,7 +126,7 @@ only compare, test and read runs without a root for its frame
 (=frame_elision.py=); the root is pushed when an operator gives up and
 sends. So a primitive tried in such a frame must not collect on any path,
 the cache misses included. =operators.py= compares the collection count
-around each primitive while the frame has no root (=verify_unrooted=) and
+around each primitive while the frame has no root and
 reports =operator <name id>=.
 
 The translation checks the same contract. =mark_unrooted= gives =@rgc.no_host_collect= to the primitive of every operator and instance variable read that the frame classifier admits, taken from the classifier's own opcode groups. The translation stops when one of them can reach an entry that may collect, and it prints the call path. The check covers paths that no test takes. The witness covers wrong declarations.
@@ -156,7 +154,7 @@ checked. It therefore complements the proof per entry; it does not
 replace it. The counters are raw words. As object fields they were cached in
 compiled loops across calls declared leaf, and after one wrong entry every
 later entry of the loop was blamed (297 re-entries, 18,700 reports).
-=test/target_host_effects.py --jit= checks the count.
+=rpython/rlib/test/test_hoststubs.py= checks the count, and that a loop has no operation for the witness when it is off.
 
 Result. Over the 191 test/*.rb scripts it found one wrong declaration:
 rpyyarv_cleanup was declared marked, but ruby_cleanup runs at_exit blocks
@@ -372,9 +370,7 @@ without a protect, and =test/exit_*.rb= and =test/jump_*.rb= run the exits.
 
 * Conditions for reuse
 
-- Report re-entry at every callback entry, collection at the
-  root-marking hook and invalidation at every hook that changes
-  assumptions. Missing a report only makes the witness blind.
+- Declare every callback of the host with =callback=. The witness and the analyses of the translator then know it.
 - Declare each foreign function with a class proved by the criteria
   above. Default to reentrant.
 - RPython specifics: marked needs patches 0004 and 0036, so that the
@@ -566,12 +562,11 @@ Marked and reentrant calls per iteration in compiled code on 7df2c542b2, after t
 From =rpyyarv/=:
 
 #+begin_src sh
-make test-host-effects                     # fake host, no libruby
 make build-jit
 RPYYARV_CHECK_HOST_EFFECTS=1 ./rpyyarv-jit test/symhash.rb   # prints the witness summary
 make gccheck stresscompactcheck
 # whole-app witness (ruby-bench harness): add RPYYARV_CHECK_HOST_EFFECTS=1 and
-# look for the "host_effects:" line on stderr
+# look for the "host effects:" line on stderr
 #+end_src
 
 =stresscompactcheck= reports app_aobench (jit) and so_binary_trees (jit,

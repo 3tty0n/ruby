@@ -27,7 +27,8 @@ method_owner = shim('method_owner', 'VALUE klass, ID rid', 'VALUE',
                     reenters=False, gc=False)
 
 method_def = shim('method_def', 'VALUE klass, ID rid', 'VALUE',
-                  '(VALUE)rb_rpyyarv_method_def(klass, rid)', raises=False)
+                  '(VALUE)rb_rpyyarv_method_def(klass, rid)',
+                  reenters=False, gc=False)
 
 basic_method_p = shim('basic_method_p', 'VALUE klass, ID rid', 'bool',
                       'rb_rpyyarv_basic_method_p(klass, rid)',

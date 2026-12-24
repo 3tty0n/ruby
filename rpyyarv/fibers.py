@@ -11,8 +11,8 @@ from rpyyarv import gcroots
 from rpyyarv import requires
 from rpyyarv import rubycall
 from rpyyarv import threading
-from rpyyarv.rlib import (dont_look_inside, raw_word, set_raw_word,
-                          unchecked_stack_start, unchecked_stack_stop)
+from rpyyarv.rlib import (raw_word, set_raw_word, unchecked_stack_start,
+                          unchecked_stack_stop)
 
 SIZEADDR = llmemory.sizeof(llmemory.Address)
 
@@ -166,19 +166,17 @@ def died(key):
     registry.dead += 1
 
 
-@dont_look_inside
 def mark(key):
-    acquired = threading.enter_callback()
-    try:
-        st = registry.states.get(key, None)
-        if st is not None:
-            gcroots.mark_suspended(st)
-    finally:
-        threading.leave_callback(acquired)
+    st = registry.states.get(key, None)
+    if st is not None:
+        gcroots.mark_suspended(st)
 
 
-jit.register_gc_mark_hook(mark)
-jit.register_gc_mark_hook(died)
+install_park = boot.fiber_park(park)
+install_unpark = boot.fiber_unpark(unpark)
+install_born = boot.fiber_born(born)
+install_died = boot.fiber_died(died)
+install_mark = boot.fiber_mark(mark, threading.attached)
 
 
 def install():
@@ -194,4 +192,9 @@ def install():
                           llop.gc_adr_of_root_stack_base(llmemory.Address))
     top_slot = rffi.cast(rffi.VOIDPP,
                          llop.gc_adr_of_root_stack_top(llmemory.Address))
-    boot.set_fiber_hooks(park, unpark, born, died, mark, base_slot, top_slot)
+    install_park()
+    install_unpark()
+    install_born()
+    install_died()
+    install_mark()
+    boot.install_fibers(base_slot, top_slot)

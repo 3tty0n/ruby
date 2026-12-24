@@ -46,8 +46,8 @@
 struct rb_iseq_struct;
 VALUE rb_iseqw_new(const struct rb_iseq_struct *iseq);
 
-static _Thread_local int block_exit;
-static _Thread_local VALUE block_exit_value;
+static _Thread_local int guest_exit;
+static _Thread_local VALUE guest_exit_value;
 static _Thread_local int failed_tag;
 static _Thread_local int rpyyarv_ractor_callback_depth;
 
@@ -168,10 +168,6 @@ rpyyarv_cross_block_cached(VALUE recv, VALUE klass, const void *cme, int mode,
 }
 
 
-static void (*rpyyarv_thread_enter)(void);
-static void (*rpyyarv_thread_leave)(void);
-static void (*rpyyarv_gil_acquire)(void);
-static void (*rpyyarv_gil_release)(void);
 static pthread_t rpyyarv_main_thread;
 static int rpyyarv_main_thread_known;
 static VALUE rpyyarv_main_ractor;
@@ -409,16 +405,6 @@ collect_after_ractors(void)
 }
 
 void
-rpyyarv_set_thread_callbacks(void (*enter)(void), void (*leave)(void),
-                             void (*acquire)(void), void (*release)(void))
-{
-    rpyyarv_thread_enter = enter;
-    rpyyarv_thread_leave = leave;
-    rpyyarv_gil_acquire = acquire;
-    rpyyarv_gil_release = release;
-}
-
-void
 rpyyarv_activate_threads(void)
 {
     if (rpyyarv_threaded) return;
@@ -525,13 +511,6 @@ cancel_ractor_block(long handle)
         link = &entry->next;
     }
     pthread_mutex_unlock(&rpyyarv_foreign_lock);
-}
-
-void
-rpyyarv_set_block_exit(int status, uintptr_t v)
-{
-    block_exit = status;
-    block_exit_value = (VALUE)v;
 }
 
 int
@@ -812,8 +791,6 @@ rpyyarv_patch_method_equality(void)
     rb_define_method(klass, "hash", rpyyarv_method_hash, 0);
 }
 
-static void (*gc_mark_hook)(void);
-
 static VALUE *weak_classes;
 static long weak_len, weak_capa, weak_settled;
 static VALUE *gone_classes;
@@ -822,7 +799,6 @@ static VALUE *draining_classes;
 static long draining_len, draining_capa;
 static int classes_gone_draining;
 long rpyyarv_classes_gone_pending;
-static void (*classes_gone_hook)(long);
 static VALUE pin_probe = Qnil;
 static VALUE sym_major_by;
 static ID id_marked, id_pinned;
@@ -843,7 +819,7 @@ push_value(VALUE **buf, long *len, long *capa, VALUE v)
 void
 rpyyarv_weak_class_add(uintptr_t v)
 {
-    if (!classes_gone_hook) rb_bug("rpyyarv: weak class before its hook");
+    if (!rpyyarv_classes_gone) rb_bug("rpyyarv: weak class before its hook");
     push_value(&weak_classes, &weak_len, &weak_capa, (VALUE)v);
 }
 
@@ -950,7 +926,7 @@ rpyyarv_flush_classes_gone(void)
 {
     VALUE *tmp_buf;
     long tmp_capa;
-    if (!classes_gone_hook || gone_len == 0 || classes_gone_draining) return;
+    if (!rpyyarv_classes_gone || gone_len == 0 || classes_gone_draining) return;
     classes_gone_draining = 1;
     while (gone_len > 0) {
         tmp_buf = draining_classes;
@@ -962,16 +938,15 @@ rpyyarv_flush_classes_gone(void)
         gone_len = 0;
         gone_capa = tmp_capa;
         rpyyarv_classes_gone_pending = 0;
-        classes_gone_hook(draining_len);
+        rpyyarv_classes_gone(draining_len);
     }
     classes_gone_draining = 0;
 }
 
-void
-rpyyarv_set_classes_gone_hook(void (*fn)(long))
+static void
+watch_weak_classes(void)
 {
     VALUE tp;
-    classes_gone_hook = fn;
     if (!NIL_P(pin_probe)) return;
     pin_probe = rb_obj_alloc(rb_cObject);
     rb_gc_register_mark_object(pin_probe);
@@ -1020,7 +995,7 @@ gc_hook_dmark(void *unused)
     long i;
     (void)unused;
     advise_grown_heap();
-    if (gc_mark_hook) gc_mark_hook();
+    rpyyarv_mark_roots();
     weak_classes_mark();
     for (i = 0; i < load_len; i++) rb_gc_mark(load_pins[i]);
 }
@@ -1144,12 +1119,10 @@ rpyyarv_perm_root_clear(long root)
     set->free = slot;
 }
 
-void
-rpyyarv_gc_set_mark_hook(void (*fn)(void))
+static void
+install_mark_object(void)
 {
     perm_roots_init();
-    gc_mark_hook = fn;
-    if (fn == NULL) return;
     if (!NIL_P(gc_hook_obj)) return;
 
     gc_hook_obj = TypedData_Wrap_Struct(0, &gc_hook_type, &gc_hook_payload);
@@ -1212,21 +1185,18 @@ shape_add_ivar_slot(shape_id_t before, shape_id_t after, ID id)
     return place_of_slot(before, slot);
 }
 
-static rpyyarv_block_fn block_callback;
-
 static void block_escaped(VALUE procval);
 
 #define PROC_POOL_MAX 32
 static VALUE proc_pool[PROC_POOL_MAX];
 static int n_proc_pool;
 
-void
-rpyyarv_set_block_callback(rpyyarv_block_fn fn)
+static void
+install_block_pool(void)
 {
     static int rooted;
     int i;
-    block_callback = fn;
-    rb_rpyyarv_set_escape_hook(fn ? block_escaped : NULL);
+    rb_rpyyarv_hooks.escape = block_escaped;
     for (i = 0; !rooted && i < PROC_POOL_MAX; i++)
         rb_gc_register_address(&proc_pool[i]);
     rooted = 1;
@@ -1320,10 +1290,6 @@ rpyyarv_pop_dead_jump(void)
     return index_list_pop(&dead_jumps);
 }
 
-static rpyyarv_fiber_save_fn fiber_park_callback;
-static rpyyarv_fiber_arrive_fn fiber_unpark_callback;
-static rpyyarv_fiber_born_fn fiber_born_callback;
-static rpyyarv_fiber_key_fn fiber_died_callback;
 static long *foreign_dead_fibers;
 static int n_foreign_dead, cap_foreign_dead;
 static void **fiber_ss_base;
@@ -1333,7 +1299,7 @@ static void
 fiber_park(long key)
 {
     rpyyarv_cached_ec = NULL;
-    char *buf = fiber_park_callback(key);
+    char *buf = rpyyarv_fiber_park(key);
     char *base = (char *)*fiber_ss_base;
     long len = (char *)*fiber_ss_top - base;
     if (!buf) rb_fatal("rpyyarv: out of memory saving a fiber's shadowstack");
@@ -1346,7 +1312,7 @@ static void
 fiber_unpark(long key, long stack_base, long stack_size)
 {
     rpyyarv_cached_ec = NULL;
-    char *buf = fiber_unpark_callback(key, stack_base, stack_size);
+    char *buf = rpyyarv_fiber_unpark(key, stack_base, stack_size);
     char *base = (char *)*fiber_ss_base;
     long len;
     if (!buf) return;
@@ -1360,7 +1326,7 @@ static void
 fiber_born(long key, long stack_base, long stack_size)
 {
     rpyyarv_cached_ec = NULL;
-    fiber_born_callback(key, stack_base, stack_size);
+    rpyyarv_fiber_born(key, stack_base, stack_size);
 }
 
 static void
@@ -1391,45 +1357,27 @@ fiber_died(long key)
         n_foreign_dead = cap_foreign_dead = 0;
     }
     pthread_mutex_unlock(&rpyyarv_foreign_lock);
-    for (i = 0; i < n; i++) fiber_died_callback(keys[i]);
+    for (i = 0; i < n; i++) rpyyarv_fiber_died(keys[i]);
     free(keys);
-    fiber_died_callback(key);
+    rpyyarv_fiber_died(key);
 }
 
 void
-rpyyarv_set_fiber_hooks(rpyyarv_fiber_save_fn park, rpyyarv_fiber_arrive_fn unpark,
-                        rpyyarv_fiber_born_fn born, rpyyarv_fiber_key_fn died,
-                        rpyyarv_fiber_key_fn mark,
-                        void **base_slot, void **top_slot)
+rpyyarv_install_fibers(void **base_slot, void **top_slot)
 {
-    static rb_rpyyarv_fiber_hooks_t hooks;
-    fiber_park_callback = park;
-    fiber_unpark_callback = unpark;
     fiber_ss_base = base_slot;
     fiber_ss_top = top_slot;
-    fiber_born_callback = born;
-    hooks.park = fiber_park;
-    hooks.unpark = fiber_unpark;
-    hooks.born = fiber_born;
-    fiber_died_callback = died;
-    hooks.died = fiber_died;
-    hooks.mark = mark;
-    rb_rpyyarv_set_fiber_hooks(&hooks);
-}
-
-static rpyyarv_handle_mark_fn handle_mark_callback;
-
-void
-rpyyarv_set_handle_mark_callback(rpyyarv_handle_mark_fn fn)
-{
-    handle_mark_callback = fn;
+    rb_rpyyarv_hooks.fiber_park = fiber_park;
+    rb_rpyyarv_hooks.fiber_unpark = fiber_unpark;
+    rb_rpyyarv_hooks.fiber_born = fiber_born;
+    rb_rpyyarv_hooks.fiber_died = fiber_died;
 }
 
 static void
 handle_owner_dmark(void *p)
 {
-    if (p && handle_mark_callback)
-        handle_mark_callback((long)(uintptr_t)p - 1);
+    if (p && rpyyarv_mark_handle)
+        rpyyarv_mark_handle((long)(uintptr_t)p - 1);
 }
 
 static const rb_data_type_t handle_owner_type = {
@@ -1474,14 +1422,16 @@ enter_guest(long handle)
 }
 
 static VALUE
-leave_guest(int acquired, int status, VALUE result, VALUE err)
+leave_guest(int acquired, VALUE result)
 {
+    int status = guest_exit;
+    VALUE value = guest_exit_value;
     leave_rpython(acquired);
-    if (status == RPYYARV_TRAMP_OK) return result;
-    if (status == RPYYARV_TRAMP_RAISE) rb_exc_raise(err);
+    if (LIKELY(result != RPYYARV_FAILED)) return result;
+    if (status == RPYYARV_TRAMP_RAISE) rb_exc_raise(value);
     if (status >= RPYYARV_TRAMP_JUMP)
-        rb_rpyyarv_resume_jump(status - RPYYARV_TRAMP_JUMP, err);
-    rb_exc_raise(rb_exc_new_str(rb_eNotImpError, err));
+        rb_rpyyarv_resume_jump(status - RPYYARV_TRAMP_JUMP, value);
+    rb_exc_raise(rb_exc_new_str(rb_eNotImpError, value));
 }
 
 static long
@@ -1496,14 +1446,13 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
 {
     VALUE buf[RPYYARV_MAX_ARGC];
     int i, n = argc;
-    VALUE r, here, err;
+    VALUE r, here;
     VALUE bowner = Qnil, bproc = Qnil;
     ID bmid = 0;
     long handle;
-    int acquired, status;
+    int acquired;
 
     (void)yielded;
-    if (!block_callback) return Qnil;
     handle = callback_handle(callback_arg);
     acquired = enter_guest(handle);
     if (n < 0) n = 0;
@@ -1523,18 +1472,11 @@ block_yielder(RB_BLOCK_CALL_FUNC_ARGLIST(yielded, callback_arg))
         bowner = Qnil;
         bmid = 0;
     }
-    r = (VALUE)block_callback(handle, n, (uintptr_t *)buf, (uintptr_t)here,
-                              (uintptr_t)bowner, (uintptr_t)bmid,
-                              (uintptr_t)blockarg,
-                              rb_keyword_given_p() ? 1 : 0);
-    status = block_exit;
-    err = Qnil;
-    if (status != RPYYARV_TRAMP_OK) {
-        err = block_exit_value;
-        block_exit = RPYYARV_TRAMP_OK;
-        block_exit_value = Qnil;
-    }
-    return leave_guest(acquired, status, r, err);
+    r = (VALUE)rpyyarv_run_block(handle, n, (uintptr_t *)buf, (uintptr_t)here,
+                                 (uintptr_t)bowner, (uintptr_t)bmid,
+                                 (uintptr_t)blockarg,
+                                 rb_keyword_given_p() ? 1 : 0);
+    return leave_guest(acquired, r);
 }
 
 static VALUE
@@ -1681,15 +1623,6 @@ call_super_lent(VALUE recv, ID mid, VALUE klass, const void *cme, VALUE m,
     return state ? RPYYARV_FAILED : r;
 }
 
-static rpyyarv_tramp_fn tramp_callback;
-
-void
-rpyyarv_set_trampoline_callback(rpyyarv_tramp_fn fn)
-{
-    tramp_callback = fn;
-    rb_rpyyarv_set_iseq_hook(fn ? native_iseq_for : NULL);
-}
-
 static VALUE
 rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
 {
@@ -1698,8 +1631,6 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
     uintptr_t defkey = (uintptr_t)rb_rpyyarv_frame_method_def();
     VALUE blockproc = rb_block_given_p() ? rb_block_proc() : Qnil;
     int kw = rb_keyword_given_p() ? 1 : 0;
-    int status = RPYYARV_TRAMP_OK;
-    VALUE err = Qnil;
     VALUE r;
     int acquired;
 
@@ -1712,15 +1643,12 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
         }
     }
 
-    if (!tramp_callback) {
-        rb_raise(rb_eRuntimeError, "rpyyarv: no trampoline callback");
-    }
     acquired = enter_guest(-1);
-    r = (VALUE)tramp_callback((uintptr_t)self, (uintptr_t)mid,
-                              (uintptr_t)owner, defkey, argc,
-                              (uintptr_t *)argv, (uintptr_t)blockproc, kw,
-                              &status, (uintptr_t *)&err);
-    return leave_guest(acquired, status, r, err);
+    r = (VALUE)rpyyarv_run_method((uintptr_t)self, (uintptr_t)mid,
+                                  (uintptr_t)owner, defkey, argc,
+                                  (uintptr_t *)argv, (uintptr_t)blockproc,
+                                  kw);
+    return leave_guest(acquired, r);
 }
 
 static VALUE

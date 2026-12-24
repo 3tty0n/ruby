@@ -7,11 +7,9 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 from rpython.rlib.hoststubs import HostFunctions
 from rpython.rlib.objectmodel import not_rpython
 from rpython.rlib.rthread import ThreadLocalReference
-from rpython.tool.sourcetools import func_with_new_name
 from rpython.translator.tool.cbuild import ExternalCompilationInfo
 
 from rpyyarv import host
-from rpyyarv import host_effects
 from rpyyarv.error import GuestExit, RubyException
 from rpyyarv.hostconsts import TAG_RAISE
 from rpyyarv.rlib import always_inline
@@ -53,27 +51,6 @@ INTP = rffi.INTP
 VOIDP = rffi.VOIDP
 
 
-MARK_HOOK = lltype.Ptr(lltype.FuncType([], lltype.Void))
-
-
-THREAD_HOOK = lltype.Ptr(lltype.FuncType([], lltype.Void))
-
-
-CONST_HOOK = lltype.Ptr(lltype.FuncType([VALUE], lltype.Void))
-
-METHOD_HOOK = lltype.Ptr(lltype.FuncType([VALUE, VALUE], lltype.Void))
-
-
-BLOCK_HOOK = lltype.Ptr(lltype.FuncType([lltype.Signed, rffi.INT, VALUEP,
-                                         VALUE, VALUE, VALUE, VALUE,
-                                         rffi.INT], VALUE))
-
-
-TRAMP_HOOK = lltype.Ptr(lltype.FuncType(
-    [VALUE, VALUE, VALUE, VALUE, rffi.INT, VALUEP, VALUE, rffi.INT, INTP,
-     VALUEP], VALUE))
-
-
 MAX_ARGC = 256
 
 prototypes = []
@@ -82,43 +59,20 @@ definitions = []
 
 class _Functions(HostFunctions):
     @not_rpython
-    def compilation_info(self, prototype, definition):
-        prototypes.append(prototype)
+    def compilation_info(self, declarations, definition):
+        prototypes.extend(['extern %s;' % d for d in declarations])
         if definition:
             definitions.append(definition)
         return self.eci
 
-    @not_rpython
-    def __call__(self, name, *args, **options):
-        fn = HostFunctions.__call__(self, name, *args, **options)
-        entry = host_effects.bind_entry(fn, name, host_effects.classify(
-            options['random_effects_on_gcobjs'], options['host_collects']))
-        if entry is fn:
-            return fn
-        return func_with_new_name(entry, name)
-
 
 functions = _Functions(eci, ('VALUE', VALUE))
+witness = functions.witness
 
 
 def _ext(name, args, result, reenters=True, gc=True, raises=True):
     return functions(name, args, result, random_effects_on_gcobjs=reenters,
                      host_collects=reenters or gc, raises=raises)
-
-
-HANDLE_MARK_HOOK = lltype.Ptr(lltype.FuncType([lltype.Signed], lltype.Void))
-
-
-FIBER_SAVE_HOOK = lltype.Ptr(lltype.FuncType([lltype.Signed], VOIDP))
-FIBER_ARRIVE_HOOK = lltype.Ptr(lltype.FuncType(
-    [lltype.Signed, lltype.Signed, lltype.Signed], VOIDP))
-
-
-FIBER_BORN_HOOK = lltype.Ptr(lltype.FuncType(
-    [lltype.Signed, lltype.Signed, lltype.Signed], lltype.Void))
-
-
-FIBER_KEY_HOOK = lltype.Ptr(lltype.FuncType([lltype.Signed], lltype.Void))
 
 
 def _v(n):

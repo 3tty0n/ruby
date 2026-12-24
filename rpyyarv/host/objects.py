@@ -4,7 +4,6 @@ from rpython.rlib.hostanswers import Signal
 
 from rpyyarv import boot
 from rpyyarv import dispatch
-from rpyyarv import host_effects
 from rpyyarv import value
 from rpyyarv import rubycall
 from rpyyarv import threading
@@ -37,7 +36,6 @@ allocator = dispatch.answers.table('allocator', boot.alloc_entry,
 
 
 def allocators_changed():
-    host_effects.witness.note(host_effects.INVALIDATIONS)
     alloc_signal.fire()
 
 
@@ -343,7 +341,10 @@ def _ivar_set_slow(obj, mid, v):
     boot.ivar_set(obj, rubycall.rid(mid), v)
 
 
+install_alloc_changed = boot.alloc_changed(allocators_changed)
+
+
 def install():
     value.install_classes(boot.core_class)
     barrier.direct = boot.wb_direct()
-    boot.set_alloc_hook(allocators_changed)
+    install_alloc_changed()

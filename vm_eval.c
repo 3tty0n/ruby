@@ -1987,18 +1987,10 @@ rb_rpyyarv_cross_take_state(void)
     return state;
 }
 
-static void (*rpyyarv_alloc_hook)(void);
-
-void
-rb_rpyyarv_set_alloc_hook(void (*fn)(void))
-{
-    rpyyarv_alloc_hook = fn;
-}
-
 void
 rb_rpyyarv_alloc_changed(void)
 {
-    if (rpyyarv_alloc_hook) rpyyarv_alloc_hook();
+    if (rb_rpyyarv_hooks.alloc) rb_rpyyarv_hooks.alloc();
 }
 
 static inline int

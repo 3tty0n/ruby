@@ -6,11 +6,8 @@ from rpython.rtyper.lltypesystem import lltype, rffi
 
 from rpyyarv import host
 from rpyyarv.boot.klass import singleton_class
-from rpyyarv.boot._core import (_ext, VALUE, VOIDP, INTP, CONST_HOOK,
-                                METHOD_HOOK, FIBER_SAVE_HOOK,
-                                FIBER_ARRIVE_HOOK, FIBER_BORN_HOOK,
-                                FIBER_KEY_HOOK, THREAD_HOOK)
-from rpyyarv.boot._shim import shim
+from rpyyarv.boot._core import _ext, VALUE, VOIDP, INTP
+from rpyyarv.boot._shim import callback, shim
 
 ractor_class_p = shim('ractor_class_p', 'VALUE v', 'bool', 'v == rb_cRactor',
                       reenters=False, gc=False)
@@ -27,9 +24,10 @@ vmcore_merge_ptr_in_place = shim('vmcore_merge_ptr_in_place', '', 'bool', '''
                        3, args) == args[0];''', raises=False)
 
 
-set_thread_callbacks = _ext('rpyyarv_set_thread_callbacks',
-                            [THREAD_HOOK, THREAD_HOOK, THREAD_HOOK,
-                             THREAD_HOOK], lltype.Void, reenters=False)
+thread_enter = callback('thread_enter', reenters=False, gc=False)
+thread_leave = callback('thread_leave', reenters=False, gc=False)
+gil_acquire = callback('gil_acquire', reenters=False, gc=False)
+gil_release = callback('gil_release', reenters=False, gc=False)
 
 activate_threads = _ext('rpyyarv_activate_threads', [], lltype.Void,
                         raises=False)
@@ -77,25 +75,27 @@ native_cref_state = _NativeCrefState()
 
 top_self = shim('rpyyarv_top_self', '', 'VALUE', reenters=False)
 
-set_const_hook = _ext('rb_rpyyarv_set_constant_hook', [CONST_HOOK],
+constant_changed = callback('constant_changed', 'ID rid',
+                            place='rb_rpyyarv_hooks.constant')
+method_changed = callback('method_changed', 'VALUE klass, VALUE rid',
+                          place='rb_rpyyarv_hooks.method')
+cvar_changed = callback('cvar_changed', place='rb_rpyyarv_hooks.cvar')
+alloc_changed = callback('alloc_changed', place='rb_rpyyarv_hooks.alloc')
+
+fiber_park = callback('fiber_park', 'long key', 'ptr')
+fiber_unpark = callback('fiber_unpark',
+                        'long key, long stack_base, long stack_size', 'ptr')
+fiber_born = callback('fiber_born',
+                      'long key, long stack_base, long stack_size')
+fiber_died = callback('fiber_died', 'long key', reenters=False)
+fiber_mark = callback('fiber_mark', 'long key', reenters=False,
+                      place='rb_rpyyarv_hooks.fiber_mark')
+install_fibers = _ext('rpyyarv_install_fibers', [rffi.VOIDPP, rffi.VOIDPP],
                       lltype.Void, reenters=False)
 
-set_fiber_hooks = _ext('rpyyarv_set_fiber_hooks',
-                       [FIBER_SAVE_HOOK, FIBER_ARRIVE_HOOK, FIBER_BORN_HOOK,
-                        FIBER_KEY_HOOK, FIBER_KEY_HOOK, rffi.VOIDPP,
-                        rffi.VOIDPP], lltype.Void, reenters=False)
-
-set_method_hook = _ext('rb_rpyyarv_set_method_hook', [METHOD_HOOK],
-                       lltype.Void, reenters=False)
-
-set_cvar_hook = _ext('rb_rpyyarv_set_cvar_hook', [THREAD_HOOK], lltype.Void,
-                     reenters=False)
-
-set_alloc_hook = _ext('rb_rpyyarv_set_alloc_hook', [THREAD_HOOK], lltype.Void,
-                      reenters=False)
-
-set_block_exit = shim('rpyyarv_set_block_exit', 'int status, VALUE v', 'void',
-                      reenters=False)
+set_guest_exit = shim('set_guest_exit', 'int status, VALUE v', 'void',
+                      'guest_exit = status; guest_exit_value = v;',
+                      reenters=False, gc=False)
 
 
 def native_cref(cref):

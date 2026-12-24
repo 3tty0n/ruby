@@ -329,46 +329,24 @@ rb_clear_constant_cache_for_id_i(st_data_t ic, st_data_t arg)
 // Here for backward compat.
 void rb_clear_constant_cache(void) {}
 
-static void (*rpyyarv_constant_hook)(ID id);
-
-void
-rb_rpyyarv_set_constant_hook(void (*fn)(ID id))
-{
-    rpyyarv_constant_hook = fn;
-}
+rb_rpyyarv_hooks_t rb_rpyyarv_hooks;
 
 void
 rb_rpyyarv_constant_state_changed(ID id)
 {
-    if (rpyyarv_constant_hook) rpyyarv_constant_hook(id);
-}
-
-static void (*rpyyarv_method_hook)(VALUE, VALUE);
-
-void
-rb_rpyyarv_set_method_hook(void (*fn)(VALUE, VALUE))
-{
-    rpyyarv_method_hook = fn;
-}
-
-static const void *(*rpyyarv_iseq_hook)(const void *);
-
-void
-rb_rpyyarv_set_iseq_hook(const void *(*fn)(const void *))
-{
-    rpyyarv_iseq_hook = fn;
+    if (rb_rpyyarv_hooks.constant) rb_rpyyarv_hooks.constant(id);
 }
 
 const void *
 rb_rpyyarv_def_iseq(const void *def)
 {
-    return rpyyarv_iseq_hook ? rpyyarv_iseq_hook(def) : NULL;
+    return rb_rpyyarv_hooks.iseq ? rb_rpyyarv_hooks.iseq(def) : NULL;
 }
 
 void
 rb_rpyyarv_method_state_changed(VALUE klass, ID mid)
 {
-    if (rpyyarv_method_hook) rpyyarv_method_hook(klass, (VALUE)mid);
+    if (rb_rpyyarv_hooks.method) rb_rpyyarv_hooks.method(klass, (VALUE)mid);
 }
 
 #define RPYYARV_CHAIN_BUDGET 512
@@ -379,7 +357,7 @@ rpyyarv_chain_moved_i(VALUE sub, VALUE arg)
     int *budget = (int *)arg;
     if (*budget <= 0) return;
     --*budget;
-    if (!RB_TYPE_P(sub, T_ICLASS)) rpyyarv_method_hook(sub, 0);
+    if (!RB_TYPE_P(sub, T_ICLASS)) rb_rpyyarv_hooks.method(sub, 0);
     rb_class_foreach_subclass(sub, rpyyarv_chain_moved_i, arg);
 }
 
@@ -387,10 +365,10 @@ void
 rb_rpyyarv_chain_moved(VALUE klass)
 {
     int budget = RPYYARV_CHAIN_BUDGET;
-    if (!rpyyarv_method_hook) return;
-    rpyyarv_method_hook(klass, 0);
+    if (!rb_rpyyarv_hooks.method) return;
+    rb_rpyyarv_hooks.method(klass, 0);
     rb_class_foreach_subclass(klass, rpyyarv_chain_moved_i, (VALUE)&budget);
-    if (budget <= 0) rpyyarv_method_hook(0, 0);
+    if (budget <= 0) rb_rpyyarv_hooks.method(0, 0);
 }
 
 VALUE

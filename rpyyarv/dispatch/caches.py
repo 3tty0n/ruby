@@ -6,7 +6,6 @@ from rpython.rlib.hostanswers import Signal, Signals
 from rpyyarv import boot
 from rpyyarv.boot import native
 from rpyyarv import debug
-from rpyyarv import host_effects
 from rpyyarv import gcroots
 from rpyyarv.host_callee import Callee, make_host_entry
 from rpyyarv.memo import make_memo, make_partitioned_memo, with_memo
@@ -15,7 +14,6 @@ from rpyyarv.specialization import make_ladder
 from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv import rubycall
-from rpyyarv import threading
 from rpyyarv import visibility
 from rpyyarv.rlib import (always_inline, dont_look_inside, elidable,
                           isconstant, promote, we_are_jitted)
@@ -73,10 +71,7 @@ class _OwnInstall(object):
 own_install = _OwnInstall()
 
 
-def method_state_changed(klass, rid):
-    host_effects.witness.note(host_effects.INVALIDATIONS)
-    own_rid = boot.as_signed(rid)
-    own_klass = boot.as_signed(klass)
+def method_state_changed(own_klass, own_rid):
     if own_klass != 0 and own_rid != 0 and boot.is_refinement(own_klass):
         _refinement_changed(own_rid)
     install = own_install.now
@@ -696,7 +691,6 @@ cvar_holder = answers.table('class variable holder', _ask_cvar_holder,
 
 
 def cvar_state_changed():
-    host_effects.witness.note(host_effects.INVALIDATIONS)
     cvar_signal.fire()
 
 
@@ -730,13 +724,9 @@ struct_arity = answers.table('struct arity', boot.struct_arity, class_signals,
 
 @dont_look_inside
 def classes_gone(n):
-    acquired = threading.enter_callback()
-    try:
-        if rubycall.stress.purge:
-            rgc.collect(0)
-        _forget_classes(n)
-    finally:
-        threading.leave_callback(acquired)
+    if rubycall.stress.purge:
+        rgc.collect(0)
+    _forget_classes(n)
 
 
 def _drop_pairs(tab, dead):
