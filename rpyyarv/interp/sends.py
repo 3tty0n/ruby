@@ -27,6 +27,7 @@ from rpyyarv.interp.consts_ids import ABS, ALIAS_METHOD, ARITY, ATTR_ACCESSOR, A
 from rpyyarv.interp.args import NO_KEYWORDS, _arity_error, _kw_to_positional, _refuse_iseq, setup_params, spread_window, window_holds
 from rpyyarv.interp.consts_ids import USING, REFINE, METHOD_M, PUBLIC_METHOD, INSTANCE_METHOD, PUBLIC_INSTANCE_METHOD, RESPOND_TO, RESPOND_TO_MISSING, USED_MODULES, USED_REFINEMENTS
 from rpyyarv.interp.cref import _cref_of, _is_toplevel, _push_cref, _using_cref
+from rpyyarv.interp.last_match import called_from
 
 
 BASIC, FIXNUM, FLONUM, PLAIN_ARRAY, PLAIN_STRING, SYMBOL_CLASS = range(1, 7)
@@ -1371,11 +1372,11 @@ def _enter(frame, entry, recv, recv_at, args, mid, w_block=None,
     _drop(frame, recv_at)
     debug.count_native()
     if not debug.state.enabled:
-        return execute(callee_iseq, callee, pc)
+        return called_from(frame, execute, callee_iseq, callee, pc)
     traced = _arg_list(frame, args, recv_at) if not isinstance(args, int) \
         else _locals(callee, argc)
     debug.trace_enter(mid, traced)
-    ret = execute(callee_iseq, callee, pc)
+    ret = called_from(frame, execute, callee_iseq, callee, pc)
     debug.trace_leave(mid, ret)
     return ret
 

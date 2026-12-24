@@ -76,8 +76,11 @@ class Loader(object):
         self.cref_call = ''
         self.captured_slots = {}
         self.dynamic_scope = {}
+        self.match_homes = {}
         for raw in program.iseqs:
             for insn in raw.insns:
+                if self.reads_match(insn):
+                    self.match_homes[self.home_of(raw)] = True
                 if insn.name == 'invokesuper' or \
                         insn.name == 'invokesuperforward':
                     self.has_super = True
@@ -86,6 +89,27 @@ class Loader(object):
                             (operand.strval == 'import_methods' or
                              operand.strval == 'eval'):
                         self.cref_call = operand.strval
+
+    MATCH_GLOBALS = ['$~', '$LAST_MATCH_INFO', '$MATCH', '$PREMATCH',
+                     '$POSTMATCH', '$LAST_PAREN_MATCH']
+
+    def reads_match(self, insn):
+        if insn.name == 'getspecial':
+            return True
+        if insn.name == 'getglobal':
+            return insn.operands[0].strval in self.MATCH_GLOBALS
+        for operand in insn.operands:
+            if operand.kind == rawiseq.OP_CALL and \
+                    operand.strval == 'last_match':
+                return True
+        return False
+
+    HOME_TYPES = ['method', 'top', 'main', 'class', 'eval']
+
+    def home_of(self, raw):
+        while raw.parent >= 0 and raw.type not in self.HOME_TYPES:
+            raw = self.program.iseqs[raw.parent]
+        return raw
 
     def load(self):
         try:
@@ -291,6 +315,9 @@ class Loader(object):
                         shared_count, private_count, local_map)
         if raw.forwardable:
             w_iseq.r2k = True
+        home = self.home_of(raw)
+        if home in self.match_homes and home.type != 'eval':
+            w_iseq.reads_match = True
         if window > 0:
             w_iseq.forward_base = raw.nlocals
             w_iseq.forward_width = window

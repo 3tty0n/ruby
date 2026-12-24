@@ -45,11 +45,13 @@ class W_ISeq(EntryTarget):
                           'iterates', 'forwards', 'key_table',
                           'packs_values', 'forward_base', 'forward_width',
                           'leaf_kind', 'leaf_operand', 'no_gc_frame',
+                          'reads_match',
                           'self_ops[*]']
 
     iterates = False
     forwards = False
     packs_values = False
+    reads_match = False
     key_table = None
     iter_hits = 0
     join_marks = None

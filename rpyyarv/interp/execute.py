@@ -27,6 +27,7 @@ from rpyyarv.interp.consts_ids import BANG, TO_S, BINDING, DUP, EACH_SLICE, EACH
 from rpyyarv.interp.cref import _cref_of
 from rpyyarv.interp import iteration
 from rpyyarv.interp import joins
+from rpyyarv.interp import last_match
 from rpyyarv.boot import native as natives
 
 PROXY_NAME = '__rpyyarv_block_param_proxy__'
@@ -263,6 +264,12 @@ def _read_ivar(frame, mid, defined):
 
 
 def execute(iseq, frame, pc=0):
+    if iseq.reads_match:
+        return last_match.at_home(_run, iseq, frame, pc)
+    return _run(iseq, frame, pc)
+
+
+def _run(iseq, frame, pc):
     if iseq.catches_return:
         return _execute_returnable(iseq, frame, pc)
     if can_elide_frame(iseq.no_gc_frame):

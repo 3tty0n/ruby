@@ -5,6 +5,9 @@ from rpyyarv import visibility
 from rpyyarv.rlib import hint
 
 
+NOT_PARKED = 0
+
+
 class Frame(object):
     _virtualizable_ = ['sp', 'pc', 'slots[*]']
     _immutable_fields_ = ['shared', 'w_iseq', 'self_val', 'entry', 'const_base']
@@ -28,6 +31,7 @@ class Frame(object):
     own_block = None
     defining_frame = None
     pending = None
+    match = NOT_PARKED
 
     def __init__(self, iseq, self_val, cref=None, entry=None):
         self = hint(self, access_directly=True, fresh_virtualizable=True)

@@ -22,6 +22,7 @@ from rpyyarv.visibility import ANONYMOUS, PUBLIC
 from rpyyarv.interp.consts_ids import AREF, ARITY, CALL, EQQ_, LAMBDA_P, TO_PROC, YIELD
 from rpyyarv.interp.args import NO_KEYWORDS, _iseq_arity, _kw_to_positional, setup_params
 from rpyyarv.interp.cref import _cref_of
+from rpyyarv.interp.last_match import called_from
 
 
 def _local_get(frame, i):
@@ -195,7 +196,7 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
         if keyed:
             return _call_foreign_block_kw(w_block, arg_list, kw_splat)
         if w_block.kind == block_mod.KIND_SYM:
-            return _sym_yield(w_block, arg_list)
+            return called_from(caller, _sym_yield, w_block, arg_list)
         return _call_foreign_block(w_block, arg_list)
     b_iseq = promote(w_block.w_iseq)
     callee = _block_frame(w_block, b_iseq, self_val, cref, entry_override)
@@ -209,7 +210,7 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
         if b_iseq.packs_values:
             _repack(callee)
         _drop_caller(caller, caller_sp)
-        return _run_lambda(w_block, b_iseq, callee, pc)
+        return called_from(caller, _run_lambda, w_block, b_iseq, callee, pc)
     argc = _bcount(args)
     pc = 0
     if b_iseq.autosplat and argc == 1 and not keyed:
@@ -246,7 +247,7 @@ def call_block(w_block, args, kw_names=NO_KEYWORDS, kw_splat=False,
         if b_iseq.packs_values:
             _repack(callee)
     _drop_caller(caller, caller_sp)
-    return execute(b_iseq, callee, pc)
+    return called_from(caller, execute, b_iseq, callee, pc)
 
 
 def _block_frame(w_block, b_iseq, self_val, cref, entry_override):
@@ -295,7 +296,7 @@ def _run_bmethod(entry, recv, args, kw_names=NO_KEYWORDS, kw_splat=False,
     if b_iseq.packs_values:
         _repack(callee)
     _drop_caller(caller, caller_sp)
-    return _run_lambda(w_block, b_iseq, callee, pc)
+    return called_from(caller, _run_lambda, w_block, b_iseq, callee, pc)
 
 
 @dont_look_inside

@@ -60,6 +60,9 @@ last_match0 = shim('last_match0', '', 'VALUE', '''
     rb_match_busy(md);
     return md;''', reenters=False)
 
+set_last_match = shim('set_last_match', 'VALUE match', 'void',
+                      'rb_backref_set(match)', raises=False, reenters=False)
+
 last_match1 = shim('last_match1', 'VALUE n', 'VALUE', '''
     VALUE md;
     if (!FIXNUM_P(n)) return Qundef;

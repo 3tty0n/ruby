@@ -1334,7 +1334,7 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
     uintptr_t defkey = (uintptr_t)rb_rpyyarv_frame_method_def();
     VALUE blockproc = rb_block_given_p() ? rb_block_proc() : Qnil;
     int kw = rb_keyword_given_p() ? 1 : 0;
-    VALUE r;
+    VALUE r, match;
 
     if (!guest_thread_p()) {
         const void *native_me = native_me_for(defkey);
@@ -1345,11 +1345,14 @@ rpyyarv_trampoline(int argc, VALUE *argv, VALUE self)
         }
     }
 
+    match = rb_backref_get();
+    if (!NIL_P(match)) rb_match_busy(match);
     enter_guest();
     r = (VALUE)rpyyarv_run_method((uintptr_t)self, (uintptr_t)mid,
                                   (uintptr_t)owner, defkey, argc,
                                   (uintptr_t *)argv, (uintptr_t)blockproc,
                                   kw);
+    rb_backref_set(match);
     return leave_guest(r);
 }
 
