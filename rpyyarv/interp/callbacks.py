@@ -58,14 +58,17 @@ def set_entry_params(spec):
 
 
 def _enter_callback():
-    acquired = threading.enter_callback()
-    _enter_foreign_stack()
-    return acquired
+    state = threading.enter_callback()
+    if threading.promotion.active:
+        _enter_foreign_stack()
+        state |= FOREIGN_STACK
+    return state
 
 
-def _leave_callback(acquired):
-    _leave_foreign_stack()
-    threading.leave_callback(acquired)
+def _leave_callback(state):
+    if state & FOREIGN_STACK:
+        _leave_foreign_stack()
+    threading.leave_callback(state)
 
 
 def _passed_block(proc_v):
@@ -124,6 +127,8 @@ def run_method(recv, rid, owner_v, def_v, n, argv, blockv, kw_splat):
 STACK_TOO_DEEP = 'the call is nested too deeply for RPyYARV\'s stack'
 
 
+FOREIGN_STACK = 4
+
 TRAMP_RAISE = 1
 TRAMP_UNSUPPORTED = 2
 TRAMP_JUMP = 3
@@ -146,9 +151,8 @@ def _report_exit(e):
     except RPyYarvError, e:
         _refuse(e.msg)
     except StackOverflow:
-        debug.dump_frames('callback')
         check_stack_overflow()
-        _refuse(STACK_TOO_DEEP)
+        boot.set_guest_exit(TRAMP_RAISE, boot.stack_error())
 
 
 def _refuse(msg):

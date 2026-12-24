@@ -109,6 +109,8 @@ The witness counts the callbacks of the host. Each callback has a class in its d
 
 Only =run_block= and =run_method= call back into the host (=calls_host=True=). The translation refuses any other callback that can reach an entry that may run guest code, and a mark hook that can reach one that collects. It found three lookups that were declared too wide: =method_def=, =id_symbol= and =id_string= are asked while a method changes.
 
+The wrappers of these two check the stack. RPython puts such a check into the cycles of its own calls and does not see a recursion that goes through CRuby. A =StackOverflow= in a callback becomes the =SystemStackError= of the guest (=test/callback_stack.rb=). Every other callback runs with the check off, because CRuby uses up to 8 MB of stack and RPyYARV's limit is 4 MB: a mark hook that stopped half way would free live objects (=test/callback_stack_gc.rb=). Known limit: once a Ractor runs, the check is off below a callback, since the bounds of the other thread's stack are not known.
+
 With
 =RPYYARV_CHECK_HOST_EFFECTS=1= the wrapper of every non-reentrant
 entry compares the counts before and after the call:

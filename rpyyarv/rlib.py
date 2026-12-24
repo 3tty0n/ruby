@@ -15,7 +15,6 @@ from rpython.rlib.rgc import no_host_collect
 from rpython.rlib.rtime import time as _clock
 from rpython.rtyper.annlowlevel import cast_instance_to_gcref
 from rpython.rtyper.lltypesystem import llmemory, lltype, rffi
-from rpython.rtyper.lltypesystem.lloperation import llop
 
 NULL_GCREF = lltype.nullptr(llmemory.GCREF.TO)
 
@@ -29,12 +28,6 @@ def set_stack_length(nbytes):
     if cur > 0 and nbytes > cur:
         rstack._stack_set_length_fraction(float(nbytes) / float(cur))
     return rstack._stack_get_length()
-
-
-def on_foreign_stack():
-    current = llop.stack_current(lltype.Signed)
-    return r_uint(rstack._stack_get_end() - current) \
-        > r_uint(rstack._stack_get_length())
 
 
 def unchecked_stack_start():

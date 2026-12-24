@@ -20,6 +20,10 @@ refuse_super = shim('refuse_super', '', 'VALUE', '''
     rb_raise(rb_eNoMethodError, "super called outside of method");''',
     protect='super')
 
+stack_error = shim('stack_error', '', 'VALUE', '''
+    return rb_exc_new_cstr(rb_eSysStackError, "stack level too deep");''',
+                   protect='SystemStackError')
+
 arity_error = shim('arity_error', 'int given, int min, int max', 'VALUE', """
     VALUE mesg = rb_sprintf("wrong number of arguments (given %d, expected %d",
                             given, min);

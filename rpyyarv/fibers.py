@@ -1,6 +1,7 @@
 from rpython.rlib import jit
 from rpython.rlib import rgc
 from rpython.rlib import rstack
+from rpython.rlib import rthread
 from rpython.rlib._stacklet_shadowstack import (STACKLET, alloc_stacklet,
                                                 lambda_customtrace)
 from rpython.rtyper.lltypesystem import llmemory, lltype, rffi
@@ -11,33 +12,29 @@ from rpyyarv import gcroots
 from rpyyarv import requires
 from rpyyarv import rubycall
 from rpyyarv import threading
-from rpyyarv.rlib import (raw_word, set_raw_word, unchecked_stack_start,
-                          unchecked_stack_stop)
+from rpyyarv.rlib import unchecked_stack_start, unchecked_stack_stop
 
 SIZEADDR = llmemory.sizeof(llmemory.Address)
 
 
-class _Anchors(object):
+class _MainStack(object):
 
     def __init__(self):
-        self.end_adr = 0
-        self.length_adr = 0
-        self.main_end = 0
-        self.main_length = 0
+        self.thread = 0
+        self.end = 0
+        self.length = 0
 
 
-anchors = _Anchors()
+main_stack = _MainStack()
 
 
 def _anchor_stack(base, size):
-    if anchors.end_adr == 0:
+    if rthread.get_ident() != main_stack.thread:
         return
     if base == 0:
-        set_raw_word(anchors.end_adr, 0, anchors.main_end)
-        set_raw_word(anchors.length_adr, 0, anchors.main_length)
+        rstack.set_stack_bounds(main_stack.end, main_stack.length)
     else:
-        set_raw_word(anchors.end_adr, 0, base + size)
-        set_raw_word(anchors.length_adr, 0, size - (size >> 2))
+        rstack.set_stack_bounds(base + size, size - (size >> 2))
 
 
 class FiberState(object):
@@ -182,12 +179,10 @@ install_mark = boot.fiber_mark(mark, threading.attached)
 def install():
     gcroots.register_fibers(registry)
     rgc.register_custom_trace_hook(STACKLET, lambda_customtrace)
-    anchors.end_adr = rstack._stack_get_end_adr()
-    anchors.length_adr = rstack._stack_get_length_adr()
-    if raw_word(anchors.end_adr, 0) == 0:
-        rstack._stack_too_big_slowpath(llop.stack_current(lltype.Signed))
-    anchors.main_end = raw_word(anchors.end_adr, 0)
-    anchors.main_length = raw_word(anchors.length_adr, 0)
+    rstack.stack_check()
+    main_stack.thread = rthread.get_ident()
+    main_stack.end = rstack._stack_get_end()
+    main_stack.length = rstack._stack_get_length()
     base_slot = rffi.cast(rffi.VOIDPP,
                           llop.gc_adr_of_root_stack_base(llmemory.Address))
     top_slot = rffi.cast(rffi.VOIDPP,

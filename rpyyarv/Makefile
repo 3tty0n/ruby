@@ -47,7 +47,7 @@ endif
 SHIM    := librpyyarv_boot.$(SOEXT)
 PYPY    ?= ./pypy
 PYPY_REPO   ?= https://github.com/3tty0n/pypy
-PYPY_COMMIT ?= 85f799b661bf81286664295d261a0471c4865786
+PYPY_COMMIT ?= a25a1cfdd35525ea84684df5ab9c1e54e7453ed9
 PYPY_BASE   := 51fcfcc75264fd8622874ab84ad282bbbad94577
 RUBY_BENCH ?= $(CURDIR)/ruby-bench
 RUBY_BENCH_REPO ?= https://github.com/ruby/ruby-bench
@@ -285,11 +285,11 @@ gcscripts:
 gccheck:
 	@export $(LIBPATH); \
 	 export RPYYARV_BUILD=$(BUILD) RUBYLIB=$(UNINSTALLED_RUBYLIB); \
-	 lim() { env $(GCENV) RUBY_GC_MALLOC_LIMIT=$(GCLIMIT) perl -e 'alarm shift; exec @ARGV' $(GCTIMEOUT) "$$@" 2>/dev/null; }; \
+	 lim() { env $(GCENV) RUBY_GC_MALLOC_LIMIT=$(GCLIMIT) perl -e 'alarm shift; exec @ARGV' $(GCTIMEOUT) "$$@" 2>$$err; }; \
 	 ended() { if [ $$1 -eq 142 ]; then echo "timeout after $(GCTIMEOUT)s"; \
 	           elif [ $$1 -gt 128 ]; then echo "killed by SIG`kill -l $$1`"; \
 	           else echo "exit $$1"; fi; }; \
-	 ok=0; skipped=0; failed=0; \
+	 err=`mktemp`; ok=0; skipped=0; failed=0; \
 	 for s in $(GCSCRIPTS); do \
 	   n=`basename $$s`; \
 	   case $$s in test/*) \
@@ -307,6 +307,8 @@ gccheck:
 	       echo "FAIL  $$n $$e (`ended $$rc`)"; bad=1; \
 	     elif [ $$e != cruby ] && [ "$$out" != "$$co" ]; then \
 	       echo "FAIL  $$n $$e OUTPUT MISMATCH vs cruby"; bad=1; \
+	     elif grep -aq 'uncaught exception in callback' $$err; then \
+	       echo "FAIL  $$n $$e `grep -am1 'uncaught exception' $$err`"; bad=1; \
 	     fi; \
 	     [ $$e = cruby ] && [ $$rc -ne 0 ] && break; \
 	   done; \
@@ -314,7 +316,7 @@ gccheck:
 	   elif [ $$late -eq 1 ]; then skipped=`expr $$skipped + 1`; \
 	   else echo "ok    $$n"; ok=`expr $$ok + 1`; fi; \
 	 done; \
-	 echo; echo "gccheck: $$ok ok, $$skipped skipped, $$failed failed (RUBY_GC_MALLOC_LIMIT=$(GCLIMIT))"; \
+	 rm -f $$err; echo; echo "gccheck: $$ok ok, $$skipped skipped, $$failed failed (RUBY_GC_MALLOC_LIMIT=$(GCLIMIT))"; \
 	 [ $$failed -eq 0 ] || { echo "GCCHECK FAILED"; exit 1; }
 
 # gccheck with GC.auto_compact on and every GC a major one.
@@ -486,3 +488,4 @@ GCSCRIPTS += test/splat_roots.rb test/parked_roots.rb
 GCSCRIPTS += test/lent_block_kept.rb test/backref_from_host.rb test/yield_roots.rb
 GCSCRIPTS += test/stored_block_break.rb test/host_hides_operator.rb test/kept_host_block.rb test/proc_beside_args.rb
 GCSCRIPTS += test/block_proc_roots.rb
+GCSCRIPTS += test/callback_stack.rb test/callback_stack_gc.rb
