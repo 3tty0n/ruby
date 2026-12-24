@@ -6,8 +6,9 @@ from rpyyarv import value
 from rpyyarv import rubycall
 from rpyyarv.error import RubyException
 from rpyyarv.visibility import PUBLIC
-from rpyyarv.rlib import dont_look_inside, elidable, intmask
-from rpyyarv.dispatch.core import (registry, record_class, own_lookup,
+from rpyyarv.rlib import dont_look_inside, elidable
+from rpyyarv.dispatch.core import (answers, method_signals,
+                                   registry, record_class, own_lookup,
                                    MAX_ANCESTORS, MethodEntry, KIND_BMETHOD,
                                    names, name_version, _put_row)
 
@@ -81,8 +82,7 @@ def _record_ancestry(klass):
         n += 1
 
 
-@dont_look_inside
-def lookup_from_cruby(klass, mid):
+def _ask_guest_row(klass, mid):
     entry = own_lookup(owner_of(klass, mid), mid)
     if entry is not None:
         return entry
@@ -97,19 +97,8 @@ def lookup_from_cruby(klass, mid):
     return None
 
 
-_TC_SIZE = 512
-_TC_MASK = _TC_SIZE - 1
-_tc_rids = [0] * _TC_SIZE
-_tc_klasses = [0] * _TC_SIZE
-_tc_mids = [0] * _TC_SIZE
-_tc_entries = [None] * _TC_SIZE
-
-
-def flush_trampoline_cache():
-    i = 0
-    while i < _TC_SIZE:
-        _tc_klasses[i] = 0
-        i += 1
+guest_row = answers.table('guest row', _ask_guest_row, method_signals,
+                          [0]).find
 
 
 _bmethod_idents = {}
@@ -134,24 +123,12 @@ def trampoline_entry(rid, owner, def_key, recv_klass):
         return rubycall.intern_rid(rid), entry
     if owner == value.Q_NIL or owner == 0:
         owner = recv_klass
-    mid, entry = lookup_from_trampoline(rid, owner)
-    if entry is None and owner != recv_klass:
-        mid, entry = lookup_from_trampoline(rid, recv_klass)
-    return mid, entry
-
-
-@dont_look_inside
-def lookup_from_trampoline(rid, klass):
-    idx = intmask(rid * 1000003 ^ klass) & _TC_MASK
-    if _tc_klasses[idx] == klass and _tc_rids[idx] == rid:
-        return _tc_mids[idx], _tc_entries[idx]
     mid = rubycall.mid_of_rid(rid)
-    entry = lookup_from_cruby(klass, mid) if mid != rubycall.NO_MID else None
-    gcroots.register_class(klass)
-    _tc_rids[idx] = rid
-    _tc_klasses[idx] = klass
-    _tc_mids[idx] = mid
-    _tc_entries[idx] = entry
+    if mid == rubycall.NO_MID:
+        return mid, None
+    entry = guest_row(owner, mid)
+    if entry is None and owner != recv_klass:
+        entry = guest_row(recv_klass, mid)
     return mid, entry
 
 

@@ -252,7 +252,6 @@ def record_class(klass, superklass):
     registry.supers[klass] = superklass
     registry.recorded.fire()
     forget_memos()
-    flush_trampoline_cache()
     gcroots.register_class(klass)
 
 
@@ -358,5 +357,4 @@ from rpyyarv.dispatch.caches import (LOOKUP_PENDING, invalidate_for, heirless,
                                      answer_of, shown_as, memo_lookup,
                                      find_entry, memo_known,
                                      forget_memos, settle_memos)
-from rpyyarv.dispatch.trampoline import (flush_trampoline_cache,
-                                         _install_trampoline, _record_ancestry)
+from rpyyarv.dispatch.trampoline import (_install_trampoline, _record_ancestry)

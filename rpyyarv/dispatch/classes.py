@@ -6,7 +6,7 @@ from rpyyarv import rubycall
 from rpyyarv import value
 from rpyyarv.rlib import dont_look_inside
 from rpyyarv.dispatch.core import registry, record_class
-from rpyyarv.dispatch.trampoline import _record_ancestry, flush_trampoline_cache
+from rpyyarv.dispatch.trampoline import _record_ancestry
 
 
 @dont_look_inside
@@ -29,7 +29,6 @@ def adopt(mod):
     elif kind == value.T_MODULE:
         registry.modules[mod] = True
         registry.recorded.fire()
-        flush_trampoline_cache()
         boot.gc_register(mod)
         gcroots.register_class(mod)
         _record_ancestry(boot.singleton_class(mod))

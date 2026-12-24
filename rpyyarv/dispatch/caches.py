@@ -18,8 +18,7 @@ from rpyyarv import rubycall
 from rpyyarv import threading
 from rpyyarv import visibility
 from rpyyarv.rlib import (always_inline, dont_look_inside, elidable,
-                          isconstant, promote, specialize,
-                          we_are_jitted)
+                          isconstant, promote, we_are_jitted)
 from rpyyarv.dispatch.refine import note_refined_name, bump_refinements
 from rpyyarv.dispatch.core import (lookup, entries, own_lookup, registry, MethodEntry,
                                    names, name_version,
@@ -331,7 +330,6 @@ def _other_receiver(site, klass):
 
 def invalidate_for(mid, only=0):
     if invalidation_scope.method_global:
-        flush_trampoline_cache()
         invalidate_owners()
         return
     invalidations.skipped += 1
@@ -347,7 +345,6 @@ def invalidate_for(mid, only=0):
     else:
         names.of(mid).fire()
         _responds_changed(mid)
-    flush_trampoline_cache()
 
 
 def heirless(klass):
@@ -356,7 +353,6 @@ def heirless(klass):
 
 def invalidate_class(klass):
     if invalidation_scope.class_global:
-        flush_trampoline_cache()
         invalidate_owners()
         return
     if not gcroots.seen_class(klass):
@@ -367,7 +363,6 @@ def invalidate_class(klass):
     invalidations.count += 1
     if invalidations.hook is not None:
         invalidations.hook()
-    flush_trampoline_cache()
 
 
 def invalidate_owners():
@@ -378,7 +373,6 @@ def invalidate_owners():
         invalidations.hook()
     registry.everything.fire()
     registry.recorded.fire()
-    flush_trampoline_cache()
 
 
 def _ask_answer(klass, mid):
@@ -745,7 +739,6 @@ def classes_gone(n):
         threading.leave_callback(acquired)
 
 
-@specialize.call_location()
 def _drop_pairs(tab, dead):
     keys = []
     for key in tab:
@@ -781,15 +774,9 @@ def _forget_classes(n):
         registry.defs.discard(dropped)
     _drop_pairs(_bmethod_idents, dead)
     answers.forget_words(dead)
-    i = 0
-    while i < _TC_SIZE:
-        if _tc_klasses[i] in dead:
-            _tc_klasses[i] = 0
-        i += 1
 
 
-from rpyyarv.dispatch.trampoline import (flush_trampoline_cache, _TC_SIZE,
-                                         _tc_klasses, _bmethod_idents,
+from rpyyarv.dispatch.trampoline import (_bmethod_idents,
                                          trampoline_entry,
                                          guest_named)
 from rpyyarv.dispatch.core import skips_send
