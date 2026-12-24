@@ -19,10 +19,10 @@ from rpyyarv import rubycall
 from rpyyarv import threading
 from rpyyarv import visibility
 from rpyyarv.rlib import (always_inline, dont_look_inside, elidable,
-                          isconstant, not_in_trace, promote, specialize,
+                          isconstant, promote, specialize,
                           we_are_jitted)
 from rpyyarv.dispatch.refine import note_refined_name, bump_refinements
-from rpyyarv.dispatch.core import (lookup, lookup_opaque, own_lookup, registry, MethodEntry,
+from rpyyarv.dispatch.core import (lookup, entries, own_lookup, registry, MethodEntry,
                                    names, name_version,
                                    bump_singleton, class_version, class_cell, answers,
                                    class_signals, method_signals,
@@ -36,18 +36,11 @@ class _Owners(object):
         self.skipped = 0
 
     def reset(self):
-        self.tab = {}
-        self.shown = {}
         self.atab = {}
         self.by_mid = {}
-        self.res = {}
-        self.res_by_mid = {}
-        self.cres = None
 
     def empty(self):
-        return self.cres is None and len(self.tab) == 0 \
-            and len(self.atab) == 0 \
-            and len(self.res) == 0
+        return len(self.atab) == 0
 
 
 owners = _Owners()
@@ -136,20 +129,12 @@ def _note_key(index, name, klass):
 
 
 LOOKUP_PENDING = MethodEntry(None)
-LOOKUP_MISS = MethodEntry(None)
-
-
-@elidable
-def resolved(klass, mid, version, nversion):
-    table = owners.res.get(klass, None)
-    if table is None:
-        return LOOKUP_PENDING
-    return table.get(mid, LOOKUP_PENDING)
 
 
 _HAVE_ENTRY = 1
 _HAVE_OWNER = 2
 _HAVE_ANSWER = 1
+memo_names = {}
 target_memo = make_memo(6, 14)()
 known_memo = make_memo(8, 10, False)()
 name_memo = make_memo(8, 10, False)()
@@ -203,11 +188,7 @@ def forget_memos():
 
 @dont_look_inside
 def _miss_entry_memo(memo, klass, mid):
-    got = resolved(klass, mid, registry.recorded.epoch, name_version(mid))
-    if got is LOOKUP_PENDING:
-        entry = lookup_opaque(klass, mid)
-    else:
-        entry = None if got is LOOKUP_MISS else got
+    entry = entries.find(klass, mid)
     if klass != 0:
         memo.keep_ref(klass, entry)
     return entry
@@ -233,23 +214,12 @@ def memo_lookup(klass, mid):
     e = target_memo.find(klass, mid, _HAVE_ENTRY)
     if e >= 0:
         return target_memo.ref_at(e)
-    got = resolved(klass, mid, registry.recorded.epoch, name_version(mid))
-    if got is LOOKUP_PENDING:
-        return got
-    entry = None if got is LOOKUP_MISS else got
-    target_memo.keep_ref(klass, mid, _HAVE_ENTRY, entry)
-    return entry
-
-
-@dont_look_inside
-def keep_resolved(klass, mid, entry):
-    table = owners.res.get(klass, None)
-    if table is None:
-        table = {}
-        owners.res[klass] = table
-        gcroots.register_class(klass)
-    table[mid] = LOOKUP_MISS if entry is None else entry
-    _note_key(owners.res_by_mid, mid, klass)
+    kept = entries.peek(klass, mid)
+    if kept is None:
+        return LOOKUP_PENDING
+    memo_names[mid] = None
+    target_memo.keep_ref(klass, mid, _HAVE_ENTRY, kept.answer)
+    return kept.answer
 
 
 class _Receiver(object):
@@ -263,14 +233,7 @@ class _Receiver(object):
         self.version = self.cell.epoch
 
 
-_CORE_NAMES = 256
 _RECEIVERS = 8
-
-
-class _CoreSite(object):
-    def __init__(self, mid):
-        self.mid = mid
-        self.table = [None] * _RECEIVERS
 
 
 @always_inline
@@ -288,30 +251,6 @@ def _remember(table, klass, entry):
         table[index] = _Receiver(klass, entry)
     else:
         slot.update(klass, entry)
-
-
-def core_resolved(klass, mid):
-    sites = owners.cres
-    if sites is not None:
-        site = sites[mid & (_CORE_NAMES - 1)]
-        if site is not None and site.mid == mid:
-            return _receiver(site.table, klass)
-    return LOOKUP_PENDING
-
-
-@dont_look_inside
-def keep_core(klass, mid, entry):
-    sites = owners.cres
-    if sites is None:
-        sites = [None] * _CORE_NAMES
-        owners.cres = sites
-    index = mid & (_CORE_NAMES - 1)
-    site = sites[index]
-    if site is None or site.mid != mid:
-        site = _CoreSite(mid)
-        sites[index] = site
-    gcroots.register_class(klass)
-    _remember(site.table, klass, entry)
 
 
 class _SharedTarget(object):
@@ -434,19 +373,6 @@ def _other_receiver(site, klass):
     return entry
 
 
-def _drop_resolved(tables, by_mid, mid, only):
-    klasses = by_mid.get(mid, None)
-    if klasses is None:
-        return
-    for klass in klasses:
-        table = tables.get(klass, None)
-        if (only == 0 or klass == only) and table is not None \
-                and mid in table:
-            del table[mid]
-    if only == 0:
-        del by_mid[mid]
-
-
 def invalidate_for(mid, only=0):
     if invalidation_scope.method_global:
         flush_trampoline_cache()
@@ -457,11 +383,9 @@ def invalidate_for(mid, only=0):
     answer_memos.forget_part(mid, only)
     site_memos.forget_part(mid, only)
     attr_memos.forget_part(mid, only)
-    if mid in owners.res_by_mid or mid in owners.by_mid:
+    if mid in memo_names:
         target_memo.forget_all()
-    _drop_resolved(owners.res, owners.res_by_mid, mid, only)
-    if owners.cres is not None:
-        owners.cres[mid & (_CORE_NAMES - 1)] = None
+        memo_names.clear()
     sites.forget(mid, only)
     klasses = owners.by_mid.get(mid, None)
     if klasses is not None:
@@ -469,8 +393,6 @@ def invalidate_for(mid, only=0):
             if only != 0 and klass != only:
                 continue
             key = (klass, mid)
-            _drop_key(owners.tab, key)
-            _drop_key(owners.shown, key)
             _drop_key(owners.atab, key)
         if only == 0:
             del owners.by_mid[mid]
@@ -522,42 +444,30 @@ def invalidate_owners():
     flush_trampoline_cache()
 
 
-@elidable
-def _answer_of(klass, mid, version, nversion, cversion):
-    return owners.tab.get((klass, mid), OWNER_UNKNOWN)
-
-
-@dont_look_inside
-def _fill_answer(klass, mid):
-    settle_memos()
-    got = owners.tab.get((klass, mid), OWNER_UNKNOWN)
-    if got != OWNER_UNKNOWN:
-        return got
+def _ask_answer(klass, mid):
     rid = rubycall.rid(mid)
     owner = boot.method_owner(klass, rid)
     shown = visibility.PUBLIC
     if owner != value.Q_NIL:
         shown = boot.method_visibility(klass, rid)
-    answer = visibility.answer(owner, shown)
-    gcroots.register_class(klass)
     gcroots.register_class(owner)
-    owners.tab[(klass, mid)] = answer
-    _note_key(owners.by_mid, mid, klass)
     entry = own_lookup(owner, mid)
-    if entry is None:
-        _fill_shown(klass, mid, owner, shown)
-    elif entry.visibility != shown:
+    if entry is not None and entry.visibility != shown:
         entry.visibility = shown
-    return answer
+    return visibility.answer(owner, shown)
 
 
-def _fill_shown(klass, mid, owner, shown):
-    entry = own_lookup(boot.body_owner(klass, rubycall.rid(mid)), mid)
-    if entry is not None:
-        owners.shown[(klass, mid)] = _shown_as(entry, shown, owner)
+method_answers = answers.table('method answer', _ask_answer, method_signals,
+                               [0])
 
 
-def _shown_as(entry, shown, owner):
+@dont_look_inside
+def _settled_answer(klass, mid):
+    settle_memos()
+    return method_answers.find(klass, mid)
+
+
+def shown_as(entry, shown, owner):
     return MethodEntry(
         entry.w_iseq, shown, entry.owner, entry.mid, entry.cref,
         entry.kind, entry.ivar, entry.lexical, entry.w_block,
@@ -569,9 +479,8 @@ def alias_source(klass, mid):
     entry = lookup(klass, mid)
     if entry is None or entry.shown_by == entry.owner:
         return entry
-    return _shown_as(entry,
-                     boot.innermost_visibility(klass, rubycall.rid(mid)),
-                     entry.owner)
+    return shown_as(entry, boot.innermost_visibility(klass, rubycall.rid(mid)),
+                    entry.owner)
 
 
 def _ask_core_intact(klass, mid):
@@ -582,11 +491,6 @@ core_intact = answers.table('core intact', _ask_core_intact, method_signals,
                             [0]).find
 
 
-@not_in_trace
-def _fill_untraced(klass, mid):
-    _fill_answer(klass, mid)
-
-
 @dont_look_inside
 def _memo_answer(klass, mid):
     if target_memo.due:
@@ -594,17 +498,17 @@ def _memo_answer(klass, mid):
     e = target_memo.find(klass, mid, _HAVE_OWNER)
     if e >= 0:
         return target_memo.int_at(e)
-    got = owners.tab.get((klass, mid), OWNER_UNKNOWN)
-    if got != OWNER_UNKNOWN:
-        target_memo.keep_int(klass, mid, _HAVE_OWNER, got)
-    return got
+    kept = method_answers.peek(klass, mid)
+    if kept is None:
+        return OWNER_UNKNOWN
+    memo_names[mid] = None
+    target_memo.keep_int(klass, mid, _HAVE_OWNER, kept.answer)
+    return kept.answer
 
 
 @dont_look_inside
 def _miss_answer_memo(memo, klass, mid):
-    got = owners.tab.get((klass, mid), OWNER_UNKNOWN)
-    if got == OWNER_UNKNOWN:
-        got = _fill_answer(klass, mid)
+    got = method_answers.find(klass, mid)
     if klass != 0:
         memo.keep_int(klass, got)
     return got
@@ -628,14 +532,8 @@ def answer_of(klass, mid):
         if isconstant(mid):
             return answer_memo_lookup(klass, mid)
         got = _memo_answer(klass, mid)
-        if got == OWNER_UNKNOWN:
-            got = _fill_answer(klass, mid)
-        return got
-    got = _answer_of(klass, mid, registry.recorded.epoch, name_version(mid),
-                     class_version(klass))
-    if got == OWNER_UNKNOWN:
-        got = _fill_answer(klass, mid)
-    return got
+        return got if got != OWNER_UNKNOWN else _settled_answer(klass, mid)
+    return method_answers.find(klass, mid)
 
 
 def owner_of(klass, mid):
@@ -1054,21 +952,16 @@ def _forget_classes(n):
                 dropped[entry] = None
         if k in registry.supers:
             del registry.supers[k]
-        if k in owners.res:
-            del owners.res[k]
         forget_const_base(k)
         i += 1
     if len(dropped) > 0:
         registry.defs.discard(dropped)
-    _drop_pairs(owners.tab, dead)
-    _drop_pairs(owners.shown, dead)
     _drop_pairs(owners.atab, dead)
     _drop_pairs(_bmethod_idents, dead)
     answers.forget_words(dead)
     sites.forget_keys(dead)
     cvar_sites.forget_keys(dead)
     _drop_listed(owners.by_mid, dead)
-    _drop_listed(owners.res_by_mid, dead)
     i = 0
     while i < _TC_SIZE:
         if _tc_klasses[i] in dead:

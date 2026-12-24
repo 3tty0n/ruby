@@ -215,7 +215,7 @@ def range_include(recv, arg, mid):
         return value.Q_UNDEF
     klass = promote(value.class_of(recv))
     if dispatch.owner_of(klass, mid) != klass \
-            or dispatch.lookup_core(klass, mid) is not None:
+            or not dispatch.core_stands(klass, mid):
         return value.Q_UNDEF
     v = value.fix2int(arg)
     if v < value.fix2int(beg):
@@ -270,8 +270,8 @@ def aref(recv, idx):
             return value.ary_at(recv, i)
         return value.Q_NIL
     if value.is_plain_string(recv) and value.is_fixnum(idx) \
-            and dispatch.lookup_core(value.core_class(value.C_STRING),
-                                     AREF) is None:
+            and dispatch.core_stands(value.core_class(value.C_STRING),
+                                     AREF):
         v = boot.str_char_at(recv, idx)
         if v != value.Q_UNDEF:
             return v
@@ -318,8 +318,8 @@ def empty_p(recv):
 def nil_p(recv):
     if recv == value.Q_NIL:
         if _cruby_owns(B_NIL_NIL_P) \
-                and dispatch.lookup_core(value.core_class(value.C_NILCLASS),
-                                         NIL_P) is None:
+                and dispatch.core_stands(value.core_class(value.C_NILCLASS),
+                                         NIL_P):
             return value.Q_TRUE
         return value.Q_UNDEF
     if modules.kernel == 0 or not _cruby_owns(B_KERNEL_NIL_P):

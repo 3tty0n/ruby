@@ -30,7 +30,7 @@ def sym_eqq(a, b):
         return value.Q_UNDEF
     if not _cruby_owns(B_KERNEL_EQQ) or not _sym_op(B_SYM_EQ):
         return value.Q_UNDEF
-    if dispatch.lookup_core(value.core_class(value.C_SYMBOL), EQQ) is not None:
+    if not dispatch.core_stands(value.core_class(value.C_SYMBOL), EQQ):
         return value.Q_UNDEF
     return value.newbool(a == b)
 

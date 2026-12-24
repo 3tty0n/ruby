@@ -203,5 +203,5 @@ def str_concat(a, b):
 
 def str_freeze_pristine():
     return (_cruby_owns(B_STR_FREEZE)
-            and dispatch.lookup_core(value.core_class(value.C_STRING),
-                                     FREEZE) is None)
+            and dispatch.core_stands(value.core_class(value.C_STRING),
+                                     FREEZE))

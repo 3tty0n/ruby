@@ -151,7 +151,7 @@ def refresh():
 
 def projection_allowed(klass_i, bit, mid):
     return ((bops.projections & (1 << bit)) != 0 and
-            dispatch.lookup_core(value.core_class(klass_i), mid) is None)
+            dispatch.core_stands(value.core_class(klass_i), mid))
 
 
 def measure_allowed(klass, base, mid):
@@ -182,8 +182,8 @@ def kernel_public_send_pristine():
 
 def _core_op(klass_i, bit):
     return (_cruby_owns(bit)
-            and dispatch.lookup_core(value.core_class(klass_i),
-                                     bops.mid[bit]) is None)
+            and dispatch.core_stands(value.core_class(klass_i),
+                                     bops.mid[bit]))
 
 
 def _int_op(bit):
@@ -264,10 +264,10 @@ def _owned_by_core(recv, klass_i, mid):
 def _int_owns(mid):
     klass = value.core_class(value.C_INTEGER)
     return (not bops.disabled and dispatch.publicly(klass, mid, klass)
-            and dispatch.lookup_core(klass, mid) is None)
+            and dispatch.core_stands(klass, mid))
 
 
 def _flt_owns(mid):
     klass = value.core_class(value.C_FLOAT)
     return (not bops.disabled and dispatch.publicly(klass, mid, klass)
-            and dispatch.lookup_core(klass, mid) is None)
+            and dispatch.core_stands(klass, mid))

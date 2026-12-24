@@ -257,7 +257,7 @@ def int_abs(recv):
         return value.Q_UNDEF
     klass = value.core_class(value.C_INTEGER)
     if dispatch.owner_of(klass, ABS) != klass \
-            or dispatch.lookup_core(klass, ABS) is not None:
+            or not dispatch.core_stands(klass, ABS):
         return value.Q_UNDEF
     n = value.fix2int(recv)
     if n >= 0:
@@ -339,7 +339,7 @@ def nil_to_i(recv):
         return value.Q_UNDEF
     klass = value.core_class(value.C_NILCLASS)
     if bops.disabled or dispatch.owner_of(klass, TO_I) != klass \
-            or dispatch.lookup_core(klass, TO_I) is not None:
+            or not dispatch.core_stands(klass, TO_I):
         return value.Q_UNDEF
     return value.int2fix(0)
 

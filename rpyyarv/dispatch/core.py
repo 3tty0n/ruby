@@ -107,9 +107,6 @@ BLOCK_ONLY = 1
 BLOCK_EACH_ONLY = 2
 EACH_MID = symbols.intern('each')
 
-OWNER_PENDING = MethodEntry(None)
-HOST_REPLACED = MethodEntry(None)
-
 
 class _Definitions(object):
     SIZE = 1024
@@ -147,7 +144,7 @@ class _Definitions(object):
 
 
 class Registry(object):
-    _immutable_fields_ = ['recorded', 'everything', 'module_owned?']
+    _immutable_fields_ = ['recorded', 'everything']
 
     def __init__(self):
         self.methods = {}
@@ -156,7 +153,6 @@ class Registry(object):
         self.modules = {}
         self.recorded = Signal()
         self.everything = Signal()
-        self.module_owned = False
 
 
 registry = Registry()
@@ -279,65 +275,40 @@ def is_known_module(mod):
     return _is_known_module(mod, registry.recorded.epoch)
 
 
-def _recorded_row(klass, mid):
-    supers = registry.supers
-    k = klass
-    n = 0
-    while k != 0 and n < MAX_ANCESTORS:
-        entry = own_lookup(k, mid)
-        if entry is not None:
-            return entry
-        k = supers.get(k, 0)
-        n += 1
-    return None
-
-
-def _guest_names_it(klass, mid):
-    return (_recorded_row(klass, mid) is not None
-            or own_lookup(value.core_class(value.C_OBJECT), mid) is not None)
-
-
-@elidable
-def _lookup(klass, mid, version, nversion, cversion):
-    if not registry.module_owned and not _guest_names_it(klass, mid):
+def _shown_entry(klass, mid, answer):
+    entry = own_lookup(boot.body_owner(klass, rubycall.rid(mid)), mid)
+    if entry is None:
         return None
-    answer = owners.tab.get((klass, mid), OWNER_UNKNOWN)
-    if answer == OWNER_UNKNOWN:
-        return OWNER_PENDING
+    return shown_as(entry, visibility.shown_in(answer),
+                    visibility.owner_in(answer))
+
+
+def _ask_entry(klass, mid):
+    answer = answer_of(klass, mid)
     entry = own_lookup(visibility.owner_in(answer), mid)
-    if entry is None and (klass, mid) in owners.shown:
-        return owners.shown[(klass, mid)]
-    return entry
+    return _shown_entry(klass, mid, answer) if entry is None else entry
+
+
+def _same_entry(a, b):
+    if a is None or b is None:
+        return a is b
+    return a is b or (a.w_iseq is b.w_iseq and a.w_block is b.w_block
+                      and a.answer() == b.answer())
+
+
+entries = answers.table('method entry', _ask_entry, method_signals, [0],
+                        _same_entry)
 
 
 def lookup(klass, mid):
-    jitted = we_are_jitted()
-    if jitted and not (isconstant(klass) and isconstant(mid)):
+    if we_are_jitted() and not (isconstant(klass) and isconstant(mid)):
         if isconstant(mid):
             return entry_memo_lookup(klass, mid)
         entry = memo_lookup(klass, mid)
         if entry is LOOKUP_PENDING:
             entry = lookup_opaque(klass, mid)
         return entry
-    if not jitted:
-        got = resolved(klass, mid, registry.recorded.epoch, name_version(mid))
-        if got is not LOOKUP_PENDING:
-            return None if got is LOOKUP_MISS else got
-    entry = _lookup(klass, mid, registry.recorded.epoch, name_version(mid),
-                    class_version(klass))
-    if entry is OWNER_PENDING:
-        _fill_untraced(klass, mid)
-        entry = _lookup(klass, mid, registry.recorded.epoch, name_version(mid),
-                        class_version(klass))
-    if entry is OWNER_PENDING:
-        _fill_answer(klass, mid)
-        entry = _lookup(klass, mid, registry.recorded.epoch, name_version(mid),
-                        class_version(klass))
-        if entry is OWNER_PENDING:
-            return None
-    if not jitted:
-        keep_resolved(klass, mid, entry)
-    return entry
+    return entries.find(klass, mid)
 
 
 @dont_look_inside
@@ -359,28 +330,13 @@ def lookup_owned(klass, mid):
                        class_version(klass))
 
 
-@elidable
-def _lookup_core(klass, mid, version, nversion, cversion):
-    return _recorded_row(klass, mid)
+def _ask_core_stands(klass, mid):
+    return lookup(klass, mid) is None and \
+        boot.basic_method_p(klass, rubycall.rid(mid))
 
 
-def _replacement(klass, mid):
-    entry = _lookup_core(klass, mid, registry.recorded.epoch, name_version(mid),
-                         class_version(klass))
-    if entry is None and not core_intact(klass, mid):
-        return HOST_REPLACED
-    return entry
-
-
-def lookup_core(klass, mid):
-    if we_are_jitted():
-        return _replacement(klass, mid)
-    got = core_resolved(klass, mid)
-    if got is not LOOKUP_PENDING:
-        return got
-    entry = _replacement(klass, mid)
-    keep_core(klass, mid, entry)
-    return entry
+core_stands = answers.table('core stands', _ask_core_stands, method_signals,
+                            [0]).find
 
 
 def skips_send(entry, klass, has_block):
@@ -401,11 +357,9 @@ def owns_identity(klass, mid):
     return publicly(klass, mid, value.core_class(value.C_BASIC_OBJECT))
 
 
-from rpyyarv.dispatch.caches import (LOOKUP_MISS, LOOKUP_PENDING, keep_resolved,
-                                     resolved, core_resolved, keep_core,
-                                     invalidate_for, heirless, answer_of, owners, core_intact,
-                                     _fill_answer, _fill_untraced, OWNER_UNKNOWN,
-                                     memo_lookup, entry_memo_lookup, memo_known, forget_memos,
-                                     settle_memos)
+from rpyyarv.dispatch.caches import (LOOKUP_PENDING, invalidate_for, heirless,
+                                     answer_of, shown_as, memo_lookup,
+                                     entry_memo_lookup, memo_known,
+                                     forget_memos, settle_memos)
 from rpyyarv.dispatch.trampoline import (flush_trampoline_cache,
                                          _install_trampoline, _record_ancestry)

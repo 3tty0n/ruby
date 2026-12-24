@@ -27,7 +27,6 @@ def adopt(mod):
         record_class(mod, parent)
         _record_ancestry(boot.singleton_class(mod))
     elif kind == value.T_MODULE:
-        registry.module_owned = True
         registry.modules[mod] = True
         registry.recorded.fire()
         flush_trampoline_cache()
