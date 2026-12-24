@@ -459,13 +459,13 @@ def make_partitioned_memo(min_bits, max_bits, with_refs=True):
 def with_memo(memos, table, with_refs):
     @dont_look_inside
     def miss(memo, key, part):
-        got = table.find(key, part)
-        if key != 0 and table.peek(key, part) is not None:
+        entry = table.entry(key, part)
+        if key != 0 and entry.lasts():
             if with_refs:
-                memo.keep_ref(key, got)
+                memo.keep_ref(key, entry.answer)
             else:
-                memo.keep_int(key, got)
-        return got
+                memo.keep_int(key, entry.answer)
+        return entry.answer
 
     @dont_look_inside
     def probe(memo, key, part):
