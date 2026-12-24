@@ -63,6 +63,12 @@ Each was built or measured and then left out. Do not repeat one without a new re
 - Placing hot traces next to each other: the hot cache lines were 98% full already.
 - Blaming a callee for a trace that is too long only above a quarter of the trace instead of an eighth: hexapdf 1.3% more instructions.
 
+** The interrupt check at =leave=
+
+- It costs 3.5% of the instructions of rubocop's first 12 iterations (178.1 ± 1.6 against 172.0 ± 2.3 billion, thresholds fixed). The check at backward jumps costs nothing that can be seen, and no application lost time in steady state because of either.
+- The number of traces stays the same. The optimized guards grow by 6%, the virtual objects recorded for them by 17%, the resume data by 14%: at a return the frame of the callee is still there, and the guard describes it.
+- Rejected: =if not isvirtual(frame)= around the check, to keep it only for the frame that the trace started with. It removed half of the recorded objects and no instructions (178.2 ± 2.3). The hint forgets frames in bridges and frames that escaped. RPython knows whether a portal call is inlined but does not tell the interpreter.
+
 ** Removed to make the interpreter smaller
 
 These worked and were deleted on 2026-12-24, because the applications did not need them. The ratios are the time of the five applications in steady state after the deletion to the time before it, from trials that removed one after the other (two or three pairs per application).
@@ -86,6 +92,7 @@ Tried in the same way and kept: loops over a Hash in the guest (1.027 without th
 
 - The applications are noisy: railsbench 2%, hexapdf 4%, rubocop 6%, lobsters 5 to 8%. Times also drift within a session. So alternate the binaries, turn the order around, and compare pairs.
 - Include the same binary twice to see the floor.
+- The first iterations of rubocop have two states, 2.7 s or 3.7 s for the first one, in every build. The thresholds change by the clock (=_reconsider= in =interp/execute.py= counts invalidations in windows of one second), and the change falls near the start of the first iteration. A busy machine is enough to move it. To compare the warmup of two builds, set =RPYYARV_JITPARAM= to the value of =EAGER_PARAMS=, which switches this policy off, and compare instructions.
 - lobsters is not warm when the harness says so. The harness declares it warm at iteration 18 to 31, and it compiles until about 80. A change that moves the warmup moves its ratio.
 - Compare with YJIT either with huge pages for both or for none ([[file:rpython_tuning.org]]).
 - hexapdf writes files with fixed names in =/tmp=. Two runs at a time disturb each other.
