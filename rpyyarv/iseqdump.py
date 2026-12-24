@@ -134,8 +134,7 @@ def parse(text):
             if version != FORMAT_VERSION:
                 raise LoadError('dump format version %d, expected %d'
                                 % (version, FORMAT_VERSION))
-            program = rawiseq.RawProgram(_field(fields, 2, 'ruby version'),
-                                         _field(fields, 3, 'path'))
+            program = rawiseq.RawProgram(_field(fields, 3, 'path'))
             continue
 
         if program is None:

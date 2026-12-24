@@ -85,7 +85,7 @@ class _Children(object):
 
 
 def load(iseqw):
-    program = rawiseq.RawProgram('', _path(iseqw))
+    program = rawiseq.RawProgram(_path(iseqw))
     root = boot.call0(iseqw, 'to_a')
     boot.pin_load_tree(root)
     pending = _Pending()

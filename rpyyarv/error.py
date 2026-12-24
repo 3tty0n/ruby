@@ -13,9 +13,7 @@ class GuestExit(Exception):
 
 
 class RubyException(GuestExit):
-    def __init__(self, value, name):
-        GuestExit.__init__(self, value)
-        self.name = name
+    pass
 
 
 class LoadError(RPyYarvError):

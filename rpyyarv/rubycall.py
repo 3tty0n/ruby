@@ -409,11 +409,6 @@ def gvar_set(mid, v):
 
 
 @dont_look_inside
-def swap_errinfo(v):
-    return boot.swap_errinfo(v)
-
-
-@dont_look_inside
 def to_bignum(n):
     return boot.int2inum(n)
 

@@ -91,9 +91,8 @@ def check_contract():
     assert Ladder.level(a) == GENERIC
     c = Site(3)
     Ladder.level(c)
-    for k in range(LIMITS[0]):
-        Ladder.observe_ref(c, BY_CLASS, Site(k))
-    Ladder.observe_ref(c, BY_CLASS, None)
+    for k in range(LIMITS[0] + 1):
+        Ladder.observe(c, BY_CLASS, 900 + k)
     assert Ladder.level(c) == BY_TARGET
     reports, climbs, rungs = Ladder.stats()
     assert climbs == 3 and rungs == 3

@@ -80,7 +80,6 @@ def make_ladder(limits):
         return 0 if obj is None else compute_identity_hash(obj)
 
     class Ladder(object):
-        LEVELS = top + 1
         LIMITS = limits
 
         @staticmethod
@@ -97,13 +96,6 @@ def make_ladder(limits):
         @always_inline
         def observe(site, at, key):
             _offtrace(site, at, key)
-
-        @staticmethod
-        @always_inline
-        def observe_ref(site, at, obj):
-            r = site.rung
-            if r is not None and r.level == at:
-                _offtrace(site, at, _ident(obj))
 
         @staticmethod
         @always_inline

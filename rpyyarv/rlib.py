@@ -1,6 +1,6 @@
 from rpython.rlib.jit import (
     JitDriver, elidable, gc_mark_state, promote, unroll_safe,
-    dont_look_inside, hint, isconstant, not_in_trace, set_user_param,
+    dont_look_inside, hint, isconstant, set_user_param,
     we_are_jitted)
 from rpython.rlib.objectmodel import (always_inline, compute_identity_hash,
                                       newlist_hint, specialize)
@@ -47,7 +47,6 @@ def header_half(addr, index):
 
 _WORDP = rffi.CArrayPtr(rffi.LONG)
 _HALFP = rffi.CArrayPtr(rffi.UINT)
-_SHORTP = rffi.CArrayPtr(rffi.SHORT)
 
 
 def raw_word(addr, index):
@@ -60,15 +59,6 @@ def set_raw_word(addr, index, v):
 
 def set_raw_half(addr, index, v):
     rffi.cast(_HALFP, addr)[index] = rffi.cast(rffi.UINT, v)
-
-
-def raw_counters(count):
-    return lltype.malloc(rffi.CArray(lltype.Signed), count, flavor='raw',
-                         zero=True, immortal=True)
-
-
-def raw_short(addr, index):
-    return rffi.cast(lltype.Signed, rffi.cast(_SHORTP, addr)[index])
 
 
 def bits2float(w):

@@ -30,7 +30,7 @@ def _stack_exit(e):
         raise e
     except StackOverflow:
         check_stack_overflow()
-        return RubyException(boot.stack_error(), 'SystemStackError')
+        return RubyException(boot.stack_error())
 
 
 def _owns_return(f):
@@ -67,7 +67,7 @@ def _return_target(frame):
 
 @dont_look_inside
 def _local_jump_error(mesg, v, reason):
-    return guest_error(boot.local_jump_error(mesg, v, reason), 'return')
+    return guest_error(boot.local_jump_error(mesg, v, reason))
 
 
 def _return(frame, v):

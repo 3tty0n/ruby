@@ -261,7 +261,7 @@ def _splat_leftovers(w_iseq, splat_hash, used):
 def _splat_unknown(w_iseq, callee, splat_hash, used):
     keys = rubycall.hash_keys(_splat_leftovers(w_iseq, splat_hash, used))
     raise guest_error(rubycall.keyword_error('unknown', keys),
-                      'ArgumentError', callee)
+                      callee)
 
 
 @dont_look_inside
@@ -270,14 +270,14 @@ def _keyword_error(callee, kind, names):
     for mid in names:
         keys.append(rubycall.sym_value(mid))
     raise guest_error(rubycall.keyword_error(kind, arrays.new(keys)),
-                      'ArgumentError', callee)
+                      callee)
 
 
 @dont_look_inside
 def _arity_error(callee, given, min_argc, max_argc):
     debug.dump_frames('arity')
     raise guest_error(boot.arity_error(given, min_argc, max_argc),
-                      'ArgumentError', callee)
+                      callee)
 
 
 def _iseq_arity(w_iseq):

@@ -14,7 +14,6 @@
 #include <ruby/debug.h>
 #include <ruby/ractor.h>
 #include <ruby/re.h>
-#include <ruby/thread.h>
 
 #include "internal.h"
 #include "shape.h"

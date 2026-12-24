@@ -128,8 +128,6 @@ def checks():
         return 10
     if Residency.resident(None) is not None:
         return 11
-    if not Residency.own(62) or Residency.own(50):
-        return 12
     return 0
 
 

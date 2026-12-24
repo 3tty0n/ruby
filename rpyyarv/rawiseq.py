@@ -83,7 +83,6 @@ class RawISeq(object):
         self.kw_bits = kw_bits
         self.kwrest = kwrest
         self.local_names = []
-        self.shares_locals = False
         self.insns = []
         self.lines = []
         self.cur_line = 0
@@ -104,8 +103,7 @@ class RawISeq(object):
 
 
 class RawProgram(object):
-    def __init__(self, ruby_version='', path=''):
-        self.ruby_version = ruby_version
+    def __init__(self, path=''):
         self.path = path
         self.iseqs = []
 

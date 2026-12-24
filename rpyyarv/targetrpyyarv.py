@@ -17,7 +17,6 @@ from rpyyarv import value, translation
 from rpyyarv.translation import get_additional_config_options, print_help
 from rpyyarv.error import RPyYarvError, RubyException
 from rpyyarv.rlib import StackOverflow, set_stack_length
-from rpython.rlib import rgil
 
 STACK_LIMIT = 4 * 1024 * 1024
 
@@ -44,7 +43,6 @@ def entry_point(argv):
 
 
 def _entry_point(argv):
-    rgil.allocate()
     if len(argv) < 2:
         print 'usage: %s SCRIPT.rb' % argv[0]
         return 1

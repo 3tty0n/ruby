@@ -772,8 +772,7 @@ class Loader(object):
         return W_CallInfo(rubycall.intern(operand.strval),
                           operand.intval + len(kw_names) + argc_extra,
                           simple, self.on_self(flags),
-                          (flags & optable.CALL_FLAG_SUPER) != 0, blockarg,
-                          [m for m in kw_names], kw_splat, splat)
+                          blockarg, [m for m in kw_names], kw_splat, splat)
 
     DYNAMIC_SCOPE_CALLS = ['eval', 'binding', 'module_eval',
                            'class_eval', 'instance_eval']

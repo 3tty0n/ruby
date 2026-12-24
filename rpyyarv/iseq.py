@@ -38,7 +38,7 @@ class W_ISeq(EntryTarget):
                           'has_return_throw', 'catches_return',
                           'kw_table[*]', 'kw_defaults[*]', 'kw_required',
                           'kw_start', 'kw_bits', 'kwrest', 'path',
-                          'line_pcs[*]', 'line_nums[*]', 'shares_locals',
+                          'line_pcs[*]', 'line_nums[*]',
                           'shared_count', 'private_count', 'local_map[*]',
                           'local_names[*]', 'block_start', 'native', 'r2k?',
                           'iterates', 'forwards', 'key_table',
@@ -75,7 +75,6 @@ class W_ISeq(EntryTarget):
         self.native = native
         self.block_start = block_start
         self.local_names = local_names if local_names is not None else []
-        self.shares_locals = shares_locals
         if shared_count < 0:
             shared_count = nlocals if shares_locals else 0
         if private_count < 0:
@@ -137,16 +136,15 @@ class W_ISeq(EntryTarget):
 
 
 class W_CallInfo(object):
-    _immutable_fields_ = ['mid', 'argc', 'simple', 'fcall', 'is_super',
-                          'blockarg', 'kw_names[*]', 'kw_splat', 'splat']
+    _immutable_fields_ = ['mid', 'argc', 'simple', 'fcall', 'blockarg',
+                          'kw_names[*]', 'kw_splat', 'splat']
 
-    def __init__(self, mid, argc, simple=True, fcall=True, is_super=False,
-                 blockarg=False, kw_names=None, kw_splat=False, splat=False):
+    def __init__(self, mid, argc, simple=True, fcall=True, blockarg=False,
+                 kw_names=None, kw_splat=False, splat=False):
         self.splat = splat
         self.kw_names = kw_names if kw_names is not None else []
         self.kw_splat = kw_splat
         self.blockarg = blockarg
-        self.is_super = is_super
         self.mid = mid
         self.argc = argc
         self.simple = simple

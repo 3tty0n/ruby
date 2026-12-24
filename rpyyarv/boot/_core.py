@@ -44,7 +44,6 @@ eci = ExternalCompilationInfo(
 
 
 VALUE = rffi.UINTPTR_T
-VALUEP = rffi.CArrayPtr(VALUE)
 INTP = rffi.INTP
 VOIDP = rffi.VOIDP
 
@@ -197,4 +196,4 @@ def _failed(name):
         if index >= 0:
             failures.jumps.resume(index)
         raise ForeignJump(tag, v)
-    raise RubyException(v, name)
+    raise RubyException(v)

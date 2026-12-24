@@ -12,10 +12,6 @@ def make_residency(own_impl, guest_of):
 
     class Residency(object):
         @staticmethod
-        def own(handle):
-            return own_impl(handle) != 0
-
-        @staticmethod
         @always_inline
         def resident(target):
             return None if target is None else target.resident

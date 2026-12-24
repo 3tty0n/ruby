@@ -18,7 +18,7 @@ def _frame_line(f, path, line, entry):
 
 
 @dont_look_inside
-def guest_error(exc, name, callee=None):
+def guest_error(exc, callee=None):
     lines = arrays.new([])
     frames = gcroots.frames()
     if callee is not None:
@@ -40,4 +40,4 @@ def guest_error(exc, name, callee=None):
             arrays.append(lines, _frame_line(shown, w_iseq.path, line, entry))
         owned = []
     boot.set_backtrace(exc, lines)
-    return RubyException(exc, name)
+    return RubyException(exc)

@@ -387,7 +387,7 @@ def resident_entry(klass, mid, has_block):
     if entry is not None and skips_send(entry, klass, has_block):
         return None
     if entry is not None:
-        debug.count_resident(mid)
+        debug.count_resident()
     return entry
 
 
@@ -399,7 +399,7 @@ def resident_super(klass, owner, mid, has_block):
     if entry is not None and skips_send(entry, klass, has_block):
         return None
     if entry is not None:
-        debug.count_resident(mid)
+        debug.count_resident()
     return entry
 
 

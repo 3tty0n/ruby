@@ -155,7 +155,7 @@ def note_host_iseq(klass, mid, kind):
         coverage.host_iseqs[(_report_class(klass), mid)] = kind
 
 
-def count_resident(mid):
+def count_resident():
     if coverage.enabled:
         coverage.resident += 1
 
@@ -533,10 +533,6 @@ def note_invalidation(n):
         note('invalidation #%d' % n)
 
 
-def on(channel):
-    return state.channels & channel != 0
-
-
 def configure(spec):
     unknown = []
     for raw in spec.split(','):
@@ -564,14 +560,6 @@ def configure_from_env():
     if spec is None:
         return []
     return configure(spec)
-
-
-def reset():
-    state.channels = 0
-    state.enabled = False
-    state.depth = 0
-    for i in range(len(state.counts)):
-        state.counts[i] = 0
 
 
 @dont_look_inside
