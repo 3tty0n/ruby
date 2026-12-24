@@ -22,7 +22,8 @@ flags to RPython's two effect arguments. The rest is spread out:
 | non-local exit | =protect=, =_failed=, =host_crossing.py=, =ForeignJump= |
 | signals | =rb_rpyyarv_*_changed= in =host.patch=, =dispatch/caches.py=, =dispatch/consts.py= |
 | handle lifetime | =retain= in the resolvers, =weak_classes= and =classes_gone= in =boot_shim.c= |
-| callback envelope | =callback= in =boot/= declares the C pointer and the class; =Envelope= in =interp/callbacks.py= and =threading.py= attaches, detaches and reports an exit; =enter_guest= and =leave_guest= in =boot_shim.c= take the locks in order, drain and raise |
+| callback envelope | =callback= in =boot/= declares the C pointer and the class; =Envelope= in =interp/callbacks.py= reports an exit; =enter_guest= and =leave_guest= in =boot_shim.c= refuse a foreign thread, drain and raise |
+| threads | =alone= in =boot/_shim.py=, =guest_thread_p= and =without_guest= in =boot_shim.c=, =_poll= in =interp/execute.py= |
 
 ** What a list is for
 
@@ -198,17 +199,27 @@ it re-checks it, and the signal after which it must not be used.
 #+begin_src python
 callback('trampoline', c='rpyyarv_trampoline',
          args=BORROWED_ARGV, exit=PARKED,
-         enter=['forget_ec', 'attach_thread', 'drain(class_gone)'],
-         leave=['detach_thread', 'raise_parked'])
+         enter=['guest_thread', 'forget_ec', 'drain(class_gone)'],
+         leave=['raise_parked'])
 
 callback('block', c='block_yielder',
          args=BORROWED_ARGV, exit=PARKED,
-         enter=['forget_ec', 'attach_thread', 'drain(class_gone)'],
-         leave=['detach_thread', 'raise_parked'])
+         enter=['guest_thread', 'forget_ec', 'drain(class_gone)'],
+         leave=['raise_parked'])
 #+end_src
 
 A signal with =before=[RUN_GUEST]= requires its =drain= in every callback and
 every =GUEST= entry. For the two callbacks =enter_guest= and =leave_guest= do this.
+
+** Threads
+
+The guest runs on one thread, the main one. Any other thread, of the main Ractor or not, runs Ruby code as host ISeqs, and =enter_guest= raises a =ThreadError= there. So RPyYARV is translated without threads and holds no lock of its own: a thread that waits for the host can hold nothing that another thread needs.
+
+The host also calls hooks on other threads: its collector marks, a class is defined, a fiber ends. =alone='without_guest'= sends each callback that runs no guest code through =without_guest=. On the guest's thread it calls the hook at once. On another thread it uses =rb_vm_lock_with_barrier=, which stops the other Ractors. With one Ractor the GVL excludes the guest already. The guest thread joins a barrier only inside a host call, so no change of the interpreter's state is half done when the hook runs.
+
+A barrier waits for the guest. A guest loop without a host call would delay the collection of every other Ractor, so =_poll= asks for interrupts at each backward jump once a Ractor exists (=promotion.active=, quasi-immutable). Before that a trace has no operation for it.
+
+Before this rule the interpreter had the RPython GIL beside the GVL and released it around =Ractor#value=. Each other wait of the main thread was uncovered: =Thread#join= after the first Ractor hung (=test/ractor_waits.rb=).
 
 * What is generated today
 

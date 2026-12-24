@@ -36,7 +36,7 @@ and 96 leaf. None releases the runtime lock.
 | =boot/_core.py= | =functions=: =HostFunctions=, which collects prototypes and wrappers for =boot_gen.*=; =_ext= translates =reenters= and =gc= to RPython's =random_effects_on_gcobjs= and =host_collects= |
 | =boot/_shim.py= | =shim= and =callback=: =HostStubs= in the words =reenters= and =gc=, with the value type, protect functions, drain and failure of CRuby |
 | =boot/*.py=, =boot/native.py= | One declaration per entry; the proof obligation sits next to its C body |
-| =interp/callbacks.py=, =gcroots.py=, =fibers.py=, =threading.py=, =dispatch/=, =host/objects.py= | The function behind each callback, and its envelope |
+| =interp/callbacks.py=, =gcroots.py=, =fibers.py=, =dispatch/=, =host/objects.py= | The function behind each callback, and its envelope |
 | =targetrpyyarv.py= | Enabling the witness from =RPYYARV_CHECK_HOST_EFFECTS= and reporting at exit |
 
 A declaration says how its entry can end, and =HostFunctions= refuses
@@ -159,7 +159,7 @@ later entry of the loop was blamed (297 re-entries, 18,700 reports).
 =rpython/rlib/test/test_hoststubs.py= checks the count, and that a loop has no operation for the witness when it is off.
 
 Result. Over the 191 test/*.rb scripts it found one wrong declaration:
-rpyyarv_cleanup was declared marked, but ruby_cleanup runs at_exit blocks
+ruby_cleanup was declared marked, but it runs at_exit blocks
 (test/pinstat.rb), so it is now reentrant. After the fix, every script
 reports 0 violations: plain (2522 collections) and with
 RUBY_GC_MALLOC_LIMIT=16384 RPYYARV_GC_STRESS=compact
@@ -384,7 +384,7 @@ New C entries: =rb_rpyyarv_hash_probe= and =rpyyarv_hash_store_sym= (leaf). =rpy
 UTF-8, US-ASCII or binary receiver, as CRuby's =str_enc_fastpath=
 does. It is marked: it declines a String that may not be written. host.patch
 is unchanged. The witness reported one wrong declaration:
-=rpyyarv_cleanup= (=ruby_cleanup=, which runs at_exit blocks) was
+=ruby_cleanup=, which runs at_exit blocks, was
 marked and is now reentrant.
 
 Entries added by [[file:host_callee.org]] are declared reentrant: the

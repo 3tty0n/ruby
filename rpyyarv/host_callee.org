@@ -32,7 +32,7 @@ on every iteration.
 | =host_callee.py= | Table of (class, name) -> handle, its trace-constant fold and the drop signals. Imports only =rpyyarv.rlib= |
 | =virtual.make_stack_call= | Operand snapshot and stack drop before the re-entrant call, reused unchanged |
 | =interp/sends.py= =_host_callee= | Which sites may ask: no RPyYARV method for the name, no block, no debug tracing |
-| =rubycall.py= | =has_send_policy= (require, raise, Ractor waits keep =_invoke=), =callee_mode=, the bound host entries |
+| =rubycall.py= | =has_send_policy= (require, raise keep =_invoke=), =callee_mode=, the bound host entries |
 | =dispatch/caches.py= | Binding: the question, its signals, pinning |
 | =boot/klass.py=, =boot/proc.py=, =boot_shim.c= | CRuby ABI: =send_entry=, =cross_entry3= (up to three arguments), =call_entryv= (more) |
 | =vm_eval.c= | =rb_rpyyarv_send_entry= decides which entries may be handed out; =rb_rpyyarv_call_entry= enters one |

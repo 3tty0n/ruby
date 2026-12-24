@@ -163,14 +163,13 @@ There are three separate decisions on a plain send.
 2. =rubycall._invoke= handles Ruby rules for ordinary sends. A require
    hook can consume a positional argument. A keyword hash remains a
    keyword hash. A raise can borrow the active rescue exception.
-   Blocking Ractor waits use the same policy for either representation.
-   The finally path restores exception state and handles native waits.
+   The finally path restores exception state.
    Internal primitive calls and sends with blocks retain their own rules.
 3. =boot/proc.py= handles the CRuby ABI. An already expanded argument
    vector, including a final keyword hash, can also use the scalar ABI
    up to three words. This saves an argv copy but does not eliminate
-   the original vector or the Ruby hash. The public, keyword and
-   blocking flags do not depend on how the arguments arrived.
+   the original vector or the Ruby hash. The public and
+   keyword flags do not depend on how the arguments arrived.
 
 Item 1's early drop does not apply to a send that runs an RPyYARV ISeq:
 =_enter= for a method, =call_block= or =_run_bmethod= for a block, Proc,
