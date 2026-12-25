@@ -8,7 +8,8 @@ from rpyyarv import value
 from rpyyarv import rubycall
 from rpyyarv import threading
 from rpyyarv.rlib import (elidable, dont_look_inside, header_word, isconstant,
-                          promote, raw_word, set_raw_word, we_are_jitted)
+                          promote, promote_result, raw_word, set_raw_word,
+                          we_are_jitted)
 
 
 @dont_look_inside
@@ -85,6 +86,23 @@ def iv_slot(shape_id, rid):
     return index
 
 
+NOT_BY_SHAPE = -3
+
+
+@elidable
+def place_to_read(shape_id, rid):
+    if shape_id & value.SHAPE_OBJECT_MASK == 0:
+        return NOT_BY_SHAPE
+    return iv_slot(shape_id, rid)
+
+
+@elidable
+def place_to_write(shape_id, rid):
+    if shape_id & value.SHAPE_FROZEN != 0:
+        return NOT_BY_SHAPE
+    return place_to_read(shape_id, rid)
+
+
 def _data_fields(obj, flags):
     if (flags & value.T_MASK) == value.T_DATA \
             and (flags & (value.FL_TYPED_DATA | value.FL_SHAREABLE)) \
@@ -140,10 +158,10 @@ def _missing(obj, mid, place, defined):
 def _read(obj, mid, defined):
     if value.is_immediate(obj):
         return _ask_ivar(obj, mid, defined)
-    shape_id = promote(value.shape_id(obj))
-    if shape_id & value.SHAPE_OBJECT_MASK == 0:
+    place = promote_result(place_to_read, value.shape_id(obj),
+                           rubycall.const_rid(mid))
+    if place == NOT_BY_SHAPE:
         return _read_fields(obj, mid, defined)
-    place = iv_slot(shape_id, rubycall.const_rid(mid))
     if place < 0:
         return _missing(obj, mid, place, defined)
     if defined:
@@ -270,6 +288,11 @@ def ivar_set(obj, mid, v):
         _ivar_set_slow(obj, mid, v)
         return
     rid = rubycall.const_rid(mid)
+    place = promote_result(place_to_write, value.shape_id(obj), rid)
+    if place >= 0:
+        written(_store_field(obj, _place_in_heap(place), _place_slot(place),
+                             v), v)
+        return
     shape_id = promote(value.shape_id(obj))
     by_shape = shape_id & value.SHAPE_OBJECT_MASK != 0
     if by_shape:
