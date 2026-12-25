@@ -273,8 +273,6 @@ def count_invalidation(klass, rid):
 def configure_coverage():
     if os.environ.get('RPYYARV_COVERAGE') == '1':
         coverage.enabled = True
-        from rpyyarv import dispatch
-        dispatch.send_ladder.keep_sites()
 
 
 def record_file(path, total, supported, reason):
@@ -308,15 +306,6 @@ def report():
     note('constant invalidations: %d (skipped %d)'
          % (dispatch.const_invalidations.count,
             dispatch.const_invalidations.skipped))
-    reports, climbs, rungs = dispatch.send_ladder.stats()
-    note('send ladder: %d off-trace report(s), %d climb(s), %d site(s)'
-         % (reports, climbs, rungs))
-    levels = dispatch.send_ladder.census()
-    note('send ladder sites by level: %s'
-         % ' '.join([str(n) for n in levels]))
-    for site, at, n, nseen in dispatch.send_ladder.busiest(12):
-        note('  ladder site %s: level %d, %d report(s), %d key(s) at level'
-             % (symbols.name_of(site.mid), at, n, nseen))
     note('gc roots: %s' % gcroots.root_inventory())
     note('root marking: %d walk(s), %d ns' % (gcroots.mark_cost.walks,
                                               gcroots.mark_cost.ns))

@@ -9,7 +9,6 @@ from rpyyarv import debug
 from rpyyarv import gcroots
 from rpyyarv.host_callee import Callee, make_host_entry
 from rpyyarv.residency import make_residency
-from rpyyarv.specialization import make_ladder
 from rpyyarv import symbols
 from rpyyarv import value
 from rpyyarv import rubycall
@@ -94,39 +93,6 @@ def _refinement_changed(rid):
 
 
 lookup = entries.find
-
-
-BY_CLASS = 0
-BY_TARGET = 1
-SITE_CLASSES = 32
-send_ladder = make_ladder([SITE_CLASSES])
-
-
-@always_inline
-def site_class(site, klass):
-    if we_are_jitted():
-        if send_ladder.level(site) == BY_CLASS:
-            return send_ladder.key_int(site, BY_CLASS, klass)
-        return klass
-    send_ladder.observe(site, BY_CLASS, klass)
-    return klass
-
-
-@always_inline
-def site_declines_class(site):
-    return we_are_jitted() and send_ladder.level(site) != BY_CLASS
-
-
-@always_inline
-def site_lookup(site, klass, mid):
-    if we_are_jitted():
-        at = send_ladder.level(site)
-        if at == BY_CLASS:
-            return lookup(send_ladder.key_int(site, BY_CLASS, klass), mid)
-        entry = lookup(klass, mid)
-        return send_ladder.key_ref(site, BY_TARGET, entry)
-    send_ladder.observe(site, BY_CLASS, klass)
-    return lookup(klass, mid)
 
 
 def invalidate_for(mid, only=0):

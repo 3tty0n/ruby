@@ -253,7 +253,7 @@ def _zero(name, answer, named=False):
 
 
 def zero_arg(recv, mid):
-    return _zero_arg_cases(mid, 0, None, None, 0, (recv,))
+    return _zero_arg_cases(mid, 0, None, 0, (recv,))
 
 
 def aref(recv, idx):

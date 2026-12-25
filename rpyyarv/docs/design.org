@@ -69,7 +69,7 @@ The mechanism modules, each with its own toy guest in =test/target_*.py=:
 | Module | Mechanism |
 |--------+-----------|
 | =site_cases=, =operators= | tables of special cases for sends and operators, unrolled at translation |
-| =specialization=, =continuation= | how far a call site is specialized; which loops share machine code |
+| =continuation= | which loops share machine code |
 | =arg_window=, =packed=, =virtual= | arguments that stay on the caller's stack or virtual |
 | =host_crossing=, =host_callee=, =residency= | a call into the host, a resolved host method, a host method that is guest code after all |
 | =entry_portal=, =tail_callback= | host to guest: compiled entry, a callback the guest runs itself |

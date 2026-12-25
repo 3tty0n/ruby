@@ -181,7 +181,7 @@ def _definesingletonclass(frame, w_body, obj):
 
 
 def _opt_new_alloc(klass, site):
-    klass = dispatch.site_class(site, klass)
+    klass = site.promote(klass)
     meta = value.class_of(klass)
     if isconstant(klass):
         meta = promote(meta)

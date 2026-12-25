@@ -1,5 +1,5 @@
 from rpython.rlib.jit import (
-    JitDriver, elidable, gc_mark_state, promote, promote_result,
+    JitDriver, Place, elidable, gc_mark_state, promote, promote_result,
     unroll_safe,
     dont_look_inside, hint, isconstant, set_user_param,
     we_are_jitted)

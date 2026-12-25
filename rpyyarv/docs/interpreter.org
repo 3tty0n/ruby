@@ -34,14 +34,14 @@ This file says how the parts of =interp/=, =dispatch/= and =prelude.rb= work tog
 
 - =OPERATORS= in =interp/execute.py= has one row per operator instruction. A primitive that misses gets its operands pushed back in their order, and the send sees the stack of the instruction.
 - A =Case= in =site_cases.py= is one special answer: name, argument count, conditions (=needs=, =test=, =owner=), the answer. =ANSWER= pops the operands for it, =TAKE= has done so itself. =sure= says that it never misses.
-- *A row that promotes the receiver class or calls guest code must be bounded by =upto= or by the condition that the site keeps the class.* A row for =respond_to?= without the bound cost rubocop 8 to 10%.
+- *A row that promotes the receiver class or calls guest code must be bounded by the condition that the site keeps the class.* A row for =respond_to?= without the bound cost rubocop 8 to 10%.
 
 ** How far a site is specialized
 
-=specialization.py= gives each site a level. =BY_CLASS= promotes the receiver class. After 32 different classes seen outside compiled code (=SITE_CLASSES=) the site moves to =BY_TARGET=, which promotes only the method that was found. The move ends the traces that used the old level.
+A =W_CallInfo= is a =jit.Place= of RPython. =w_ci.promote(klass)= promotes the receiver class until the site has seen more than 32 different ones. Then the class stays a variable in every copy of the site, and only the method that was found is promoted. The traces that promoted the class end.
 
-- The limit is 32 because the higher level loses natives and inlining of host attributes. Hot sites of railsbench stay at 10 classes or fewer and those of hexapdf at 17. On rubocop 38 sites above 32 classes had 97% of the guard failures, and the ladder brought its time to 0.54.
-- The interpreter counts classes too, not only the blackhole. Guards share resume data, so the blackhole may resume after the promotion and never see it.
+- The higher level loses natives and inlining of host attributes, so these rows ask =isconstant= for the class (=keeps_class=). Hot sites of railsbench stay at 10 classes or fewer and those of hexapdf at 17. On rubocop 38 sites above 32 classes had 97% of the guard failures.
+- The record must belong to the site and not to a guard. With a count for each guard (=promotion-gives-up=) each copy of a site learned the classes anew, and rubocop took 11% longer in total and 8% longer when warm.
 
 * Method tables
 

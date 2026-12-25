@@ -1,17 +1,14 @@
 from __future__ import print_function
 
-from rpyyarv.rlib import (JitDriver, dont_look_inside, elidable, promote,
-                          specialize, unroll_safe, we_are_jitted)
+from rpyyarv.rlib import JitDriver, specialize, unroll_safe
 from rpyyarv.site_cases import (ANY, CONTEXT, TAKE, Case, Group,
                                 make_case_table)
-from rpyyarv.specialization import make_ladder
 
 MISS = -7
 LOAD, CALL, ACC, JUMPNZ, HALT = range(5)
-NEG, ADD, PUT, TWICE, TAKE_NAME, ASK, OTHER = 101, 102, 103, 104, 105, 106, 107
+NEG, ADD, PUT, TWICE, TAKE_NAME, OTHER = 101, 102, 103, 104, 105, 106
 BASIC, NONNEG, SMALL = 1, 2, 3
 OWN_A = 11
-BY_CLASS, GENERIC = 0, 1
 
 
 class Frame(object):
@@ -36,12 +33,6 @@ class Frame(object):
         self.slots[sp] = 0
         self.sp = sp
         return v
-
-
-class Site(object):
-    def __init__(self, name):
-        self.name = name
-        self.rung = None
 
 
 @unroll_safe
@@ -184,17 +175,17 @@ def check_table():
                     f.push(a)
                 ctx = (f, args[0], args[0] % 4)
                 if factored:
-                    v = run_cases(name, len(args) - 1, None, f, 0, ctx)
+                    v = run_cases(name, len(args) - 1, f, 0, ctx)
                 else:
                     v = by_hand(name, len(args) - 1, f, 0, ctx)
                 got.append((v, f.sp))
             assert got[0] == got[1], (name, args, basic, got)
     f = Frame(8)
     f.push(0)
-    assert run_cases(NEG, 0, None, f, 0, (f, 0, 0)) == 0 and f.sp == 0
+    assert run_cases(NEG, 0, f, 0, (f, 0, 0)) == 0 and f.sp == 0
     f.push(2)
     f.push(-3)
-    assert run_cases(ADD, 1, None, f, 0, (f, 2, 2)) == MISS and f.sp == 2
+    assert run_cases(ADD, 1, f, 0, (f, 2, 2)) == MISS and f.sp == 2
     print('case table: rows, groups, any-name, owner, take, miss agree '
           'with the hand-written chain')
 
@@ -230,7 +221,7 @@ def make_interp(factored):
                 recv = frame.slots[recv_at]
                 ctx = (frame, recv, recv % 4)
                 if factored:
-                    v = run_cases(name, argc, None, frame, recv_at, ctx)
+                    v = run_cases(name, argc, frame, recv_at, ctx)
                 else:
                     v = by_hand(name, argc, frame, recv_at, ctx)
                 if v == MISS:
@@ -251,79 +242,6 @@ def make_interp(factored):
 
 interp_factored = make_interp(True)
 interp_by_hand = make_interp(False)
-
-NCLASSES = 48
-Ladder = make_ladder([4])
-
-
-class Bodies(object):
-    def __init__(self):
-        self.tab = {}
-
-
-bodies = Bodies()
-
-
-@elidable
-def body_of(klass):
-    return bodies.tab.get(klass, 1)
-
-
-@dont_look_inside
-def generic_send(klass, v):
-    return v * body_of(klass)
-
-
-def declines(site, upto, ctx):
-    return we_are_jitted() and Ladder.level(site) > upto
-
-
-def site_operand(frame, recv_at, i, ctx):
-    return ctx[1]
-
-
-def site_answered(frame, recv_at, v, ctx):
-    return v
-
-
-def by_body(frame, recv_at, ctx, name):
-    site, v, klass = ctx
-    return v * body_of(klass)
-
-
-def site_holds(code, ctx):
-    return True
-
-
-SITE_CASES = [Case(ASK, by_body, reads=CONTEXT, kind=TAKE, sure=True,
-                   upto=BY_CLASS)]
-run_site = make_case_table(SITE_CASES, MISS, site_holds, owned,
-                           site_operand, site_answered, declines)
-
-
-def ask(site, klass, v):
-    if we_are_jitted():
-        if Ladder.level(site) == BY_CLASS:
-            klass = Ladder.key_int(site, BY_CLASS, klass)
-    else:
-        Ladder.observe(site, BY_CLASS, klass)
-    r = run_site(ASK, 0, site, None, 0, (site, v, klass))
-    if r != MISS:
-        return r
-    return generic_send(klass, v)
-
-
-site_driver = JitDriver(greens=['site'], reds=['n', 'total', 'spread'])
-
-
-def site_loop(site, n, spread):
-    total = 0
-    while n > 0:
-        site_driver.jit_merge_point(site=site, n=n, total=total,
-                                   spread=spread)
-        total += ask(site, (n * 7) % spread, n)
-        n -= 1
-    return total
 
 
 def check_jit():
@@ -349,31 +267,6 @@ def check_jit():
               % (a, b, [len(l) for l in factored],
                  [len(l) for l in by_hand_ops]))
         assert factored and factored == by_hand_ops, (factored, by_hand_ops)
-
-    for k in range(NCLASSES):
-        bodies.tab[k] = 2 + k % 3
-
-    def traced(spread, limits):
-        Ladder.LIMITS[0] = limits
-
-        def main(n, k):
-            site = Site(k)
-            return site_loop(site, n, k) * 10 + Ladder.current(site)
-        res = Test().meta_interp(main, [3000, spread], function_threshold=3)
-        stats = get_stats()
-        return res % 10, stats.compiled_count
-
-    level_few, compiled_few = traced(3, 4)
-    level_many, compiled_many = traced(NCLASSES, 4)
-    level_kept, compiled_kept = traced(NCLASSES, 1000)
-    Ladder.LIMITS[0] = 4
-    print('site with 3 classes: level %d, %d traces; 48 classes: level %d, '
-          '%d traces; 48 classes never demoted: %d traces'
-          % (level_few, compiled_few, level_many, compiled_many,
-             compiled_kept))
-    assert level_few == BY_CLASS and level_many == GENERIC
-    assert compiled_many * 3 < compiled_kept
-    assert compiled_many <= 8
 
 
 def entry_point(argv):

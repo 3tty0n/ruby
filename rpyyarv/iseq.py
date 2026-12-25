@@ -1,7 +1,7 @@
 from rpyyarv import symbols
 from rpyyarv.entry_portal import EntryTarget
 from rpyyarv.lexical_split import NO_LOCAL_MAP
-from rpyyarv.rlib import NULL_GCREF, elidable
+from rpyyarv.rlib import NULL_GCREF, Place, elidable
 
 NO_BLOCK_ISEQ = -1
 
@@ -135,7 +135,7 @@ class W_ISeq(EntryTarget):
         return '<W_ISeq %s>' % self.name
 
 
-class W_CallInfo(object):
+class W_CallInfo(Place):
     _immutable_fields_ = ['mid', 'argc', 'simple', 'fcall', 'blockarg',
                           'kw_names[*]', 'kw_splat', 'splat']
 
@@ -149,7 +149,6 @@ class W_CallInfo(object):
         self.argc = argc
         self.simple = simple
         self.fcall = fcall
-        self.rung = None
 
     def repr(self):
         return '<W_CallInfo %s argc=%d>' % (symbols.name_of(self.mid),

@@ -17,7 +17,7 @@ from rpyyarv.frame import Frame
 from rpyyarv.site_cases import ANY, CONTEXT, TAKE, Case, Group, make_case_table
 from rpyyarv.virtual import make_stack_call, copy_slots
 from rpyyarv.visibility import ANONYMOUS, EXPLICIT, ON_SELF, owner_in
-from rpyyarv.rlib import always_inline, dont_look_inside, elidable, promote, specialize, unroll_safe, we_are_jitted
+from rpyyarv.rlib import always_inline, dont_look_inside, elidable, isconstant, promote, specialize, unroll_safe, we_are_jitted
 
 from rpyyarv.interp.consts_ids import (ARRAY_ENTRY_PRIM, ARRAY_LENGTH_PRIM,
                                        BSEARCH_SIGN_PRIM)
@@ -137,7 +137,7 @@ _zero_arg_natives = make_case_table([Group([BASIC], ZERO_ARG_NATIVES)],
 
 @always_inline
 def zero_arg_native(recv, klass, mid):
-    return _zero_arg_natives(mid, 0, None, None, 0, (recv, klass))
+    return _zero_arg_natives(mid, 0, None, 0, (recv, klass))
 
 @unroll_safe
 def invoke(frame, w_ci, w_block=None):
@@ -171,7 +171,7 @@ def invoke(frame, w_ci, w_block=None):
     recv = frame.slots[recv_at]
     klass = value.class_of(recv)
     while mid == SEND or mid == SEND2 or mid == PUBLIC_SEND:
-        klass = dispatch.site_class(w_ci, klass)
+        klass = w_ci.promote(klass)
         asked = _how_sent(mid)
         target = _send_target(frame, klass, mid, argc - len(w_ci.kw_names),
                               recv_at)
@@ -219,11 +219,16 @@ def _how_sent(mid):
 
 
 @always_inline
+def keeps_class(klass):
+    return not we_are_jitted() or isconstant(klass)
+
+
+@always_inline
 def _who_answers(w_ci, klass, mid, has_block):
-    entry = dispatch.site_lookup(w_ci, klass, mid)
+    klass = w_ci.promote(klass)
+    entry = promote(dispatch.lookup(klass, mid))
     if entry is not None and not dispatch.skips_send(entry, klass, has_block):
         return entry, klass, entry.answer()
-    klass = dispatch.site_class(w_ci, klass)
     return dispatch.resident_entry(klass, mid, has_block), klass, \
         dispatch.answer_of(klass, mid)
 
@@ -235,11 +240,11 @@ def _simple_fallback(frame, w_ci, w_block, recv, recv_at, klass, mid, argc,
                      fcall)
     if v != value.Q_UNDEF:
         return v
-    if w_block is None and not dispatch.site_declines_class(w_ci):
+    if w_block is None and keeps_class(klass):
         v = _cruby_attr_send(frame, recv, recv_at, klass, mid, argc)
         if v != value.Q_UNDEF:
             return v
-    v = _fallback_cases(mid, argc, w_ci, frame, recv_at,
+    v = _fallback_cases(mid, argc, frame, recv_at,
                         (w_block, recv, klass))
     if v != value.Q_UNDEF:
         return v
@@ -292,7 +297,7 @@ def _native_send(frame, w_ci, w_block, recv, recv_at, klass, mid, argc, fcall):
             and dispatch.owner_of(klass, REFINE) == \
             value.core_class(value.C_MODULE):
         return _refine(frame, recv, recv_at, w_block)
-    v = _send_cases(mid, argc, w_ci, frame, recv_at,
+    v = _send_cases(mid, argc, frame, recv_at,
                     (w_ci, w_block, recv, klass))
     if v != value.Q_UNDEF:
         return v
@@ -923,7 +928,7 @@ _binary_natives = helpers.object.value_table([Group([], BINARY_NATIVES)])
 
 
 def _native_binop(recv, arg, mid):
-    return _binary_natives(mid, 1, None, None, 0, (recv, arg))
+    return _binary_natives(mid, 1, None, 0, (recv, arg))
 
 
 def _cruby_attr_send(frame, recv, recv_at, klass, mid, argc):
@@ -1605,7 +1610,7 @@ def _send_holds(code, ctx):
     if code == S_BASIC:
         return not helpers.bops.disabled
     if code == S_KEEPS_CLASS:
-        return not dispatch.site_declines_class(w_ci)
+        return keeps_class(klass)
     assert code == S_PLAIN_ARRAY
     return value.is_plain_array(recv)
 
@@ -1695,14 +1700,16 @@ SEND_CASES = [
 _send_cases = make_case_table(SEND_CASES, value.Q_UNDEF, _send_holds,
                               _send_owned, _send_operand, _send_answered)
 
-F_NO_BLOCK = 1
+F_NO_BLOCK, F_KEEPS_CLASS = range(1, 3)
 
 
 @always_inline
 @specialize.arg(0)
 def _fallback_holds(code, ctx):
-    assert code == F_NO_BLOCK
-    return ctx[0] is None
+    if code == F_NO_BLOCK:
+        return ctx[0] is None
+    assert code == F_KEEPS_CLASS
+    return keeps_class(ctx[2])
 
 
 @always_inline
@@ -1714,11 +1721,6 @@ def _no_owner(name, owner, ctx):
 @specialize.arg(2)
 def _fallback_operand(frame, recv_at, i, ctx):
     return frame.slots[recv_at + i]
-
-
-@always_inline
-def _fallback_declines(site, upto, ctx):
-    return we_are_jitted() and dispatch.send_ladder.level(site) > upto
 
 
 def _respond_via_missing(frame, recv_at, ctx, name):
@@ -1740,11 +1742,10 @@ def _respond_via_missing(frame, recv_at, ctx, name):
 
 
 FALLBACK_CASES = [
-    Case(RESPOND_TO, _respond_via_missing, argc=1, needs=[F_NO_BLOCK],
-         reads=CONTEXT, kind=TAKE, upto=dispatch.BY_CLASS),
+    Case(RESPOND_TO, _respond_via_missing, argc=1,
+         needs=[F_NO_BLOCK, F_KEEPS_CLASS], reads=CONTEXT, kind=TAKE),
 ]
 
 _fallback_cases = make_case_table(FALLBACK_CASES, value.Q_UNDEF,
                                   _fallback_holds, _no_owner,
-                                  _fallback_operand, _send_answered,
-                                  _fallback_declines)
+                                  _fallback_operand, _send_answered)
