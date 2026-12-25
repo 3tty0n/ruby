@@ -16,7 +16,7 @@ RPyYARV is a YARV interpreter written in RPython. It runs guest methods itself a
 | =rpython/doc/borrowed-runtime.rst= in the fork | the reference for the RPython extension: declarations, checks, walks, answers, callbacks |
 | =../evaluation/= | protocols, data and reports of the measurements |
 
-The fork is the branch =rpyyarv= of https://github.com/3tty0n/pypy. =PYPY_COMMIT= in the Makefile pins the commit and =make pypy-checkout= fetches it. "The rst" in these files means its =borrowed-runtime.rst=.
+The fork is the branch =rpyyarv= of https://github.com/3tty0n/pypy-dev (private). =PYPY_COMMIT= in the Makefile pins the commit and =make pypy-checkout= fetches it. "The rst" in these files means its =borrowed-runtime.rst=.
 
 * The claim
 

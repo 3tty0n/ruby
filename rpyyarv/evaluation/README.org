@@ -238,7 +238,7 @@ make build-interp            # rpyyarv       (default translation options)
 make build-jit               # rpyyarv-jit   (-Ojit)
 #+end_src
 
-RPyYARV is translated with the branch =rpyyarv= of [[https://github.com/3tty0n/pypy][our PyPy fork]]; [[file:../docs/design.org]] and [[file:../docs/rpython_tuning.org]] say what it changes. =pypy-checkout= makes =./pypy= a shallow checkout of =PYPY_COMMIT=. It moves an existing =./pypy= that is at another commit, fetching only if the commit is absent, and stops if tracked files have local changes there. Uncommitted changes at the right commit are built as they are. A checkout given with =PYPY=path= is used as it is and never touched. Both translations depend on =pypy-checkout=, so =make build= does all of this. On the reference machine the translations take 1 min (=rpyyarv=) and 4 min (=rpyyarv-jit=).
+RPyYARV is translated with the branch =rpyyarv= of [[https://github.com/3tty0n/pypy-dev][our PyPy fork]] (private); [[file:../docs/design.org]] and [[file:../docs/rpython_tuning.org]] say what it changes. =pypy-checkout= makes =./pypy= a shallow checkout of =PYPY_COMMIT=. It moves an existing =./pypy= that is at another commit, fetching only if the commit is absent, and stops if tracked files have local changes there. Uncommitted changes at the right commit are built as they are. A checkout given with =PYPY=path= is used as it is and never touched. Both translations depend on =pypy-checkout=, so =make build= does all of this. On the reference machine the translations take 1 min (=rpyyarv=) and 4 min (=rpyyarv-jit=).
 
 The paper's binaries were built at =1313bdb9d6= with patches 0001 to 0004,
 applied on every architecture; the aarch64-only ones do nothing on x86-64.
