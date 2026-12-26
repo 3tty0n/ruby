@@ -47,7 +47,7 @@ endif
 SHIM    := librpyyarv_boot.$(SOEXT)
 PYPY    ?= ./pypy
 PYPY_REPO   ?= git@github.com:3tty0n/pypy-dev.git
-PYPY_COMMIT ?= fd72b9581f84ae8ee1986c82207e683a2acb8028
+PYPY_COMMIT ?= 8e1c4ffceedd2dd0d3e3b85befda7954c470392c
 PYPY_BASE   := 51fcfcc75264fd8622874ab84ad282bbbad94577
 RUBY_BENCH ?= $(CURDIR)/ruby-bench
 RUBY_BENCH_REPO ?= https://github.com/ruby/ruby-bench
