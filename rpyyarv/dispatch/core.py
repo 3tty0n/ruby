@@ -1,6 +1,6 @@
 from __future__ import absolute_import
 
-from rpython.rlib.hostanswers import AnswerDomain, Signal, Signals
+from rpython.rlib.hostlookups import LookupDomain, Signal, Signals
 
 from rpyyarv import boot
 from rpyyarv import gcroots
@@ -122,7 +122,7 @@ class Registry(object):
 
 
 registry = Registry()
-answers = AnswerDomain(gcroots.register_class)
+answers = LookupDomain(gcroots.register_class)
 
 
 @always_inline

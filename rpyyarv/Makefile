@@ -47,7 +47,7 @@ endif
 SHIM    := librpyyarv_boot.$(SOEXT)
 PYPY    ?= ./pypy
 PYPY_REPO   ?= git@github.com:3tty0n/pypy-dev.git
-PYPY_COMMIT ?= 8e1c4ffceedd2dd0d3e3b85befda7954c470392c
+PYPY_COMMIT ?= 794faa52f37ea0ea0e859f80667bb1aa86779675
 PYPY_BASE   := 51fcfcc75264fd8622874ab84ad282bbbad94577
 RUBY_BENCH ?= $(CURDIR)/ruby-bench
 RUBY_BENCH_REPO ?= https://github.com/ruby/ruby-bench
@@ -378,10 +378,9 @@ stackcheck:
 hugepagecheck:
 	@export $(LIBPATH); \
 	 export RPYYARV_BUILD=$(BUILD) RUBYLIB=$(UNINSTALLED_RUBYLIB); \
-	 for e in rpyyarv rpyyarv-jit; do for h in 0 1; do \
-	   echo "$$e RPYYARV_HUGE_PAGES=$$h"; \
-	   RPYYARV_HUGE_PAGES=$$h $(BIN)/$$e test/huge_pages.rb || exit 1; \
-	 done; done
+	 for e in rpyyarv rpyyarv-jit; do \
+	   echo "$$e"; $(BIN)/$$e test/huge_pages.rb || exit 1; \
+	 done
 
 build-interp: pypy-checkout
 	RPYYARV_BUILD=$(BUILD) PYTHONPATH=$(PYTHONPATH) $(RPYTHON) --output=rpyyarv targetrpyyarv.py $(RPYYARV_TRANSLATION_FLAGS)

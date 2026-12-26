@@ -1,6 +1,6 @@
 from __future__ import absolute_import
 
-from rpython.rlib.hostanswers import Signal
+from rpython.rlib.hostlookups import Signal
 
 from rpyyarv import boot
 from rpyyarv import gcroots

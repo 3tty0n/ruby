@@ -1,6 +1,6 @@
 from __future__ import print_function
 
-from rpython.rlib.hostanswers import AnswerDomain, Signal
+from rpython.rlib.hostlookups import LookupDomain, Signal
 
 from rpyyarv.rlib import JitDriver, dont_look_inside, promote
 from rpyyarv.residency import make_residency
@@ -59,7 +59,7 @@ def moves(key, name):
     return (world.moved,)
 
 
-find = AnswerDomain(hold).table('callee', resolve, moves, [0]).find
+find = LookupDomain(hold).table('callee', resolve, moves, [0]).find
 
 
 def guest_run(impl, arg):

@@ -9,10 +9,10 @@ The nursery, the arenas and the machine code are mapped in 2 MB pages (=rmmap.al
 - *Advice alone does nothing under CRuby.* =ruby_setup= calls =prctl(PR_SET_THP_DISABLE)= for the whole process; =madvise= then succeeds and has no effect. =keep_advised_huge_pages= in =boot_shim.c= changes this to "disabled except where advised". Check =AnonHugePages= of the running process, not the return value.
 - That form of the =prctl= needs Linux 6.18. On an older kernel nothing is gained, and sizes are still rounded to 2 MB.
 - =advise_grown_heap= runs at each mark of the host and advises the part of the =brk= heap that has grown.
-- =RPYYARV_HUGE_PAGES=0= turns all of it off; the default is on. =rmmap.wants_huge_pages= is the only reader. It is C code because the nursery is mapped before =main=.
+- Translating with =--no-huge-pages= turns all of it off; the default is on. =rmmap.wants_huge_pages= is the only reader.
 - Child processes inherit the weaker setting.
 - Railsbench takes 0.93 of the time and lobsters 0.92 with the switch on; the others are within noise. YJIT gains much of this too when it gets huge pages from outside: 0.95 over the five applications. So compare with huge pages for both.
-- =make hugepagecheck= tests both settings.
+- =make hugepagecheck= tests the default.
 - What is left of the TLB misses on railsbench is in CRuby's own object pages (92%).
 
 * Placement of machine code (x86)

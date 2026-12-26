@@ -1,7 +1,7 @@
 from __future__ import absolute_import
 
 from rpython.rlib import rgc
-from rpython.rlib.hostanswers import Signal, Signals
+from rpython.rlib.hostlookups import Signal, Signals
 
 from rpyyarv import boot
 from rpyyarv.boot import native

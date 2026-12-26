@@ -1,6 +1,6 @@
 from __future__ import print_function
 
-from rpython.rlib.hostanswers import AnswerDomain, Signal
+from rpython.rlib.hostlookups import LookupDomain, Signal
 
 from rpyyarv.rlib import JitDriver, dont_look_inside, elidable, promote
 from rpyyarv.host_callee import Callee, make_host_entry
@@ -123,7 +123,7 @@ def moves(key, name):
     return (host.moved,)
 
 
-answers = AnswerDomain(hold)
+answers = LookupDomain(hold)
 callees = answers.table('callee', callee, moves, [0])
 coded_callees = answers.table('coded callee', coded_callee, moves, [0])
 plain_entry = make_host_entry(call_words, call_vector)

@@ -1,6 +1,5 @@
 PRCTL = RUBY_PLATFORM.start_with?("aarch64") ? 167 : 157
 GET_THP_DISABLE = 42
-DISABLED = 1
 DISABLED_EXCEPT_ADVISED = 3
 
 def thp_disable
@@ -46,7 +45,5 @@ states = {
 puts "AnonHugePages #{kilobytes} kB in #{advised} advised mappings, " \
      "PR_GET_THP_DISABLE #{states}"
 
-wanted = ENV.fetch("RPYYARV_HUGE_PAGES") == "1"
-state = wanted ? DISABLED_EXCEPT_ADVISED : DISABLED
-abort "expected state #{state}" unless states.values.all?(state)
-abort "expected huge pages: #{wanted}" unless [kilobytes, advised].all? { |n| (n > 0) == wanted }
+abort "expected state #{DISABLED_EXCEPT_ADVISED}" unless states.values.all?(DISABLED_EXCEPT_ADVISED)
+abort "expected huge pages" unless [kilobytes, advised].all?(&:positive?)
