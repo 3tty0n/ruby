@@ -367,7 +367,7 @@ ractorcheck:
 stackcheck:
 	@export $(LIBPATH); \
 	 export RPYYARV_BUILD=$(BUILD) RUBYLIB=$(UNINSTALLED_RUBYLIB); \
-	 for s in callback_stack stack_overflow; do \
+	 for s in callback_stack stack_overflow ensure_at_stack_end; do \
 	   co=`$(RUBY) --disable-gems test/$$s.rb`; \
 	   for u in 1024 8192 unlimited; do for e in rpyyarv rpyyarv-jit; do \
 	     o=`ulimit -Ss $$u && timeout -k 5 120 $(BIN)/$$e test/$$s.rb`; \
@@ -505,5 +505,6 @@ GCSCRIPTS += test/block_proc_roots.rb
 GCSCRIPTS += test/callback_stack.rb test/callback_stack_gc.rb
 GCSCRIPTS += test/ractor_waits.rb test/interrupts.rb
 GCSCRIPTS += test/retry_runs_ensure.rb test/loop_exits_from_rescue.rb test/stack_overflow.rb
+GCSCRIPTS += test/ensure_at_stack_end.rb
 GCSCRIPTS += test/yielded_values.rb test/last_match_scope.rb test/argument_error_backtrace.rb
 GCSCRIPTS += test/new_on_object.rb
